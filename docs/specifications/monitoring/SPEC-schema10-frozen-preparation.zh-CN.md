@@ -4,6 +4,8 @@
 日期：2026-11-17，Asia/Shanghai。切片：`PMA-T22-FP01-S01` / `PMA-T22-FP01-S02`。
 [英文正式输入](SPEC-schema10-frozen-preparation.md)。
 
+前驱选择澄清`PMA-T22-FP01-S02-C1`：**私有合成澄清已冻结 — S02-C1-R01 PASS；root已接受**。Root于2026-11-17、Asia/Shanghai确认本澄清；原私有契约冻结及实际准入门禁保持不变。
+
 ## SFP-01 — 范围与证据层级
 
 本文细化已批准的[PBS-FP-D01 / PBS-FP01–PBS-FP08](SPEC-plan-buy-suspension.zh-CN.md#62-pbs-fp-d01--后续最小冻结准备增补)及[PMA-S09](SPEC-plan-monitor-assurance.zh-CN.md#pma-s09--后续最小schema10冻结准备增补)。准确私有synthetic准备契约已于2026-11-17、Asia/Shanghai通过独立复核并由root冻结。本次冻结仅允许另行派工private synthetic model/codec实现。本文不实现serializer、producer、store、projection或composition adapter；ACTUAL adapter/source/corpus/F083/PMA验收仍PENDING。
@@ -11,7 +13,7 @@
 三层证据保持分开：
 
 1. **本次已测量**：完整指定原始审计输入可经既有source/canonical JSON容器往返；真实历史补充可由`SourceBoundField`保留；既有合成current-assurance、review-receipt、lineage-placement及guard-state验证器保持边界。
-2. **已冻结的private synthetic契约**：下文准确manifest、分离review/lineage文件、canonicalization、hash顺序及受信重读规则已冻结，用于私有model/codec切片。尚无测试实现此格式，不授予ACTUAL准入。
+2. **已冻结的private synthetic契约**：下文准确manifest、分离review/lineage文件、canonicalization、hash顺序及受信重读规则已冻结，用于私有model/codec切片。在原契约冻结提交`d97e453c87a724bd57b94430b63318a88a8a0640`时，尚无测试实现此格式；不授予ACTUAL准入。
 3. **PENDING**：完整类型化实际03/04载荷、最终prompt/output codec与组装、实际当前审核/前序绑定、实际新格式03冻结/重读、实际04组合及原F083验收。
 
 S01/S02/R2只改本文档对及`tests/unit/test_schema10_preparation_proof_mapping.py`。`build/pma/t22-fp01/s01/`、`build/pma/t22-fp01/s02/`及`build/pma/t22-fp01/s02-r2/`内既有证据不变。冻结登记只改管理状态，并获授权准确三文件本地提交；复用已接受30测，不重复运行。不调用provider、不操作数据库、不启动service、不采行情、不真实review/activate、不通知、不push或部署。PBS验收复用，协调方独立匹配其29/29源码manifest项。历史dispatch元数据不是当前写入者/活动权限。
@@ -45,13 +47,13 @@ S01/S02/R2只改本文档对及`tests/unit/test_schema10_preparation_proof_mappi
 | preparation当前审核 | `backtest/preparation_current_assurance.py::require_current_reviewed_preparation`；`preparation_review_assurance_models.py::PreparationReviewAssurance` | 实际record、重算完整proof、原review hash、frozen manifest及原idempotency response必须一致。既有`_manifest(record)`产出旧格式，新Schema10 adapter缺失。 |
 | owner与复制leaf | `backtest/preparation_lineage_models.py::LineagePlacement`；`preparation_lineage_authority.py::resolve_creation_lineage`、`_selected`、`_registered_creation`、`_placements` | 保留全部container/leaf binding、revision、proof/review/manifest hash。结构不足以认证：须在受信store复查实际选定owner、creation command/response、current receipt及递归leaf。不能按content相等搜索并发明owner。 |
 | 冻结version/schedule | `backtest/plan_schedule.py::LoopPlanVersion`、`ScheduledPlanVersion`、`ScheduledLoopSchedule`；`preparation_review.py::FrozenCollectionItem`、`FrozenPreparedCollection`、`frozen_collection` | 旧整模validator拒绝Schema10。单独旧snapshot union字段可接受native子类；拒绝由完整version validator执行，须保留真实边界。 |
-| 组合 | `backtest/plan_library.py::reviewed_entry`、`compose_reviewed_plans`、`_composition_record` | 核对显式选定前序、原文日期顺序、同一资产及首个account；当前lineage额外认证。新格式adapter须保留检查，不提升旧格式权限。 |
+| 组合 | `backtest/plan_library.py::reviewed_entry`、`compose_reviewed_plans`、`_composition_record` | create与compose均复用reviewed_entry：选中owner必须为SINGLE/REVIEWED且无legacy work_claim。检查原文日期顺序、单一asset及首account；current lineage另认证选中owner，与其复制leaf分开。新格式adapter须保留检查，不提升旧格式权限。 |
 
 10月17日回答为`HUMAN_SUPPLEMENT`，ID `user-suspension-20261017`，原path `risk_branches[0].suspension_confirmation_policy`，值`RESUME_FIRST_CLOSE`，`clause_ids`为空。须在`SourceBoundField.supplement`保留完整`DailySupplement`、reason中的实际回答日期及candidate content身份。它不是02原文excerpt，不能回填到03/04可用时间。新item须保留继承的`SourceBoundField`并独立认证原human operation。既有`context_from_review`可携带结果policy值，但**不会为该空clause字段生成`PriorPlanEvidence`**；update assessment须使用保留的base review/supplement及真实human receipt，不能伪造excerpt。历史回答针对普通risk的停牌确认政策，不是PBS持续BUY guard澄清，也不是每日已满足事实。
 
 ## SFP-04 — 准确内容与输入契约
 
-独立冻结后的候选owner：`backtest/schema10_preparation_models.py`、`backtest/schema10_preparation_codec.py`，之后单独为`backtest/schema10_preparation_store.py`、`backtest/schema10_preparation_authority.py`。本片不交付这些实现。这是有限Schema10准备profile，不是通用proof/state平台。
+独立冻结后的候选owner：`backtest/schema10_preparation_models.py`、`backtest/schema10_preparation_codec.py`，之后单独为`backtest/schema10_preparation_store.py`、`backtest/schema10_preparation_authority.py`。原契约冻结时不交付这些实现；后续私有内容代码验收见[进度报告](../../verification/schema10-frozen-preparation-2026-11-17.zh-CN.md)。这是有限Schema10准备profile，不是通用proof/state平台。
 
 记号： `ID=StableIdentifier`, `Hash=Sha256Hex`, `Rev=strict int[1,9007199254740991]`, `Index=strict int[0,255]`, `Time=LoopTimestamp`, `Text=str[1,2000]`, `JSON=str[2,1048576 UTF-8 bytes]`. `?`表示必填可空； `T[n..m]`是有序tuple。新字段全部必填，新模型不可变/extra-forbid/保留空白/重验嵌套实例/拒绝bool充整数；既有嵌套类型保留准确省略规则。
 
@@ -114,6 +116,14 @@ Source execution availability/version available_at保留声明的来源时间线
 | `Schema10ReviewCommand` / `schema10-preparation-review-command-v1` | `preparation_id: ID`; `expected_revision: Rev`; `items: PreparationItemReview[1..256]`; `confirmed: Literal[True]`; `evidence: Text`; `account: LoopAccountInput?`; `account_origin: SOURCE|HUMAN_REVIEW|ABSENT`; `opening_evidence: OpeningAccountFacts?`; `continuity: Schema10ContinuityRecord[0..1000]`. 不隐含修正policy。 |
 | `Schema10ComposeCommand` / `schema10-preparation-compose-v1` | `preparation_id: ID`; `plans: ReviewedPlanReference[1..256]`; `evidence_class: SYNTHETIC_CONTRACT|ACTUAL_SOURCE`. 选择唯一、前序链准确、结果按时间。 |
 
+### SFP-05A — 选定准备归属
+
+对`Schema10CreateCommand.reviewed_base`及每个`Schema10ComposeCommand.plans`引用，只能选择实际当前为REVIEWED且workflow为SINGLE的record。COMPOSITION不能用于任一种选择，即使它有有效manifest/creation lineage或真实复制的version review。这保留既有`backtest/plan_library.py::reviewed_entry`（create_single_preparation与compose_reviewed_plans共用）及`preparation_lineage_authority.py::_selected`，不是新策略或范围决定。其中legacy `work_claim`排除属于后续trusted-store并发检查；不得给新command/record增加work_claim字段，本澄清也不实现selector。
+
+受信选择必须按SFP-06认证选中SINGLE容器自身的正`review_revision`、显式declaration、准确manifest/reference hash、当前REVIEW receipt、完整current proof及原operation/response。`LineagePlacement.owner_binding`指向该选中容器及准确item；`owner_revision`及`owner_review_revision`是其实际revision，且`owner_review_revision>=1`。`owner_review_hash`等于选中容器经认证的自身REVIEW receipt evidence_hash，不能用原declaration hash或复制leaf receipt替代。`owner_manifest_hash`及`owner_proof_hash`也绑定同一owner。另行递归解析并认证leaf binding/hash；leaf证据不能代替选中容器自身审核，也不能使不合格容器获得被选择资格。
+
+COMPOSITION结果继续按既有workflow分支保持review=null/review_revision=0且无自身REVIEW receipt。不得伪造revision0 receipt、派生显式declaration，或选其leaf冒充被引用owner。普通03→04仍可实现：独立将03作为SINGLE review/freeze/trusted-reread，再将04作为其dependent SINGLE创建／审核，最后选择这两个实际SINGLE owner组合。实际原文前置继续UNBOUND直至另行证明；synthetic type工作不要求先有该实际链。
+
 | 类型 | 准确字段 |
 | --- | --- |
 | `Schema10RecordItem` | `source: PreparationSource`; `source_revision: Rev`; `candidate_revision: strict int[0,9007199254740991]`; `candidate: Schema10Candidate?`; `mapping: BuySuspensionPlanCandidateReview?`; `base_hash: Hash?`; `independent: bool`; `attempts: CollectionPreparationAttempt[0..3]`; `status: DRAFT|CANDIDATE|FAILED`. Revision0当且仅当candidate/mapping都null。 |
@@ -159,6 +169,7 @@ SINGLE审核的无循环顺序：原input/checkpoint → candidate/mapping → m
 
 交叉不变量：
 
+- 每个选中reviewed_base/plans owner须满足SFP-05A：实际当前SINGLE/REVIEWED、自身正review revision及经认证REVIEW/manifest/proof。COMPOSITION或复制leaf证据不能满足该owner条件，不得在revision0伪造自身review。
 - Items/auxiliaries的source ID唯一；item symbol/market相同。Wrapper source revision/binding/base等于item；mapping source ID/binding/availability等于source。Mapped draft等于version snapshot转换；native plan/content/review/evidence一致。每个原bound source/clause/span/path/value/supplement都对完整source及准确owner重验。
 - 每item恰一proof且顺序相同；binding preparation/index/source/candidate/review/input/attempt/revision/independent对应实际checkpoint。Prefix等于全部前序proof。Independent parent为null；dependent parent为紧邻前proof/candidate。既有nested0..511的index在新consumer/binding/input/placement中必须0..255且小于实际新item数量；原legacy leaf index保留已验证原范围，不能当consumer index。
 - 初始base为null；dependent tail base等于前wrapper hash。Copied prefix不可变。Correction增加tail candidate/record，失效review/manifest/依赖工作，不改source。REVIEW要求VALID/无issues candidate、完整mapping/COMPLETE current proof/准确origin。对SINGLE，REVIEWED当且仅当显式declaration+manifest非null/review_revision>0并有新REVIEW receipt；其他SINGLE status两者null/review_revision0。对COMPOSITION，REVIEWED当且仅当manifest加真实COMPOSE_REVIEWED lineage，review=null/review_revision=0，不新增HUMAN_OPERATION/REVIEW receipt；复制version保留原review，manifest.reviewed_at记录组合核验。Version ID为`schema10-prepared-`加`H('schema10-prepared-version-id-v1',{'source_id':source.source_id,'source_binding_hash':source.binding_hash,'candidate_hash':candidate_hash,'reviewed_at':version.review.reviewed_at})`；information_cutoff等于该review时间，authored_at等于source.authored_at，authored_date为其日期或null。复制version保留准确原身份/时间。
@@ -207,7 +218,7 @@ PBS复用不重做。N03因环境阻断，无业务RED/GREEN；保留测试未�
 
 ## SFP-09 — 审核结论与实施顺序
 
-独立复核链：S01审计交付接受、契约冻结暂缓；S02审计/30测接受，private P1-2/P1-4闭合；S02-R2-R01 PASS闭合剩余P1-1捕获责任及P1-3组合分支。Root验收准确已审候选，于2026-11-17冻结PRIVATE SYNTHETIC契约。这是指挥方工程验收，不是source current-review receipt、全部PBS-FP验收或实际03/04/corpus/F083/PMA关闭。实际凭据/格式实现缺失继续如实PENDING，不撤销本私有合同冻结。
+独立复核链：S01审计交付接受、契约冻结暂缓；S02审计/30测接受，private P1-2/P1-4闭合；S02-R2-R01 PASS闭合剩余P1-1捕获责任及P1-3组合分支。Root验收准确已审候选，于2026-11-17冻结PRIVATE SYNTHETIC契约。这是指挥方工程验收，不是source current-review receipt、全部PBS-FP验收或实际03/04/corpus/F083/PMA关闭。原冻结时，实际凭据/格式实现继续如实PENDING；后续私有内容代码验收不关闭实际凭据，也不撤销本私有合同冻结。
 
 | Must-fix | S02解决 |
 | --- | --- |
