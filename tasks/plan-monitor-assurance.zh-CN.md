@@ -286,11 +286,13 @@ R120（`3ead355`）验收三文件锁/进度修复及指定维护入口适配：
 
 #### PMA-T22-FP01 — 2026-11-16已批准准备范围及下一依赖
 
-PBS-FP-D01范围已于2026-11-16、Asia/Shanghai获批；实施／验收仍待完成。新的版本化不可变Schema10准备／投影及true03→04组合边界见[PBS第6.2节／PBS-FP01–PBS-FP08](../docs/specifications/monitoring/SPEC-plan-buy-suspension.zh-CN.md#62-pbs-fp-d01--后续最小冻结准备增补)及[PMA-S09](../docs/specifications/monitoring/SPEC-plan-monitor-assurance.zh-CN.md#pma-s09--后续最小schema10冻结准备增补)。旧冻结拒绝及公共数据集／运行／执行回放／用户状态排除保留。
+PBS-FP-D01范围已于2026-11-16、Asia/Shanghai获批；完整实际原文实施／验收仍待完成。新的版本化不可变Schema10准备／投影及true03→04组合边界见[PBS第6.2节／PBS-FP01–PBS-FP08](../docs/specifications/monitoring/SPEC-plan-buy-suspension.zh-CN.md#62-pbs-fp-d01--后续最小冻结准备增补)及[PMA-S09](../docs/specifications/monitoring/SPEC-plan-monitor-assurance.zh-CN.md#pma-s09--后续最小schema10冻结准备增补)。旧冻结拒绝及公共数据集／运行／执行回放／用户状态排除保留。
 
 已审计的[前序证据](../data/verification/2026-10-17-predecessor-continuity/predecessor-evidence.json)、上下文[02文件](../data/verification/2026-10-17-predecessor-continuity/02-20260928-092555.txt)（早期摘录追加于第43行，并非未修改的原始夹具内容）及[用户确认](../data/verification/2026-10-17-predecessor-continuity/user-confirmation.json)恢复了历史含义。通过 `SourceBoundField.supplement` 保留2026-10-17的 `HUMAN_SUPPLEMENT` 人答 `user-suspension-20261017` / `RESUME_FIRST_CLOSE`；空 `clause_ids` 不能变成编造的 `PriorPlanEvidence` 摘录。按归属证据复用既有 `LineagePlacement`。实际当前绑定／审核回执／manifest／稳定首个100股／风险规则ID仍未绑定，不授予权限；这是工程缺口，不是新的用户澄清。
 
-下一步先用既有current-plan/source机制隔离验证，或独立纯模型映射测试，明确原文／补充／当前审核／前序关系证明布局及完整载荷可行性；再冻结确切类型化传输／编解码／哈希契约。冻结后私有合成单元可先于实际原文集成。新格式03审核／冻结／重读是实际04组合的前置，不是初始格式代码的前置。本处不放行传输名称或代码。N03仍因Windows proactor/socketpair环境阻断，没有业务RED/GREEN证据。F083及原文／语料／供应商／整体门禁保留各自证据要求；不改勾选或历史记录。
+2026-11-17，独立复核至S02-R2-R01通过，root冻结PRIVATE SYNTHETIC契约；本地提交`d97e453c87a724bd57b94430b63318a88a8a0640`记录该验收。S03A内容models／私有合成codec及只读日期修正通过独立复核，提交为`deedb1548bf56d5fc23aeb6d542e5fcd69f66892`。作者最终验证为149 unique PASS（110 codec+30 proof mapping+9旧拒绝）；独立140 PASS与另18项检查与之重叠，不可相加。[2026-11-17进度／证据报告](../docs/verification/schema10-frozen-preparation-2026-11-17.zh-CN.md)记录准确hash、RED/GREEN证据及更早源码快照缺口。这仅确立私有契约／内容工程验收，不代表PBS-FP01/FP02、实际原文／provider可行性或PMA-T22-FP01/T22完成。
+
+下一候选是双语reviewed-base边界窄澄清（既有SINGLE-only、REVIEWED、无work claim；COMPOSITION不能作为base），随后分别切片SFP-05 B1 commands/record/declaration/response及B2 sidecars。本更新不派实施。实际新格式03 review/freeze/trusted reread是实际04组合前置，不是private type/codec前置。N03仍因Windows proactor/socketpair环境阻断，没有业务RED/GREEN；F083及原文／语料／provider／整体门禁仍开放。不改完成勾选或历史记录。
 
 
 ### PMA-T23 — 更新双语操作与能力文档
