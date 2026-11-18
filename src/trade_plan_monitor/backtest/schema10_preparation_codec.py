@@ -418,3 +418,499 @@ def decode_synthetic_response(
     ):
         raise ValueError("noncanonical response bytes")
     return value
+
+
+def _pinned_sidecar(value, model, expected_key, expected_hash):
+    if type(value) is not model:
+        raise ValueError("exact new detached Schema10 sidecar required")
+    checked = model.model_validate(value)
+    if (checked.evidence_key, checked.evidence_hash) != (expected_key, expected_hash):
+        raise ValueError("independent expected sidecar key/hash differs")
+    return checked
+
+
+def _linked_response(value, response, command, expected_response_hash,
+                     context, expected_context_bytes):
+    encode_synthetic_response(
+        response, expected_hash=expected_response_hash, command=command,
+        context=context, expected_context_bytes=expected_context_bytes,
+    )
+    response = _values.Schema10OperationResponse.model_validate(response)
+    if (value.preparation_id, value.command_id, value.command_request_hash) != (
+        response.record.preparation_id, response.command_id, response.request_hash,
+    ) or value.created_at != response.record.updated_at:
+        raise ValueError("sidecar concrete operation identity/time differs")
+    return response
+
+
+def _binding_item(binding, record, index):
+    _values._consumer_binding(binding, len(record.items))
+    item = record.items[index]
+    if (
+        item.candidate is None
+        or item.mapping is None
+        or (
+            binding.preparation_id,
+            binding.item_index,
+            binding.source_id,
+            binding.source_revision,
+            binding.source_binding_hash,
+            binding.candidate_revision,
+            binding.candidate_hash,
+            binding.review_evidence_hash,
+            binding.independent,
+        )
+        != (
+            record.preparation_id,
+            index,
+            item.source.source_id,
+            item.source_revision,
+            item.source.binding_hash,
+            item.candidate_revision,
+            item.candidate.candidate_hash,
+            item.mapping.evidence_hash,
+            item.independent,
+        )
+    ):
+        raise ValueError("sidecar proof/binding differs from concrete record item")
+    inputs = [row for row in record.inputs if row.source_binding_hash == item.source.binding_hash]
+    if item.attempts:
+        expected_attempt = item.attempts[-1].attempt_id
+    else:
+        attempts = {row.attempt_id for row in inputs}
+        if len(attempts) > 1:
+            raise ValueError("ambiguous original input checkpoint requires explicit attempt")
+        expected_attempt = next(iter(attempts), None)
+    if binding.attempt_id != expected_attempt:
+        raise ValueError("sidecar attempt differs from original local checkpoint")
+    return item
+
+
+def _original_input(value, record):
+    slot = [
+        entry
+        for entry in record.inputs
+        if (
+            entry.source_binding_hash == value.source.binding_hash
+            and entry.attempt_id == value.attempt_id
+        )
+    ]
+    if value.original_input_state == "MISSING":
+        if slot or value.assessment_binding.inputs_hash is not None:
+            raise ValueError("captured original input cannot become missing")
+        return
+    matches = [
+        entry
+        for entry in slot
+        if (
+            entry.candidate_hash == value.original_candidate.candidate_hash
+            and entry.candidate_json == value.original_candidate.payload_json
+        )
+        and (entry.evidence_key, entry.evidence_hash, entry.inputs.evidence_hash)
+        == (
+            value.original_input_key,
+            value.original_input_hash,
+            value.assessment_binding.inputs_hash,
+        )
+    ]
+    if len(matches) != 1:
+        raise ValueError("human operation original input is absent or substituted")
+    if matches[0].created_at > value.created_at:
+        raise ValueError("human operation predates original captured input")
+
+
+def encode_synthetic_human(
+    value,
+    *,
+    expected_key: str,
+    expected_hash: str,
+    response,
+    expected_response_hash: str,
+    context,
+    expected_context_bytes: bytes,
+    previous_human=None,
+    expected_previous_hash: str | None = None,
+) -> bytes:
+    """Check a pinned local operation; registration/semantic authority remains absent."""
+    value = _pinned_sidecar(value, _values.Schema10HumanOperation, expected_key, expected_hash)
+    command = value.command()
+    response = _linked_response(
+        value, response, command, expected_response_hash, context, expected_context_bytes
+    )
+    before, after = _synthetic_record(context), response.record
+    if (
+        value.after_record_hash != response.response_hash
+        or (value.before_revision, value.after_revision) != (before.revision, after.revision)
+        or value.operation != response.operation
+    ):
+        raise ValueError("human operation response/revision differs")
+    prior = _binding_item(value.assessment_binding, after, value.item_index)
+    old = before.items[value.item_index]
+    if (
+        value.source,
+        value.source_revision,
+        value.before_candidate_revision,
+        value.before_candidate_hash,
+        value.before_evidence_hash,
+    ) != (
+        old.source,
+        old.source_revision,
+        old.candidate_revision,
+        old.candidate.candidate_hash,
+        old.mapping.evidence_hash,
+    ) or value.resolved_review != prior.mapping:
+        raise ValueError("human operation before/resolved checkpoint differs")
+    if value.operation == "REVIEW_AND_FREEZE" and (
+        value.final_frozen_hash != after.manifest.manifest_hash
+        or value.created_at > after.manifest.reviewed_at
+    ):
+        raise ValueError("human review final manifest differs")
+    for index, row in enumerate(value.prefix):
+        _binding_item(row.binding, after, index)
+    resolved = (
+        build_initial_review(value.resolved_draft, value.resolved_mapping, value.source)
+        if value.independent
+        else build_update_review(
+            before.items[value.item_index - 1].mapping,
+            value.source,
+            value.resolved_update,
+            mapping=value.resolved_mapping,
+        )
+    )
+    if resolved != value.resolved_review:
+        raise ValueError("human resolved review differs from complete local source mapping")
+    _original_input(value, before)
+    if value.previous_human_ref is None:
+        if previous_human is not None or expected_previous_hash is not None:
+            raise ValueError("first human operation cannot supply a prior operation")
+    else:
+        if type(previous_human) is not _values.Schema10HumanOperation:
+            raise ValueError("exact separately pinned previous human checkpoint required")
+        previous = _values.Schema10HumanOperation.model_validate(previous_human)
+        if previous.evidence_hash != expected_previous_hash or (
+            value.previous_human_ref != previous.evidence_hash
+            or previous.created_at > value.created_at
+            or previous.after_revision > value.before_revision
+            or (
+                previous.preparation_id,
+                previous.item_index,
+                previous.source,
+                previous.source_revision,
+                previous.after_candidate_revision,
+                previous.after_candidate_hash,
+                previous.after_evidence_hash,
+                previous.original_candidate,
+                previous.original_candidate_revision,
+                previous.attempt_id,
+                previous.original_input_state,
+                previous.original_input_key,
+                previous.original_input_hash,
+                previous.prefix,
+                previous.parent_hash,
+                previous.independent,
+            )
+            != (
+                value.preparation_id,
+                value.item_index,
+                value.source,
+                value.source_revision,
+                value.before_candidate_revision,
+                value.before_candidate_hash,
+                value.before_evidence_hash,
+                value.original_candidate,
+                value.original_candidate_revision,
+                value.attempt_id,
+                value.original_input_state,
+                value.original_input_key,
+                value.original_input_hash,
+                value.prefix,
+                value.parent_hash,
+                value.independent,
+            )
+        ):
+            raise ValueError("human operation changed original or previous checkpoint")
+    return content_bytes(value)
+
+
+def _review_record(value, record):
+    if (
+        record.workflow != "SINGLE"
+        or record.status != "REVIEWED"
+        or (record.review is None or record.manifest is None or record.review_revision < 1)
+    ):
+        raise ValueError("review receipt requires own reviewed SINGLE declaration")
+    if (
+        value.preparation_id,
+        value.reviewed_revision,
+        value.review_revision,
+        value.original_review_hash,
+        value.frozen_manifest_hash,
+        value.created_at,
+    ) != (
+        record.preparation_id,
+        record.revision,
+        record.review_revision,
+        _values.content_hash("schema10-preparation-original-review-v1", record.review),
+        record.manifest.manifest_hash,
+        record.updated_at,
+    ) or len(value.proofs) != len(record.items):
+        raise ValueError("review receipt differs from original review/new manifest/record")
+    if value.created_at > record.manifest.reviewed_at:
+        raise ValueError("review receipt after preparation evidence cutoff")
+    for index, proof in enumerate(value.proofs):
+        item = _binding_item(proof.binding, record, index)
+        if proof.content_hash != _values.daily_draft_content_sha256(item.mapping.draft):
+            raise ValueError("review proof content differs")
+        if proof.source_assessment.source_hash != item.source.source_hash:
+            raise ValueError("review proof raw source identity differs")
+        captured_inputs = tuple(
+            entry
+            for entry in record.inputs
+            if (entry.source_binding_hash, entry.attempt_id, entry.inputs.evidence_hash)
+            == (item.source.binding_hash, proof.binding.attempt_id, proof.binding.inputs_hash)
+        )
+        if proof.binding.inputs_hash is not None:
+            if not captured_inputs:
+                raise ValueError("review proof lacks original captured inputs")
+        elif any(
+            entry.source_binding_hash == item.source.binding_hash
+            and entry.attempt_id == proof.binding.attempt_id
+            for entry in record.inputs
+        ):
+            raise ValueError("review proof omitted original captured inputs")
+        if proof.current_automatic_fidelity_verified and not any(
+            entry.inputs.derivation is not None for entry in captured_inputs
+        ):
+            raise ValueError("automatic fidelity requires original raw capture")
+
+
+def encode_synthetic_review(
+    value,
+    *,
+    expected_key: str,
+    expected_hash: str,
+    command,
+    response,
+    expected_response_hash: str,
+    context,
+    expected_context_bytes: bytes,
+) -> bytes:
+    """Check linked native proofs without regenerating or registering their authority."""
+    value = _pinned_sidecar(value, _values.Schema10ReviewReceipt, expected_key, expected_hash)
+    if type(command) is not _values.Schema10ReviewCommand:
+        raise ValueError("review receipt requires exact new review command")
+    response = _linked_response(
+        value, response, command, expected_response_hash, context, expected_context_bytes
+    )
+    if response.operation != "REVIEW_AND_FREEZE" or (
+        value.response_hash != response.response_hash or value.previous_revision != context.revision
+    ):
+        raise ValueError("review receipt operation/response differs")
+    _review_record(value, response.record)
+    return content_bytes(value)
+
+
+def encode_synthetic_lineage(
+    value,
+    *,
+    expected_key: str,
+    expected_hash: str,
+    response,
+    expected_response_hash: str,
+    selected_records,
+    expected_selected_bytes,
+    selected_reviews,
+    expected_selected_review_hashes,
+) -> bytes:
+    """Link explicit synthetic selected containers; never resolve or authenticate owners."""
+    value = _pinned_sidecar(value, _values.Schema10Lineage, expected_key, expected_hash)
+    command = value.command()
+    response = _linked_response(value, response, command, expected_response_hash, None, None)
+    after = response.record
+    if (
+        value.creation_response_hash != response.response_hash
+        or response.operation != value.operation
+        or after.revision != 1
+        or after.created_at != value.created_at
+    ):
+        raise ValueError("lineage concrete creation response differs")
+    references = (command.reviewed_base,) if value.operation == "CREATE_SINGLE" else command.plans
+    if not all(
+        len(rows) == len(references)
+        for rows in (
+            selected_records,
+            expected_selected_bytes,
+            selected_reviews,
+            expected_selected_review_hashes,
+        )
+    ):
+        raise ValueError("lineage needs one pinned selected SINGLE and own review per reference")
+    owners = []
+    for reference, owner, expected, review, review_hash in zip(
+        references,
+        selected_records,
+        expected_selected_bytes,
+        selected_reviews,
+        expected_selected_review_hashes,
+        strict=True,
+    ):
+        encode_synthetic_record(owner, expected_bytes=expected)
+        owner = _synthetic_record(owner)
+        review = _pinned_sidecar(
+            review, _values.Schema10ReviewReceipt, review.identity(), review_hash
+        )
+        _review_record(review, owner)
+        if (owner.preparation_id, owner.manifest.manifest_hash) != (
+            reference.preparation_id,
+            reference.manifest_hash,
+        ) or owner.updated_at > value.created_at:
+            raise ValueError("lineage selected container reference/time differs")
+        owners.append((owner, review))
+    if value.operation == "CREATE_SINGLE":
+        owner, _ = owners[0]
+        if (
+            len(after.items) != len(owner.items) + 1
+            or not _same(after.items[:-1], owner.items)
+            or not _same(after.inputs, owner.inputs)
+        ):
+            raise ValueError("single creation changed selected complete prefix/inputs")
+        selected = [owners[0]] * len(value.placements)
+    else:
+        if value.created_at > after.manifest.reviewed_at:
+            raise ValueError("composition lineage after preparation evidence cutoff")
+        selected = [owners[index] for index in value.selection_order]
+        for index, (owner, _) in enumerate(selected):
+            if not _same(after.items[index], owner.items[-1]) or not _same(
+                after.manifest.items[index], owner.manifest.items[-1]
+            ):
+                raise ValueError("composition changed selected last item/original version review")
+            if index and owner.reviewed_base != _values.ReviewedPlanReference(
+                preparation_id=selected[index - 1][0].preparation_id,
+                manifest_hash=selected[index - 1][0].manifest.manifest_hash,
+            ):
+                raise ValueError("composition selected predecessor chain differs")
+        first = selected[0][0].manifest
+        if not all(
+            _same(getattr(after.manifest, field), getattr(first, field))
+            for field in ("account", "account_origin", "opening_evidence")
+        ):
+            raise ValueError("composition changed first account")
+        expected_continuity = {}
+        for owner, _ in selected:
+            for row in owner.manifest.continuity:
+                if row.id in expected_continuity and not _same(expected_continuity[row.id], row):
+                    raise ValueError("selected continuity conflicts")
+                expected_continuity[row.id] = row
+        if not _same({row.id: row for row in after.manifest.continuity}, expected_continuity):
+            raise ValueError("composition reset represented continuity")
+    for index, (placement, (owner, review)) in enumerate(
+        zip(
+            value.placements,
+            selected,
+            strict=True,
+        )
+    ):
+        owner_index = index if value.operation == "CREATE_SINGLE" else len(owner.items) - 1
+        proof = review.proofs[owner_index]
+        if (
+            placement.owner_binding,
+            placement.owner_revision,
+            placement.owner_review_revision,
+            placement.owner_review_hash,
+            placement.owner_manifest_hash,
+            placement.owner_proof_hash,
+        ) != (
+            proof.binding,
+            owner.revision,
+            owner.review_revision,
+            review.evidence_hash,
+            owner.manifest.manifest_hash,
+            proof.evidence_hash,
+        ):
+            raise ValueError("lineage placement differs from selected container own review/proof")
+        leaf = proof.reuse_ref
+        expected_leaf = (
+            (proof.binding, proof.evidence_hash, review.evidence_hash, owner.manifest.manifest_hash)
+            if leaf is None
+            else (
+                leaf.original_owner_binding,
+                leaf.original_assurance_hash,
+                leaf.original_current_review_hash,
+                leaf.original_manifest_hash,
+            )
+        )
+        if (
+            placement.leaf_owner_binding,
+            placement.leaf_assurance_hash,
+            placement.leaf_current_review_hash,
+            placement.leaf_manifest_hash,
+        ) != expected_leaf:
+            raise ValueError("lineage changed selected proof original leaf identities")
+        item = after.items[index]
+        binding = placement.owner_binding
+        if (
+            item.source.source_id,
+            item.source.binding_hash,
+            item.candidate_revision,
+            item.candidate.candidate_hash,
+            item.mapping.evidence_hash,
+        ) != (
+            binding.source_id,
+            binding.source_binding_hash,
+            binding.candidate_revision,
+            binding.candidate_hash,
+            binding.review_evidence_hash,
+        ):
+            raise ValueError("lineage output candidate differs from selected owner")
+    expected_auxiliaries, expected_inputs = {}, {}
+    for owner, _ in owners:
+        for rows, expected, key in (
+            (owner.auxiliary_sources, expected_auxiliaries, lambda row: row.source.source_id),
+            (owner.inputs, expected_inputs, lambda row: row.evidence_key),
+        ):
+            for row in rows:
+                identity = key(row)
+                if identity in expected and not _same(expected[identity], row):
+                    raise ValueError("selected original dependencies conflict")
+                expected[identity] = row
+    if value.operation == "CREATE_SINGLE":
+        for row in command.auxiliary_sources:
+            identity = row.source.source_id
+            if identity in expected_auxiliaries and not _same(expected_auxiliaries[identity], row):
+                raise ValueError("explicit auxiliary conflicts with selected parent")
+            expected_auxiliaries[identity] = row
+    if not _same(
+        {row.source.source_id: row for row in after.auxiliary_sources}, expected_auxiliaries
+    ) or not _same({row.evidence_key: row for row in after.inputs}, expected_inputs):
+        raise ValueError("lineage changed exact original source/input dependencies")
+    return content_bytes(value)
+
+
+def _decode_sidecar(encoded, model, encode, arguments):
+    if type(encoded) is not bytes:
+        raise ValueError("codec requires UTF-8 bytes")
+    try:
+        text = encoded.decode("utf-8")
+    except UnicodeError as error:
+        raise ValueError("invalid UTF-8") from error
+    _parse_document(text, limit=FILE_BYTES)
+    value = model.model_validate_json(text)
+    if encode(value, **arguments) != encoded:
+        raise ValueError("noncanonical sidecar bytes")
+    return value
+
+
+def decode_synthetic_human(encoded: bytes, **arguments):
+    return _decode_sidecar(
+        encoded, _values.Schema10HumanOperation, encode_synthetic_human, arguments
+    )
+
+
+def decode_synthetic_review(encoded: bytes, **arguments):
+    return _decode_sidecar(
+        encoded, _values.Schema10ReviewReceipt, encode_synthetic_review, arguments
+    )
+
+
+def decode_synthetic_lineage(encoded: bytes, **arguments):
+    return _decode_sidecar(encoded, _values.Schema10Lineage, encode_synthetic_lineage, arguments)

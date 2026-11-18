@@ -17,6 +17,12 @@ from trade_plan_monitor.ai.loop_plan_extraction import (
 )
 from trade_plan_monitor.ai.plan_extraction import BuySuspensionPlanExtractionResult
 from trade_plan_monitor.ai.plan_update_extraction import BuySuspensionPlanUpdateExtractionOutput
+from trade_plan_monitor.ai.source_assurance_binding import CandidateBinding
+from trade_plan_monitor.ai.source_candidate_models import (
+    PrefixAssuranceRef,
+    SourceCandidateAssurance,
+    source_prefix_hash,
+)
 from trade_plan_monitor.ai.update_review import (
     BuySuspensionMaterializedUpdateCandidate,
     BuySuspensionPlanCandidateReview,
@@ -31,6 +37,7 @@ from trade_plan_monitor.backtest.plan_schedule import (
     LoopTimestamp,
 )
 from trade_plan_monitor.backtest.preparation_assurance_store import PreparationInputEvidence
+from trade_plan_monitor.backtest.preparation_lineage_models import LineagePlacement
 from trade_plan_monitor.backtest.preparation_models import (
     CollectionPreparationAttempt,
     PreparationItemReview,
@@ -38,6 +45,8 @@ from trade_plan_monitor.backtest.preparation_models import (
     ReviewedPlanReference,
 )
 from trade_plan_monitor.backtest.research_input import ResearchValue
+from trade_plan_monitor.domain.daily_hash import daily_hash
+from trade_plan_monitor.domain.daily_plan_validation import daily_draft_content_sha256
 from trade_plan_monitor.domain.plan_hash import daily_plan_content_sha256, plan_sha256
 from trade_plan_monitor.domain.unified_plan_models import BuySuspensionTradePlan
 from trade_plan_monitor.domain.unified_plan_validation import BuySuspensionPlanDraft
@@ -1311,3 +1320,401 @@ class Schema10OperationResponse(_Content):
     @property
     def response_hash(self):
         return content_hash("schema10-preparation-response-v1", self)
+
+
+def _false_authority(value):
+    if type(value) is not bool or value:
+        raise ValueError("sidecars require explicit false authority")
+    return value
+
+
+def _consumer_binding(binding, count=256):
+    if binding.item_index >= count or binding.item_index > 255:
+        raise ValueError("new consumer binding index outside item range")
+
+
+def _sidecar_command(value, models):
+    raw = _parse_document(value)
+    if not isinstance(raw, dict) or raw.get("schema_version") not in models:
+        raise ValueError("unknown or missing new sidecar command version")
+    command = models[raw["schema_version"]].model_validate_json(value)
+    if value != canonical_json(command):
+        raise ValueError("sidecar command is not canonical typed input")
+    return command
+
+
+class _Sidecar(_Content):
+    """Detached signed syntax; no registration, current proof or owner authority."""
+
+    authority_granted: Literal[False]
+    evidence_key: Sha256Hex
+    evidence_hash: Sha256Hex
+
+    _authority = field_validator("authority_granted", mode="before")(_false_authority)
+
+    @model_validator(mode="after")
+    def signature(self):
+        _nested_documents(self)
+        _parse_document(canonical_json(self), limit=FILE_BYTES)
+        if self.evidence_key != self.identity():
+            raise ValueError("Schema10 sidecar key differs")
+        if self.evidence_hash != daily_hash(
+            self.version, self.model_dump(mode="json", exclude={"evidence_hash"})
+        ):
+            raise ValueError("Schema10 sidecar evidence hash differs")
+        return self
+
+
+class Schema10HumanOperation(_Sidecar):
+    version: Literal["schema10-preparation-human-operation-v1"]
+    kind: Literal["HUMAN_OPERATION"]
+    operation: Literal["CORRECT_ITEM", "REVIEW_AND_FREEZE"]
+    preparation_id: StableIdentifier
+    item_index: Index
+    source: PreparationSource
+    source_revision: Rev
+    before_revision: Rev
+    after_revision: Rev
+    before_candidate_revision: Rev
+    before_candidate_hash: Sha256Hex
+    before_evidence_hash: Sha256Hex
+    after_candidate_revision: Rev
+    after_candidate_hash: Sha256Hex
+    after_evidence_hash: Sha256Hex
+    attempt_id: StableIdentifier | None
+    original_input_state: Literal["PRESENT", "MISSING"]
+    original_input_key: Sha256Hex | None
+    original_input_hash: Sha256Hex | None
+    original_candidate: Schema10Candidate
+    original_candidate_revision: Rev
+    command_json: Document
+    resolved_draft: BuySuspensionPlanDraft
+    resolved_mapping: DailyMapping
+    resolved_update: BuySuspensionPlanUpdateExtractionOutput | None
+    resolved_review: BuySuspensionPlanCandidateReview
+    assessment_binding: CandidateBinding
+    prefix: tuple[PrefixAssuranceRef, ...] = Field(max_length=256)
+    prefix_hash: Sha256Hex
+    parent_hash: Sha256Hex | None
+    independent: bool
+    final_frozen_hash: Sha256Hex | None
+    previous_human_ref: Sha256Hex | None
+    command_id: StableIdentifier
+    command_request_hash: Sha256Hex
+    after_record_hash: Sha256Hex
+    created_at: LoopTimestamp
+
+    def identity(self):
+        return daily_hash(
+            "schema10-preparation-human-key-v1",
+            dict(
+                preparation_id=self.preparation_id,
+                item_index=self.item_index,
+                after_revision=self.after_revision,
+            ),
+        )
+
+    def command(self):
+        return _sidecar_command(
+            self.command_json,
+            {
+                "schema10-preparation-correct-v1": Schema10CorrectCommand,
+                "schema10-preparation-review-command-v1": Schema10ReviewCommand,
+            },
+        )
+
+    @model_validator(mode="after")
+    def human_shape(self):
+        command = self.command()
+        if (self.resolved_update is None) != self.independent:
+            raise ValueError("human resolved update must match initial/dependent source")
+        if (
+            command.operation,
+            command.preparation_id,
+            command.expected_revision,
+            command.request_hash,
+        ) != (
+            self.operation,
+            self.preparation_id,
+            self.before_revision,
+            self.command_request_hash,
+        ):
+            raise ValueError("human operation command binding differs")
+        correction = self.operation == "CORRECT_ITEM"
+        if self.after_revision != self.before_revision + 1 or (
+            self.after_candidate_revision != self.before_candidate_revision + int(correction)
+        ):
+            raise ValueError("human operation revision transition differs")
+        if correction:
+            binding = command.binding
+            if (
+                command.item_index,
+                binding.source_id,
+                binding.source_revision,
+                binding.candidate_revision,
+                binding.candidate_hash,
+                binding.evidence_hash,
+            ) != (
+                self.item_index,
+                self.source.source_id,
+                self.source_revision,
+                self.before_candidate_revision,
+                self.before_candidate_hash,
+                self.before_evidence_hash,
+            ) or self.final_frozen_hash is not None:
+                raise ValueError("human correction checkpoint/final manifest differs")
+            if (command.draft is not None and command.draft != self.resolved_draft) or (
+                command.mapping != self.resolved_mapping or command.update != self.resolved_update
+            ):
+                raise ValueError("human resolved correction differs from command")
+        else:
+            if self.item_index >= len(command.items):
+                raise ValueError("human review item outside command")
+            binding = command.items[self.item_index]
+            if (
+                (
+                    binding.source_id,
+                    binding.source_revision,
+                    binding.candidate_revision,
+                    binding.candidate_hash,
+                    binding.evidence_hash,
+                )
+                != (
+                    self.source.source_id,
+                    self.source_revision,
+                    self.before_candidate_revision,
+                    self.before_candidate_hash,
+                    self.before_evidence_hash,
+                )
+                or self.final_frozen_hash is None
+                or (
+                    self.before_candidate_hash != self.after_candidate_hash
+                    or self.before_evidence_hash != self.after_evidence_hash
+                )
+            ):
+                raise ValueError("human review changed checkpoint or lacks final manifest")
+        present = self.original_input_state == "PRESENT"
+        if (
+            present
+            and (
+                self.attempt_id is None
+                or self.original_input_key is None
+                or self.original_input_hash is None
+            )
+        ) or (
+            not present
+            and (self.original_input_key is not None or self.original_input_hash is not None)
+        ):
+            raise ValueError("human original input presence differs")
+        if (
+            self.original_candidate.source_revision,
+            self.original_candidate.source_hash,
+            self.original_candidate.base_hash,
+        ) != (
+            self.source_revision,
+            self.source.binding_hash,
+            binding.base_hash,
+        ) or self.original_candidate_revision > self.before_candidate_revision:
+            raise ValueError("human original checkpoint source/revision differs")
+        if self.previous_human_ref is None and (
+            self.original_candidate_revision != self.before_candidate_revision
+            or self.original_candidate.candidate_hash != self.before_candidate_hash
+            or self.original_candidate.evidence_hash != self.before_evidence_hash
+        ):
+            raise ValueError("first human operation must preserve original checkpoint")
+        current = self.assessment_binding
+        _consumer_binding(current)
+        if (
+            current.preparation_id,
+            current.item_index,
+            current.source_id,
+            current.source_revision,
+            current.source_binding_hash,
+            current.candidate_revision,
+            current.candidate_hash,
+            current.review_evidence_hash,
+            current.attempt_id,
+            current.independent,
+        ) != (
+            self.preparation_id,
+            self.item_index,
+            self.source.source_id,
+            self.source_revision,
+            self.source.binding_hash,
+            self.after_candidate_revision,
+            self.after_candidate_hash,
+            self.after_evidence_hash,
+            self.attempt_id,
+            self.independent,
+        ) or (not present and current.inputs_hash is not None):
+            raise ValueError("human assessment binding differs")
+        if (
+            len(self.prefix) != self.item_index
+            or any(
+                row.binding.item_index != index or row.binding.preparation_id != self.preparation_id
+                for index, row in enumerate(self.prefix)
+            )
+            or self.prefix_hash != source_prefix_hash(self.prefix, current)
+        ):
+            raise ValueError("human exact prefix differs")
+        parent = None if self.independent or not self.prefix else self.prefix[-1].assurance_hash
+        if self.parent_hash != parent or (not self.independent and not self.prefix):
+            raise ValueError("human parent differs")
+        if (
+            (
+                self.resolved_review.source_id,
+                self.resolved_review.source_hash,
+                self.resolved_review.available_at,
+                self.resolved_review.evidence_hash,
+            )
+            != (
+                self.source.source_id,
+                self.source.binding_hash,
+                self.source.execution_available_at,
+                self.after_evidence_hash,
+            )
+            or self.resolved_draft
+            != (
+                self.resolved_review.draft
+                if self.resolved_update is None
+                else self.resolved_update.draft
+            )
+            or (
+                self.resolved_mapping.candidate_content_hash
+                != daily_draft_content_sha256(self.resolved_draft)
+            )
+        ):
+            raise ValueError("human resolved source/draft/mapping differs")
+        return self
+
+
+class Schema10ReviewReceipt(_Sidecar):
+    version: Literal["schema10-preparation-review-v1"]
+    kind: Literal["REVIEW"]
+    preparation_id: StableIdentifier
+    command_id: StableIdentifier
+    command_request_hash: Sha256Hex
+    response_hash: Sha256Hex
+    previous_revision: Rev
+    reviewed_revision: Rev
+    review_revision: Rev
+    original_review_hash: Sha256Hex
+    frozen_manifest_hash: Sha256Hex
+    proofs: tuple[SourceCandidateAssurance, ...] = Field(min_length=1, max_length=256)
+    created_at: LoopTimestamp
+
+    def identity(self):
+        return daily_hash(
+            "schema10-preparation-review-key-v1",
+            dict(
+                preparation_id=self.preparation_id,
+                review_revision=self.review_revision,
+            ),
+        )
+
+    @model_validator(mode="after")
+    def review_shape(self):
+        if self.reviewed_revision != self.previous_revision + 1:
+            raise ValueError("review receipt revision transition differs")
+        prefix, sources = [], set()
+        for index, proof in enumerate(self.proofs):
+            _consumer_binding(proof.binding, len(self.proofs))
+            if (
+                not proof.coverage_complete
+                or proof.binding.preparation_id != self.preparation_id
+                or proof.binding.item_index != index
+                or proof.prefix != tuple(prefix)
+                or proof.binding.source_id in sources
+            ):
+                raise ValueError("review receipt requires complete exact ordered proofs")
+            sources.add(proof.binding.source_id)
+            prefix.append(
+                PrefixAssuranceRef(binding=proof.binding, assurance_hash=proof.evidence_hash)
+            )
+        return self
+
+
+class Schema10Lineage(_Sidecar):
+    version: Literal["schema10-preparation-lineage-v1"]
+    kind: Literal["LINEAGE"]
+    operation: Literal["CREATE_SINGLE", "COMPOSE_REVIEWED"]
+    preparation_id: StableIdentifier
+    command_id: StableIdentifier
+    command_request_hash: Sha256Hex
+    command_json: Document
+    created_revision: Literal[1]
+    creation_response_hash: Sha256Hex
+    selection_order: tuple[Index, ...] = Field(min_length=1, max_length=256)
+    placements: tuple[LineagePlacement, ...] = Field(min_length=1, max_length=256)
+    created_at: LoopTimestamp
+
+    @field_validator("created_revision", mode="before")
+    @classmethod
+    def creation_revision(cls, value):
+        if type(value) is not int or value != 1:
+            raise ValueError("creation revision must be strict integer one")
+        return value
+
+    def identity(self):
+        return daily_hash(
+            "schema10-preparation-lineage-key-v1",
+            dict(
+                preparation_id=self.preparation_id,
+            ),
+        )
+
+    def command(self):
+        return _sidecar_command(
+            self.command_json,
+            {
+                "schema10-preparation-create-v1": Schema10CreateCommand,
+                "schema10-preparation-compose-v1": Schema10ComposeCommand,
+            },
+        )
+
+    @model_validator(mode="after")
+    def lineage_shape(self):
+        command = self.command()
+        if (command.operation, command.preparation_id, command.request_hash) != (
+            self.operation,
+            self.preparation_id,
+            self.command_request_hash,
+        ):
+            raise ValueError("lineage command identity differs")
+        if tuple(row.consumer_item_index for row in self.placements) != tuple(
+            range(len(self.placements))
+        ) or any(
+            self.preparation_id
+            in {row.owner_binding.preparation_id, row.leaf_owner_binding.preparation_id}
+            for row in self.placements
+        ):
+            raise ValueError("lineage consumer positions/self reference differ")
+        if self.operation == "CREATE_SINGLE":
+            reference = command.reviewed_base
+            if reference is None or self.selection_order != (0,) or len(self.placements) >= 256:
+                raise ValueError("single lineage requires explicit parent prefix and new tail")
+            if any(
+                (
+                    row.owner_binding.preparation_id,
+                    row.owner_manifest_hash,
+                    row.owner_binding.item_index,
+                )
+                != (reference.preparation_id, reference.manifest_hash, index)
+                for index, row in enumerate(self.placements)
+            ):
+                raise ValueError("single lineage differs from selected complete prefix")
+        else:
+            if sorted(self.selection_order) != list(range(len(command.plans))) or (
+                len(self.placements) != len(command.plans)
+            ):
+                raise ValueError("lineage selection must be a complete permutation")
+            if any(
+                (row.owner_binding.preparation_id, row.owner_manifest_hash)
+                != (command.plans[selected].preparation_id, command.plans[selected].manifest_hash)
+                for row, selected in zip(self.placements, self.selection_order, strict=True)
+            ):
+                raise ValueError("lineage placement differs from selected owner")
+        for row in self.placements:
+            _consumer_binding(row.owner_binding)
+            # Original legacy leaf indices retain their native 0..511 range.
+        return self

@@ -3,6 +3,7 @@
 import copy
 import json
 from datetime import date, datetime
+from functools import cache, wraps
 from hashlib import sha256
 from pathlib import Path
 
@@ -2202,3 +2203,1125 @@ def test_b1_nested_signed_input_mutation_is_revalidated_at_record_codec_boundary
     object.__setattr__(derivation, "raw_json", derivation.raw_json + " ")
     with pytest.raises(ValueError):
         codec().encode_synthetic_record(value, expected_bytes=expected)
+
+
+def b2_cached(factory):
+    """Cache only new synthetic specimens, returning isolated mutable copies per test."""
+    cached = cache(factory)
+
+    @wraps(factory)
+    def isolated(*args, **kwargs):
+        return copy.deepcopy(cached(*args, **kwargs))
+
+    return isolated
+
+
+def b2_signed(model, values):
+    """Test-only synthetic signing; this does not register production trust."""
+    from pydantic import TypeAdapter
+
+    from trade_plan_monitor.domain.daily_hash import daily_hash
+
+    typed = {
+        name: TypeAdapter(model.model_fields[name].annotation).validate_json(
+            canonical_json(value), strict=True
+        )
+        for name, value in values.items()
+        if name not in {"evidence_key", "evidence_hash"}
+    }
+    unsigned = model.model_construct(**typed, evidence_key="0" * 64, evidence_hash="0" * 64)
+    raw = unsigned.model_dump(mode="json", exclude={"evidence_hash"})
+    raw["evidence_key"] = unsigned.identity()
+    raw.pop("evidence_hash", None)
+    raw["evidence_hash"] = daily_hash(raw["version"], raw)
+    return parse(model, raw)
+
+
+@b2_cached
+def b2_human(kind="correct", *, present=False, dependent=False):
+    from trade_plan_monitor.ai.source_assurance_binding import CandidateBinding
+    from trade_plan_monitor.ai.source_candidate_models import PrefixAssuranceRef, source_prefix_hash
+    from trade_plan_monitor.ai.update_review import build_initial_review
+
+    command, response, before = (
+        b1_dependent_correction_response() if dependent else b1_response(kind)
+    )
+    before_raw = json.loads(canonical_json(before))
+    after_raw = json.loads(canonical_json(response.record))
+    index = len(before.items) - 1
+    if present:
+        assert kind == "correct" and not dependent
+        original = parse(
+            models.Schema10Candidate, _complete_synthetic_inspection_shape()["original_candidate"]
+        )
+        result = models.BuySuspensionPlanExtractionResult.model_validate_json(original.payload_json)
+        initial_review = build_initial_review(
+            result.draft, result.daily_mapping, before.items[0].source
+        )
+        before_raw["preparation_id"] = after_raw["preparation_id"] = "synthetic-shape"
+        before_raw["items"][0].update(
+            candidate=original, candidate_revision=1, mapping=initial_review
+        )
+        after_raw["items"][0]["candidate_revision"] = 2
+    else:
+        before_raw["inputs"] = after_raw["inputs"] = []
+        if after_raw["manifest"] is not None:
+            after_raw["manifest"]["inputs"] = []
+    before = parse(models.Schema10PreparationRecord, before_raw)
+    if kind == "correct":
+        command = parse(
+            models.Schema10CorrectCommand,
+            json.loads(canonical_json(command))
+            | dict(
+                preparation_id=before.preparation_id,
+                binding=b1_binding(json.loads(canonical_json(before.items[index]))),
+            ),
+        )
+    else:
+        after_raw["updated_at"] = after_raw["manifest"]["reviewed_at"]
+    response = parse(
+        models.Schema10OperationResponse,
+        dict(
+            schema_version="schema10-preparation-response-v1",
+            operation=command.operation,
+            command_id=response.command_id,
+            request_hash=command.request_hash,
+            record=after_raw,
+        ),
+    )
+    old, item = before.items[index], response.record.items[index]
+    captured = before.inputs[0] if present else None
+    assessment = CandidateBinding(
+        preparation_id=before.preparation_id,
+        item_index=index,
+        source_id=item.source.source_id,
+        source_revision=item.source_revision,
+        source_binding_hash=item.source.binding_hash,
+        candidate_revision=item.candidate_revision,
+        candidate_hash=item.candidate.candidate_hash,
+        review_evidence_hash=item.mapping.evidence_hash,
+        attempt_id=captured.attempt_id if captured else None,
+        inputs_hash=captured.inputs.evidence_hash if captured else None,
+        independent=item.independent,
+    )
+    prefix = tuple(
+        PrefixAssuranceRef(
+            binding=CandidateBinding(
+                preparation_id=before.preparation_id,
+                item_index=n,
+                source_id=row.source.source_id,
+                source_revision=row.source_revision,
+                source_binding_hash=row.source.binding_hash,
+                candidate_revision=row.candidate_revision,
+                candidate_hash=row.candidate.candidate_hash,
+                review_evidence_hash=row.mapping.evidence_hash,
+                attempt_id=None,
+                inputs_hash=None,
+                independent=row.independent,
+            ),
+            assurance_hash="e" * 64,
+        )
+        for n, row in enumerate(before.items[:index])
+    )
+    value = b2_signed(
+        models.Schema10HumanOperation,
+        dict(
+            version="schema10-preparation-human-operation-v1",
+            kind="HUMAN_OPERATION",
+            operation=command.operation,
+            preparation_id=before.preparation_id,
+            item_index=index,
+            source=item.source,
+            source_revision=item.source_revision,
+            before_revision=before.revision,
+            after_revision=response.record.revision,
+            before_candidate_revision=old.candidate_revision,
+            before_candidate_hash=old.candidate.candidate_hash,
+            before_evidence_hash=old.mapping.evidence_hash,
+            after_candidate_revision=item.candidate_revision,
+            after_candidate_hash=item.candidate.candidate_hash,
+            after_evidence_hash=item.mapping.evidence_hash,
+            attempt_id=assessment.attempt_id,
+            original_input_state="PRESENT" if present else "MISSING",
+            original_input_key=captured.evidence_key if captured else None,
+            original_input_hash=captured.evidence_hash if captured else None,
+            original_candidate=old.candidate,
+            original_candidate_revision=old.candidate_revision,
+            command_json=canonical_json(command),
+            resolved_draft=command.update.draft if dependent else item.mapping.draft,
+            resolved_mapping=command.mapping
+            if kind == "correct"
+            else b1_command_payload("correct")["mapping"],
+            resolved_update=command.update if kind == "correct" else None,
+            resolved_review=item.mapping,
+            assessment_binding=assessment,
+            prefix=prefix,
+            prefix_hash=source_prefix_hash(prefix, assessment),
+            parent_hash=prefix[-1].assurance_hash if prefix and not item.independent else None,
+            independent=item.independent,
+            final_frozen_hash=response.record.manifest.manifest_hash if kind == "review" else None,
+            previous_human_ref=None,
+            command_id=response.command_id,
+            command_request_hash=response.request_hash,
+            after_record_hash=response.response_hash,
+            created_at=response.record.updated_at,
+            authority_granted=False,
+        ),
+    )
+    return value, dict(
+        expected_key=value.evidence_key,
+        expected_hash=value.evidence_hash,
+        response=response,
+        expected_response_hash=h("schema10-preparation-response-v1", response),
+        context=before,
+        expected_context_bytes=canonical_json(before).encode(),
+    )
+
+
+def b2_proof(record, index=0, *, prefix=(), human_hash="f" * 64):
+    from trade_plan_monitor.ai.source_assurance_binding import CandidateBinding
+    from trade_plan_monitor.ai.source_candidate_models import (
+        AssuranceSourceRef,
+        SourceCandidateAssurance,
+        SourceObligationRef,
+        SourceOwner,
+        source_prefix_hash,
+    )
+    from trade_plan_monitor.ai.source_coverage import assess_source_coverage
+
+    item = record.items[index]
+    mapping = b1_command_payload("correct")["mapping"]
+    assessment = assess_source_coverage(
+        item.mapping.draft, mapping, item.source.text, origin="HUMAN"
+    )
+    assert assessment.coverage_complete
+    binding = CandidateBinding(
+        preparation_id=record.preparation_id,
+        item_index=index,
+        source_id=item.source.source_id,
+        source_revision=item.source_revision,
+        source_binding_hash=item.source.binding_hash,
+        candidate_revision=item.candidate_revision,
+        candidate_hash=item.candidate.candidate_hash,
+        review_evidence_hash=item.mapping.evidence_hash,
+        attempt_id=None,
+        inputs_hash=None,
+        independent=item.independent,
+    )
+    common = dict(
+        source_id=item.source.source_id,
+        source_hash=item.source.source_hash,
+        source_binding_hash=item.source.binding_hash,
+        proof_hash=assessment.evidence_hash,
+    )
+    proof = SourceCandidateAssurance.build(
+        binding=binding,
+        content_hash=daily_draft_content_sha256(item.mapping.draft),
+        source_assessment=assessment,
+        source_refs=(AssuranceSourceRef(**common, proof_kind="INITIAL"),),
+        owners=tuple(
+            SourceOwner(
+                **common,
+                path=bound.path,
+                original_path=bound.original_path,
+                origin="PRODUCT_CONTRACT"
+                if bound.binding.origin == "PRODUCT_CONTRACT"
+                else "HUMAN",
+                obligation_ids=tuple(
+                    row.obligation_id
+                    for row in assessment.obligations
+                    if any(
+                        bound.path == path
+                        or bound.path.startswith(path + ".")
+                        or bound.path.startswith(path + "[")
+                        for path in row.paths
+                    )
+                ),
+                human_receipt_hash=None
+                if bound.binding.origin == "PRODUCT_CONTRACT"
+                else human_hash,
+            )
+            for bound in item.mapping.bindings
+        ),
+        global_obligations=tuple(
+            SourceObligationRef(
+                **common, obligation_id=row.obligation_id, scope=row.scope, state=row.state
+            )
+            for row in assessment.obligations
+            if row.scope == "UNKNOWN"
+            or not row.paths
+            and row.kind not in {"CONTEXT", "SCOPE_EXCLUSION"}
+        ),
+        prefix=prefix,
+        prefix_hash=source_prefix_hash(prefix, binding),
+        parent_hash=prefix[-1].assurance_hash if prefix and not item.independent else None,
+        issues=(),
+    )
+    assert proof.coverage_complete and not proof.current_automatic_fidelity_verified
+    return proof
+
+
+@b2_cached
+def b2_review():
+    human, arguments = b2_human("review")
+    response = arguments["response"]
+    proof = b2_proof(response.record, human_hash=human.evidence_hash)
+    value = b2_signed(
+        models.Schema10ReviewReceipt,
+        dict(
+            version="schema10-preparation-review-v1",
+            kind="REVIEW",
+            preparation_id=response.record.preparation_id,
+            command_id=response.command_id,
+            command_request_hash=response.request_hash,
+            response_hash=response.response_hash,
+            previous_revision=arguments["context"].revision,
+            reviewed_revision=response.record.revision,
+            review_revision=response.record.review_revision,
+            original_review_hash=h(
+                "schema10-preparation-original-review-v1", response.record.review
+            ),
+            frozen_manifest_hash=h("schema10-preparation-manifest-v1", response.record.manifest),
+            proofs=(proof,),
+            created_at=response.record.updated_at,
+            authority_granted=False,
+        ),
+    )
+    return value, arguments | dict(
+        expected_key=value.evidence_key, expected_hash=value.evidence_hash, command=human.command()
+    )
+
+
+@pytest.mark.parametrize(
+    "kind,present,dependent",
+    [
+        ("correct", False, False),
+        ("correct", True, False),
+        ("correct", False, True),
+        ("review", False, False),
+    ],
+)
+def test_b2_human_exact_new_operation_roundtrip_preserves_checkpoint(kind, present, dependent):
+    from trade_plan_monitor.domain.daily_hash import daily_hash
+
+    value, arguments = b2_human(kind, present=present, dependent=dependent)
+    arguments["expected_key"] = daily_hash(
+        "schema10-preparation-human-key-v1",
+        dict(
+            preparation_id=value.preparation_id,
+            item_index=value.item_index,
+            after_revision=value.after_revision,
+        ),
+    )
+    arguments["expected_hash"] = daily_hash(
+        value.version, value.model_dump(mode="json", exclude={"evidence_hash"})
+    )
+    encoded = codec().encode_synthetic_human(value, **arguments)
+    reread = codec().decode_synthetic_human(encoded, **arguments)
+    assert reread == value and encoded == canonical_json(value).encode()
+    assert reread.authority_granted is False
+    assert reread.after_candidate_revision == reread.before_candidate_revision + (kind == "correct")
+    assert reread.original_candidate == arguments["context"].items[value.item_index].candidate
+    if present:
+        captured = arguments["context"].inputs[0]
+        assert reread.original_input_hash == captured.evidence_hash
+        assert reread.assessment_binding.inputs_hash == captured.inputs.evidence_hash
+        assert reread.original_input_hash != reread.assessment_binding.inputs_hash
+
+
+def test_b2_review_receipt_keeps_complete_native_signed_proofs_and_distinct_hashes():
+    value, arguments = b2_review()
+    encoded = codec().encode_synthetic_review(value, **arguments)
+    reread = codec().decode_synthetic_review(encoded, **arguments)
+    assert reread == value and reread.authority_granted is False
+    assert reread.proofs[0].evidence_hash == value.proofs[0].evidence_hash
+    assert reread.proofs[0].source_assessment.automatic_fidelity_verified is False
+    assert reread.original_review_hash != reread.evidence_hash != reread.response_hash
+
+
+@pytest.mark.parametrize("kind", ["human", "review"])
+@pytest.mark.parametrize("mutation", ["key", "hash", "response", "bytes", "actual"])
+def test_b2_independently_pinned_sidecar_boundaries_reject_changes(kind, mutation):
+    value, arguments = b2_human() if kind == "human" else b2_review()
+    if mutation in {"key", "hash"}:
+        arguments["expected_" + mutation] = "0" * 64
+    elif mutation == "response":
+        arguments["expected_response_hash"] = "0" * 64
+    elif mutation == "bytes":
+        arguments["expected_context_bytes"] += b"\n"
+    else:
+        raw = json.loads(canonical_json(arguments["context"]))
+        raw["evidence_class"] = "ACTUAL_SOURCE"
+        arguments["context"] = parse(models.Schema10PreparationRecord, raw)
+        arguments["expected_context_bytes"] = canonical_json(arguments["context"]).encode()
+    with pytest.raises(ValueError):
+        getattr(codec(), "encode_synthetic_" + kind)(value, **arguments)
+
+
+@b2_cached
+def b2_lineage(kind="create", *, reused=False):
+    from trade_plan_monitor.ai.source_candidate_models import SourceCandidateAssurance
+    from trade_plan_monitor.domain.daily_hash import daily_hash
+
+    receipt, review_arguments = b2_review()
+    owner = review_arguments["response"].record
+    proof = receipt.proofs[0]
+    if reused:
+        raw = proof.model_dump(mode="json")
+        raw["reuse_ref"] = dict(
+            original_owner_binding=raw["binding"]
+            | dict(preparation_id="original-legacy-leaf", item_index=511),
+            original_assurance_hash="1" * 64,
+            original_current_review_hash="2" * 64,
+            original_manifest_hash="3" * 64,
+            lineage_hash="4" * 64,
+        )
+        raw.pop("evidence_hash")
+        raw["evidence_hash"] = daily_hash(raw["version"], raw)
+        proof = parse(SourceCandidateAssurance, raw)
+        receipt = b2_signed(
+            models.Schema10ReviewReceipt, receipt.model_dump(mode="json") | dict(proofs=(proof,))
+        )
+    reference = dict(
+        preparation_id=owner.preparation_id, manifest_hash=owner.manifest.manifest_hash
+    )
+    raw = json.loads(canonical_json(owner))
+    raw.update(
+        preparation_id="synthetic-b2-" + kind,
+        revision=1,
+        created_at="2026-11-17T12:01:00+08:00",
+        updated_at="2026-11-17T12:01:00+08:00",
+        review=None,
+        review_revision=0,
+    )
+    if kind == "create":
+        source = parse(
+            PreparationSource,
+            dict(
+                source_id="synthetic-b2-tail",
+                text="Synthetic ordinary successor.",
+                effective_trade_date="2026-10-09",
+            ),
+        )
+        command = parse(
+            models.Schema10CreateCommand,
+            dict(
+                schema_version="schema10-preparation-create-v1",
+                preparation_id=raw["preparation_id"],
+                source=source,
+                auxiliary_sources=(),
+                reviewed_base=reference,
+                evidence_class="SYNTHETIC_CONTRACT",
+            ),
+        )
+        raw.update(status="DRAFT", manifest=None, reviewed_base=reference)
+        raw["items"].append(
+            dict(
+                source=source,
+                source_revision=1,
+                candidate_revision=0,
+                candidate=None,
+                mapping=None,
+                base_hash=owner.items[-1].candidate.candidate_hash,
+                independent=False,
+                attempts=(),
+                status="DRAFT",
+            )
+        )
+    else:
+        command = parse(
+            models.Schema10ComposeCommand,
+            dict(
+                schema_version="schema10-preparation-compose-v1",
+                preparation_id=raw["preparation_id"],
+                plans=(reference,),
+                evidence_class="SYNTHETIC_CONTRACT",
+            ),
+        )
+        raw.update(workflow="COMPOSITION", reviewed_base=None)
+        raw["manifest"].update(
+            preparation_id=raw["preparation_id"], revision=1, reviewed_at=raw["updated_at"]
+        )
+    response = parse(
+        models.Schema10OperationResponse,
+        dict(
+            schema_version="schema10-preparation-response-v1",
+            operation=command.operation,
+            command_id="synthetic-b2-command-" + kind,
+            request_hash=command.request_hash,
+            record=raw,
+        ),
+    )
+    leaf = proof.reuse_ref
+    placement = dict(
+        consumer_item_index=0,
+        owner_binding=proof.binding,
+        owner_revision=owner.revision,
+        owner_review_revision=owner.review_revision,
+        owner_review_hash=receipt.evidence_hash,
+        owner_manifest_hash=owner.manifest.manifest_hash,
+        owner_proof_hash=proof.evidence_hash,
+        leaf_owner_binding=proof.binding if leaf is None else leaf.original_owner_binding,
+        leaf_assurance_hash=proof.evidence_hash if leaf is None else leaf.original_assurance_hash,
+        leaf_current_review_hash=receipt.evidence_hash
+        if leaf is None
+        else leaf.original_current_review_hash,
+        leaf_manifest_hash=owner.manifest.manifest_hash
+        if leaf is None
+        else leaf.original_manifest_hash,
+    )
+    value = b2_signed(
+        models.Schema10Lineage,
+        dict(
+            version="schema10-preparation-lineage-v1",
+            kind="LINEAGE",
+            operation=command.operation,
+            preparation_id=command.preparation_id,
+            command_id=response.command_id,
+            command_request_hash=command.request_hash,
+            command_json=canonical_json(command),
+            created_revision=1,
+            creation_response_hash=response.response_hash,
+            selection_order=(0,),
+            placements=(placement,),
+            created_at=response.record.updated_at,
+            authority_granted=False,
+        ),
+    )
+    return value, dict(
+        expected_key=value.evidence_key,
+        expected_hash=value.evidence_hash,
+        response=response,
+        expected_response_hash=h("schema10-preparation-response-v1", response),
+        selected_records=(owner,),
+        expected_selected_bytes=(canonical_json(owner).encode(),),
+        selected_reviews=(receipt,),
+        expected_selected_review_hashes=(receipt.evidence_hash,),
+    )
+
+
+@pytest.mark.parametrize("kind", ["create", "compose"])
+@pytest.mark.parametrize("reused", [False, True])
+def test_b2_lineage_roundtrip_binds_selected_single_own_review_and_separate_leaf(kind, reused):
+    value, arguments = b2_lineage(kind, reused=reused)
+    encoded = codec().encode_synthetic_lineage(value, **arguments)
+    reread = codec().decode_synthetic_lineage(encoded, **arguments)
+    assert reread == value and reread.authority_granted is False
+    assert reread.placements[0].owner_review_hash == arguments["selected_reviews"][0].evidence_hash
+    if reused:
+        assert reread.placements[0].leaf_owner_binding.item_index == 511
+        assert reread.placements[0].owner_binding.item_index == 0
+        assert (
+            reread.placements[0].leaf_current_review_hash != reread.placements[0].owner_review_hash
+        )
+    if kind == "compose":
+        record = arguments["response"].record
+        assert record.review is None and record.review_revision == 0
+        assert (
+            record.manifest.items[0].version
+            == arguments["selected_records"][0].manifest.items[0].version
+        )
+
+
+@pytest.mark.parametrize("kind", ["human", "review", "lineage"])
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("authority_granted", 0),
+        ("authority_granted", True),
+        ("authority_granted", "false"),
+        ("version", "preparation-lineage-v1"),
+        ("kind", "INPUT"),
+        ("extra", None),
+    ],
+)
+def test_b2_detached_models_reject_legacy_dispatch_and_nonexact_fields(kind, field, value):
+    original, _ = {"human": b2_human, "review": b2_review, "lineage": b2_lineage}[kind]()
+    raw = original.model_dump(mode="json") | {field: value}
+    with pytest.raises(ValueError):
+        parse(type(original), raw)
+
+
+@pytest.mark.parametrize("kind", ["human", "review", "lineage"])
+def test_b2_every_detached_field_is_required(kind):
+    original, _ = {"human": b2_human, "review": b2_review, "lineage": b2_lineage}[kind]()
+    raw = original.model_dump(mode="json")
+    for field in type(original).model_fields:
+        assert type(original).model_fields[field].is_required(), field
+        with pytest.raises(ValueError):
+            parse(type(original), {name: value for name, value in raw.items() if name != field})
+
+
+@pytest.mark.parametrize("kind", ["human", "review", "lineage"])
+@pytest.mark.parametrize("mutation", ["newline", "bom", "duplicate", "float", "nonfinite", "utf8"])
+def test_b2_detached_wire_is_strict_and_canonical(kind, mutation):
+    original, arguments = {"human": b2_human, "review": b2_review, "lineage": b2_lineage}[kind]()
+    wire = canonical_json(original).encode()
+    if mutation == "newline":
+        wire += b"\n"
+    elif mutation == "bom":
+        wire = b"\xef\xbb\xbf" + wire
+    elif mutation == "duplicate":
+        wire = b'{"kind":"REVIEW",' + wire[1:]
+    elif mutation in {"float", "nonfinite"}:
+        wire = b'{"extra":' + (b"1.0" if mutation == "float" else b"NaN") + b"," + wire[1:]
+    else:
+        wire = b"\xff"
+    with pytest.raises(ValueError):
+        getattr(codec(), "decode_synthetic_" + kind)(wire, **arguments)
+
+
+def b2_native(proof, changes):
+    from trade_plan_monitor.domain.daily_hash import daily_hash
+
+    raw = proof.model_dump(mode="json") | json.loads(canonical_json(changes))
+    raw.pop("evidence_hash", None)
+    raw["evidence_hash"] = daily_hash(raw["version"], raw)
+    return parse(type(proof), raw)
+
+
+@b2_cached
+def b2_next_human(*, present=False, dependent=False):
+    from trade_plan_monitor.ai.source_candidate_models import source_prefix_hash
+
+    previous, arguments = b2_human(present=present, dependent=dependent)
+    before = arguments["response"].record
+    item = before.items[previous.item_index]
+    command = parse(
+        models.Schema10CorrectCommand,
+        json.loads(previous.command_json)
+        | dict(
+            expected_revision=before.revision, binding=b1_binding(json.loads(canonical_json(item)))
+        ),
+    )
+    raw = json.loads(canonical_json(before))
+    raw["revision"] += 1
+    raw["items"][-1]["candidate_revision"] += 1
+    response = parse(
+        models.Schema10OperationResponse,
+        dict(
+            schema_version="schema10-preparation-response-v1",
+            operation="CORRECT_ITEM",
+            command_id="synthetic-b2-second-correction",
+            request_hash=command.request_hash,
+            record=raw,
+        ),
+    )
+    raw = previous.model_dump(mode="json")
+    raw.update(
+        command_json=canonical_json(command),
+        before_revision=before.revision,
+        after_revision=response.record.revision,
+        before_candidate_revision=previous.after_candidate_revision,
+        after_candidate_revision=previous.after_candidate_revision + 1,
+        before_candidate_hash=previous.after_candidate_hash,
+        before_evidence_hash=previous.after_evidence_hash,
+        previous_human_ref=previous.evidence_hash,
+        command_id=response.command_id,
+        command_request_hash=command.request_hash,
+        after_record_hash=response.response_hash,
+        created_at=response.record.updated_at,
+    )
+    raw["assessment_binding"]["candidate_revision"] += 1
+    binding = parse(models.CandidateBinding, raw["assessment_binding"])
+    raw["prefix_hash"] = source_prefix_hash(previous.prefix, binding)
+    value = b2_signed(models.Schema10HumanOperation, raw)
+    return value, dict(
+        expected_key=value.evidence_key,
+        expected_hash=value.evidence_hash,
+        response=response,
+        expected_response_hash=h("schema10-preparation-response-v1", response),
+        context=before,
+        expected_context_bytes=canonical_json(before).encode(),
+        previous_human=previous,
+        expected_previous_hash=previous.evidence_hash,
+    )
+
+
+@pytest.mark.parametrize("present,dependent", [(True, False), (False, True)])
+def test_b2_subsequent_human_preserves_original_checkpoint_and_previous_signed_identity(
+    present, dependent
+):
+    value, arguments = b2_next_human(present=present, dependent=dependent)
+    wire = codec().encode_synthetic_human(value, **arguments)
+    reread = codec().decode_synthetic_human(wire, **arguments)
+    previous = arguments["previous_human"]
+    assert reread.original_candidate == previous.original_candidate
+    assert reread.original_input_hash == previous.original_input_hash
+    assert reread.previous_human_ref == previous.evidence_hash
+    assert reread.evidence_key != previous.evidence_key
+
+
+def test_b2_subsequent_dependent_human_rejects_rehashed_changed_prefix_and_parent():
+    from trade_plan_monitor.ai.source_candidate_models import source_prefix_hash
+
+    value, arguments = b2_next_human(dependent=True)
+    raw = value.model_dump(mode="json")
+    raw["prefix"][0]["assurance_hash"] = "a" * 64
+    prefix = tuple(parse(models.PrefixAssuranceRef, row) for row in raw["prefix"])
+    raw.update(
+        parent_hash="a" * 64, prefix_hash=source_prefix_hash(prefix, value.assessment_binding)
+    )
+    changed = b2_signed(type(value), raw)
+    with pytest.raises(ValueError, match="previous checkpoint"):
+        codec().encode_synthetic_human(
+            changed, **(arguments | dict(expected_hash=changed.evidence_hash))
+        )
+
+
+@pytest.mark.parametrize(
+    "mutation", ["missing", "input_hash", "inputs_hash", "input_key", "response"]
+)
+def test_b2_human_rehashed_input_and_response_tampering_is_locally_rejected(mutation):
+    value, arguments = b2_human(present=True)
+    raw = value.model_dump(mode="json")
+    if mutation == "missing":
+        raw.update(
+            original_input_state="MISSING", original_input_key=None, original_input_hash=None
+        )
+        raw["assessment_binding"]["inputs_hash"] = None
+    elif mutation == "input_hash":
+        raw["original_input_hash"] = value.assessment_binding.inputs_hash
+    elif mutation == "inputs_hash":
+        raw["assessment_binding"]["inputs_hash"] = value.original_input_hash
+    elif mutation == "input_key":
+        raw["original_input_key"] = "a" * 64
+    else:
+        raw["after_record_hash"] = "a" * 64
+    from trade_plan_monitor.ai.source_candidate_models import source_prefix_hash
+
+    raw["prefix_hash"] = source_prefix_hash(
+        value.prefix, parse(models.CandidateBinding, raw["assessment_binding"])
+    )
+    changed = b2_signed(type(value), raw)
+    with pytest.raises(ValueError):
+        codec().encode_synthetic_human(
+            changed, **(arguments | dict(expected_hash=changed.evidence_hash))
+        )
+
+
+@pytest.mark.parametrize(
+    "field,new",
+    [
+        ("after_candidate_revision", 99),
+        ("after_revision", 99),
+        ("final_frozen_hash", "a" * 64),
+        ("source_revision", 2),
+        ("original_candidate_revision", 99),
+        ("item_index", 256),
+        ("before_revision", True),
+        ("after_candidate_revision", True),
+        ("independent", 1),
+        ("parent_hash", "a" * 64),
+    ],
+)
+def test_b2_human_intrinsic_invariants_reject_even_rehashed_values(field, new):
+    original, arguments = b2_human()
+    with pytest.raises(ValueError):
+        changed = b2_signed(type(original), original.model_dump(mode="json") | {field: new})
+        codec().encode_synthetic_human(
+            changed, **(arguments | dict(expected_hash=changed.evidence_hash))
+        )
+
+
+@pytest.mark.parametrize(
+    "mutation",
+    ["revision", "original_review", "manifest", "response", "proof_binding", "proof_raw_source"],
+)
+def test_b2_review_rehashed_local_identity_and_native_proof_substitution_rejects(mutation):
+    value, arguments = b2_review()
+    raw = value.model_dump(mode="json")
+    if mutation == "revision":
+        raw["review_revision"] += 1
+    elif mutation in {"original_review", "manifest", "response"}:
+        raw[
+            dict(
+                original_review="original_review_hash",
+                manifest="frozen_manifest_hash",
+                response="response_hash",
+            )[mutation]
+        ] = "a" * 64
+    elif mutation == "proof_binding":
+        proof = value.proofs[0]
+        binding = proof.binding.model_copy(
+            update={"candidate_revision": proof.binding.candidate_revision + 1}
+        )
+        from trade_plan_monitor.ai.source_candidate_models import source_prefix_hash
+
+        raw["proofs"] = [
+            b2_native(
+                proof,
+                dict(
+                    binding=binding.model_dump(mode="json"),
+                    prefix_hash=source_prefix_hash((), binding),
+                ),
+            )
+        ]
+    else:
+        proof = value.proofs[0]
+        obligations, identities = [], {}
+        for row in proof.source_assessment.obligations:
+            changed = type(row).build(
+                **(
+                    row.model_dump(mode="python", exclude={"obligation_id"})
+                    | dict(source_hash="a" * 64)
+                )
+            )
+            obligations.append(changed)
+            identities[row.obligation_id] = changed.obligation_id
+        assessment = b2_native(
+            proof.source_assessment,
+            dict(
+                source_hash="a" * 64,
+                obligations=[row.model_dump(mode="json") for row in obligations],
+            ),
+        )
+        proof_raw = proof.model_dump(mode="json")
+        for row in (
+            *proof_raw["source_refs"],
+            *proof_raw["owners"],
+            *proof_raw["global_obligations"],
+        ):
+            row.update(source_hash="a" * 64, proof_hash=assessment.evidence_hash)
+            if "obligation_ids" in row:
+                row["obligation_ids"] = [identities[key] for key in row["obligation_ids"]]
+            if "obligation_id" in row:
+                row["obligation_id"] = identities[row["obligation_id"]]
+        proof_raw["source_assessment"] = assessment
+        raw["proofs"] = [b2_native(proof, proof_raw)]
+    changed = b2_signed(type(value), raw)
+    with pytest.raises(ValueError):
+        codec().encode_synthetic_review(
+            changed,
+            **(
+                arguments
+                | dict(expected_key=changed.evidence_key, expected_hash=changed.evidence_hash)
+            ),
+        )
+
+
+@pytest.mark.parametrize("attempt", [None, "invented-attempt"])
+def test_b2_review_cannot_drop_unique_original_input_by_swapping_attempt(attempt):
+    from trade_plan_monitor.ai.source_candidate_models import source_prefix_hash
+
+    value, arguments = b2_review()
+    # The separately retained B1 input is an original observation, not a field
+    # fabricated by the candidate proof or the new receipt.
+    raw = json.loads(canonical_json(arguments["context"]))
+    observed = b1_record_payload()["inputs"]
+    raw["inputs"] = observed
+    before = parse(models.Schema10PreparationRecord, raw)
+    raw = json.loads(canonical_json(arguments["response"]))
+    raw["record"]["inputs"] = raw["record"]["manifest"]["inputs"] = observed
+    response = parse(models.Schema10OperationResponse, raw)
+    binding = value.proofs[0].binding.model_copy(
+        update={"attempt_id": attempt, "inputs_hash": None}
+    )
+    proof = b2_native(
+        value.proofs[0],
+        dict(binding=binding.model_dump(mode="json"), prefix_hash=source_prefix_hash((), binding)),
+    )
+    value = b2_signed(
+        type(value),
+        value.model_dump(mode="json")
+        | dict(
+            response_hash=response.response_hash,
+            frozen_manifest_hash=response.record.manifest.manifest_hash,
+            proofs=(proof,),
+        ),
+    )
+    with pytest.raises(ValueError, match="attempt"):
+        codec().encode_synthetic_review(
+            value,
+            **(
+                arguments
+                | dict(
+                    expected_key=value.evidence_key,
+                    expected_hash=value.evidence_hash,
+                    response=response,
+                    expected_response_hash=response.response_hash,
+                    context=before,
+                    expected_context_bytes=canonical_json(before).encode(),
+                )
+            ),
+        )
+
+
+@pytest.mark.parametrize(
+    "mutation",
+    [
+        "selected_bytes",
+        "selected_receipt",
+        "leaf",
+        "own_review",
+        "response",
+        "selection",
+        "consumer",
+        "owner_index",
+        "version",
+    ],
+)
+def test_b2_lineage_rejects_self_consistent_selected_owner_leaf_and_permutation_changes(mutation):
+    value, arguments = b2_lineage("compose", reused=True)
+    raw = value.model_dump(mode="json")
+    if mutation == "selected_bytes":
+        arguments["expected_selected_bytes"] = (b"{}",)
+    elif mutation == "selected_receipt":
+        arguments["expected_selected_review_hashes"] = ("a" * 64,)
+    elif mutation == "leaf":
+        raw["placements"][0]["leaf_owner_binding"]["item_index"] = 510
+    elif mutation == "own_review":
+        raw["placements"][0]["owner_review_hash"] = raw["placements"][0]["leaf_current_review_hash"]
+    elif mutation == "response":
+        raw["creation_response_hash"] = "a" * 64
+    elif mutation == "selection":
+        raw["selection_order"] = [1]
+    elif mutation == "consumer":
+        raw["placements"][0]["consumer_item_index"] = 256
+    elif mutation == "owner_index":
+        raw["placements"][0]["owner_binding"]["item_index"] = 256
+    else:
+        raw["created_revision"] = True
+    with pytest.raises(ValueError):
+        if mutation == "version":
+            parse(type(value), raw)
+        changed = b2_signed(type(value), raw)
+        codec().encode_synthetic_lineage(
+            changed, **(arguments | dict(expected_hash=changed.evidence_hash))
+        )
+
+
+@pytest.mark.parametrize("kind", ["create", "compose"])
+def test_b2_lineage_never_selects_a_composition_as_the_own_reviewed_single(kind):
+    value, arguments = b2_lineage(kind, reused=True)
+    raw = json.loads(canonical_json(arguments["selected_records"][0]))
+    raw.update(workflow="COMPOSITION", review=None, review_revision=0, reviewed_base=None)
+    substituted = parse(models.Schema10PreparationRecord, raw)
+    arguments.update(
+        selected_records=(substituted,),
+        expected_selected_bytes=(canonical_json(substituted).encode(),),
+    )
+    with pytest.raises(ValueError, match="own reviewed SINGLE"):
+        codec().encode_synthetic_lineage(value, **arguments)
+
+
+@pytest.mark.parametrize("kind", ["input", "auxiliary", "lost_auxiliary"])
+def test_b2_composition_preserves_exact_original_dependency_union_without_extras(kind):
+    value, arguments = b2_lineage("compose")
+    raw = json.loads(canonical_json(arguments["response"]))
+    record = raw["record"]
+    if kind == "input":
+        record["inputs"] = record["manifest"]["inputs"] = b1_record_payload()["inputs"]
+    else:
+        rows = record["auxiliary_sources"]
+        if kind == "lost_auxiliary":
+            rows = []
+        else:
+            extra = copy.deepcopy(rows[0])
+            extra["source"]["source_id"] = "unselected-auxiliary"
+            rows.append(extra)
+        record["auxiliary_sources"] = record["manifest"]["auxiliary_sources"] = rows
+    response = parse(models.Schema10OperationResponse, raw)
+    changed = b2_signed(
+        type(value),
+        value.model_dump(mode="json") | dict(creation_response_hash=response.response_hash),
+    )
+    with pytest.raises(ValueError, match="dependencies"):
+        codec().encode_synthetic_lineage(
+            changed,
+            **(
+                arguments
+                | dict(
+                    expected_hash=changed.evidence_hash,
+                    response=response,
+                    expected_response_hash=response.response_hash,
+                )
+            ),
+        )
+
+
+@pytest.mark.parametrize("kind", ["human", "lineage"])
+@pytest.mark.parametrize("document", ["legacy", "noncanonical", "unicode_bytes", "depth", "nodes"])
+def test_b2_embedded_command_exact_new_dispatch_and_independent_bounds(kind, document):
+    original, _ = b2_human() if kind == "human" else b2_lineage()
+    raw = original.model_dump(mode="json")
+    if document == "legacy":
+        command = json.loads(original.command_json)
+        command.pop("schema_version")
+        raw["command_json"] = canonical_json(command)
+    elif document == "noncanonical":
+        raw["command_json"] += "\n"
+    elif document == "unicode_bytes":
+        raw["command_json"] = canonical_json(dict(extra="\u8bc1" * 350000))
+    elif document == "depth":
+        raw["command_json"] = "[" * 64 + "0" + "]" * 64
+    else:
+        raw["command_json"] = "[" + ",".join(["0"] * 10000) + "]"
+    with pytest.raises(ValueError):
+        b2_signed(type(original), raw)
+
+
+@pytest.mark.parametrize("kind", ["human", "review", "lineage"])
+def test_b2_sidecar_file_budget_and_mutated_nested_native_evidence_are_rechecked(kind):
+    value, arguments = {"human": b2_human, "review": b2_review, "lineage": b2_lineage}[kind]()
+    with pytest.raises(ValueError, match="byte limit"):
+        getattr(codec(), "decode_synthetic_" + kind)(b" " * (models.FILE_BYTES + 1), **arguments)
+    if kind == "human":
+        object.__setattr__(value.resolved_review, "issues", ("changed nested evidence",))
+    elif kind == "review":
+        object.__setattr__(value.proofs[0], "evidence_hash", "a" * 64)
+    else:
+        object.__setattr__(value.placements[0].owner_binding, "source_revision", 2)
+    with pytest.raises(ValueError):
+        getattr(codec(), "encode_synthetic_" + kind)(value, **arguments)
+
+
+def test_b2_review_human_uses_record_revision_key_and_cannot_increment_candidate_revision():
+    value, _ = b2_human("review")
+    assert value.after_revision == value.before_revision + 1
+    assert value.after_candidate_revision == value.before_candidate_revision
+    assert value.after_revision != value.after_candidate_revision
+    changed = value.model_dump(mode="json")
+    changed["after_candidate_revision"] += 1
+    with pytest.raises(ValueError, match="revision transition"):
+        b2_signed(type(value), changed)
+
+
+@b2_cached
+def b2_claimed_automatic_review(capture):
+    """A rehashed automatic claim, not regenerated or authenticated semantics.
+
+    Reuse the original synthetic raw capture unchanged where requested. This
+    fixture never reconstructs provider JSON from a review or creates authority.
+    """
+    from trade_plan_monitor.ai.source_candidate_models import source_prefix_hash
+    from trade_plan_monitor.backtest.preparation_assurance_store import PreparationInputEvidence
+    from trade_plan_monitor.state.source_coverage_values import CoverageInputs
+
+    value, arguments = b2_review()
+    original = parse(PreparationInputEvidence, b1_record_payload()["inputs"][0])
+    captured = original
+    if capture == "without_raw":
+        inputs = CoverageInputs.build(
+            source_hash=original.inputs.source_hash,
+            source_binding_hash=original.inputs.source_binding_hash,
+            initial_coverage=original.inputs.initial_coverage,
+            normalization=original.inputs.normalization,
+            derivation=None,
+            derivation_issues=original.inputs.derivation_issues,
+        )
+        captured = PreparationInputEvidence.build(
+            preparation_id=original.preparation_id,
+            item_index=original.item_index,
+            attempt_id=original.attempt_id,
+            source_binding_hash=original.source_binding_hash,
+            candidate_hash=original.candidate_hash,
+            candidate_json=original.candidate_json,
+            inputs=inputs,
+            created_at=original.created_at,
+        )
+    entries = () if capture == "absent" else (captured,)
+    before = parse(
+        models.Schema10PreparationRecord,
+        json.loads(canonical_json(arguments["context"])) | dict(inputs=entries),
+    )
+    response_raw = json.loads(canonical_json(arguments["response"]))
+    response_raw["record"]["inputs"] = response_raw["record"]["manifest"]["inputs"] = entries
+    response = parse(models.Schema10OperationResponse, response_raw)
+    proof = value.proofs[0]
+    binding = proof.binding.model_copy(
+        update=dict(
+            attempt_id=None if capture == "absent" else captured.attempt_id,
+            inputs_hash=None if capture == "absent" else captured.inputs.evidence_hash,
+        )
+    )
+    assessment = b2_native(
+        proof.source_assessment,
+        dict(
+            origin="AI_NEW",
+            normalization_hash=original.inputs.normalization.evidence_hash,
+            obligations=[
+                row.model_dump(mode="json") | dict(state="MAPPED")
+                for row in proof.source_assessment.obligations
+            ],
+        ),
+    )
+    proof_raw = proof.model_dump(mode="json")
+    for row in (*proof_raw["source_refs"], *proof_raw["owners"], *proof_raw["global_obligations"]):
+        row["proof_hash"] = assessment.evidence_hash
+        if row.get("origin") == "HUMAN":
+            row.update(origin="CURRENT", human_receipt_hash=None)
+    changed_proof = b2_native(
+        proof,
+        proof_raw
+        | dict(
+            binding=binding,
+            source_assessment=assessment,
+            prefix_hash=source_prefix_hash((), binding),
+        ),
+    )
+    assert changed_proof.current_automatic_fidelity_verified
+    changed = b2_signed(
+        type(value),
+        value.model_dump(mode="json")
+        | dict(
+            response_hash=response.response_hash,
+            frozen_manifest_hash=response.record.manifest.manifest_hash,
+            proofs=(changed_proof,),
+        ),
+    )
+    return changed, arguments | dict(
+        expected_key=changed.evidence_key,
+        expected_hash=changed.evidence_hash,
+        context=before,
+        expected_context_bytes=canonical_json(before).encode(),
+        response=response,
+        expected_response_hash=response.response_hash,
+    )
+
+
+@pytest.mark.parametrize("capture", ["absent", "without_raw"])
+def test_b2_rehashed_automatic_fidelity_requires_retained_original_raw_capture(capture):
+    value, arguments = b2_claimed_automatic_review(capture)
+    assert value.proofs[0].current_automatic_fidelity_verified
+    if capture == "without_raw":
+        assert arguments["response"].record.inputs[0].inputs.derivation is None
+    with pytest.raises(ValueError, match="automatic fidelity requires original raw capture"):
+        codec().encode_synthetic_review(value, **arguments)
+
+
+def test_b2_automatic_claim_preserves_retained_raw_bytes_without_semantic_replay_or_authority():
+    value, arguments = b2_claimed_automatic_review("present")
+    captured = arguments["response"].record.inputs[0]
+    original = b1_record_payload()["inputs"][0]
+    assert canonical_json(captured) == canonical_json(original)
+    wire = codec().encode_synthetic_review(value, **arguments)
+    reread = codec().decode_synthetic_review(wire, **arguments)
+    assert reread == value and reread.authority_granted is False
+    assert reread.proofs[0].evidence_hash == value.proofs[0].evidence_hash
+    assert captured.inputs.derivation.raw_json == original["inputs"]["derivation"]["raw_json"]
+
+
+def test_b2_lineage_cannot_select_automatic_review_without_original_capture():
+    review, _ = b2_claimed_automatic_review("absent")
+    value, arguments = b2_lineage("compose")
+    raw = value.model_dump(mode="json")
+    raw["placements"][0].update(
+        owner_review_hash=review.evidence_hash,
+        leaf_current_review_hash=review.evidence_hash,
+        owner_proof_hash=review.proofs[0].evidence_hash,
+        leaf_assurance_hash=review.proofs[0].evidence_hash,
+    )
+    changed = b2_signed(type(value), raw)
+    with pytest.raises(ValueError, match="automatic fidelity requires original raw capture"):
+        codec().encode_synthetic_lineage(
+            changed,
+            **(
+                arguments
+                | dict(
+                    expected_hash=changed.evidence_hash,
+                    selected_reviews=(review,),
+                    expected_selected_review_hashes=(review.evidence_hash,),
+                )
+            ),
+        )
