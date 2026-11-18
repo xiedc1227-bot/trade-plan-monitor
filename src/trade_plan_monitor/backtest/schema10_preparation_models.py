@@ -10,11 +10,13 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from trade_plan_monitor.ai.daily_review import DailyMapping
 from trade_plan_monitor.ai.loop_plan_extraction import (
     OpeningAccountFacts,
     validate_opening_evidence,
 )
 from trade_plan_monitor.ai.plan_extraction import BuySuspensionPlanExtractionResult
+from trade_plan_monitor.ai.plan_update_extraction import BuySuspensionPlanUpdateExtractionOutput
 from trade_plan_monitor.ai.update_review import (
     BuySuspensionMaterializedUpdateCandidate,
     BuySuspensionPlanCandidateReview,
@@ -31,12 +33,14 @@ from trade_plan_monitor.backtest.plan_schedule import (
 from trade_plan_monitor.backtest.preparation_assurance_store import PreparationInputEvidence
 from trade_plan_monitor.backtest.preparation_models import (
     CollectionPreparationAttempt,
+    PreparationItemReview,
     PreparationSource,
     ReviewedPlanReference,
 )
 from trade_plan_monitor.backtest.research_input import ResearchValue
 from trade_plan_monitor.domain.plan_hash import daily_plan_content_sha256, plan_sha256
 from trade_plan_monitor.domain.unified_plan_models import BuySuspensionTradePlan
+from trade_plan_monitor.domain.unified_plan_validation import BuySuspensionPlanDraft
 from trade_plan_monitor.market_data.models import AShareSymbol
 from trade_plan_monitor.state.daily_repository import buy_suspension_record_id
 from trade_plan_monitor.state.daily_state_models import (
@@ -780,3 +784,530 @@ class Schema10PreparationManifest(_Content):
     @property
     def manifest_hash(self):
         return content_hash("schema10-preparation-manifest-v1", self)
+
+
+# SFP-05 B1 values contain no detached review/lineage authority or store access.
+EvidenceText = Annotated[str, Field(min_length=1, max_length=2000)]
+
+
+def _confirmed_true(value):
+    if type(value) is not bool or value is not True:
+        raise ValueError("confirmed requires exact true")
+    return value
+
+
+def _source_bundle(sources, auxiliaries):
+    all_sources = (*sources, *(entry.source for entry in auxiliaries))
+    if len({source.source_id for source in all_sources}) != len(all_sources):
+        raise ValueError("duplicate source ID")
+    size = sum(len(source.text.encode("utf-8")) for source in all_sources)
+    size += sum(
+        len(document.encode("utf-8")) for entry in auxiliaries for document in entry.documents
+    )
+    if size > FILE_BYTES:
+        raise ValueError("source byte limit")
+    return {source.source_id: source for source in all_sources}
+
+
+def _account_presence(account, origin, opening):
+    if (account is None) != (origin == "ABSENT"):
+        raise ValueError("account origin differs")
+    if account is None and opening is not None:
+        raise ValueError("absent account cannot carry opening evidence")
+    if origin == "SOURCE" and opening is None:
+        raise ValueError("source account requires opening evidence")
+
+
+def item_review_binding(item):
+    """Describe a local candidate identity, without authenticating its owner."""
+    if item.candidate is None or item.mapping is None:
+        raise ValueError("item has no complete candidate checkpoint")
+    return PreparationItemReview(
+        source_id=item.source.source_id,
+        source_revision=item.source_revision,
+        candidate_revision=item.candidate_revision,
+        candidate_hash=item.candidate.candidate_hash,
+        evidence_hash=item.candidate.evidence_hash,
+        base_hash=item.base_hash,
+    )
+
+
+class _Schema10Command(_Content):
+    @model_validator(mode="after")
+    def command_limit(self):
+        _nested_documents(self)
+        _parse_document(canonical_json(self), limit=DOCUMENT_BYTES)
+        return self
+
+    @property
+    def operation(self):
+        return _COMMAND_OPERATIONS[type(self)]
+
+    @property
+    def request_hash(self):
+        return schema10_command_hash(self)
+
+
+class Schema10CreateCommand(_Schema10Command):
+    schema_version: Literal["schema10-preparation-create-v1"]
+    preparation_id: StableIdentifier
+    source: PreparationSource
+    auxiliary_sources: tuple[Schema10AuxiliarySource, ...] = Field(max_length=256)
+    reviewed_base: ReviewedPlanReference | None
+    evidence_class: Literal["SYNTHETIC_CONTRACT", "ACTUAL_SOURCE"]
+
+    @model_validator(mode="after")
+    def source_set(self):
+        _source_bundle((self.source,), self.auxiliary_sources)
+        if (
+            self.reviewed_base is not None
+            and self.reviewed_base.preparation_id == self.preparation_id
+        ):
+            raise ValueError("preparation cannot select itself")
+        return self
+
+
+class Schema10CandidateCommand(_Schema10Command):
+    schema_version: Literal["schema10-preparation-candidate-command-v1"]
+    preparation_id: StableIdentifier
+    expected_revision: Rev
+    item_index: Index
+    candidate: Schema10Candidate
+    mapping: BuySuspensionPlanCandidateReview
+    input: PreparationInputEvidence | None
+    attempt: CollectionPreparationAttempt | None
+
+    @model_validator(mode="after")
+    def checkpoint(self):
+        if self.mapping.evidence_hash != self.candidate.evidence_hash or (
+            self.mapping.source_hash != self.candidate.source_hash
+        ):
+            raise ValueError("candidate command mapping identity differs")
+        if self.input is not None and (
+            self.input.preparation_id != self.preparation_id
+            or self.input.item_index != self.item_index
+            or self.input.source_binding_hash != self.candidate.source_hash
+            or self.input.candidate_hash != self.candidate.candidate_hash
+            or self.input.candidate_json != self.candidate.payload_json
+        ):
+            raise ValueError("candidate command observed input checkpoint differs")
+        if self.attempt is not None:
+            if (self.attempt.source_revision, self.attempt.source_hash, self.attempt.base_hash) != (
+                self.candidate.source_revision,
+                self.candidate.source_hash,
+                self.candidate.base_hash,
+            ):
+                raise ValueError("candidate command attempt binding differs")
+            if self.input is not None and self.input.attempt_id != self.attempt.attempt_id:
+                raise ValueError("candidate command input attempt differs")
+        return self
+
+
+class Schema10CorrectCommand(_Schema10Command):
+    schema_version: Literal["schema10-preparation-correct-v1"]
+    preparation_id: StableIdentifier
+    expected_revision: Rev
+    item_index: Index
+    binding: PreparationItemReview
+    confirmed: Literal[True]
+    evidence: EvidenceText
+    draft: BuySuspensionPlanDraft | None
+    mapping: DailyMapping | None
+    update: BuySuspensionPlanUpdateExtractionOutput | None
+
+    _confirmation = field_validator("confirmed", mode="before")(_confirmed_true)
+
+    @model_validator(mode="after")
+    def correction_shape(self):
+        initial = self.binding.base_hash is None
+        if (
+            self.mapping is None
+            or (self.draft is None) == (self.update is None)
+            or (initial != (self.draft is not None))
+        ):
+            raise ValueError(
+                "correction requires initial draft/mapping or dependent update/mapping"
+            )
+        proposed = self.draft if initial else self.update.draft
+        from trade_plan_monitor.domain.daily_plan_validation import daily_draft_content_sha256
+
+        if self.mapping.candidate_content_hash != daily_draft_content_sha256(proposed):
+            raise ValueError("correction mapping belongs to another proposed draft")
+        return self
+
+
+class Schema10ReviewCommand(_Schema10Command):
+    schema_version: Literal["schema10-preparation-review-command-v1"]
+    preparation_id: StableIdentifier
+    expected_revision: Rev
+    items: tuple[PreparationItemReview, ...] = Field(min_length=1, max_length=256)
+    confirmed: Literal[True]
+    evidence: EvidenceText
+    account: LoopAccountInput | None
+    account_origin: Literal["SOURCE", "HUMAN_REVIEW", "ABSENT"]
+    opening_evidence: OpeningAccountFacts | None
+    continuity: tuple[Schema10ContinuityRecord, ...] = Field(max_length=1000)
+
+    _confirmation = field_validator("confirmed", mode="before")(_confirmed_true)
+
+    @model_validator(mode="after")
+    def review_shape(self):
+        if len({item.source_id for item in self.items}) != len(self.items):
+            raise ValueError("duplicate review source binding")
+        if len({record.id for record in self.continuity}) != len(self.continuity):
+            raise ValueError("duplicate review continuity record")
+        _account_presence(self.account, self.account_origin, self.opening_evidence)
+        return self
+
+
+class Schema10ComposeCommand(_Schema10Command):
+    schema_version: Literal["schema10-preparation-compose-v1"]
+    preparation_id: StableIdentifier
+    plans: tuple[ReviewedPlanReference, ...] = Field(min_length=1, max_length=256)
+    evidence_class: Literal["SYNTHETIC_CONTRACT", "ACTUAL_SOURCE"]
+
+    @model_validator(mode="after")
+    def selections(self):
+        identities = {plan.preparation_id for plan in self.plans}
+        if len(identities) != len(self.plans) or self.preparation_id in identities:
+            raise ValueError("compose selections must be unique and exclude self")
+        return self
+
+
+_COMMAND_OPERATIONS = {
+    Schema10CreateCommand: "CREATE_SINGLE",
+    Schema10CandidateCommand: "PUT_CANDIDATE",
+    Schema10CorrectCommand: "CORRECT_ITEM",
+    Schema10ReviewCommand: "REVIEW_AND_FREEZE",
+    Schema10ComposeCommand: "COMPOSE_REVIEWED",
+}
+COMMAND_TYPES = tuple(_COMMAND_OPERATIONS)
+
+
+def schema10_command_hash(command):
+    if type(command) not in _COMMAND_OPERATIONS:
+        raise ValueError("only exact new Schema10 commands have this request identity")
+    checked = type(command).model_validate(_plain(command))
+    content_bytes(checked)
+    preimage = dict(
+        operation=checked.operation, preparation_id=checked.preparation_id, payload=checked
+    )
+    return sha256(
+        b"schema10-preparation-command-v1\0" + canonical_json(preimage).encode()
+    ).hexdigest()
+
+
+class Schema10RecordItem(_Content):
+    source: PreparationSource
+    source_revision: Rev
+    candidate_revision: Revision
+    candidate: Schema10Candidate | None
+    mapping: BuySuspensionPlanCandidateReview | None
+    base_hash: Sha256Hex | None
+    independent: bool
+    attempts: tuple[CollectionPreparationAttempt, ...] = Field(max_length=3)
+    status: Literal["DRAFT", "CANDIDATE", "FAILED"]
+
+    @model_validator(mode="after")
+    def state(self):
+        if (self.candidate_revision == 0) != (self.candidate is None and self.mapping is None):
+            raise ValueError("record item candidate/mapping/revision presence differs")
+        if (
+            self.status == "DRAFT"
+            and self.candidate is not None
+            or (self.status == "CANDIDATE" and self.candidate is None)
+        ):
+            raise ValueError("record item status differs from candidate presence")
+        if self.candidate is not None and self.mapping is not None:
+            Schema10Item.model_validate(self.model_dump(mode="python", exclude={"status"}))
+        else:
+            if self.independent and self.base_hash is not None:
+                raise ValueError("independent item cannot have a base")
+            if len({attempt.attempt_id for attempt in self.attempts}) != len(self.attempts) or any(
+                (attempt.source_revision, attempt.source_hash, attempt.base_hash)
+                != (self.source_revision, self.source.binding_hash, self.base_hash)
+                for attempt in self.attempts
+            ):
+                raise ValueError("record attempt source/base identity differs")
+            if self.mapping is not None and (
+                self.mapping.source_id,
+                self.mapping.source_hash,
+                self.mapping.available_at,
+            ) != (
+                self.source.source_id,
+                self.source.binding_hash,
+                self.source.execution_available_at,
+            ):
+                raise ValueError("partial record mapping source identity differs")
+            if self.candidate is not None:
+                if (
+                    self.candidate.source_revision,
+                    self.candidate.source_hash,
+                    self.candidate.base_hash,
+                ) != (self.source_revision, self.source.binding_hash, self.base_hash):
+                    raise ValueError("partial record candidate source/base identity differs")
+                payload = self.candidate.decoded_payload()
+                if self.candidate.payload_kind == "INITIAL_RESULT":
+                    if (
+                        self.base_hash is not None
+                        or payload.source_text_sha256 != self.source.source_hash
+                    ):
+                        raise ValueError("partial initial candidate source/base differs")
+                    if (
+                        self.candidate.evidence_hash
+                        != build_initial_review(
+                            payload.draft, payload.daily_mapping, self.source
+                        ).evidence_hash
+                    ):
+                        raise ValueError("partial initial candidate evidence differs")
+                elif self.candidate.payload_kind == "HUMAN_REVIEW":
+                    if (payload.source_id, payload.source_hash, payload.available_at) != (
+                        self.source.source_id,
+                        self.source.binding_hash,
+                        self.source.execution_available_at,
+                    ):
+                        raise ValueError("partial human candidate source metadata differs")
+                else:
+                    extraction = payload.extraction
+                    if (
+                        extraction.source_id,
+                        extraction.source_binding_hash,
+                        extraction.base_hash,
+                        extraction.source_text_sha256,
+                        extraction.authored_at,
+                        extraction.available_at,
+                        extraction.effective_trade_date,
+                    ) != (
+                        self.source.source_id,
+                        self.source.binding_hash,
+                        self.base_hash,
+                        self.source.source_hash,
+                        self.source.authored_at,
+                        self.source.available_at,
+                        self.source.effective_trade_date,
+                    ):
+                        raise ValueError("partial update candidate source metadata differs")
+        return self
+
+
+class Schema10ReviewDeclaration(_Content):
+    items: tuple[PreparationItemReview, ...] = Field(min_length=1, max_length=256)
+    confirmed: Literal[True]
+    evidence: EvidenceText
+    reviewed_at: LoopTimestamp
+
+    _confirmation = field_validator("confirmed", mode="before")(_confirmed_true)
+
+    @model_validator(mode="after")
+    def unique_bindings(self):
+        if len({item.source_id for item in self.items}) != len(self.items):
+            raise ValueError("duplicate declaration source binding")
+        return self
+
+
+class Schema10PreparationRecord(_Content):
+    schema_version: Literal["schema10-preparation-record-v1"]
+    preparation_id: StableIdentifier
+    revision: Rev
+    workflow: Literal["SINGLE", "COMPOSITION"]
+    evidence_class: Literal["SYNTHETIC_CONTRACT", "ACTUAL_SOURCE"]
+    reviewed_base: ReviewedPlanReference | None
+    items: tuple[Schema10RecordItem, ...] = Field(min_length=1, max_length=256)
+    auxiliary_sources: tuple[Schema10AuxiliarySource, ...] = Field(max_length=256)
+    inputs: tuple[PreparationInputEvidence, ...] = Field(max_length=768)
+    status: Literal["DRAFT", "CANDIDATE", "REVIEWED", "FAILED"]
+    review_revision: Revision
+    review: Schema10ReviewDeclaration | None
+    manifest: Schema10PreparationManifest | None
+    created_at: LoopTimestamp
+    updated_at: LoopTimestamp
+
+    @model_validator(mode="after")
+    def local_record(self):
+        if self.updated_at < self.created_at:
+            raise ValueError("record update precedes creation")
+        if self.workflow == "SINGLE":
+            reviewed = self.status == "REVIEWED"
+            if (
+                reviewed != (self.review is not None)
+                or reviewed != (self.manifest is not None)
+                or (reviewed != (self.review_revision > 0))
+            ):
+                raise ValueError("SINGLE review declaration/manifest/revision/status differs")
+            if self.reviewed_base is None and len(self.items) != 1:
+                raise ValueError("genesis SINGLE requires one source item")
+            if self.reviewed_base is not None and (
+                self.reviewed_base.preparation_id == self.preparation_id
+                or len(self.items) < 2
+                or self.items[-1].independent
+            ):
+                raise ValueError("dependent SINGLE requires a parent prefix and dependent tail")
+        elif self.reviewed_base is not None or self.review is not None or self.review_revision != 0:
+            raise ValueError("COMPOSITION cannot acquire a base or own human review")
+        elif (self.status == "REVIEWED") != (self.manifest is not None):
+            raise ValueError("COMPOSITION manifest/status differs")
+        if self.status in {"CANDIDATE", "REVIEWED"} and any(
+            item.status != "CANDIDATE" for item in self.items
+        ):
+            raise ValueError("complete record requires all candidate items")
+        sources = _source_bundle(tuple(item.source for item in self.items), self.auxiliary_sources)
+        previous, asset, last_date, last_available, last_authored = None, None, None, None, None
+        for item in self.items:
+            if item.base_hash != (
+                None
+                if previous is None or item.independent
+                else (previous.candidate.candidate_hash if previous.candidate is not None else None)
+            ):
+                raise ValueError("record predecessor base differs")
+            if (
+                previous is not None
+                and not item.independent
+                and item.candidate is not None
+                and (previous.candidate is None)
+            ):
+                raise ValueError("dependent candidate has no preceding candidate")
+            for name, value, prior in (
+                ("date", item.source.effective_trade_date, last_date),
+                ("availability", item.source.execution_available_at, last_available),
+                ("authored", item.source.authored_at, last_authored),
+            ):
+                if (
+                    value is not None
+                    and prior is not None
+                    and (value <= prior if name == "date" else value < prior)
+                ):
+                    raise ValueError("record source chronology differs")
+            last_date = item.source.effective_trade_date or last_date
+            last_available = item.source.execution_available_at or last_available
+            last_authored = item.source.authored_at or last_authored
+            if item.mapping is not None:
+                current_asset = item.mapping.draft.symbol, item.mapping.draft.market
+                if asset is not None and current_asset != asset:
+                    raise ValueError("record has mixed assets")
+                asset = current_asset
+                for bound in item.mapping.bindings:
+                    owner = sources.get(bound.source_id)
+                    if (
+                        owner is None
+                        or owner.binding_hash != bound.source_hash
+                        or any(
+                            owner.text[clause.start : clause.end] != clause.excerpt
+                            for clause in bound.clauses
+                        )
+                    ):
+                        raise ValueError("record inherited source/clause differs")
+            for attempt in item.attempts:
+                if attempt.started_at > self.updated_at or (
+                    attempt.finished_at is not None and attempt.finished_at > self.updated_at
+                ):
+                    raise ValueError("record attempt after capture cutoff")
+            previous = item
+        keys = set()
+        for captured in self.inputs:
+            if captured.evidence_key in keys or captured.created_at > self.updated_at:
+                raise ValueError("record input duplicate or after cutoff")
+            keys.add(captured.evidence_key)
+            represented = [
+                source
+                for source in sources.values()
+                if source.binding_hash == captured.source_binding_hash
+            ]
+            if len(represented) != 1 or represented[0].source_hash != captured.inputs.source_hash:
+                raise ValueError("record input source differs")
+            if captured.preparation_id == self.preparation_id:
+                if captured.item_index >= len(self.items) or captured.item_index > 255:
+                    raise ValueError("record input index outside items")
+                item = self.items[captured.item_index]
+                if captured.source_binding_hash != item.source.binding_hash:
+                    raise ValueError("record input item source differs")
+                if (
+                    captured.candidate_json is not None
+                    and item.candidate is not None
+                    and captured.candidate_hash == (item.candidate.candidate_hash)
+                    and captured.candidate_json != (item.candidate.payload_json)
+                ):
+                    raise ValueError("matching record input checkpoint payload differs")
+        if self.review is not None:
+            if not self.created_at <= self.review.reviewed_at <= self.updated_at or (
+                self.review.items != tuple(item_review_binding(item) for item in self.items)
+            ):
+                raise ValueError("record original review bindings/time differ")
+        if self.manifest is not None:
+            manifest = self.manifest
+            if (
+                manifest.preparation_id,
+                manifest.revision,
+                manifest.evidence_class,
+                manifest.auxiliary_sources,
+                manifest.inputs,
+            ) != (
+                self.preparation_id,
+                self.revision,
+                self.evidence_class,
+                self.auxiliary_sources,
+                self.inputs,
+            ) or len(manifest.items) != len(self.items):
+                raise ValueError("record manifest container identity differs")
+            if not self.created_at <= manifest.reviewed_at <= self.updated_at:
+                raise ValueError("record manifest review time differs")
+            for item, prepared in zip(self.items, manifest.items, strict=True):
+                if canonical_json(item.model_dump(exclude={"status"})) != canonical_json(
+                    prepared.model_dump(exclude={"version"})
+                ):
+                    raise ValueError("record manifest item differs")
+            if self.review is not None and (
+                self.review.reviewed_at != manifest.reviewed_at
+                or manifest.items[-1].version.review.reviewed_at != self.review.reviewed_at
+            ):
+                raise ValueError("SINGLE newly reviewed tail time differs")
+        _nested_documents(self)
+        _parse_document(canonical_json(self), limit=FILE_BYTES)
+        return self
+
+    @property
+    def original_review_hash(self):
+        checked = type(self).model_validate(_plain(self))
+        if checked.workflow != "SINGLE" or checked.review is None:
+            raise ValueError("original review identity requires an explicit SINGLE declaration")
+        return content_hash("schema10-preparation-original-review-v1", checked.review)
+
+
+class Schema10OperationResponse(_Content):
+    schema_version: Literal["schema10-preparation-response-v1"]
+    operation: Literal[
+        "CREATE_SINGLE", "PUT_CANDIDATE", "CORRECT_ITEM", "REVIEW_AND_FREEZE", "COMPOSE_REVIEWED"
+    ]
+    command_id: StableIdentifier
+    request_hash: Sha256Hex
+    record: Schema10PreparationRecord
+
+    @model_validator(mode="after")
+    def operation_shape(self):
+        record = self.record
+        if self.operation == "COMPOSE_REVIEWED":
+            if (
+                record.workflow != "COMPOSITION"
+                or record.status != "REVIEWED"
+                or record.revision != 1
+            ):
+                raise ValueError("composition response record branch differs")
+        elif record.workflow != "SINGLE":
+            raise ValueError("single operation cannot return a composition record")
+        elif self.operation == "CREATE_SINGLE":
+            if (
+                record.revision != 1
+                or record.status != "DRAFT"
+                or (record.items[-1].candidate_revision != 0)
+            ):
+                raise ValueError("create response must retain its new draft tail")
+        elif record.revision < 2 or (self.operation == "REVIEW_AND_FREEZE") != (
+            record.status == "REVIEWED"
+        ):
+            raise ValueError("response operation/status/revision differs")
+        _nested_documents(self)
+        _parse_document(canonical_json(self), limit=FILE_BYTES)
+        return self
+
+    @property
+    def response_hash(self):
+        return content_hash("schema10-preparation-response-v1", self)
