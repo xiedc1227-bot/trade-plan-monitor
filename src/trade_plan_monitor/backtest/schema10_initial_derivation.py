@@ -12,7 +12,9 @@ from typing import Literal
 from trade_plan_monitor.ai.extraction import _blocking_warning, _parse_untrusted_output
 from trade_plan_monitor.ai.models import PlanExtractionStatus
 from trade_plan_monitor.ai.plan_extraction import BuySuspensionPlanExtractionOutput
+from trade_plan_monitor.ai.source_candidate_models import CandidateBinding, SourceCandidateAssurance
 from trade_plan_monitor.ai.source_coverage import assess_source_coverage
+from trade_plan_monitor.ai.source_initial_assurance import _build_initial_assurance
 from trade_plan_monitor.ai.source_normalization import (
     capture_normalization,
     validate_policy_preservation,
@@ -161,3 +163,30 @@ def verify_schema10_initial_derivation(
         raise ValueError("initial result validation issues differ from actual replay")
     return InitialDerivationVerification(evidence.preparation_id, evidence.item_index,
         evidence.attempt_id, evidence.evidence_key)
+
+
+def _regenerate_initial_assurance(
+    item: Schema10Item, evidence: PreparationInputEvidence, *,
+    checkpoint: InitialDerivationCheckpoint,
+) -> SourceCandidateAssurance:
+    """Replay exact v13 evidence before reusing the initial coverage/owner semantics.
+
+    The store supplies the registered current checkpoint. This private pure helper
+    grants no current-review, provider-origin or ACTUAL authority.
+    """
+    verify_schema10_initial_derivation(item, evidence, checkpoint=checkpoint)
+    item = Schema10Item.model_validate_json(content_bytes(item))
+    evidence = PreparationInputEvidence.model_validate_json(canonical_json(evidence))
+    binding = CandidateBinding(
+        preparation_id=evidence.preparation_id, item_index=evidence.item_index,
+        source_id=item.source.source_id, source_revision=item.source_revision,
+        source_binding_hash=item.source.binding_hash,
+        candidate_revision=item.candidate_revision, candidate_hash=item.candidate.candidate_hash,
+        review_evidence_hash=item.mapping.evidence_hash, attempt_id=evidence.attempt_id,
+        inputs_hash=evidence.inputs.evidence_hash, independent=item.independent,
+    )
+    result = item.candidate.decoded_payload()
+    assessment = assess_source_coverage(result.draft, result.daily_mapping, item.source.text,
+        normalization=evidence.inputs.normalization, origin="AI_NEW")
+    return _build_initial_assurance(item.source, item.mapping, result.daily_mapping,
+        assessment, binding=binding, issues=evidence.inputs.derivation_issues)

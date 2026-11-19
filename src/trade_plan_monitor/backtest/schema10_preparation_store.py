@@ -12,6 +12,7 @@ from uuid import uuid4
 
 from pydantic import TypeAdapter
 
+from trade_plan_monitor.ai.source_candidate_models import SourceCandidateAssurance
 from trade_plan_monitor.ai.source_reuse_assurance import build_reuse_alias
 from trade_plan_monitor.backtest import schema10_preparation_codec as codec
 from trade_plan_monitor.backtest import schema10_preparation_models as models
@@ -20,6 +21,7 @@ from trade_plan_monitor.backtest.preparation_assurance_store import PreparationI
 from trade_plan_monitor.backtest.schema10_initial_derivation import (
     InitialDerivationCheckpoint,
     InitialDerivationVerification,
+    _regenerate_initial_assurance,
     verify_schema10_initial_derivation,
 )
 from trade_plan_monitor.backtest.schema10_update_derivation import (
@@ -632,19 +634,8 @@ class Schema10PreparationStore:
         lineage = snapshot.evidence.get(_key("LINEAGE", preparation_id=record.preparation_id))
         return SyntheticPredecessor(record, review, lineage, command, response)
 
-    def replay_synthetic_derivation(
-        self, preparation_id: str,
-    ) -> InitialDerivationVerification | UpdateDerivationVerification:
-        """Replay the current automatic SINGLE tail from one registered snapshot.
-
-        The caller owns the active transaction. No caller checkpoints or historical
-        selection can replace the current record, successful PUT_CANDIDATE input,
-        or exact current selected parent's own review/manifest. The result reports
-        semantic correspondence only; review blockers remain blockers. This grants
-        no current-review, recursive legacy-leaf, ACTUAL_SOURCE or provider authority.
-        """
-        preparation_id = _IDENTIFIER.validate_python(preparation_id)
-        snapshot = self._snapshot(preparation_id)
+    def _registered_automatic_tail(self, snapshot, preparation_id):
+        """Resolve only the current tail and its exact registered successful PUT input."""
         record = snapshot.records.get(preparation_id)
         if record is None:
             raise KeyError(preparation_id)
@@ -678,6 +669,43 @@ class Schema10PreparationStore:
         item = models.Schema10Item.model_validate(
             tail.model_dump(mode="python", exclude={"status"})
         )
+        return record, item, evidence
+
+    def regenerate_synthetic_initial_assurance(
+        self, preparation_id: str,
+    ) -> SourceCandidateAssurance:
+        """Regenerate initial v13 proof from one registered current synthetic snapshot.
+
+        Requires the caller's transaction and an independent automatic index-zero
+        tail. Raw replay and existing coverage/owner blockers remain mandatory;
+        no review, provider-origin, runtime or ACTUAL authority is granted.
+        """
+        preparation_id = _IDENTIFIER.validate_python(preparation_id)
+        snapshot = self._snapshot(preparation_id)
+        record, item, evidence = self._registered_automatic_tail(snapshot, preparation_id)
+        if (record.reviewed_base is not None or len(record.items) != 1
+                or not item.independent or item.base_hash is not None):
+            _fail("initial proof requires exact independent index zero without base")
+        return _regenerate_initial_assurance(item, evidence, checkpoint=(
+            InitialDerivationCheckpoint(preparation_id, 0, models.content_bytes(item),
+                                        evidence.evidence_hash)
+        ))
+
+    def replay_synthetic_derivation(
+        self, preparation_id: str,
+    ) -> InitialDerivationVerification | UpdateDerivationVerification:
+        """Replay the current automatic SINGLE tail from one registered snapshot.
+
+        The caller owns the active transaction. No caller checkpoints or historical
+        selection can replace the current record, successful PUT_CANDIDATE input,
+        or exact current selected parent's own review/manifest. The result reports
+        semantic correspondence only; review blockers remain blockers. This grants
+        no current-review, recursive legacy-leaf, ACTUAL_SOURCE or provider authority.
+        """
+        preparation_id = _IDENTIFIER.validate_python(preparation_id)
+        snapshot = self._snapshot(preparation_id)
+        record, item, evidence = self._registered_automatic_tail(snapshot, preparation_id)
+        index = len(record.items) - 1
         item_bytes = models.content_bytes(item)
         if record.reviewed_base is None:
             if index != 0 or not item.independent or item.base_hash is not None:

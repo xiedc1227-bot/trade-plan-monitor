@@ -71,10 +71,6 @@ def assess_initial_current(source, review, mapping, inputs, *, binding, prefix=(
     assessment = assess_source_coverage(review.draft, mapping, source.text,
         normalization=None if inputs is None else inputs.normalization, origin="AI_NEW")
     issues = []
-    if review.issues or mapping.supplements:
-        issues.append(CoverageIssue(code="SOURCE_COVERAGE_REQUIRED", path="draft",
-            message="Initial automatic evidence cannot register human corrections or waive review.",
-        ))
     if inputs is not None:
         issues.extend(inputs.derivation_issues)
         if inputs.derivation is not None:
@@ -83,6 +79,17 @@ def assess_initial_current(source, review, mapping, inputs, *, binding, prefix=(
             except (ValueError, TypeError, RecursionError):
                 issues.append(CoverageIssue(code="SOURCE_NORMALIZATION_LOSS", path="source",
                     message="Observed initial derivation differs from its draft or complete map."))
+    return _build_initial_assurance(source, review, mapping, assessment, binding=binding,
+                                    prefix=prefix, issues=issues)
+
+
+def _build_initial_assurance(source, review, mapping, assessment, *, binding, prefix=(), issues=()):
+    """Assemble existing coverage/owners after the format-specific derivation checks."""
+    issues = list(issues)
+    if review.issues or mapping.supplements:
+        issues.insert(0, CoverageIssue(code="SOURCE_COVERAGE_REQUIRED", path="draft",
+            message="Initial automatic evidence cannot register human corrections or waive review.",
+        ))
     ref = AssuranceSourceRef(source_id=source.source_id, source_hash=scope_hash(source.text),
         source_binding_hash=source.binding_hash, proof_hash=assessment.evidence_hash,
         proof_kind="INITIAL")
