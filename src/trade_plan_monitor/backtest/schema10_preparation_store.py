@@ -17,6 +17,16 @@ from trade_plan_monitor.backtest import schema10_preparation_codec as codec
 from trade_plan_monitor.backtest import schema10_preparation_models as models
 from trade_plan_monitor.backtest.models import StableIdentifier
 from trade_plan_monitor.backtest.preparation_assurance_store import PreparationInputEvidence
+from trade_plan_monitor.backtest.schema10_initial_derivation import (
+    InitialDerivationCheckpoint,
+    InitialDerivationVerification,
+    verify_schema10_initial_derivation,
+)
+from trade_plan_monitor.backtest.schema10_update_derivation import (
+    UpdateDerivationCheckpoint,
+    UpdateDerivationVerification,
+    verify_schema10_update_derivation,
+)
 from trade_plan_monitor.domain.daily_hash import daily_hash
 
 _IDENTIFIER = TypeAdapter(StableIdentifier)
@@ -382,6 +392,12 @@ class _Snapshot:
             receipt.proofs, lineage, parent_review, parent.manifest.manifest_hash,
         )
 
+    def _selected_reference(self, reference):
+        owner, receipt = self._selected_owner(reference.preparation_id)
+        if owner.manifest.manifest_hash != reference.manifest_hash:
+            _fail("selected predecessor reference differs from current manifest")
+        return owner, receipt
+
     def _relationships(self):
         required = set()
         graph = {}
@@ -611,14 +627,80 @@ class Schema10PreparationStore:
             preparation_id=reference.preparation_id, manifest_hash=reference.manifest_hash,
         )
         snapshot = self._snapshot(reference.preparation_id)
-        record, review = snapshot._selected_owner(reference.preparation_id)
-        if (record.preparation_id, record.manifest.manifest_hash) != (
-            reference.preparation_id, reference.manifest_hash,
-        ):
-            _fail("selected predecessor reference differs from current manifest")
+        record, review = snapshot._selected_reference(reference)
         command, response = snapshot.operations[review.command_id]
         lineage = snapshot.evidence.get(_key("LINEAGE", preparation_id=record.preparation_id))
         return SyntheticPredecessor(record, review, lineage, command, response)
+
+    def replay_synthetic_derivation(
+        self, preparation_id: str,
+    ) -> InitialDerivationVerification | UpdateDerivationVerification:
+        """Replay the current automatic SINGLE tail from one registered snapshot.
+
+        The caller owns the active transaction. No caller checkpoints or historical
+        selection can replace the current record, successful PUT_CANDIDATE input,
+        or exact current selected parent's own review/manifest. The result reports
+        semantic correspondence only; review blockers remain blockers. This grants
+        no current-review, recursive legacy-leaf, ACTUAL_SOURCE or provider authority.
+        """
+        preparation_id = _IDENTIFIER.validate_python(preparation_id)
+        snapshot = self._snapshot(preparation_id)
+        record = snapshot.records.get(preparation_id)
+        if record is None:
+            raise KeyError(preparation_id)
+        if record.workflow != "SINGLE":
+            _fail("semantic replay requires the current synthetic SINGLE")
+        index = len(record.items) - 1
+        tail = record.items[index]
+        if (tail.status != "CANDIDATE" or tail.candidate is None or tail.mapping is None
+                or tail.candidate.payload_kind == "HUMAN_REVIEW"
+                or not tail.attempts or tail.attempts[-1].status != "SUCCEEDED"):
+            _fail("semantic replay requires the current automatic successful tail")
+        producers = [(command, response) for command, response in snapshot.operations.values()
+                     if type(command) is models.Schema10CandidateCommand
+                     and command.preparation_id == preparation_id and command.item_index == index]
+        if not producers:
+            _fail("semantic replay lacks its registered PUT_CANDIDATE")
+        command, response = max(producers, key=lambda pair: pair[1].record.revision)
+        attempt = tail.attempts[-1]
+        key = _key("INPUT", preparation_id=preparation_id, item_index=index,
+                   attempt_id=attempt.attempt_id)
+        evidence = snapshot.evidence.get(key)
+        if (type(evidence) is not PreparationInputEvidence or command.input is None
+                or (command.attempt is not None
+                    and _validated_bytes(command.attempt) != _validated_bytes(attempt))
+                or _validated_bytes(command.input) != _validated_bytes(evidence)
+                or _validated_bytes(response.record.items[index]) != _validated_bytes(tail)
+                or not any(entry.evidence_key == key
+                           and _validated_bytes(entry) == _validated_bytes(evidence)
+                           for entry in record.inputs)):
+            _fail("current tail lacks its exact owned registered successful input")
+        item = models.Schema10Item.model_validate(
+            tail.model_dump(mode="python", exclude={"status"})
+        )
+        item_bytes = models.content_bytes(item)
+        if record.reviewed_base is None:
+            if index != 0 or not item.independent or item.base_hash is not None:
+                _fail("initial replay requires exact independent index zero without base")
+            return verify_schema10_initial_derivation(item, evidence, checkpoint=(
+                InitialDerivationCheckpoint(preparation_id, index, item_bytes,
+                                            evidence.evidence_hash)
+            ))
+        lineage = snapshot.evidence.get(_key("LINEAGE", preparation_id=preparation_id))
+        if (type(lineage) is not models.Schema10Lineage or lineage.operation != "CREATE_SINGLE"
+                or lineage.command().reviewed_base != record.reviewed_base):
+            _fail("update replay lacks its own exact SINGLE creation lineage")
+        owner, _ = snapshot._selected_reference(record.reviewed_base)
+        if (index != len(owner.items) or item.independent
+                or _validated_bytes(record.items[:index]) != _validated_bytes(owner.items)):
+            _fail("update replay changed the selected current owner's complete copied prefix")
+        predecessor = models.Schema10Item.model_validate(
+            owner.items[-1].model_dump(mode="python", exclude={"status"})
+        )
+        return verify_schema10_update_derivation(item, evidence, predecessor, checkpoint=(
+            UpdateDerivationCheckpoint(preparation_id, index, item_bytes, evidence.evidence_hash,
+                                       models.content_bytes(predecessor))
+        ))
 
     def register_synthetic_operation(
         self, command: Schema10Command, response: models.Schema10OperationResponse, *,
