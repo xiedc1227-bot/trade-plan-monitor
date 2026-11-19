@@ -21,6 +21,7 @@ from trade_plan_monitor.backtest.canonical import canonical_json
 from trade_plan_monitor.backtest.schema10_preparation_store import (
     Schema10PreparationStore,
     Schema10StoreIntegrityError,
+    SyntheticPredecessor,
     initialize_schema10_store,
 )
 
@@ -174,6 +175,101 @@ def registered_snapshot():
         yield value
 
 
+def test_synthetic_predecessor_returns_exact_own_review_from_one_snapshot(
+    connection, registered_snapshot, monkeypatch,
+):
+    store = Schema10PreparationStore(connection)
+    receipt, _, arguments = reviewed(store, registered_snapshot)
+    owner = arguments["response"].record
+    reference = models.ReviewedPlanReference(
+        preparation_id=owner.preparation_id, manifest_hash=owner.manifest.manifest_hash,
+    )
+    snapshots = []
+    original = store._snapshot
+
+    def capture(*args, **kwargs):
+        value = original(*args, **kwargs)
+        snapshots.append(value)
+        return value
+
+    monkeypatch.setattr(store, "_snapshot", capture)
+    changes = connection.total_changes
+    selected = store.reread_synthetic_predecessor(reference)
+    assert type(selected) is SyntheticPredecessor
+    assert selected.record == owner
+    assert selected.review == receipt
+    assert selected.creation_lineage is None
+    assert (selected.review_command, selected.review_response) == (
+        arguments["command"], arguments["response"],
+    )
+    assert len(snapshots) == 1
+    assert selected.record is snapshots[0].records[owner.preparation_id]
+    assert selected.record == selected.review_response.record
+    assert connection.total_changes == changes
+
+
+@pytest.mark.parametrize("selection", ["foreign", "stale"])
+def test_synthetic_predecessor_rejects_wrong_exact_reference(
+    connection, registered_snapshot, selection,
+):
+    store = Schema10PreparationStore(connection)
+    _, _, arguments = reviewed(store, registered_snapshot)
+    owner = arguments["response"].record
+    reference = models.ReviewedPlanReference(
+        preparation_id="foreign" if selection == "foreign" else owner.preparation_id,
+        manifest_hash=owner.manifest.manifest_hash if selection == "foreign" else "0" * 64,
+    )
+    with pytest.raises(Schema10StoreIntegrityError, match="selected"):
+        store.reread_synthetic_predecessor(reference)
+
+
+def test_synthetic_predecessor_requires_transaction_and_valid_reference(connection):
+    store = Schema10PreparationStore(connection)
+    reference = models.ReviewedPlanReference(preparation_id="missing", manifest_hash="0" * 64)
+    connection.commit()
+    with pytest.raises(ValueError, match="caller-owned transaction"):
+        store.reread_synthetic_predecessor(reference)
+    connection.execute("BEGIN")
+    with pytest.raises(ValueError, match="exact ReviewedPlanReference"):
+        store.reread_synthetic_predecessor(reference.model_dump())
+    invalid = models.ReviewedPlanReference.model_construct(
+        preparation_id="missing", manifest_hash="invalid",
+    )
+    with pytest.raises(ValueError):
+        store.reread_synthetic_predecessor(invalid)
+
+
+@pytest.mark.parametrize("damage", ["missing-review", "rehashed-review", "original-operation"])
+def test_synthetic_predecessor_rejects_damaged_own_review_or_operation(
+    connection, registered_snapshot, damage,
+):
+    store = Schema10PreparationStore(connection)
+    receipt, _, arguments = reviewed(store, registered_snapshot)
+    owner = arguments["response"].record
+    table = "schema10_preparation_idempotency" if damage == "original-operation" else (
+        "schema10_preparation_evidence"
+    )
+    guards = unguard(connection, table)
+    if damage == "original-operation":
+        connection.execute(f"DELETE FROM {table} WHERE command_id=?", (receipt.command_id,))
+    elif damage == "missing-review":
+        connection.execute(f"DELETE FROM {table} WHERE evidence_key=?", (receipt.evidence_key,))
+    else:
+        changed = b2_signed(type(receipt), receipt.model_dump(mode="json") | dict(
+            response_hash="a" * 64,
+        ))
+        connection.execute(f"UPDATE {table} SET payload_json=?,evidence_hash=? "
+                           "WHERE evidence_key=?", (
+                               canonical_json(changed), changed.evidence_hash, receipt.evidence_key,
+                           ))
+    for _, sql in guards:
+        connection.execute(sql)
+    with pytest.raises(Schema10StoreIntegrityError):
+        store.reread_synthetic_predecessor(models.ReviewedPlanReference(
+            preparation_id=owner.preparation_id, manifest_hash=owner.manifest.manifest_hash,
+        ))
+
+
 def test_explicit_fresh_exact_schema_and_no_read_time_initialization():
     with sqlite3.connect(":memory:") as connection:
         before = connection.total_changes
@@ -267,6 +363,15 @@ def test_durable_lifecycle_six_reads_and_historic_replay(tmp_path):
         register(store, composition.command(), linked_composition["response"], composition)
         assert store.read_schema10_lineage(lineage.preparation_id) == lineage
         assert store.read_schema10_review(composition.preparation_id, 1) is None
+        for identifier, manifest_hash in (
+            (lineage.preparation_id, "0" * 64),
+            (composition.preparation_id,
+             linked_composition["response"].record.manifest.manifest_hash),
+        ):
+            with pytest.raises(Schema10StoreIntegrityError, match="current reviewed SINGLE"):
+                store.reread_synthetic_predecessor(models.ReviewedPlanReference(
+                    preparation_id=identifier, manifest_hash=manifest_hash,
+                ))
         connection.commit()
     with sqlite3.connect(path) as connection:
         connection.execute("BEGIN")
@@ -708,6 +813,15 @@ def test_correction_then_rereview_preserves_immutable_review_history(
     )
     human = b2_signed(models.Schema10HumanOperation, human_raw)
     register(store, command, corrected, human)
+    old_reference = models.ReviewedPlanReference(
+        preparation_id=before.preparation_id, manifest_hash=before.manifest.manifest_hash,
+    )
+    if damage is None:
+        # Its historic own receipt remains registered, but correction removes
+        # current selection eligibility even within the same caller transaction.
+        assert store.read_schema10_review(before.preparation_id, 1) == old_receipt
+        with pytest.raises(Schema10StoreIntegrityError, match="current reviewed SINGLE"):
+            store.reread_synthetic_predecessor(old_reference)
     review_command = parse(models.Schema10ReviewCommand,
                            arguments["command"].model_dump(mode="json") | dict(
                                expected_revision=4,
@@ -803,6 +917,17 @@ def test_correction_then_rereview_preserves_immutable_review_history(
     assert store.read_schema10_record(before.preparation_id) == rereviewed.record
     assert store.read_schema10_operation(rereviewed.command_id) == (review_command, rereviewed)
     assert store.read_schema10_human(before.preparation_id, 0, 5) == review_human
+    with pytest.raises(Schema10StoreIntegrityError, match="current manifest"):
+        store.reread_synthetic_predecessor(old_reference)
+    selected = store.reread_synthetic_predecessor(models.ReviewedPlanReference(
+        preparation_id=before.preparation_id,
+        manifest_hash=rereviewed.record.manifest.manifest_hash,
+    ))
+    assert selected.record == rereviewed.record
+    assert selected.review == new_receipt
+    assert selected.review.review_revision == 2
+    assert selected.review_response == rereviewed
+    assert selected.review_command == review_command
     assert register(store, arguments["command"], arguments["response"], previous, old_receipt) == (
         arguments["response"]
     )

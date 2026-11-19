@@ -7,6 +7,7 @@ leaf authentication. No path, service, provider or production admission is opene
 """
 
 import sqlite3
+from dataclasses import dataclass
 from uuid import uuid4
 
 from pydantic import TypeAdapter
@@ -76,6 +77,22 @@ _GUARDS = _guards()
 
 class Schema10StoreIntegrityError(ValueError):
     """The isolated store cannot establish its local storage relationships."""
+
+
+@dataclass(frozen=True)
+class SyntheticPredecessor:
+    """Transaction-local registered evidence, without semantic proof authority.
+
+    The record includes its exact manifest; the review includes its complete
+    stored proofs. Neither those proofs nor legacy leaves are regenerated here.
+    This bundle grants no ACTUAL_SOURCE or production admission.
+    """
+
+    record: models.Schema10PreparationRecord
+    review: models.Schema10ReviewReceipt
+    creation_lineage: models.Schema10Lineage | None
+    review_command: models.Schema10ReviewCommand
+    review_response: models.Schema10OperationResponse
 
 
 def _fail(message):
@@ -328,6 +345,25 @@ class _Snapshot:
         before = self.history.get((value.preparation_id, response.record.revision - 1))
         return command, response, None if before is None else before.record
 
+    def _selected_owner(self, preparation_id):
+        """Resolve own current evidence; the snapshot authenticates all links.
+
+        The caller checks its contextual manifest reference. Lineage's codec also
+        checks selection order, placements, timestamps and full selected proofs.
+        """
+        owner = self.records.get(preparation_id)
+        if owner is None or owner.workflow != "SINGLE" or owner.status != "REVIEWED" or (
+            owner.review is None or owner.manifest is None or owner.review_revision < 1
+        ):
+            _fail("selected owner is not the registered current reviewed SINGLE")
+        receipt = self.evidence.get(_key(
+            "REVIEW", preparation_id=owner.preparation_id,
+            review_revision=owner.review_revision,
+        ))
+        if type(receipt) is not models.Schema10ReviewReceipt:
+            _fail("selected owner lacks its own registered review")
+        return owner, receipt
+
     def _dependent_review(self, response, receipt, lineage):
         """Check this historical response, even when the current record differs."""
         if lineage.operation != "CREATE_SINGLE":
@@ -384,15 +420,7 @@ class _Snapshot:
                 owners, reviews = [], []
                 graph[value.preparation_id] = [ref.preparation_id for ref in references]
                 for reference in references:
-                    owner = self.records.get(reference.preparation_id)
-                    if owner is None or owner.workflow != "SINGLE" or owner.status != "REVIEWED":
-                        _fail("selected owner is not the registered current reviewed SINGLE")
-                    receipt = self.evidence.get(_key(
-                        "REVIEW", preparation_id=owner.preparation_id,
-                        review_revision=owner.review_revision,
-                    ))
-                    if type(receipt) is not models.Schema10ReviewReceipt:
-                        _fail("selected owner lacks its own registered review")
+                    owner, receipt = self._selected_owner(reference.preparation_id)
                     owners.append(owner)
                     reviews.append(receipt)
                 codec.encode_synthetic_lineage(
@@ -490,7 +518,7 @@ class _Snapshot:
 
 
 class Schema10PreparationStore:
-    """Six typed local reads and atomic private synthetic registration.
+    """Typed local reads and atomic private synthetic registration.
 
     Reads check SQL types/projections, canonical payloads, operation history,
     mandatory evidence and locally resolvable current owner relationships. They do
@@ -565,6 +593,32 @@ class Schema10PreparationStore:
 
     def read_schema10_lineage(self, preparation_id: str) -> models.Schema10Lineage | None:
         return self._read_evidence("LINEAGE", preparation_id=preparation_id)
+
+    def reread_synthetic_predecessor(
+        self, reference: models.ReviewedPlanReference,
+    ) -> SyntheticPredecessor:
+        """Read an exact current SINGLE selection from one authenticated snapshot.
+
+        Requires the caller's active transaction; accepts no caller record or
+        receipt and retains no snapshot across calls. All mandatory registered
+        history/sidecars, including dependent creation lineage, must pass the
+        existing structural checks. This is not SFP-06 semantic proof regeneration,
+        recursive legacy authentication or an ACTUAL_SOURCE trusted reread.
+        """
+        if type(reference) is not models.ReviewedPlanReference:
+            raise ValueError("exact ReviewedPlanReference required")
+        reference = models.ReviewedPlanReference(
+            preparation_id=reference.preparation_id, manifest_hash=reference.manifest_hash,
+        )
+        snapshot = self._snapshot(reference.preparation_id)
+        record, review = snapshot._selected_owner(reference.preparation_id)
+        if (record.preparation_id, record.manifest.manifest_hash) != (
+            reference.preparation_id, reference.manifest_hash,
+        ):
+            _fail("selected predecessor reference differs from current manifest")
+        command, response = snapshot.operations[review.command_id]
+        lineage = snapshot.evidence.get(_key("LINEAGE", preparation_id=record.preparation_id))
+        return SyntheticPredecessor(record, review, lineage, command, response)
 
     def register_synthetic_operation(
         self, command: Schema10Command, response: models.Schema10OperationResponse, *,
