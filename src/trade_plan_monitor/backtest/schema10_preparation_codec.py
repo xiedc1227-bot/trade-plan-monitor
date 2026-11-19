@@ -256,12 +256,19 @@ def _candidate_attempts(before, attempt):
     return (*attempts, attempt)
 
 
-def _response_pair(value, command, context, expected_context_bytes):
+def _response_pair(value, command, context, expected_context_bytes, previous_review_revision):
     if type(value) is not _values.Schema10OperationResponse:
         raise ValueError("exact new operation response required")
     checked = type(value).model_validate(value)
     after = _synthetic_record(checked.record)
     command, before = _command_value(command, context, expected_context_bytes)
+    if previous_review_revision is not None:
+        if type(command) is not _values.Schema10ReviewCommand or (
+            type(previous_review_revision) is not int
+            or not before.review_revision <= previous_review_revision < before.revision
+            or (before.review_revision > 0 and previous_review_revision != before.review_revision)
+        ):
+            raise ValueError("invalid previous review revision context")
     if (checked.operation, checked.request_hash, after.preparation_id) != (
         command.operation,
         command.request_hash,
@@ -317,7 +324,10 @@ def _response_pair(value, command, context, expected_context_bytes):
                 )
             ):
                 raise ValueError("review response differs from explicit review command")
-            if after.review_revision != before.review_revision + 1:
+            floor = before.review_revision if previous_review_revision is None else (
+                previous_review_revision
+            )
+            if after.review_revision != floor + 1:
                 raise ValueError("current reviewed revision must advance by one")
         else:
             index = command.item_index
@@ -382,9 +392,13 @@ def _response_pair(value, command, context, expected_context_bytes):
 
 
 def encode_synthetic_response(
-    value, *, expected_hash: str, command, context=None, expected_context_bytes: bytes | None = None
+    value, *, expected_hash: str, command, context=None,
+    expected_context_bytes: bytes | None = None,
+    previous_review_revision: int | None = None,
 ) -> bytes:
-    checked = _response_pair(value, command, context, expected_context_bytes)
+    checked = _response_pair(
+        value, command, context, expected_context_bytes, previous_review_revision
+    )
     if checked.response_hash != expected_hash:
         raise ValueError("independent expected response hash differs")
     return content_bytes(checked)
@@ -397,6 +411,7 @@ def decode_synthetic_response(
     command,
     context=None,
     expected_context_bytes: bytes | None = None,
+    previous_review_revision: int | None = None,
 ):
     if type(encoded) is not bytes:
         raise ValueError("codec requires UTF-8 bytes")
@@ -413,6 +428,7 @@ def decode_synthetic_response(
             command=command,
             context=context,
             expected_context_bytes=expected_context_bytes,
+            previous_review_revision=previous_review_revision,
         )
         != encoded
     ):
@@ -430,10 +446,11 @@ def _pinned_sidecar(value, model, expected_key, expected_hash):
 
 
 def _linked_response(value, response, command, expected_response_hash,
-                     context, expected_context_bytes):
+                     context, expected_context_bytes, previous_review_revision=None):
     encode_synthetic_response(
         response, expected_hash=expected_response_hash, command=command,
         context=context, expected_context_bytes=expected_context_bytes,
+        previous_review_revision=previous_review_revision,
     )
     response = _values.Schema10OperationResponse.model_validate(response)
     if (value.preparation_id, value.command_id, value.command_request_hash) != (
@@ -530,12 +547,14 @@ def encode_synthetic_human(
     expected_context_bytes: bytes,
     previous_human=None,
     expected_previous_hash: str | None = None,
+    previous_review_revision: int | None = None,
 ) -> bytes:
     """Check a pinned local operation; registration/semantic authority remains absent."""
     value = _pinned_sidecar(value, _values.Schema10HumanOperation, expected_key, expected_hash)
     command = value.command()
     response = _linked_response(
-        value, response, command, expected_response_hash, context, expected_context_bytes
+        value, response, command, expected_response_hash, context, expected_context_bytes,
+        previous_review_revision,
     )
     before, after = _synthetic_record(context), response.record
     if (
@@ -694,13 +713,15 @@ def encode_synthetic_review(
     expected_response_hash: str,
     context,
     expected_context_bytes: bytes,
+    previous_review_revision: int | None = None,
 ) -> bytes:
     """Check linked native proofs without regenerating or registering their authority."""
     value = _pinned_sidecar(value, _values.Schema10ReviewReceipt, expected_key, expected_hash)
     if type(command) is not _values.Schema10ReviewCommand:
         raise ValueError("review receipt requires exact new review command")
     response = _linked_response(
-        value, response, command, expected_response_hash, context, expected_context_bytes
+        value, response, command, expected_response_hash, context, expected_context_bytes,
+        previous_review_revision,
     )
     if response.operation != "REVIEW_AND_FREEZE" or (
         value.response_hash != response.response_hash or value.previous_revision != context.revision

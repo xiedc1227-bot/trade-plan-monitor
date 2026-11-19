@@ -2088,6 +2088,48 @@ def test_b1_first_review_response_cannot_skip_revision_one(review_revision):
         )
 
 
+@pytest.mark.parametrize("floor", [True, -1, 1.0, "1", 2])
+def test_b1_review_rejects_illegal_previous_revision_context(floor):
+    command, value, context = b1_response("review")
+    with pytest.raises(ValueError, match="previous review revision"):
+        codec().encode_synthetic_response(
+            value, expected_hash=value.response_hash, command=command, context=context,
+            expected_context_bytes=canonical_json(context).encode(),
+            previous_review_revision=floor,
+        )
+
+
+def test_b1_direct_rereview_uses_positive_current_revision_and_cannot_override_it():
+    command, value, _ = b1_response("review")
+    before = value.record
+    command = parse(type(command), command.model_dump(mode="json") | dict(expected_revision=3))
+    raw = json.loads(canonical_json(value.record))
+    raw.update(revision=4, review_revision=2)
+    raw["manifest"]["revision"] = 4
+    after = parse(type(value), value.model_dump(mode="json") | dict(
+        request_hash=command.request_hash, record=raw,
+    ))
+    arguments = dict(expected_hash=after.response_hash, command=command, context=before,
+                     expected_context_bytes=canonical_json(before).encode())
+    expected = canonical_json(after).encode()
+    assert codec().encode_synthetic_response(after, **arguments) == expected
+    assert codec().encode_synthetic_response(
+        after, **arguments, previous_review_revision=1,
+    ) == expected
+    for floor in (0, 2):
+        with pytest.raises(ValueError, match="previous review revision"):
+            codec().encode_synthetic_response(after, **arguments, previous_review_revision=floor)
+
+
+def test_b1_nonreview_rejects_unused_review_revision_context():
+    command, value, context = b1_response("correct")
+    with pytest.raises(ValueError, match="previous review revision"):
+        codec().encode_synthetic_response(
+            value, expected_hash=value.response_hash, command=command, context=context,
+            expected_context_bytes=canonical_json(context).encode(), previous_review_revision=0,
+        )
+
+
 def test_b1_initial_correction_response_must_match_command_mapping():
     command, value, context = b1_response("correct")
     command_raw = json.loads(canonical_json(command))
@@ -2490,6 +2532,60 @@ def b2_review():
     return value, arguments | dict(
         expected_key=value.evidence_key, expected_hash=value.evidence_hash, command=human.command()
     )
+
+
+def test_b2_rereview_requires_same_explicit_historical_floor_for_linked_codecs():
+    human, arguments = b2_human("review")
+    before = parse(models.Schema10PreparationRecord,
+                   arguments["context"].model_dump(mode="json") | dict(revision=4))
+    command = parse(models.Schema10ReviewCommand,
+                    human.command().model_dump(mode="json") | dict(expected_revision=4))
+    raw = json.loads(canonical_json(arguments["response"].record))
+    raw.update(revision=5, review_revision=2)
+    raw["manifest"]["revision"] = 5
+    after = parse(models.Schema10OperationResponse,
+                  arguments["response"].model_dump(mode="json") | dict(
+                      request_hash=command.request_hash, record=raw,
+                  ))
+    human = b2_signed(type(human), human.model_dump(mode="json") | dict(
+        before_revision=4, after_revision=5, command_json=canonical_json(command),
+        command_request_hash=command.request_hash, after_record_hash=after.response_hash,
+        final_frozen_hash=after.record.manifest.manifest_hash,
+    ))
+    receipt, _ = b2_review()
+    receipt = b2_signed(type(receipt), receipt.model_dump(mode="json") | dict(
+        command_request_hash=command.request_hash, response_hash=after.response_hash,
+        previous_revision=4, reviewed_revision=5, review_revision=2,
+        frozen_manifest_hash=after.record.manifest.manifest_hash,
+        proofs=(b2_proof(after.record, human_hash=human.evidence_hash),),
+    ))
+    linked = dict(response=after, expected_response_hash=after.response_hash, context=before,
+                  expected_context_bytes=canonical_json(before).encode())
+    response_arguments = dict(expected_hash=after.response_hash, command=command,
+                              context=before,
+                              expected_context_bytes=canonical_json(before).encode())
+    for floor in (None, 0, 2):
+        with pytest.raises(ValueError, match="reviewed revision"):
+            codec().encode_synthetic_response(
+                after, **response_arguments, previous_review_revision=floor,
+            )
+    encoded = codec().encode_synthetic_response(
+        after, **response_arguments, previous_review_revision=1,
+    )
+    assert codec().decode_synthetic_response(
+        encoded, **response_arguments, previous_review_revision=1,
+    ) == after
+    for kind, value, extra in (("human", human, {}), ("review", receipt, dict(command=command))):
+        pinned = linked | extra | dict(expected_key=value.evidence_key,
+                                       expected_hash=value.evidence_hash)
+        with pytest.raises(ValueError, match="reviewed revision"):
+            getattr(codec(), "encode_synthetic_" + kind)(value, **pinned)
+        encoded = getattr(codec(), "encode_synthetic_" + kind)(
+            value, **pinned, previous_review_revision=1,
+        )
+        assert getattr(codec(), "decode_synthetic_" + kind)(
+            encoded, **pinned, previous_review_revision=1,
+        ) == value
 
 
 @pytest.mark.parametrize(

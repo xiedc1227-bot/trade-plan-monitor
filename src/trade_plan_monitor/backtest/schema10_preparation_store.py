@@ -194,6 +194,7 @@ class _Snapshot:
     def __init__(self, connection, preparation_id, *, command_id=None, evidence_key=None):
         _schema(connection)
         self.records, self.operations, self.history, self.evidence = {}, {}, {}, {}
+        self.review_floors, self.latest_review_revisions = {}, {}
         pending, queue, seen = [], [preparation_id], set()
         while queue:
             target = queue.pop()
@@ -276,11 +277,38 @@ class _Snapshot:
             if record.revision > 1 and before is None:
                 _fail("operation lacks its registered predecessor")
             before = None if before is None else before.record
+            floor = None
+            if response.operation == "REVIEW_AND_FREEZE":
+                floor = self.latest_review_revisions.get(record.preparation_id, 0)
+                self.review_floors[response.command_id] = floor
             codec.encode_synthetic_response(
                 response, expected_hash=response.response_hash, command=command,
                 context=before,
                 expected_context_bytes=None if before is None else _validated_bytes(before),
+                previous_review_revision=floor,
             )
+            if floor is not None:
+                receipt = self.evidence.get(_key(
+                    "REVIEW", preparation_id=record.preparation_id,
+                    review_revision=record.review_revision,
+                ))
+                if type(receipt) is not models.Schema10ReviewReceipt:
+                    _fail("historical review lacks its registered immutable receipt")
+                if (
+                    receipt.preparation_id, receipt.command_id, receipt.command_request_hash,
+                    receipt.response_hash, receipt.previous_revision, receipt.reviewed_revision,
+                    receipt.review_revision,
+                ) != (
+                    record.preparation_id, response.command_id, command.request_hash,
+                    response.response_hash, before.revision, record.revision,
+                    record.review_revision,
+                ):
+                    _fail("historical review receipt differs from its registered operation")
+                # Nonreviewed records intentionally reset their current marker to
+                # zero; only this exact historical operation/receipt advances it.
+                # Full linked sidecar checks below must pass before any snapshot
+                # or derived floor is available to registration/public reads.
+                self.latest_review_revisions[record.preparation_id] = record.review_revision
             current = self.records.get(record.preparation_id)
             if current is None or record.revision > current.revision:
                 _fail("operation registration has no corresponding current record")
@@ -379,7 +407,7 @@ class _Snapshot:
             else:
                 arguments.update(context=before, expected_context_bytes=(
                     None if before is None else _validated_bytes(before)
-                ))
+                ), previous_review_revision=self.review_floors.get(response.command_id))
                 if isinstance(value, models.Schema10HumanOperation):
                     checkpoints = [row for row in self.evidence.values() if (
                         type(row) is models.Schema10HumanOperation
@@ -578,6 +606,10 @@ class Schema10PreparationStore:
             response, expected_hash=expected_response_hash, command=command,
             context=previous,
             expected_context_bytes=None if previous is None else models.content_bytes(previous),
+            previous_review_revision=(
+                before.latest_review_revisions.get(command.preparation_id, 0)
+                if type(command) is models.Schema10ReviewCommand else None
+            ),
         )
         entries = tuple(evidence)
         if len({entry.evidence_key for entry in entries}) != len(entries):

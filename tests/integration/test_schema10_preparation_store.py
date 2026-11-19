@@ -677,8 +677,9 @@ def test_historical_dependent_review_checks_its_own_manifest_against_registered_
         )
 
 
-def test_correction_then_rereview_collision_preserves_immutable_review_history(
-    connection, registered_snapshot,
+@pytest.mark.parametrize("damage", [None, "missing-review", "rehashed-review"])
+def test_correction_then_rereview_preserves_immutable_review_history(
+    connection, registered_snapshot, tmp_path, damage,
 ):
     from trade_plan_monitor.ai.source_candidate_models import source_prefix_hash
 
@@ -746,9 +747,80 @@ def test_correction_then_rereview_collision_preserves_immutable_review_history(
     ))
     assert new_receipt.review_revision == 1
     assert new_receipt.evidence_key == old_receipt.evidence_key
-    with pytest.raises(ValueError, match="immutable evidence already registered"):
+    if damage is not None:
+        guards = unguard(connection, "schema10_preparation_evidence")
+        if damage == "missing-review":
+            connection.execute("DELETE FROM schema10_preparation_evidence WHERE evidence_key=?",
+                               (old_receipt.evidence_key,))
+        else:
+            changed = b2_signed(type(old_receipt), old_receipt.model_dump(mode="json") | dict(
+                response_hash="a" * 64,
+            ))
+            connection.execute("UPDATE schema10_preparation_evidence SET payload_json=?,"
+                               "evidence_hash=? WHERE evidence_key=?", (
+                                   canonical_json(changed), changed.evidence_hash,
+                                   old_receipt.evidence_key,
+                               ))
+        for _, sql in guards:
+            connection.execute(sql)
+        with pytest.raises(Schema10StoreIntegrityError):
+            register(store, review_command, rereviewed, new_receipt)
+        with pytest.raises(Schema10StoreIntegrityError):
+            store.read_schema10_record(before.preparation_id)
+        return
+    with pytest.raises(ValueError, match="reviewed revision"):
         register(store, review_command, rereviewed, new_receipt)
     assert store.read_schema10_review(before.preparation_id, 1) == old_receipt
     assert store.read_schema10_record(before.preparation_id) == corrected.record
     with pytest.raises(KeyError):
         store.read_schema10_operation(rereviewed.command_id)
+    raw["review_revision"] = 3
+    skipped = response(review_command, raw, rereviewed.command_id)
+    with pytest.raises(ValueError, match="reviewed revision"):
+        register(store, review_command, skipped)
+    raw["review_revision"] = 2
+    rereviewed = response(review_command, raw, rereviewed.command_id)
+    review_human = b2_signed(models.Schema10HumanOperation,
+                            previous.model_dump(mode="json") | dict(
+        before_revision=4, after_revision=5, before_candidate_revision=2,
+        after_candidate_revision=2, assessment_binding=human.assessment_binding,
+        prefix_hash=human.prefix_hash, previous_human_ref=human.evidence_hash,
+        command_json=canonical_json(review_command), command_id=rereviewed.command_id,
+        command_request_hash=review_command.request_hash,
+        after_record_hash=rereviewed.response_hash,
+        final_frozen_hash=rereviewed.record.manifest.manifest_hash,
+        created_at=rereviewed.record.updated_at,
+    ))
+    new_receipt = b2_signed(models.Schema10ReviewReceipt,
+                           new_receipt.model_dump(mode="json") | dict(
+        review_revision=2, response_hash=rereviewed.response_hash,
+        proofs=(b2_proof(rereviewed.record, human_hash=review_human.evidence_hash),),
+    ))
+    assert new_receipt.evidence_key != old_receipt.evidence_key
+    assert register(store, review_command, rereviewed, review_human, new_receipt) == rereviewed
+    assert store.read_schema10_review(before.preparation_id, 1) == old_receipt
+    assert store.read_schema10_review(before.preparation_id, 2) == new_receipt
+    assert store.read_schema10_record(before.preparation_id) == rereviewed.record
+    assert store.read_schema10_operation(rereviewed.command_id) == (review_command, rereviewed)
+    assert store.read_schema10_human(before.preparation_id, 0, 5) == review_human
+    assert register(store, arguments["command"], arguments["response"], previous, old_receipt) == (
+        arguments["response"]
+    )
+    connection.commit()
+    path = tmp_path / "review-revision.db"
+    with sqlite3.connect(path) as durable:
+        connection.backup(durable)
+    with sqlite3.connect(path) as reopened:
+        reopened.execute("BEGIN IMMEDIATE")
+        store = Schema10PreparationStore(reopened)
+        assert store.read_schema10_record(before.preparation_id) == rereviewed.record
+        assert store.read_schema10_review(before.preparation_id, 1) == old_receipt
+        assert store.read_schema10_review(before.preparation_id, 2) == new_receipt
+        assert store.read_schema10_operation(arguments["response"].command_id) == (
+            arguments["command"], arguments["response"],
+        )
+        replayed = register(
+            store, arguments["command"], arguments["response"], previous, old_receipt,
+        )
+        assert replayed == arguments["response"]
+        assert register(store, review_command, rereviewed, review_human, new_receipt) == rereviewed
