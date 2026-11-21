@@ -12,7 +12,10 @@ from uuid import uuid4
 
 from pydantic import TypeAdapter
 
-from trade_plan_monitor.ai.source_candidate_models import SourceCandidateAssurance
+from trade_plan_monitor.ai.source_candidate_models import CandidateBinding, SourceCandidateAssurance
+from trade_plan_monitor.ai.source_human_initial_assurance import (
+    _assess_schema10_human_initial_current,
+)
 from trade_plan_monitor.ai.source_reuse_assurance import build_reuse_alias
 from trade_plan_monitor.backtest import schema10_preparation_codec as codec
 from trade_plan_monitor.backtest import schema10_preparation_models as models
@@ -672,24 +675,152 @@ class Schema10PreparationStore:
         return record, item, evidence
 
     def regenerate_synthetic_initial_assurance(
-        self, preparation_id: str,
+        self,
+        preparation_id: str,
     ) -> SourceCandidateAssurance:
-        """Regenerate initial v13 proof from one registered current synthetic snapshot.
+        """Regenerate initial automatic or native HUMAN proof from one current snapshot.
 
-        Requires the caller's transaction and an independent automatic index-zero
-        tail. Raw replay and existing coverage/owner blockers remain mandatory;
-        no review, provider-origin, runtime or ACTUAL authority is granted.
+        Requires the caller's transaction and an independent initial index-zero
+        tail. Automatic raw replay or exact native HUMAN evidence is mandatory;
+        existing coverage/owner blockers remain mandatory. It grants no review,
+        provider-origin, runtime or ACTUAL authority.
         """
         preparation_id = _IDENTIFIER.validate_python(preparation_id)
         snapshot = self._snapshot(preparation_id)
-        record, item, evidence = self._registered_automatic_tail(snapshot, preparation_id)
-        if (record.reviewed_base is not None or len(record.items) != 1
-                or not item.independent or item.base_hash is not None):
+        record = snapshot.records.get(preparation_id)
+        if record is None:
+            raise KeyError(preparation_id)
+        if (
+            record.workflow != "SINGLE"
+            or record.reviewed_base is not None
+            or len(record.items) != 1
+            or not record.items[0].independent
+            or record.items[0].base_hash is not None
+        ):
             _fail("initial proof requires exact independent index zero without base")
-        return _regenerate_initial_assurance(item, evidence, checkpoint=(
-            InitialDerivationCheckpoint(preparation_id, 0, models.content_bytes(item),
-                                        evidence.evidence_hash)
-        ))
+        human = self._registered_initial_human(snapshot, record)
+        if human is not None:
+            operation, binding = human
+            return _assess_schema10_human_initial_current(
+                record.items[0].source,
+                record.items[0].mapping,
+                operation.resolved_mapping,
+                operation,
+                binding=binding,
+            )
+        _, item, evidence = self._registered_automatic_tail(snapshot, preparation_id)
+        return _regenerate_initial_assurance(
+            item,
+            evidence,
+            checkpoint=InitialDerivationCheckpoint(
+                preparation_id, 0, models.content_bytes(item), evidence.evidence_hash
+            ),
+        )
+
+    def _registered_initial_human(self, snapshot, record):
+        """Resolve the exact current correction or explicitly receipt-bound HUMAN owner."""
+        item = record.items[0]
+        if record.status == "REVIEWED":
+            _, receipt = snapshot._selected_owner(record.preparation_id)
+            proof = receipt.proofs[0]
+            hashes = {owner.human_receipt_hash for owner in proof.owners if owner.origin == "HUMAN"}
+            if not hashes and proof.source_assessment.origin != "HUMAN":
+                return None
+            if len(hashes) != 1 or None in hashes:
+                _fail("current initial review lacks one explicit HUMAN owner")
+            matches = [
+                row
+                for row in snapshot.evidence.values()
+                if type(row) is models.Schema10HumanOperation
+                and row.preparation_id == record.preparation_id
+                and row.item_index == 0
+                and row.evidence_hash in hashes
+            ]
+            if len(matches) != 1:
+                _fail("current initial review lacks its exact registered HUMAN owner")
+            operation = matches[0]
+            if operation.assessment_binding != proof.binding:
+                _fail("current HUMAN receipt owner differs from candidate binding")
+        elif record.status == "CANDIDATE" and item.candidate.payload_kind == "HUMAN_REVIEW":
+            operation = snapshot.evidence.get(
+                _key(
+                    "HUMAN_OPERATION",
+                    preparation_id=record.preparation_id,
+                    item_index=0,
+                    after_revision=record.revision,
+                )
+            )
+            if type(operation) is not models.Schema10HumanOperation or (
+                operation.operation != "CORRECT_ITEM"
+            ):
+                _fail("current HUMAN candidate lacks its exact producing correction")
+        else:
+            return None
+        _, response = snapshot.operations[operation.command_id]
+        if (
+            not operation.independent
+            or operation.prefix
+            or operation.parent_hash is not None
+            or _validated_bytes(response.record.items[0]) != _validated_bytes(item)
+        ):
+            _fail("registered HUMAN operation differs from current independent initial item")
+        evidence = None
+        if operation.original_input_state == "PRESENT":
+            evidence = snapshot.evidence.get(operation.original_input_key)
+            if (
+                type(evidence) is not PreparationInputEvidence
+                or (
+                    evidence.preparation_id,
+                    evidence.item_index,
+                    evidence.attempt_id,
+                    evidence.evidence_hash,
+                    evidence.source_binding_hash,
+                    evidence.candidate_hash,
+                    evidence.candidate_json,
+                    evidence.inputs.evidence_hash,
+                )
+                != (
+                    record.preparation_id,
+                    0,
+                    operation.attempt_id,
+                    operation.original_input_hash,
+                    item.source.binding_hash,
+                    operation.original_candidate.candidate_hash,
+                    operation.original_candidate.payload_json,
+                    operation.assessment_binding.inputs_hash,
+                )
+                or not any(
+                    _validated_bytes(row) == _validated_bytes(evidence) for row in record.inputs
+                )
+            ):
+                _fail("HUMAN original observed input is absent or substituted")
+        elif any(
+            value is not None
+            for value in (
+                operation.original_input_key,
+                operation.original_input_hash,
+                operation.assessment_binding.inputs_hash,
+            )
+        ) or any(
+            row.source_binding_hash == item.source.binding_hash
+            and row.attempt_id == operation.attempt_id
+            for row in record.inputs
+        ):
+            _fail("missing HUMAN input must retain null original input bindings")
+        binding = CandidateBinding(
+            preparation_id=record.preparation_id,
+            item_index=0,
+            source_id=item.source.source_id,
+            source_revision=item.source_revision,
+            source_binding_hash=item.source.binding_hash,
+            candidate_revision=item.candidate_revision,
+            candidate_hash=item.candidate.candidate_hash,
+            review_evidence_hash=item.mapping.evidence_hash,
+            attempt_id=operation.attempt_id,
+            inputs_hash=None if evidence is None else evidence.inputs.evidence_hash,
+            independent=True,
+        )
+        return operation, binding
 
     def replay_synthetic_derivation(
         self, preparation_id: str,
