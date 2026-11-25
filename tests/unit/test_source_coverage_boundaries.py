@@ -1,6 +1,7 @@
 """A/B partitions and exact deadline adjustments never grant blanket source waivers."""
 
 import json
+from hashlib import sha256
 
 import pytest
 from tests.integration.test_market_linkage_review import source_mapping
@@ -235,3 +236,474 @@ def test_deadline_override_quoting_a_mixed_clause_does_not_waive_its_unknown_tai
                for obligation in assessment.obligations)
     assert any(isinstance(issue.start, int) and issue.start < end and issue.end > start
                for issue in assessment.issues)
+
+
+@pytest.fixture(scope="module")
+def x09_schema11_source_witness():
+    from tests.unit.test_unified_plan_domain import _schema11_x09, _x09_truth
+
+    truth, source_bytes = _x09_truth()
+    assert sha256(source_bytes).hexdigest() == truth["source"]["sha256"]
+    assert len(source_bytes) == truth["source"]["utf8_bytes"]
+    assert len(source_bytes.decode("utf-8")) == truth["source"]["codepoints"]
+    return _schema11_x09(), source_bytes
+
+
+def _analyze_x09_schema11(raw, source_bytes, **claims):
+    from trade_plan_monitor.ai import source_coverage
+    from trade_plan_monitor.domain.daily_plan_validation import load_schema11_draft_json
+
+    return source_coverage.analyze_schema11_source_offline(
+        load_schema11_draft_json(json.dumps(raw)), source_bytes,
+        **{
+            "source_sha256": "cfe5cc3acdc640f4f3e11c82caa329fb54bffaf6c84b92616fc36b66b23cfcb5",
+            "relationship_span": (433, 588),
+            "rsi_span": (528, 536),
+            **claims,
+        },
+    )
+
+
+def test_schema11_offline_source_x09_proves_only_retained_relationship(x09_schema11_source_witness):
+    raw, source_bytes = x09_schema11_source_witness
+    result = _analyze_x09_schema11(raw, source_bytes)
+    assert (result.schema_version, result.execution_version) == (11, "condition-plan-v7")
+    assert result.source_sha256 == sha256(source_bytes).hexdigest()
+    assert result.candidate_content_hash == (
+        "226c133fbe45b1328461dad7025bedc6d5aeb1ed4271299e4996b32a6a5a35c7"
+    )
+    assert result.relationship_span == (433, 588)
+    assert source_bytes.decode()[528:536] == result.rsi_excerpt == "RSI14>60"
+    assert result.rsi_span == (528, 536) and result.rsi_as_of is None
+    assert result.condition_path == "ordinary_rules[0].condition"
+    assert result.status == "PARTIAL_OFFLINE" and result.authority_granted is False
+    assert not hasattr(result, "coverage_complete")
+
+
+@pytest.mark.parametrize("claims", [
+    {"source_sha256": "0" * 64},
+    {"relationship_span": (433, 587)},
+    {"rsi_span": (529, 537)},
+    {"rsi_span": (528.0, 536)},
+    {"mapping": {"disposition": "MAPPED", "semantic_role": "EXECUTABLE"}},
+])
+def test_schema11_offline_source_x09_rejects_unverified_claims(
+    x09_schema11_source_witness, claims,
+):
+    raw, source_bytes = x09_schema11_source_witness
+    with pytest.raises((TypeError, ValueError)):
+        _analyze_x09_schema11(raw, source_bytes, **claims)
+
+
+def test_schema11_offline_source_x09_rejects_different_source_at_same_spans(
+    x09_schema11_source_witness,
+):
+    raw, original = x09_schema11_source_witness
+    foreign = original.replace(b"600000.SH", b"600001.SH")
+    assert foreign.decode()[433:588] == original.decode()[433:588]
+    with pytest.raises(ValueError, match="retained X09"):
+        _analyze_x09_schema11(raw, foreign, source_sha256=sha256(foreign).hexdigest())
+
+
+@pytest.mark.parametrize("mutation", [
+    "outer_any", "order", "exception_all", "exception_any", "global_rsi", "floor",
+    "high_operator", "rsi_operator", "rsi_value", "rsi_source", "volume_operator",
+    "volume_window", "volume_ratio", "volume_offset", "exception_floor",
+    "confirmation",
+])
+def test_schema11_offline_source_x09_rejects_candidate_relationship_mutations(
+    x09_schema11_source_witness, mutation,
+):
+    from copy import deepcopy
+
+    raw, source_bytes = x09_schema11_source_witness
+    candidate = deepcopy(raw)
+    buy = candidate["ordinary_rules"][0]
+    root = buy["condition"]
+    low, high, quantity_group = root["conditions"]
+    volume, exception = quantity_group["conditions"]
+    exception_price, rsi = exception["conditions"]
+    if mutation == "outer_any":
+        root["type"] = "ANY"
+    elif mutation == "order":
+        root["conditions"] = [high, low, quantity_group]
+    elif mutation == "exception_all":
+        quantity_group["type"] = "ALL"
+    elif mutation == "exception_any":
+        exception["type"] = "ANY"
+    elif mutation == "global_rsi":
+        root["conditions"].append(rsi)
+        exception["conditions"] = [exception_price, low]
+    elif mutation == "floor":
+        low["reference"]["value"] = "999"
+    elif mutation == "high_operator":
+        high["comparator"] = "LT"
+    elif mutation == "rsi_operator":
+        rsi["comparator"] = "GTE"
+    elif mutation == "rsi_value":
+        rsi["reference"]["value"] = "61"
+    elif mutation == "rsi_source":
+        rsi["reference"]["source"] = "同值但无原文跨度"
+    elif mutation == "volume_operator":
+        volume["comparator"] = "LT"
+    elif mutation == "volume_window":
+        volume["window"] = 21
+    elif mutation == "volume_ratio":
+        volume["ratio"] = "1.01"
+    elif mutation == "volume_offset":
+        volume["offset"] = 1
+    elif mutation == "exception_floor":
+        exception_price["reference"]["value"] = "1099"
+    else:
+        buy["confirmation"] = None
+    with pytest.raises(ValueError, match="X09 daily relationship"):
+        _analyze_x09_schema11(candidate, source_bytes)
+
+
+
+def test_schema11_offline_source_x09_unverified_terms_only_change_candidate_identity(
+    x09_schema11_source_witness,
+):
+    from copy import deepcopy
+
+    from trade_plan_monitor.domain.daily_plan_validation import load_schema11_draft_json
+    from trade_plan_monitor.domain.plan_hash import schema11_plan_content_sha256
+
+    raw, source_bytes = x09_schema11_source_witness
+    candidate = deepcopy(raw)
+    candidate["alert_rules"][0]["condition"]["reference"]["value"] = "901"
+    changed = _analyze_x09_schema11(candidate, source_bytes)
+    baseline = _analyze_x09_schema11(raw, source_bytes)
+    assert changed.candidate_content_hash == schema11_plan_content_sha256(
+        load_schema11_draft_json(json.dumps(candidate))
+    )
+    assert changed.candidate_content_hash != baseline.candidate_content_hash
+    assert changed.relationship_span == baseline.relationship_span
+    assert changed.unverified_source_spans == ((0, 433), (588, 795))
+    assert changed.status == "PARTIAL_OFFLINE" and not changed.authority_granted
+
+
+@pytest.mark.parametrize("alert_span", [None, (588, 629)])
+@pytest.mark.parametrize("buy_policy_spans", [None, ((318, 330), (339, 432))])
+def test_schema11_offline_source_x09_cannot_enter_legacy_coverage_or_review(
+    x09_schema11_source_witness, alert_span, buy_policy_spans,
+):
+    from dataclasses import asdict
+
+    from pydantic import ValidationError
+
+    from trade_plan_monitor.ai.daily_review import DailyReviewSnapshot
+    from trade_plan_monitor.ai.source_coverage_models import CoverageAssessment
+    from trade_plan_monitor.state.source_coverage_values import (
+        CoverageReviewReceipt,
+        StoredCoverage,
+    )
+
+    raw, source_bytes = x09_schema11_source_witness
+    result = _analyze_x09_schema11(
+        raw, source_bytes, alert_span=alert_span, buy_policy_spans=buy_policy_spans,
+    )
+    for model in (CoverageAssessment, DailyReviewSnapshot, CoverageReviewReceipt):
+        with pytest.raises(ValidationError):
+            model.model_validate(result)
+        with pytest.raises(ValidationError):
+            model.model_validate(asdict(result))
+
+    for assessment in (result, asdict(result)):
+        with pytest.raises(ValidationError) as error:
+            StoredCoverage.model_validate({
+                "plan_version_id": "pma-x09", "revision": 1, "before_hash": None,
+                "command_id": "request", "request_hash": "0" * 64,
+                "assessment": assessment, "created_at": "2026-11-25T10:00:00+08:00",
+                "evidence_hash": "0" * 64,
+            })
+        assert {row["loc"][0] for row in error.value.errors()} == {"assessment"}
+
+
+def test_schema11_offline_source_x09_codec_rejects_current_bar_in_volume_denominator(
+    x09_schema11_source_witness,
+):
+    from copy import deepcopy
+
+    from trade_plan_monitor.domain.plan_codec import PlanDocumentError
+
+    raw, source_bytes = x09_schema11_source_witness
+    candidate = deepcopy(raw)
+    volume = candidate["ordinary_rules"][0]["condition"]["conditions"][2]["conditions"][0]
+    volume["include_current"] = True
+    with pytest.raises(PlanDocumentError) as error:
+        _analyze_x09_schema11(candidate, source_bytes)
+    assert error.value.code == "INVALID_PLAN"
+
+
+def test_schema11_offline_source_x09_stays_out_of_default_source_entry_points(
+    x09_schema11_source_witness,
+):
+    from trade_plan_monitor.domain.daily_plan_validation import load_schema11_draft_json
+
+    raw, source_bytes = x09_schema11_source_witness
+    result = _analyze_x09_schema11(raw, source_bytes)
+    draft = load_schema11_draft_json(json.dumps(raw))
+    source = source_bytes.decode("utf-8")
+    mapping = DailyMapping(
+        mapping_version="daily-mapping-v1",
+        candidate_content_hash=result.candidate_content_hash,
+        clauses=tuple(DailyClause.model_validate({
+            **clause.model_dump(), "disposition": "UNRESOLVED", "paths": (),
+            "reason": "Source text only",
+        }) for clause in server_source_clauses(source)),
+        bindings=(), supplements=(),
+    )
+    with pytest.raises(TypeError, match="Schema11"):
+        assess_source_coverage(draft, mapping, source)
+    with pytest.raises(AttributeError, match="executable_payload"):
+        build_daily_review(draft, mapping, source)
+
+
+@pytest.mark.parametrize("alert_span", [None, (588, 629)])
+@pytest.mark.parametrize("identity", [
+    {"symbol": "600001.SH"},
+    {"market": "SZSE"},
+    {"symbol": "000001.SZ", "market": "SZSE"},
+])
+def test_schema11_offline_source_x09_rejects_a_different_security_or_market(
+    x09_schema11_source_witness, identity, alert_span,
+):
+    raw, source_bytes = x09_schema11_source_witness
+    with pytest.raises(ValueError, match="X09 source security and market"):
+        _analyze_x09_schema11({**raw, **identity}, source_bytes, alert_span=alert_span)
+
+
+def test_schema11_offline_source_x09_l10_preserves_exact_reminder_and_its_purpose(
+    x09_schema11_source_witness,
+):
+    raw, source_bytes = x09_schema11_source_witness
+    source = source_bytes.decode("utf-8")
+    baseline = _analyze_x09_schema11(raw, source_bytes)
+    result = _analyze_x09_schema11(raw, source_bytes, alert_span=(588, 629))
+    alert = result.alert
+    assert type(result) is not type(baseline)
+    assert result.status == baseline.status == "PARTIAL_OFFLINE"
+    assert result.authority_granted is baseline.authority_granted is False
+    assert result.source_sha256 == baseline.source_sha256 == sha256(source_bytes).hexdigest()
+    assert result.candidate_content_hash == baseline.candidate_content_hash
+    assert result.relationship_span == baseline.relationship_span == (433, 588)
+    assert result.rsi_span == baseline.rsi_span == (528, 536)
+    assert alert.alert_path == "alert_rules[0]"
+
+    assert alert.span == (588, 629)
+    assert source[slice(*alert.span)] == (
+        "若官方收盘<9.00元，只发取消买入计划的RISK_ALERT，不是清仓SELL。"
+    )
+    assert alert.trigger_span == (588, 599)
+    assert source[slice(*alert.trigger_span)] == "若官方收盘<9.00元"
+    assert alert.reminder_span == (600, 619)
+    assert source[slice(*alert.reminder_span)] == "只发取消买入计划的RISK_ALERT"
+    assert alert.purpose_span == (602, 608)
+    assert alert.purpose_excerpt == source[slice(*alert.purpose_span)] == "取消买入计划"
+    assert alert.non_liquidation_span == (620, 628)
+    assert source[slice(*alert.non_liquidation_span)] == "不是清仓SELL"
+    assert result.unverified_source_spans == ((0, 433), (602, 608), (629, 795))
+    assert not hasattr(result, "coverage_complete")
+    assert not hasattr(baseline, "alert")
+    assert baseline.unverified_source_spans == ((0, 433), (588, 795))
+
+
+@pytest.mark.parametrize("span", [(588, 630), (587, 628), (588.0, 629)])
+def test_schema11_offline_source_x09_l10_rejects_wrong_span(
+    x09_schema11_source_witness, span,
+):
+    raw, source_bytes = x09_schema11_source_witness
+    with pytest.raises(ValueError, match="retained X09 alert span"):
+        _analyze_x09_schema11(raw, source_bytes, alert_span=span)
+
+
+def test_schema11_offline_source_x09_l10_rejects_an_identical_quote_from_another_source(
+    x09_schema11_source_witness,
+):
+    raw, source_bytes = x09_schema11_source_witness
+    foreign = source_bytes.replace(b"2026-08-01", b"2026-08-02")
+    assert foreign != source_bytes
+    assert foreign.decode()[588:629] == source_bytes.decode()[588:629]
+    with pytest.raises(ValueError, match="retained X09"):
+        _analyze_x09_schema11(raw, foreign, source_sha256=sha256(foreign).hexdigest(),
+                              alert_span=(588, 629))
+
+
+@pytest.mark.parametrize(("section", "key", "value"), [
+    ("condition", "field", "high"),
+    ("condition", "offset", 1),
+    ("condition", "comparator", "LTE"),
+    ("reference", "value", "901"),
+    ("reference", "unit", "INDICATOR"),
+    ("reference", "as_of", "2026-11-02"),
+    ("alert", "confirmation", {"kind": "COMPLETED_BAR_CLOSE", "timeframe_minutes": 5}),
+])
+def test_schema11_offline_source_x09_l10_rejects_wrong_native_alert_fields(
+    x09_schema11_source_witness, section, key, value,
+):
+    from copy import deepcopy
+
+    from trade_plan_monitor.domain.plan_codec import load_schema11_plan_json
+
+    raw, source_bytes = x09_schema11_source_witness
+    candidate = deepcopy(raw)
+    alert = candidate["alert_rules"][0]
+    condition = alert["condition"]
+    {"alert": alert, "condition": condition, "reference": condition["reference"]}[section][key] = (
+        value
+    )
+    load_schema11_plan_json(json.dumps(candidate))
+    without_alert_selection = _analyze_x09_schema11(candidate, source_bytes)
+    assert without_alert_selection.unverified_source_spans == ((0, 433), (588, 795))
+    with pytest.raises(ValueError, match="retained X09 daily alert"):
+        _analyze_x09_schema11(candidate, source_bytes, alert_span=(588, 629))
+
+
+@pytest.mark.parametrize("mutation", ["missing_alert", "second_alert", "sell", "risk_liquidation"])
+def test_schema11_offline_source_x09_l10_rejects_extra_authority(
+    x09_schema11_source_witness, mutation,
+):
+    from copy import deepcopy
+
+    from tests.unit.test_unified_plan_domain import unified_payload
+
+    from trade_plan_monitor.domain.plan_codec import load_schema11_plan_json
+
+    raw, source_bytes = x09_schema11_source_witness
+    candidate = deepcopy(raw)
+    if mutation == "missing_alert":
+        candidate["alert_rules"].clear()
+    elif mutation == "second_alert":
+        candidate["alert_rules"].append({**candidate["alert_rules"][0], "rule_id": "added"})
+    elif mutation == "sell":
+        candidate["ordinary_rules"].append({
+            **candidate["ordinary_rules"][0], "side": "SELL", "rule_id": "added",
+            "condition": candidate["alert_rules"][0]["condition"],
+        })
+    else:
+        liquidation = unified_payload()["risk_branches"][0]
+        candidate["risk_branches"].append({
+            **liquidation, "risk_line_fen": 900, "risk_comparison": "LT",
+        })
+    load_schema11_plan_json(json.dumps(candidate))
+    with pytest.raises(ValueError, match="retained X09 daily alert"):
+        _analyze_x09_schema11(candidate, source_bytes, alert_span=(588, 629))
+
+
+_X09_BUY_POLICY_SPANS = ((318, 330), (339, 432))
+
+
+@pytest.mark.parametrize("alert_span", [None, (588, 629)])
+def test_schema11_offline_source_x09_buy_policy_proves_exact_native_declarations(
+    x09_schema11_source_witness, alert_span,
+):
+    raw, source_bytes = x09_schema11_source_witness
+    source = source_bytes.decode("utf-8")
+    baseline = _analyze_x09_schema11(raw, source_bytes, alert_span=alert_span)
+    result = _analyze_x09_schema11(raw, source_bytes, alert_span=alert_span,
+                                  buy_policy_spans=_X09_BUY_POLICY_SPANS)
+    policy = result.buy_policy
+    assert result.status == "PARTIAL_OFFLINE" and result.authority_granted is False
+    assert result.source_sha256 == baseline.source_sha256 == sha256(source_bytes).hexdigest()
+    assert result.candidate_content_hash == baseline.candidate_content_hash
+    assert result.relationship_span == baseline.relationship_span
+    assert (policy.position_span, policy.rule_span) == _X09_BUY_POLICY_SPANS
+    assert source[slice(*policy.position_span)] == "最大计划持仓1000股。"
+    assert source[slice(*policy.rule_span)] == (
+        "只有一条TACTICAL买入100股，无普通SELL、无风险清仓；本来源ONCE_PER_RULE。"
+        "日线确认后仅下一交易所交易日整笔执行；有效期到2026-12-31当日，次日起不延长。"
+    )
+    assert policy.position_path == "position.max_qty"
+    assert policy.rule_path == "ordinary_rules[0]"
+    assert policy.whole_quantity_path == "execution_policy.same_signal"
+    assert policy.expiry_date.isoformat() == "2026-12-31"
+    assert not hasattr(baseline, "buy_policy")
+    common_gaps = ((0, 318), (330, 339), (432, 433))
+    if alert_span is None:
+        assert result.alert is None
+        assert result.unverified_source_spans == (*common_gaps, (588, 795))
+    else:
+        assert result.alert == baseline.alert
+        assert result.unverified_source_spans == (*common_gaps, (602, 608), (629, 795))
+
+
+@pytest.mark.parametrize("spans", [
+    ((318, 331), (339, 432)),
+    ((318, 330), (339, 433)),
+    ((339, 432), (318, 330)),
+    ((318, 330), (339.0, 432)),
+])
+def test_schema11_offline_source_x09_buy_policy_rejects_unverified_spans(
+    x09_schema11_source_witness, spans,
+):
+    raw, source_bytes = x09_schema11_source_witness
+    with pytest.raises(ValueError, match="retained X09 buy policy spans"):
+        _analyze_x09_schema11(raw, source_bytes, buy_policy_spans=spans)
+
+
+def test_schema11_offline_source_x09_buy_policy_rejects_identical_lines_from_another_source(
+    x09_schema11_source_witness,
+):
+    raw, original = x09_schema11_source_witness
+    foreign = original.replace(b"2026-08-01", b"2026-08-02")
+    assert foreign != original
+    for span in _X09_BUY_POLICY_SPANS:
+        assert foreign.decode()[slice(*span)] == original.decode()[slice(*span)]
+    with pytest.raises(ValueError, match="retained X09"):
+        _analyze_x09_schema11(raw, foreign, source_sha256=sha256(foreign).hexdigest(),
+                              buy_policy_spans=_X09_BUY_POLICY_SPANS)
+
+
+@pytest.mark.parametrize("mutation", [
+    "quantity", "max_position", "mode", "activation_mode", "rule_validity_mode",
+    "rule_ends_early", "rule_ends_late", "plan_ends_early", "plan_ends_late",
+    "confirmation_and_window", "duplicate_buy", "extra_sell", "liquidation",
+])
+def test_schema11_offline_source_x09_buy_policy_rejects_native_mutations(
+    x09_schema11_source_witness, mutation,
+):
+    from copy import deepcopy
+
+    from tests.unit.test_unified_plan_domain import unified_payload
+
+    from trade_plan_monitor.domain.plan_codec import load_schema11_plan_json
+
+    raw, source_bytes = x09_schema11_source_witness
+    candidate = deepcopy(raw)
+    buy = candidate["ordinary_rules"][0]
+    if mutation == "quantity":
+        buy["quantity"] = 200
+    elif mutation == "max_position":
+        candidate["position"]["max_qty"] = 1100
+    elif mutation == "mode":
+        buy["independent_signal"] = {"mode": "REVIEWED_INDEPENDENT_EVENT",
+                                     "evidence_requirement": "Reviewed event confirms signal"}
+    elif mutation == "activation_mode":
+        candidate["activation"] = {"mode": "MANUAL"}
+    elif mutation == "rule_validity_mode":
+        buy["validity"] = {"mode": "PLAN_ACTIVE"}
+    elif mutation.startswith(("rule_ends_", "plan_ends_")):
+        dates = buy["validity"] if mutation.startswith("rule") else candidate["activation"]
+        dates["end_date"] = "2026-12-30" if mutation.endswith("early") else "2027-01-01"
+    elif mutation == "confirmation_and_window":
+        buy["confirmation"] = {"kind": "COMPLETED_BAR_CLOSE", "timeframe_minutes": 5}
+        buy["execution_window"] = "CURRENT_SESSION"
+    elif mutation == "duplicate_buy":
+        candidate["ordinary_rules"].append({
+            **buy, "rule_id": "added-buy",
+            "independent_signal": {"mode": "AFTER_RULE_COMPLETED", "prior_rule_id": buy["rule_id"]},
+        })
+    elif mutation == "extra_sell":
+        candidate["ordinary_rules"].append({
+            **buy, "side": "SELL", "rule_id": "added-sell",
+            "condition": candidate["alert_rules"][0]["condition"],
+        })
+    else:
+        liquidation = unified_payload()["risk_branches"][0]
+        candidate["risk_branches"].append({
+            **liquidation, "risk_line_fen": 900, "risk_comparison": "LT",
+        })
+    load_schema11_plan_json(json.dumps(candidate))
+    with pytest.raises(ValueError, match="X09 (daily relationship|buy policy)"):
+        _analyze_x09_schema11(candidate, source_bytes, buy_policy_spans=_X09_BUY_POLICY_SPANS)

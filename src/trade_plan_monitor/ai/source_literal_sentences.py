@@ -31,6 +31,97 @@ _HOLDINGS = re.compile(
 _NO_FILL = "提醒及确认收到提醒不代表成交，未登记成交时持仓不变。"
 
 
+_X09_SOURCE_IDENTITY = re.compile(
+    r"\A这是一份独立模拟监控计划，证券(?P<symbol>[0-9]{6}\.(?:SH|SZ|BJ))，"
+    r"市场(?P<market>SSE|SZSE|BSE)，"
+)
+_X09_DAILY_RELATION = re.compile(
+    rf"必须同时满足官方日K收盘>=(?P<floor>{_P})元、日内最高<=(?P<high>{_P})元，以及量能组。"
+    r"不是把收盘和最高价两条件作或。\n"
+    rf"量能组一般要求D成交量<=此前(?P<window>{_N})日均量；"
+    rf"唯一例外为同时收盘>=(?P<exception_floor>{_P})元且"
+    rf"(?P<rsi>RSI(?P<period>{_N})>(?P<threshold>{_P}))时可不要求量比。"
+    r"该例外不豁免收盘(?P=floor)下限和最高(?P=high)上限，不得把RSI变成所有路径的硬门槛。\n"
+)
+
+_X09_DAILY_ALERT = re.compile(
+    rf"(?P<trigger>若官方收盘<(?P<price>{_P})元)，"
+    r"(?P<reminder>只发(?P<purpose>取消买入计划)的(?P<kind>RISK_ALERT))，"
+    r"(?P<non_liquidation>不是清仓SELL)。"
+)
+
+_X09_POSITION_CAP = re.compile(rf"最大计划持仓(?P<maximum>{_N})股。")
+_X09_BUY_POLICY = re.compile(
+    rf"只有一条(?P<bucket>TACTICAL)买入(?P<quantity>{_N})股，无普通SELL、无风险清仓；"
+    r"本来源(?P<mode>ONCE_PER_RULE)。"
+    r"日线确认后仅下一交易所交易日整笔执行；"
+    r"有效期到(?P<expiry>[0-9]{4}-[0-9]{2}-[0-9]{2})当日，次日起不延长。"
+)
+
+
+def x09_buy_policy(source, position_span, rule_span):
+    """Read the exact position ceiling and single-buy declarations."""
+    cap = _X09_POSITION_CAP.fullmatch(source[slice(*position_span)])
+    buy = _X09_BUY_POLICY.fullmatch(source[slice(*rule_span)])
+    if cap is None or buy is None:
+        raise ValueError("the retained X09 buy policy declarations are invalid")
+    return int(cap["maximum"]), buy
+
+
+def x09_source_identity(source):
+    """Read the security and exchange declared at the start of the retained source."""
+    match = _X09_SOURCE_IDENTITY.match(source)
+    if match is None:
+        raise ValueError("the retained X09 source security and market declaration is invalid")
+    return match["symbol"], match["market"]
+
+
+def _x09_fixed_price(field, comparator, price):
+    yuan, _, cents = price.partition(".")
+    return {
+        "type": "DAILY_PRICE_COMPARE", "field": field, "offset": 0, "comparator": comparator,
+        "reference": {"mode": "FIXED", "unit": "FEN", "as_of": None,
+                      "value": int(yuan) * 100 + int(cents.ljust(2, "0"))},
+    }
+
+
+def x09_daily_alert(source, alert_span):
+    """Read the complete advisory sentence, including its literal purpose."""
+    match = _X09_DAILY_ALERT.fullmatch(source[slice(*alert_span)])
+    if match is None:
+        raise ValueError("the retained X09 daily alert sentence is invalid")
+    return match, _x09_fixed_price("close", "LT", match["price"])
+
+
+def x09_daily_relationship(source, relationship_span, rsi_span):
+    """Read the complete two-line relationship from the selected source span."""
+    start, end = relationship_span
+    match = _X09_DAILY_RELATION.fullmatch(source[start:end])
+    if match is None or tuple(start + boundary for boundary in match.span("rsi")) != rsi_span:
+        raise ValueError("the retained X09 daily relationship or RSI excerpt is invalid")
+
+    # The native MEAN denominator is the preceding window, excluding the bar at offset 0 (D).
+    volume = {
+        "type": "DAILY_VOLUME_RATIO", "offset": 0, "window": int(match["window"]),
+        "baseline": "MEAN", "comparator": "LTE", "ratio": 1,
+    }
+    rsi = {
+        "type": "DAILY_INDICATOR_COMPARE", "indicator": f"RSI{match['period']}",
+        "formula_version": "daily-ta-v2", "parameters": {"period": int(match["period"])},
+        "offset": 0, "comparator": "GT",
+        "reference": {"mode": "FIXED", "unit": "INDICATOR", "as_of": None,
+                      "value": match["threshold"], "source": match["rsi"]},
+    }
+    exception = {"type": "ALL", "conditions": (
+        _x09_fixed_price("close", "GTE", match["exception_floor"]), rsi,
+    )}
+    return {"type": "ALL", "conditions": (
+        _x09_fixed_price("close", "GTE", match["floor"]),
+        _x09_fixed_price("high", "LTE", match["high"]),
+        {"type": "ANY", "conditions": (volume, exception)},
+    )}
+
+
 @dataclass(frozen=True, slots=True)
 class LiteralSentence:
     start: int

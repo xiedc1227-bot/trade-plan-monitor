@@ -1,0 +1,49 @@
+# X09 无日期固定指标阈值
+
+用户于 2026-11-25 批准 `schema_version: 11` 与 `execution_version: "condition-plan-v7"` 的离线模型及编解码首片。新格式须经显式离线选择。现有 API、旧计划读法和冻结入口继续拒绝该格式。既有 X09 正例预期、T13 冻结要求及 C05 验收仍然有效。
+
+## X09-FT01 — 原文与实测行为
+
+保留的 [X09 原文](../../../tests/fixtures/plan_assurance/pma-x09-source.txt) 有 795 个 Unicode 码点，UTF-8 SHA-256 为 `cfe5cc3acdc640f4f3e11c82caa329fb54bffaf6c84b92616fc36b66b23cfcb5`。分区为 `PREAMBLE [0,331)`、`A [331,630)` 和 `B [630,795)`。A 中的 `[528,536)` 逐字为 `RSI14>60`。原文给出指标阈值，没有为其提供观测日期或参考日期。分区片通过 560 项定向检查，其证据尚未证明完整计划可加载。参见 [YAR-03](../../verification/pma-yuegui-acceptance-reconciliation-2026-11-24.zh-CN.md#yar-03-x09-来源分区)与 [X09 义务矩阵](../../verification/pma-t13-obligation-matrix-2026-11-16.zh-CN.md#tom-05--x09x12及原始辅助区别)。
+
+| 边界 | 当前行为或兼容要求 |
+| --- | --- |
+| Schema5 / `condition-plan-v1` 的 `UnifiedPlanDraft`、`UnifiedTradePlan` 和 `load_plan_json` | 保留的完整样例在 `ordinary_rules[0].condition.conditions[2].conditions[1].conditions[1].reference.as_of` 仅有一项类型错误。显式 null 报 `date_type`，公共 JSON 入口包装为 `INVALID_PLAN`。省略叶子中的该键报 `missing`。 |
+| 共享日线及统一条件类型 | `DailyIndicatorCompare` 使用日期必填的 `FixedDailyReference`。可为 null 但必填的 `UnifiedFixedReference.as_of` 用于统一价格比较。替换共享指标类型会影响 Schema4 和／或 Schema5–10，取决于改动入口。现有两个 OpenAPI profile 均体现这个区别。 |
+| 历史读法与冻结输入 | `load_daily_draft_json` 和 `load_plan_json` 按版本选择现有模型。冻结组合和 loop-session 读取复用 `load_plan_json`。包括 `prepared-loop-plan-v1` 和 `prepared-loop-plan-v2` 在内的旧 codec 保留既有载荷和拒绝行为。直接断言旧入口拒绝本提案格式。保留现有 Schema10 范围及拒绝门禁。 |
+| 求值器 | `evaluate_daily_condition` 读取 `FixedDailyReference.value` 并校验指标单位。RSI 从已认证日线序列计算。其默认标准证据模型与 `UnifiedConditionEvidence` 都按现有条件联合类型校验，仅放宽解析入口仍会留下证据构造或重读问题。 |
+
+## X09-FT02 — 拟议格式和准入
+
+**建议审批选项。** 在新版本组合 `schema_version: 11` 与 `execution_version: "condition-plan-v7"` 下扩展原生 Schema5 计划形状。仓库检索未在原生计划契约中找到该组合或任一值的既有归属。Schema6 已占用 `condition-plan-v2`。给 Schema5 增加第二种格式还需改动现有仅按 schema 分派及选择内容哈希域的规则。未占用的组合允许显式选择，保留所有旧计划标识。新组合继承 Schema5 普通、风险和提醒策略，仅引入本提案定义的、由版本独立拥有的指标条件和证据表示。Schema6–10 功能族沿用既有契约。
+
+构建版本专属的递归条件与证据类型。沿用现有条件标签、价格与量能节点、固定值行为、日线序列及 ALL/ANY 求值语义。在现有草案与计划 codec 模块中按完整版本组合分派。最初仅由测试中的当前原生候选入口显式选择。默认读法、通用兜底和未获准的调用方均拒绝新组合。开放保存或审核前，须批准并验证确切的当前审核／保存／读取入口、版本化内容哈希和证据分派。冻结组合及 loop-session 调用方复用计划 codec，共用读法一旦接纳该组合，仅凭标签校验无法隔离它们。让现有冻结读法明确拒绝新组合，并测试在打开任何 dataset 前拒绝。无需新增路由或执行系统。
+
+叶子保留 `type: "DAILY_INDICATOR_COMPARE"`、`indicator: "RSI14"`、`formula_version: "daily-ta-v2"`、`parameters: {"period":14}`、`offset: 0` 及 `comparator: "GT"`。参考值保留 `mode: "FIXED"`，使用规范十进制字符串 `value: "60"`、`unit: "INDICATOR"`、必填的显式 `as_of: null` 和 `source: "RSI14>60"`。根据原文证据核对指标、周期、比较符与有限精确十进制数值。省略 `as_of`、给出日期、使用包括 `FEN` 的其他单位、布尔值、数值强制转换、非有限值及不受支持的参数均无法通过新准入。既有有效参考值的日期保持原样。不从计划、规则、报价、当前时钟或序列取日期。动态参考、已审核事实或价格比较的语义不同，不能满足该谓词。
+
+通过现有来源哈希、映射和审核归属将阈值绑定到原文。使用固定的确切 UTF-8 字节，按从零开始的半开码点跨度定位 A 中的 `[528,536)`，逐字为 `RSI14>60`。调用方提供的标签或引文不能证明对应关系。来源、引文、单位、比较符或数值不一致时拒绝。新草案和计划的规范往返保留显式 null 及完整条件图。拟分配独立的 `plan-review-content-v8` 内容哈希域，并要求草案和可执行表示一致。新表示本身不授予审核、启用、账户或行动权限。
+
+**审批边界。** 首片涵盖新组合、离线模型和显式选择的编解码。用户于 2026-11-25 在查看待确认的内容哈希和日线求值切片后指示继续。该片涵盖专用 `plan-review-content-v8` 哈希和显式选择的离线求值证据。生产条件证据及通过保存、审核、API、提取或冻结入口接纳新格式，均需另行评审和批准。原地放宽 Schema5 会改变其拒绝契约，需要另行决定和兼容性证明。既有 `plan-extract-v12` 继续固定。变更提取传输格式须使用独立归属版本并保留现有验收门禁。
+
+用户也于 2026-11-25 批准 Schema11 纯离线来源分析。首片核对确切留存 X09 在 `[433,588)` 的日线关系，包括 `[528,536)` 的阈值。证明绑定至留存 UTF-8 原文字节及候选的 `plan-review-content-v8` 内容哈希。以原文逐项核对所支持关系的结构和值。独立真值继续作为测试输入。其他来源义务仍须各自核对。分析使用独立结果类型，不能用作存储覆盖、审核回执或回放准入。
+
+显式传入 `alert_span=(588,629)` 时，还会核对候选仅有一条正式日线收盘严格低于 900 分的 `RISK_ALERT`，且无普通 SELL 或清仓分支。离线求值在 899 分时满足、900 分时不满足，缺少正式行情时返回 `MISSING_INPUT`。`[602,608)` 中取消买入计划的用途原文保留在证据中，其含义仍待核对。`[302,317)` 的信号失效及实际提醒送达需要单独证据。结果仍为 `PARTIAL_OFFLINE`。 [来源分析](../../../src/trade_plan_monitor/ai/source_coverage.py) · [条件回归](../../../tests/unit/test_daily_conditions.py)
+
+显式传入 `buy_policy_spans=((318,330),(339,432))` 时，核对 1,000 股持仓上限和唯一一条已启用的 `TACTICAL BUY` 100 股。核对 `ONCE_PER_RULE`、`OFFICIAL_DAILY_CLOSE`、`NEXT_EXCHANGE_SESSION_ONLY`、`ONE_PLANNED_QUANTITY`，以及候选计划和规则的日期范围均持续到 2026-12-31 当日。候选无普通 SELL 或清仓分支。以上核对原文及候选声明。实际整笔执行、交易所日历、到期行为和账户影响需要单独证据。该选项可与提醒选项同时启用，并保留提醒用途的待证状态。 [来源边界回归](../../../tests/unit/test_source_coverage_boundaries.py)
+
+## X09-FT03 — 验收用例
+
+| ID | 必需证据 |
+| --- | --- |
+| FT-A01 | 使用保留原文，在新原生版本组合下解码完整候选，按规范重新编码并重读，保留显式 null。证明 RSI 的唯一跨度、单位、值与比较符。必须显式为 null。拒绝省略、为无日期字面值提供日期、错误单位或值、伪造来源跨度或哈希、重复键和错误版本组合。 |
+| FT-A02 | 校验图 `ALL(close>=1000, high<=1200, ANY(volumeD<=prior20MeanExcludingD, ALL(close>=1100, RSI14>60)))` 原样保留全部五个叶子。用已认证的本地序列调用既有日线求值器。正常路径在量能相等时通过，无需 RSI。超量时仅在收盘至少为 1100 且 RSI 严格大于 60 时通过。RSI 等于 60 时例外失败。收盘下限与最高价上限始终为强制条件。缺失输入在带类型的子证据中可见。替换最外层 ALL、将 RSI 提升为共用门槛、豁免任一价格边界或把 D 算入基线均须失败。 |
+| FT-A03 | 按完整 X09 判据核验新的完整原生候选。保留单条 `TACTICAL BUY 100`、持仓上限 1000 股、`ONCE_PER_RULE`、正式收盘确认、下一交易所交易日整笔执行、有效至 `2026-12-31` 当日，以及独立的正式收盘 <900 分的 `RISK_ALERT`。通过获准入口证明来源忠实、执行与到期、仅提醒及无账户初始化。单独条件测试无法满足本用例。 |
+| FT-A04 | 保留旧有日期计划的确切 JSON、来源／内容／审核哈希、冻结输入及往返。旧读法继续拒绝 null 或缺失的指标日期，以及新的版本组合。未获准的审核和冻结入口拒绝新组合，不进行转换。保留既有权限及 B 分区结果。本片不包含供应商尝试或生产库及用户库操作。 |
+
+## X09-FT04 — 获批后的最小实施片
+
+1. **原生形状与草案／计划解码，5 个路径。** 使用 `src/trade_plan_monitor/domain/unified_plan_models.py`、`src/trade_plan_monitor/domain/unified_plan_validation.py`、`src/trade_plan_monitor/domain/daily_plan_validation.py` 和 `src/trade_plan_monitor/domain/plan_codec.py`。在 `tests/unit/test_unified_plan_domain.py` 先加入失败的完整关系图和确切版本组合用例，原位复用固定夹具。获准分派验证前，默认读法继续拒绝新组合。
+2. **离线内容哈希和日线求值证据，4 个路径。** 使用 `src/trade_plan_monitor/domain/plan_hash.py` 和 `src/trade_plan_monitor/decision/daily_conditions.py` 实现专用版本化入口并保留旧默认。扩充 `tests/unit/test_daily_conditions.py` 和 `tests/unit/test_unified_plan_domain.py`，使用认证序列向量，验证证据往返及新旧草案和可执行内容哈希。复用既有日线求值器和合成认证序列。
+3. **准入与历史兼容。** 获批后分别推进既有保存／审核／读取／API 允许清单和生命周期用例，每片至多 5 个路径。首批冻结拒绝用例限于 `tests/unit/test_persistent_rule_validity.py`、`tests/unit/test_unified_replay_input.py` 和 `tests/unit/test_plan_buy_suspension_replay_rejection.py`。复用 `tests/integration/test_source_coverage_frozen_compatibility.py`，使用隔离存储。模型与 codec 先于任何 API 或提取发布，本身不能证明执行检查完成。
+
+实施后从仓库根目录执行定向命令：`python -B -m pytest tests/unit/test_unified_plan_domain.py tests/unit/test_daily_conditions.py tests/unit/test_persistent_rule_validity.py tests/unit/test_unified_replay_input.py tests/unit/test_plan_buy_suspension_replay_rejection.py tests/unit/test_source_coverage_boundaries.py tests/integration/test_source_coverage_frozen_compatibility.py -q`。T13、X12、F083、T14/T15 与 C05 的原有前置条件继续有效。

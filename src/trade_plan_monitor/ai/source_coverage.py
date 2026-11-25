@@ -1,12 +1,29 @@
 """Current complete-source proof, separate from historical integrity and change proof."""
 
+from dataclasses import dataclass, field
+from datetime import date
+from hashlib import sha256
+from typing import Literal
+
 from trade_plan_monitor.ai.daily_review import build_daily_review
 from trade_plan_monitor.ai.source_coverage_core import analyze_source
 from trade_plan_monitor.ai.source_coverage_models import CoverageAssessment, CoverageIssue
+from trade_plan_monitor.ai.source_literal_sentences import (
+    x09_buy_policy,
+    x09_daily_alert,
+    x09_daily_relationship,
+    x09_source_identity,
+)
 from trade_plan_monitor.ai.source_obligations import MAX_SOURCE_CODEPOINTS
 from trade_plan_monitor.domain.daily_hash import daily_hash
-from trade_plan_monitor.domain.daily_plan_validation import daily_draft_content_sha256
+from trade_plan_monitor.domain.daily_plan_validation import (
+    daily_draft_content_sha256,
+    dump_schema11_draft_json,
+    load_schema11_draft_json,
+)
 from trade_plan_monitor.domain.daily_scope import scope_hash
+from trade_plan_monitor.domain.plan_hash import schema11_plan_content_sha256
+from trade_plan_monitor.domain.unified_plan_validation import Schema11PlanDraft
 
 
 def assess_source_coverage(draft, mapping, source, *, normalization=None, origin="AI_HISTORICAL",
@@ -65,3 +82,206 @@ def _source_work_limit(draft, mapping, source, *, origin):
         mapping_hash=daily_hash("source-coverage-mapping-v1",
                                 native.mapping.model_dump(mode="json")),
         normalization_hash=None, origin=origin, obligations=(), issues=issues)
+
+
+_X09_SOURCE_SHA256 = "cfe5cc3acdc640f4f3e11c82caa329fb54bffaf6c84b92616fc36b66b23cfcb5"
+_X09_RELATIONSHIP = (433, 588)
+_X09_RSI = (528, 536)
+_X09_ALERT = (588, 629)
+_X09_BUY_POLICY_SPANS = ((318, 330), (339, 432))
+
+
+@dataclass(frozen=True, slots=True)
+class Schema11OfflineSourceAnalysis:
+    """A matched source fragment. This type carries no review or execution authority."""
+
+    source_sha256: str
+    candidate_content_hash: str
+    schema_version: Literal[11]
+    execution_version: Literal["condition-plan-v7"]
+    relationship_span: tuple[int, int]
+    rsi_span: tuple[int, int]
+    rsi_excerpt: str
+    condition_path: str
+    unverified_source_spans: tuple[tuple[int, int], ...]
+    rsi_as_of: None = field(default=None, init=False)
+    status: Literal["PARTIAL_OFFLINE"] = field(default="PARTIAL_OFFLINE", init=False)
+    authority_granted: Literal[False] = field(default=False, init=False)
+
+
+@dataclass(frozen=True, slots=True)
+class Schema11OfflineAlertAnalysis:
+    """A matched reminder rule. The purpose is a source quote, with no native action field."""
+
+    span: tuple[int, int]
+    trigger_span: tuple[int, int]
+    reminder_span: tuple[int, int]
+    purpose_span: tuple[int, int]
+    purpose_excerpt: str
+    non_liquidation_span: tuple[int, int]
+    alert_path: str
+
+
+@dataclass(frozen=True, slots=True)
+class Schema11OfflineSourceWithAlert(Schema11OfflineSourceAnalysis):
+    alert: Schema11OfflineAlertAnalysis
+
+
+@dataclass(frozen=True, slots=True)
+class Schema11OfflineBuyPolicyAnalysis:
+    """Matched native declarations, without a lifecycle or account outcome."""
+
+    position_span: tuple[int, int]
+    rule_span: tuple[int, int]
+    position_path: str
+    rule_path: str
+    whole_quantity_path: str
+    expiry_date: date
+
+
+@dataclass(frozen=True, slots=True)
+class Schema11OfflineSourceWithBuyPolicy(Schema11OfflineSourceAnalysis):
+    buy_policy: Schema11OfflineBuyPolicyAnalysis
+    alert: Schema11OfflineAlertAnalysis | None
+
+
+def analyze_schema11_source_offline(
+    draft: Schema11PlanDraft,
+    source_bytes: bytes,
+    *,
+    source_sha256: str,
+    relationship_span: tuple[int, int],
+    rsi_span: tuple[int, int],
+    alert_span: tuple[int, int] | None = None,
+    buy_policy_spans: tuple[tuple[int, int], tuple[int, int]] | None = None,
+) -> Schema11OfflineSourceAnalysis:
+    """Verify the retained X09 buy relationship and optionally adjacent source obligations."""
+    if type(source_bytes) is not bytes:
+        raise TypeError("offline source analysis needs exact UTF-8 bytes")
+    if (len(source_bytes) != 1749 or source_sha256 != _X09_SOURCE_SHA256
+            or sha256(source_bytes).hexdigest() != _X09_SOURCE_SHA256):
+        raise ValueError("offline source analysis needs the retained X09 UTF-8 source and SHA-256")
+    if (relationship_span != _X09_RELATIONSHIP or rsi_span != _X09_RSI
+            or any(type(bound) is not int for bound in (*relationship_span, *rsi_span))):
+        raise ValueError("offline source analysis needs the exact retained X09 spans")
+
+    source = source_bytes.decode("utf-8")
+    expected = x09_daily_relationship(source, relationship_span, rsi_span)
+    candidate = load_schema11_draft_json(dump_schema11_draft_json(draft))
+    if (candidate.symbol, candidate.market) != x09_source_identity(source):
+        raise ValueError("candidate does not match the retained X09 source security and market")
+    plan = candidate.to_offline_plan()
+    if plan is None:
+        raise ValueError("X09 daily relationship needs a complete offline Schema11 candidate")
+    buy_rules = [(i, rule) for i, rule in enumerate(plan.ordinary_rules) if rule.side == "BUY"]
+    if len(buy_rules) != 1:
+        raise ValueError("X09 daily relationship needs exactly one ordinary buy rule")
+    index, buy = buy_rules[0]
+    if (buy.confirmation.kind != "OFFICIAL_DAILY_CLOSE"
+            or _relationship_values(buy.condition.model_dump(mode="python")) != expected):
+        raise ValueError("candidate does not match the retained X09 daily relationship")
+
+    alert = None if alert_span is None else _analyze_x09_alert(plan, source, alert_span)
+    buy_policy = None
+    if buy_policy_spans is not None:
+        buy_policy = _analyze_x09_buy_policy(plan, buy, source, buy_policy_spans)
+    evidence = dict(
+        source_sha256=_X09_SOURCE_SHA256,
+        candidate_content_hash=schema11_plan_content_sha256(plan),
+        schema_version=plan.schema_version,
+        execution_version=plan.execution_version,
+        relationship_span=relationship_span,
+        rsi_span=rsi_span,
+        rsi_excerpt=source[slice(*rsi_span)],
+        condition_path=f"ordinary_rules[{index}].condition",
+        unverified_source_spans=_unverified_x09_spans(
+            len(source), relationship_span, alert, buy_policy,
+        ),
+    )
+    if buy_policy is not None:
+        return Schema11OfflineSourceWithBuyPolicy(**evidence, buy_policy=buy_policy, alert=alert)
+    if alert is not None:
+        return Schema11OfflineSourceWithAlert(**evidence, alert=alert)
+    return Schema11OfflineSourceAnalysis(**evidence)
+
+
+def _analyze_x09_alert(plan, source, alert_span):
+    if alert_span != _X09_ALERT or any(type(bound) is not int for bound in alert_span):
+        raise ValueError("offline source analysis needs the exact retained X09 alert span")
+    match, expected = x09_daily_alert(source, alert_span)
+    if len(plan.alert_rules) != 1 or len(plan.ordinary_rules) != 1 or plan.risk_branches:
+        raise ValueError("the retained X09 daily alert requires one reminder and no sell authority")
+    rule = plan.alert_rules[0]
+    if (rule.kind != match["kind"] or rule.confirmation.kind != "OFFICIAL_DAILY_CLOSE"
+            or _relationship_values(rule.condition.model_dump(mode="python")) != expected):
+        raise ValueError("candidate does not match the retained X09 daily alert")
+
+    def span(name):
+        start, end = match.span(name)
+        return alert_span[0] + start, alert_span[0] + end
+
+    return Schema11OfflineAlertAnalysis(
+        span=alert_span,
+        trigger_span=span("trigger"),
+        reminder_span=span("reminder"),
+        purpose_span=span("purpose"),
+        purpose_excerpt=match["purpose"],
+        non_liquidation_span=span("non_liquidation"),
+        alert_path="alert_rules[0]",
+    )
+
+
+def _analyze_x09_buy_policy(plan, buy, source, spans):
+    if spans != _X09_BUY_POLICY_SPANS or any(type(v) is not int for span in spans for v in span):
+        raise ValueError("offline source analysis needs the exact retained X09 buy policy spans")
+    position_span, rule_span = spans
+    maximum, declared = x09_buy_policy(source, position_span, rule_span)
+    expiry = date.fromisoformat(declared["expiry"])
+    if (plan.position.max_qty != maximum or len(plan.ordinary_rules) != 1 or plan.risk_branches
+            or buy.status != "ENABLED" or buy.side != "BUY" or buy.bucket != declared["bucket"]
+            or buy.quantity != int(declared["quantity"])
+            or buy.independent_signal.mode != declared["mode"]
+            or buy.confirmation.kind != "OFFICIAL_DAILY_CLOSE"
+            or buy.execution_window != "NEXT_EXCHANGE_SESSION_ONLY"
+            or plan.execution_policy.same_signal != "ONE_PLANNED_QUANTITY"):
+        raise ValueError("candidate does not match the retained X09 buy policy declarations")
+    if (buy.validity.mode != "DATE_RANGE" or plan.activation.mode != "DATE_RANGE"
+            or buy.validity.end_date != expiry or plan.activation.end_date != expiry):
+        raise ValueError("candidate does not match the retained X09 buy policy expiry")
+    return Schema11OfflineBuyPolicyAnalysis(
+        position_span=position_span,
+        rule_span=rule_span,
+        position_path="position.max_qty",
+        rule_path="ordinary_rules[0]",
+        whole_quantity_path="execution_policy.same_signal",
+        expiry_date=expiry,
+    )
+
+
+def _unverified_x09_spans(source_length, relationship_span, alert, buy_policy):
+    verified = [relationship_span]
+    if alert is not None:
+        # The native reminder has no field corresponding to the quoted purpose.
+        verified.extend(((alert.span[0], alert.purpose_span[0]),
+                         (alert.purpose_span[1], alert.span[1])))
+    if buy_policy is not None:
+        verified.extend((buy_policy.position_span, buy_policy.rule_span))
+    cursor = 0
+    unresolved = []
+    for start, end in sorted(verified):
+        if cursor < start:
+            unresolved.append((cursor, start))
+        cursor = end
+    if cursor < source_length:
+        unresolved.append((cursor, source_length))
+    return tuple(unresolved)
+
+
+def _relationship_values(condition):
+    """Keep native conditions and the RSI citation. Price source labels are unproven."""
+    if condition["type"] == "DAILY_PRICE_COMPARE":
+        condition["reference"].pop("source", None)
+    elif condition["type"] in {"ALL", "ANY"}:
+        for child in condition["conditions"]:
+            _relationship_values(child)
+    return condition
