@@ -38,6 +38,7 @@ from trade_plan_monitor.ai.source_derivation_replay import expand_update_with_ev
 from trade_plan_monitor.ai.update_review import context_from_review, materialize_extraction
 from trade_plan_monitor.backtest import schema10_preparation_models as models
 from trade_plan_monitor.backtest.canonical import canonical_json
+from trade_plan_monitor.backtest.plan_schedule import LoopAccountContext
 from trade_plan_monitor.backtest.preparation_assurance_store import PreparationInputEvidence
 from trade_plan_monitor.backtest.preparation_models import CollectionPreparationAttempt
 from trade_plan_monitor.backtest.schema10_initial_derivation import InitialDerivationVerification
@@ -47,6 +48,8 @@ from trade_plan_monitor.backtest.schema10_preparation_store import (
     initialize_schema10_store,
 )
 from trade_plan_monitor.backtest.schema10_update_derivation import UpdateDerivationVerification
+from trade_plan_monitor.domain.daily_plan_validation import daily_draft_content_sha256
+from trade_plan_monitor.domain.plan_hash import plan_sha256
 from trade_plan_monitor.state.source_coverage_values import CoverageInputs
 
 
@@ -120,6 +123,261 @@ def initial_snapshot():
         seed_before(Schema10PreparationStore(connection), record)
         connection.commit()
         yield connection, record, evidence
+
+
+def rehash_proof_without_owner(proof):
+    values = {
+        name: getattr(proof, name)
+        for name in type(proof).model_fields
+        if name not in {"status", "evidence_hash"}
+    }
+    values["owners"] = proof.owners[1:]
+    changed = SourceCandidateAssurance.build(**values)
+    assert changed.coverage_complete and changed.evidence_hash != proof.evidence_hash
+    return changed
+
+
+@pytest.fixture(scope="module")
+def synthetic_initial_review(request):
+    """Register a reviewed initial plan without the historical specimen files."""
+    mode = getattr(request, "param", "exact")
+    with sqlite3.connect(":memory:") as connection:
+        initialize_schema10_store(connection)
+        connection.execute("BEGIN IMMEDIATE")
+        store = Schema10PreparationStore(connection)
+        item, evidence, _ = initial_case()
+        before = initial_record(item, evidence)
+        if mode == "auxiliary":
+            before = parse(models.Schema10PreparationRecord, before.model_dump(mode="json") | {
+                "auxiliary_sources": [{
+                    "source": item.source.model_copy(update={"source_id": "synthetic-context"}),
+                    "role": "HISTORICAL_CONTEXT", "documents": [],
+                    "legacy_preparation": None, "current_plan": None,
+                }],
+            })
+        seed_before(store, before)
+        proof = store.regenerate_synthetic_initial_assurance(before.preparation_id)
+        assert proof.coverage_complete and not proof.authority_granted
+        reviewed_at = before.updated_at + timedelta(minutes=1)
+        revision = before.revision + 1
+        command = parse(models.Schema10ReviewCommand, dict(
+            schema_version="schema10-preparation-review-command-v1",
+            preparation_id=before.preparation_id, expected_revision=before.revision,
+            items=[models.item_review_binding(before.items[0])], confirmed=True,
+            evidence="Synthetic initial review and freeze", account=None,
+            account_origin="ABSENT", opening_evidence=None, continuity=[],
+        ))
+        source = item.source
+        hashes = tuple(dict.fromkeys(
+            (source.binding_hash, *(field.source_hash for field in item.mapping.bindings))
+        ))
+        plan = item.mapping.draft.to_executable()
+        account = item.mapping.account_context
+        context = None if account is None else LoopAccountContext(
+            core_qty=account.core_qty.value if account.core_qty else None,
+            tactical_qty=account.tactical_qty.value if account.tactical_qty else None,
+            dependent_rule_ids=account.dependent_rule_ids, evidence=canonical_json(account),
+        )
+        version = parse(models.Schema10PreparedVersion, dict(
+            version_id="schema10-prepared-" + h("schema10-prepared-version-id-v1", dict(
+                source_id=source.source_id, source_binding_hash=source.binding_hash,
+                candidate_hash=item.candidate.candidate_hash, reviewed_at=reviewed_at,
+            )),
+            plan_hash=plan_sha256(plan), snapshot=plan, source_hashes=hashes,
+            evidence_hash=item.mapping.evidence_hash, authored_at=source.authored_at,
+            authored_date=source.authored_at.date() if source.authored_at else None,
+            available_at=source.execution_available_at, information_cutoff=reviewed_at,
+            account_context=context,
+            review=dict(
+                content_hash=daily_draft_content_sha256(item.mapping.draft),
+                reviewed_at=reviewed_at, confirmed=True, evidence=command.evidence,
+                source_hashes=hashes, evidence_hash=item.mapping.evidence_hash,
+            ),
+        ))
+        manifest = parse(models.Schema10PreparationManifest, dict(
+            schema_version="schema10-preparation-manifest-v1", evidence_class="SYNTHETIC_CONTRACT",
+            preparation_id=before.preparation_id, revision=revision,
+            items=[item.model_dump(mode="json") | {"version": version}],
+            auxiliary_sources=before.auxiliary_sources, inputs=before.inputs,
+            schedule=[dict(effective_trade_date=source.effective_trade_date, item_index=0,
+                           version_hash=version.version_hash)],
+            account=None, account_origin="ABSENT", opening_evidence=None, continuity=[],
+            reviewed_at=reviewed_at, authority_granted=False,
+        ))
+        reviewed = response(command, before.model_dump(mode="json") | dict(
+            revision=revision, status="REVIEWED", review_revision=1, updated_at=reviewed_at,
+            review=dict(items=command.items, confirmed=True, evidence=command.evidence,
+                        reviewed_at=reviewed_at), manifest=manifest,
+        ), "synthetic-initial-review")
+        stored = rehash_proof_without_owner(proof) if mode == "rehashed" else proof
+        receipt = b2_signed(models.Schema10ReviewReceipt, dict(
+            version="schema10-preparation-review-v1", kind="REVIEW",
+            preparation_id=before.preparation_id, command_id=reviewed.command_id,
+            command_request_hash=reviewed.request_hash, response_hash=reviewed.response_hash,
+            previous_revision=before.revision, reviewed_revision=revision, review_revision=1,
+            original_review_hash=reviewed.record.original_review_hash,
+            frozen_manifest_hash=manifest.manifest_hash, proofs=(stored,),
+            created_at=reviewed_at, authority_granted=False,
+        ))
+        register(store, command, reviewed, receipt)
+        connection.commit()
+        yield mode, connection, reviewed.record, receipt
+
+
+@pytest.mark.parametrize(
+    "synthetic_initial_review", ["exact", "rehashed", "auxiliary"], indirect=True,
+)
+def test_semantic_reread_initial_review_uses_one_snapshot_without_writes(
+    synthetic_initial_review, monkeypatch,
+):
+    mode, source, record, receipt = synthetic_initial_review
+    with cloned((source,)) as connection:
+        store = Schema10PreparationStore(connection)
+        reference = models.ReviewedPlanReference(
+            preparation_id=record.preparation_id, manifest_hash=record.manifest.manifest_hash,
+        )
+        structural = store.reread_synthetic_predecessor(reference)
+        assert structural.review == receipt
+        original = store._snapshot
+        snapshots = []
+
+        def capture(*args, **kwargs):
+            snapshot = original(*args, **kwargs)
+            snapshots.append(snapshot)
+            return snapshot
+
+        monkeypatch.setattr(store, "_snapshot", capture)
+        connection.execute("PRAGMA query_only=ON")
+        before = tuple(connection.iterdump())
+        changes = connection.total_changes
+        if mode == "exact":
+            result = store.reread_synthetic_initial_review(reference)
+            assert result == structural
+            assert result.record.manifest.authority_granted is False
+            assert all(not proof.authority_granted for proof in result.review.proofs)
+        else:
+            with pytest.raises(Schema10StoreIntegrityError, match=(
+                "regenerated source proofs differ" if mode == "rehashed" else "auxiliary"
+            )):
+                store.reread_synthetic_initial_review(reference)
+        assert len(snapshots) == 1 and connection.in_transaction
+        if mode == "exact":
+            wrong_hash = reference.model_copy(update={"manifest_hash": "0" * 64})
+            for reread in (
+                store.reread_synthetic_predecessor, store.reread_synthetic_initial_review,
+            ):
+                with pytest.raises(Schema10StoreIntegrityError, match="current manifest"):
+                    reread(wrong_hash)
+        assert connection.total_changes == changes
+        assert tuple(connection.iterdump()) == before
+
+
+def test_semantic_reread_initial_review_requires_current_owners_exact_manifest_and_transaction(
+    initial_snapshot,
+):
+    source, record, _ = initial_snapshot
+    with cloned((source,)) as connection:
+        store = Schema10PreparationStore(connection)
+        reference = models.ReviewedPlanReference(
+            preparation_id=record.preparation_id, manifest_hash="0" * 64,
+        )
+        connection.execute("PRAGMA query_only=ON")
+        changes = connection.total_changes
+        with pytest.raises(Schema10StoreIntegrityError, match="current reviewed SINGLE"):
+            store.reread_synthetic_initial_review(reference)
+        with pytest.raises(Schema10StoreIntegrityError, match="current reviewed SINGLE"):
+            store.reread_synthetic_initial_review(
+                reference.model_copy(update={"preparation_id": "absent-owner"})
+            )
+        assert connection.in_transaction and connection.total_changes == changes
+        connection.rollback()
+        with pytest.raises(ValueError, match="caller-owned transaction required"):
+            store.reread_synthetic_initial_review(reference)
+        assert not connection.in_transaction and connection.total_changes == changes
+
+
+@pytest.mark.parametrize("damage", ["actual", "foreign-review"])
+def test_semantic_reread_initial_review_rejects_actual_or_wrong_review_owner(
+    synthetic_initial_review, damage,
+):
+    _, source, record, receipt = synthetic_initial_review
+    with cloned((source,)) as connection:
+        if damage == "actual":
+            raw = record.model_dump(mode="json")
+            raw["evidence_class"] = raw["manifest"]["evidence_class"] = "ACTUAL_SOURCE"
+            actual = parse(models.Schema10PreparationRecord, raw)
+            connection.execute("UPDATE schema10_preparation SET document_json=? "
+                               "WHERE preparation_id=?", (
+                canonical_json(actual), record.preparation_id,
+            ))
+        else:
+            table = "schema10_preparation_evidence"
+            guards = unguard(connection, table)
+            connection.execute("UPDATE schema10_preparation_evidence SET preparation_id=? "
+                               "WHERE evidence_key=?", ("foreign-owner", receipt.evidence_key))
+            for _, sql in guards:
+                connection.execute(sql)
+        manifest = actual.manifest if damage == "actual" else record.manifest
+        reference = models.ReviewedPlanReference(
+            preparation_id=record.preparation_id, manifest_hash=manifest.manifest_hash,
+        )
+        store = Schema10PreparationStore(connection)
+        connection.execute("PRAGMA query_only=ON")
+        changes = connection.total_changes
+        for reread in (store.reread_synthetic_predecessor, store.reread_synthetic_initial_review):
+            with pytest.raises(Schema10StoreIntegrityError):
+                reread(reference)
+        assert connection.in_transaction and connection.total_changes == changes
+
+
+def initial_selection_lineage(command, created, owner, review):
+    proof = review.proofs[0]
+    return b2_signed(models.Schema10Lineage, dict(
+        version="schema10-preparation-lineage-v1", kind="LINEAGE", operation=command.operation,
+        preparation_id=command.preparation_id, command_id=created.command_id,
+        command_request_hash=command.request_hash, command_json=canonical_json(command),
+        created_revision=1, creation_response_hash=created.response_hash,
+        selection_order=[0], placements=[dict(
+            consumer_item_index=0, owner_binding=proof.binding, owner_revision=owner.revision,
+            owner_review_revision=owner.review_revision, owner_review_hash=review.evidence_hash,
+            owner_manifest_hash=owner.manifest.manifest_hash, owner_proof_hash=proof.evidence_hash,
+            leaf_owner_binding=proof.binding, leaf_assurance_hash=proof.evidence_hash,
+            leaf_current_review_hash=review.evidence_hash,
+            leaf_manifest_hash=owner.manifest.manifest_hash,
+        )], created_at=created.record.created_at, authority_granted=False,
+    ))
+
+
+def test_semantic_reread_initial_review_rejects_registered_composition(synthetic_initial_review):
+    _, source, owner, review = synthetic_initial_review
+    with cloned((source,)) as connection:
+        store = Schema10PreparationStore(connection)
+        identifier = "synthetic-composition"
+        at = owner.updated_at + timedelta(minutes=1)
+        command = parse(models.Schema10ComposeCommand, dict(
+            schema_version="schema10-preparation-compose-v1", preparation_id=identifier,
+            plans=[dict(preparation_id=owner.preparation_id,
+                        manifest_hash=owner.manifest.manifest_hash)],
+            evidence_class="SYNTHETIC_CONTRACT",
+        ))
+        manifest = owner.manifest.model_dump(mode="json") | dict(
+            preparation_id=identifier, revision=1, reviewed_at=at,
+        )
+        composed = response(command, owner.model_dump(mode="json") | dict(
+            preparation_id=identifier, revision=1, workflow="COMPOSITION",
+            review_revision=0, review=None, manifest=manifest, created_at=at, updated_at=at,
+        ), "synthetic-compose")
+        lineage = initial_selection_lineage(command, composed, owner, review)
+        register(store, command, composed, lineage)
+        reference = models.ReviewedPlanReference(
+            preparation_id=identifier, manifest_hash=composed.record.manifest.manifest_hash,
+        )
+        connection.execute("PRAGMA query_only=ON")
+        changes = connection.total_changes
+        for reread in (store.reread_synthetic_predecessor, store.reread_synthetic_initial_review):
+            with pytest.raises(Schema10StoreIntegrityError, match="current reviewed SINGLE"):
+                reread(reference)
+        assert connection.in_transaction and connection.total_changes == changes
 
 
 @pytest.fixture(scope="module")

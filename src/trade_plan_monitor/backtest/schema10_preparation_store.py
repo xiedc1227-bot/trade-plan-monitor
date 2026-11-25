@@ -96,10 +96,11 @@ class Schema10StoreIntegrityError(ValueError):
 
 @dataclass(frozen=True)
 class SyntheticPredecessor:
-    """Transaction-local registered evidence, without semantic proof authority.
+    """Transaction-local registered evidence for an exact selected owner.
 
     The record includes its exact manifest; the review includes its complete
-    stored proofs. Neither those proofs nor legacy leaves are regenerated here.
+    stored proofs. The caller must use the explicit semantic read if proof
+    regeneration is required; this value alone does not establish it.
     This bundle grants no ACTUAL_SOURCE or production admission.
     """
 
@@ -541,10 +542,10 @@ class _Snapshot:
 class Schema10PreparationStore:
     """Typed local reads and atomic private synthetic registration.
 
-    Reads check SQL types/projections, canonical payloads, operation history,
-    mandatory evidence and locally resolvable current owner relationships. They do
-    not regenerate proofs, resolve auxiliary ACTUAL owners or authenticate legacy
-    reuse leaves. Missing optional evidence is None; missing required data rejects.
+    Structural reads check SQL projections, operation history, mandatory evidence
+    and current owner relationships. Explicit regeneration replays native proofs
+    against the same snapshot. Missing optional evidence is None; missing required
+    data rejects.
     """
 
     def __init__(self, connection: sqlite3.Connection):
@@ -626,6 +627,30 @@ class Schema10PreparationStore:
         existing structural checks. This is not SFP-06 semantic proof regeneration,
         recursive legacy authentication or an ACTUAL_SOURCE trusted reread.
         """
+        _, selection = self._read_synthetic_selection(reference)
+        return selection
+
+    def reread_synthetic_initial_review(
+        self, reference: models.ReviewedPlanReference,
+    ) -> SyntheticPredecessor:
+        """Verify registered initial review proofs in the caller's read transaction.
+
+        Only a current, independent synthetic SINGLE without auxiliary sources
+        is supported. The registered receipt and response and the regenerated
+        proofs must agree in one snapshot. This grants no runtime authority.
+        """
+        snapshot, selection = self._read_synthetic_selection(reference)
+        record = selection.record
+        if record.reviewed_base is not None or selection.creation_lineage is not None:
+            _fail("semantic reread requires an initial reviewed SINGLE without a predecessor")
+        if record.auxiliary_sources:
+            _fail("semantic reread does not resolve auxiliary sources")
+        regenerated = (self._initial_proof(snapshot, record),)
+        if _validated_bytes(regenerated) != _validated_bytes(selection.review.proofs):
+            _fail("regenerated source proofs differ from the registered review receipt")
+        return selection
+
+    def _read_synthetic_selection(self, reference):
         if type(reference) is not models.ReviewedPlanReference:
             raise ValueError("exact ReviewedPlanReference required")
         reference = models.ReviewedPlanReference(
@@ -635,7 +660,7 @@ class Schema10PreparationStore:
         record, review = snapshot._selected_reference(reference)
         command, response = snapshot.operations[review.command_id]
         lineage = snapshot.evidence.get(_key("LINEAGE", preparation_id=record.preparation_id))
-        return SyntheticPredecessor(record, review, lineage, command, response)
+        return snapshot, SyntheticPredecessor(record, review, lineage, command, response)
 
     def _registered_automatic_tail(self, snapshot, preparation_id):
         """Resolve only the current tail and its exact registered successful PUT input."""
@@ -690,6 +715,10 @@ class Schema10PreparationStore:
         record = snapshot.records.get(preparation_id)
         if record is None:
             raise KeyError(preparation_id)
+        return self._initial_proof(snapshot, record)
+
+    def _initial_proof(self, snapshot, record):
+        preparation_id = record.preparation_id
         if (
             record.workflow != "SINGLE"
             or record.reviewed_base is not None
