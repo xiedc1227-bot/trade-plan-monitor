@@ -4,6 +4,8 @@ from datetime import date
 from decimal import Decimal
 from typing import Literal
 
+from pydantic import TypeAdapter
+
 from trade_plan_monitor.domain.daily_plan_models import (
     DailyAll,
     DailyAny,
@@ -18,6 +20,16 @@ from trade_plan_monitor.domain.daily_plan_models import (
     DynamicDailyReference,
     FixedDailyReference,
     ReviewedDailyFact,
+)
+from trade_plan_monitor.domain.unified_plan_models import (
+    Schema11All,
+    Schema11Any,
+    Schema11Condition,
+    Schema11FixedIndicatorReference,
+    Schema11IndicatorCompare,
+    Schema11TradePlan,
+    UnifiedPriceCompare,
+    condition_leaves,
 )
 from trade_plan_monitor.market_data.daily_data import DailySeries
 from trade_plan_monitor.market_data.daily_indicators import PARAMETERS, calculate_daily_ta_v2
@@ -54,24 +66,49 @@ def evaluate_daily_condition(
     macd_min_observations: int = 500,
     evidence_model=DailyConditionEvidence,
 ) -> DailyConditionEvidence:
+    """Evaluate a legacy daily condition, with its existing customizable evidence shape."""
+    return _evaluate_daily_condition(
+        condition, series, facts=facts, signal_id=signal_id,
+        macd_min_observations=macd_min_observations, evidence_model=evidence_model,
+        schema11=False,
+    )
+
+
+def _evaluate_daily_condition(
+    condition,
+    series: DailySeries | None,
+    *,
+    facts,
+    signal_id,
+    macd_min_observations,
+    evidence_model,
+    schema11,
+):
     """Evaluate all children; missing branches remain visible even on a decisive root."""
-    raw = condition.model_dump(mode="json")
-    if isinstance(condition, DailyAll | DailyAny):
+    if not schema11 and (
+        isinstance(condition, _SCHEMA11_ONLY_NODES)
+        or isinstance(getattr(condition, "reference", None), Schema11FixedIndicatorReference)
+    ):
+        raise TypeError("Schema11 conditions require the explicit offline evaluator")
+    groups = _SCHEMA11_GROUPS if schema11 else (DailyAll, DailyAny)
+    if isinstance(condition, groups):
+        all_group = isinstance(condition, DailyAll | Schema11All)
         children = tuple(
-            evaluate_daily_condition(
+            _evaluate_daily_condition(
                 c,
                 series,
                 facts=facts,
                 signal_id=signal_id,
                 macd_min_observations=macd_min_observations,
                 evidence_model=evidence_model,
+                schema11=schema11,
             )
             for c in condition.conditions
         )
         statuses = {c.outcome for c in children}
         decisive, otherwise = (
             ("UNSATISFIED", "SATISFIED")
-            if isinstance(condition, DailyAll)
+            if all_group
             else ("SATISFIED", "UNSATISFIED")
         )
         outcome = (
@@ -81,7 +118,10 @@ def evaluate_daily_condition(
             if "MISSING_INPUT" in statuses
             else otherwise
         )
-        return evidence_model(outcome=outcome, condition=raw, children=children)
+        return evidence_model(
+            outcome=outcome, condition=condition.model_dump(mode="json"), children=children,
+        )
+    raw = condition.model_dump(mode="json")
     base = {"condition": raw, "basis_id": None if series is None else series.basis_id}
 
     def missing(reason):
@@ -135,7 +175,9 @@ def evaluate_daily_condition(
         return indicators[point_index][name]
 
     def reference(ref, at_index):
-        if isinstance(ref, FixedDailyReference):
+        if isinstance(ref, FixedDailyReference) or (
+            schema11 and isinstance(ref, Schema11FixedIndicatorReference)
+        ):
             return ref.value
         if isinstance(ref, DynamicDailyReference):
             point_index = at_index - ref.offset
@@ -150,7 +192,9 @@ def evaluate_daily_condition(
         left = getattr(bar, condition.field)
         operands = [left, condition.range.low_fen, condition.range.high_fen]
         satisfied = condition.range.contains(left)
-    elif isinstance(condition, DailyPriceCompare | DailyIndicatorCompare):
+    elif isinstance(condition, DailyPriceCompare | DailyIndicatorCompare) or (
+        schema11 and isinstance(condition, Schema11IndicatorCompare)
+    ):
         left = (
             getattr(bar, condition.field)
             if isinstance(condition, DailyPriceCompare)
@@ -165,7 +209,9 @@ def evaluate_daily_condition(
             if condition.reference.indicator in {"RSI14", "BOLL_BANDWIDTH"}:
                 return missing("REFERENCE_UNIT_MISMATCH")
             right *= 100
-        if isinstance(condition.reference, FixedDailyReference):
+        if isinstance(condition.reference, FixedDailyReference) or (
+            schema11 and isinstance(condition.reference, Schema11FixedIndicatorReference)
+        ):
             expected = "FEN" if isinstance(condition, DailyPriceCompare) else "INDICATOR"
             if condition.reference.unit != expected:
                 return missing("REFERENCE_UNIT_MISMATCH")
@@ -228,4 +274,45 @@ def evaluate_daily_condition(
         bar_ids=tuple(unique),
         session_dates=tuple(b.trade_date for b in unique.values()),
         **base,
+    )
+
+
+class Schema11DailyConditionEvidence(DailyValue):
+    """Offline evidence with its own condition tree, outside legacy evidence types."""
+
+    outcome: Literal["SATISFIED", "UNSATISFIED", "MISSING_INPUT"]
+    condition: Schema11Condition
+    bar_ids: tuple[str, ...] = ()
+    session_dates: tuple[date, ...] = ()
+    basis_id: str | None = None
+    operands: tuple[str, ...] = ()
+    fact_ids: tuple[str, ...] = ()
+    reason: str | None = None
+    children: tuple[Schema11DailyConditionEvidence, ...] = ()
+
+
+_SCHEMA11_GROUPS = (Schema11All, Schema11Any)
+_SCHEMA11_DAILY_LEAVES = (UnifiedPriceCompare, DailyVolumeRatio, Schema11IndicatorCompare)
+_SCHEMA11_ONLY_NODES = (*_SCHEMA11_GROUPS, Schema11IndicatorCompare)
+
+
+def evaluate_schema11_daily_condition(
+    condition: Schema11Condition,
+    series: DailySeries | None,
+) -> Schema11DailyConditionEvidence:
+    """Evaluate a bounded Schema11 daily tree explicitly, without runtime authority."""
+    if not isinstance(condition, (*_SCHEMA11_GROUPS, *_SCHEMA11_DAILY_LEAVES)):
+        raise TypeError("expected a typed Schema11 daily condition")
+    raw = condition.model_dump(mode="json")
+    Schema11TradePlan.bounded_conditions(raw)
+    condition = TypeAdapter(Schema11Condition).validate_python(raw)
+    if any(not isinstance(leaf, _SCHEMA11_DAILY_LEAVES) for leaf in condition_leaves(condition)):
+        raise ValueError("condition is outside the Schema11 offline daily scope")
+    if series is not None:
+        if not isinstance(series, DailySeries):
+            raise TypeError("expected a certified daily series")
+        series = DailySeries.model_validate(series.model_dump())
+    return _evaluate_daily_condition(
+        condition, series, facts=(), signal_id=None, macd_min_observations=500,
+        evidence_model=Schema11DailyConditionEvidence, schema11=True,
     )

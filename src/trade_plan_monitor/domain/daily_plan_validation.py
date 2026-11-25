@@ -126,6 +126,8 @@ class DailyPlanDraft(DailyValue):
 
 
 def daily_draft_json(draft) -> str:
+    if getattr(draft, "schema_version", None) == 11:
+        raise TypeError("Schema11 drafts require the explicit offline writer")
     executable = draft.to_executable()
     data = (
         executable.model_dump(mode="json")
@@ -219,6 +221,8 @@ def daily_draft_sha256(draft):
 
 
 def daily_draft_content_sha256(draft):
+    if getattr(draft, "schema_version", None) == 11:
+        raise TypeError("Schema11 draft content hashing is unsupported")
     data = draft.executable_payload()
     for key in ("plan_id", "version", "name", "metadata"):
         data.pop(key)
@@ -255,3 +259,19 @@ def daily_draft_issues(draft):
             }
             for e in error.errors(include_url=False, include_context=False, include_input=True)
         )
+
+
+def load_schema11_draft_json(document):
+    """Explicit offline reader for a complete or incomplete Schema11 candidate."""
+    from trade_plan_monitor.domain.plan_codec import _load_schema11_json
+    from trade_plan_monitor.domain.unified_plan_validation import Schema11PlanDraft
+
+    return _load_schema11_json(document, Schema11PlanDraft)
+
+
+def dump_schema11_draft_json(draft) -> str:
+    """Serialize only a Schema11 draft through the explicit offline writer."""
+    from trade_plan_monitor.domain.plan_codec import _dump_schema11_json
+    from trade_plan_monitor.domain.unified_plan_validation import Schema11PlanDraft
+
+    return _dump_schema11_json(draft, Schema11PlanDraft)

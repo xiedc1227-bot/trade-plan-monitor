@@ -56,4 +56,30 @@ def explicit_plan_content_sha256(plan: ExplicitTradePlan) -> str:
     return sha256(b"plan-review-content-v1\x00" + canonical).hexdigest()
 
 
-__all__ = ["explicit_plan_content_sha256", "plan_sha256"]
+def schema11_plan_content_sha256(value) -> str:
+    """Hash an explicitly selected and revalidated offline Schema11 document."""
+    from trade_plan_monitor.domain.daily_hash import daily_hash
+    from trade_plan_monitor.domain.daily_plan_validation import (
+        dump_schema11_draft_json,
+        load_schema11_draft_json,
+    )
+    from trade_plan_monitor.domain.plan_codec import dump_schema11_plan_json
+    from trade_plan_monitor.domain.unified_plan_models import Schema11TradePlan
+    from trade_plan_monitor.domain.unified_plan_validation import Schema11PlanDraft
+
+    if type(value) is Schema11PlanDraft:
+        document = dump_schema11_draft_json(value)
+        complete = load_schema11_draft_json(document).to_offline_plan()
+        if complete is not None:
+            document = dump_schema11_plan_json(complete)
+    elif type(value) is Schema11TradePlan:
+        document = dump_schema11_plan_json(value)
+    else:
+        raise TypeError("content hashing requires an exact offline Schema11 model")
+    content = json.loads(document)
+    for name in ("plan_id", "version", "name", "metadata"):
+        content.pop(name)
+    return daily_hash("plan-review-content-v8", content)
+
+
+__all__ = ["explicit_plan_content_sha256", "plan_sha256", "schema11_plan_content_sha256"]

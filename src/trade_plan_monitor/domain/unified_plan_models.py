@@ -1,12 +1,14 @@
 """Current condition-driven plan contract; historical schemas retain their exact codecs."""
 
+import re
 from datetime import date
 from decimal import Decimal
 from typing import Annotated, Literal, Self
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field, field_serializer, field_validator, model_validator
 
 from trade_plan_monitor.domain.daily_plan_models import (
+    Comparator,
     DailyActivation,
     DailyCandleRatio,
     DailyCloseSequence,
@@ -26,6 +28,8 @@ from trade_plan_monitor.domain.daily_plan_models import (
     Fen,
     FixedDailyReference,
     Identifier,
+    Number,
+    Offset,
     PositiveQty,
     PositiveWholeQty,
     ReviewedDailyFact,
@@ -130,7 +134,7 @@ UnifiedAny.model_rebuild()
 
 
 def condition_leaves(condition):
-    if isinstance(condition, UnifiedAll | UnifiedAny):
+    if isinstance(condition, UnifiedAll | UnifiedAny | Schema11All | Schema11Any):
         return tuple(leaf for child in condition.conditions for leaf in condition_leaves(child))
     return (condition,)
 
@@ -381,10 +385,9 @@ class UnifiedTradePlan(DailyTradePlan):
                 if leaf.type.startswith("DAILY_"):
                     if self.monitoring is None:
                         raise ValueError("daily conditions require reviewed data settings")
-                    if (
-                        required_daily_observations(leaf, self.monitoring.macd_min_observations)
-                        > 500
-                    ):
+                    needed = (leaf.offset + 15 if isinstance(leaf, Schema11IndicatorCompare)
+                              else required_daily_observations(leaf, self.monitoring.macd_min_observations))
+                    if needed > 500:
                         raise ValueError("daily condition history exceeds 500 observations")
         return self
 
@@ -395,3 +398,141 @@ class BuySuspensionTradePlan(UnifiedTradePlan):
     schema_version: Literal[10] = 10
     execution_version: Literal["condition-plan-v6"] = "condition-plan-v6"
     buy_suspension: BuySuspensionDefinition | None = None
+
+
+class Schema11FixedIndicatorReference(DailyValue):
+    """An undated source literal, separate from every legacy FIXED reference."""
+
+    mode: Literal["FIXED"]
+    value: Number
+    unit: Literal["INDICATOR"]
+    as_of: None
+    source: Text
+
+    @field_validator("value", mode="before")
+    @classmethod
+    def canonical_decimal_string(cls, value):
+        if (not isinstance(value, str) or value == "-0"
+                or re.fullmatch(r"-?(?:0|[1-9][0-9]*)(?:\.[0-9]*[1-9])?", value) is None):
+            raise ValueError("fixed indicator threshold needs a canonical finite decimal string")
+        return value
+
+    @field_serializer("value")
+    def decimal_string(self, value):
+        return format(value, "f")
+
+    @field_validator("source", mode="before")
+    @classmethod
+    def exact_source_text(cls, value):
+        if not isinstance(value, str) or not value or value != value.strip():
+            raise ValueError("fixed indicator threshold needs exact source text")
+        return value
+
+
+class Schema11IndicatorCompare(DailyValue):
+    type: Literal["DAILY_INDICATOR_COMPARE"]
+    indicator: Literal["RSI14"]
+    formula_version: Literal["daily-ta-v2"]
+    parameters: dict[str, Annotated[int, Field(strict=True)]]
+    offset: Offset
+    comparator: Comparator
+    reference: Schema11FixedIndicatorReference
+
+    @model_validator(mode="after")
+    def rsi_parameters(self) -> Self:
+        from trade_plan_monitor.market_data.daily_indicators import PARAMETERS
+
+        if self.parameters != PARAMETERS[self.indicator]:
+            raise ValueError("indicator parameters must match the registered RSI14 formula")
+        return self
+
+
+class Schema11All(DailyValue):
+    type: Literal["ALL"]
+    conditions: tuple[Schema11Condition, ...] = Field(min_length=1, max_length=50)
+
+
+class Schema11Any(DailyValue):
+    type: Literal["ANY"]
+    conditions: tuple[Schema11Condition, ...] = Field(min_length=1, max_length=50)
+
+
+Schema11Condition = Annotated[
+    UnifiedPriceCompare
+    | DailyPriceInRange
+    | DailyVolumeRatio
+    | DailyCandleRatio
+    | Schema11IndicatorCompare
+    | DailyCloseSequence
+    | DailyPriorClose
+    | ReviewedDailyFact
+    | MinuteCloseInRange
+    | MinuteCloseBelow
+    | MinuteVolumeToMeanGte
+    | Schema11All
+    | Schema11Any,
+    Field(discriminator="type"),
+]
+Schema11All.model_rebuild()
+Schema11Any.model_rebuild()
+
+
+class Schema11OrdinaryRule(DailyValue):
+    status: Literal["ENABLED"]
+    side: Literal["BUY", "SELL"]
+    rule_id: Identifier
+    quantity: PositiveWholeQty
+    bucket: Literal["TACTICAL"]
+    condition: Schema11Condition
+    confirmation: UnifiedConfirmation
+    execution_window: Literal["NEXT_EXCHANGE_SESSION_ONLY", "CURRENT_SESSION"]
+    zone: Literal["LOW_BUY", "PRESSURE"] | None
+    validity: UnifiedValidity
+    invalidation: Literal["RISK_OR_REVIEWED_INVALIDATION"]
+    independent_signal: UnifiedIndependentSignal
+
+    @model_validator(mode="after")
+    def temporal_contract(self) -> Self:
+        return UnifiedRule.temporal_contract(self)
+
+
+class Schema11PlanVersion(DailyValue):
+    schema_version: Literal[11]
+    execution_version: Literal["condition-plan-v7"]
+    execution_mode: Literal["CONDITION_PLAN"] = "CONDITION_PLAN"
+
+    @field_validator("schema_version", mode="before")
+    @classmethod
+    def integer_version(cls, value):
+        if type(value) is not int:
+            raise ValueError("schema version must be an integer")
+        return value
+
+    @model_validator(mode="before")
+    @classmethod
+    def bounded_conditions(cls, data):
+        return UnifiedTradePlan.bounded_conditions(data)
+
+
+class Schema11TradePlan(Schema11PlanVersion):
+    """Native offline plan shape, outside the legacy executable plan union."""
+
+    plan_id: Identifier
+    version: PositiveQty
+    symbol: str = Field(pattern=r"^[0-9]{6}\.(?:SH|SZ|BJ)$")
+    name: str = Field(min_length=1, max_length=100)
+    market: Literal["SSE", "SZSE", "BSE"]
+    metadata: DailyMetadata
+    activation: DailyActivation
+    levels: UnifiedLevels | None
+    position: UnifiedPositionPolicy
+    trading_rules: DailyTradingRules
+    monitoring: UnifiedMonitoring | None
+    ordinary_rules: tuple[Schema11OrdinaryRule, ...] = Field(max_length=2)
+    alert_rules: tuple[UnifiedAlertRule, ...] = Field(default=(), max_length=10)
+    risk_branches: tuple[UnifiedRiskBranch, ...] = Field(max_length=64)
+    execution_policy: UnifiedExecutionPolicy
+
+    @model_validator(mode="after")
+    def semantic_contract(self) -> Self:
+        return UnifiedTradePlan.semantic_contract(self)

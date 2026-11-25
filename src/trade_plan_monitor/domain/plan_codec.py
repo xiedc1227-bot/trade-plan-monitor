@@ -223,9 +223,7 @@ def _validate_plan_data(raw_plan: object) -> ExecutableTradePlan:
         ) from error
 
 
-def load_plan_json(document: str | bytes) -> ExecutableTradePlan:
-    """Parse one bounded JSON object and validate the complete plan schema."""
-
+def _read_plan_json(document: str | bytes):
     normalized = _normalize_document(document)
     try:
         raw_plan = json.loads(
@@ -240,7 +238,12 @@ def load_plan_json(document: str | bytes) -> ExecutableTradePlan:
             "INVALID_SYNTAX",
             "Plan document is not valid JSON.",
         ) from error
-    return _validate_plan_data(raw_plan)
+    return raw_plan
+
+
+def load_plan_json(document: str | bytes) -> ExecutableTradePlan:
+    """Parse one bounded JSON object and validate the complete plan schema."""
+    return _validate_plan_data(_read_plan_json(document))
 
 
 def load_plan_yaml(document: str | bytes) -> ExecutableTradePlan:
@@ -302,4 +305,50 @@ __all__ = [
     "dump_plan_yaml",
     "load_plan_json",
     "load_plan_yaml",
+    "dump_schema11_plan_json",
+    "load_schema11_plan_json",
 ]
+
+
+def _load_schema11_json(document, model):
+    raw = _read_plan_json(document)
+    if not isinstance(raw, dict):
+        raise PlanDocumentError("INVALID_ROOT", "Plan document root must be a mapping.")
+    _validate_data_tree(raw)
+    schema = raw.get("schema_version")
+    if type(schema) is not int or schema != 11:
+        raise PlanDocumentError("UNSUPPORTED_PLAN_VERSION", "Expected an explicit Schema11 plan.")
+    if raw.get("execution_version") != "condition-plan-v7":
+        raise PlanDocumentError(
+            "UNSUPPORTED_EXECUTION_VERSION", "Expected an explicit condition-plan-v7 plan."
+        )
+    try:
+        return model.model_validate(raw)
+    except (ValidationError, RecursionError) as error:
+        raise PlanDocumentError(
+            "INVALID_PLAN", "Document does not match the Schema11 schema."
+        ) from error
+
+
+def _dump_schema11_json(value, model):
+    if type(value) is not model:
+        raise TypeError("value must have the exact offline Schema11 model type")
+    data = model.model_validate(value.model_dump(mode="json")).model_dump(mode="json")
+    _validate_data_tree(data)
+    document = json.dumps(data, ensure_ascii=False, allow_nan=False, sort_keys=True,
+                          separators=(",", ":"))
+    return _normalize_document(document)
+
+
+def load_schema11_plan_json(document: str | bytes):
+    """Explicit offline reader for the native Schema11 plan shape."""
+    from trade_plan_monitor.domain.unified_plan_models import Schema11TradePlan
+
+    return _load_schema11_json(document, Schema11TradePlan)
+
+
+def dump_schema11_plan_json(plan) -> str:
+    """Serialize only a Schema11 plan through the explicit offline writer."""
+    from trade_plan_monitor.domain.unified_plan_models import Schema11TradePlan
+
+    return _dump_schema11_json(plan, Schema11TradePlan)

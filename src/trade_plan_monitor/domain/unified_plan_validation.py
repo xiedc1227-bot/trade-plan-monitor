@@ -6,8 +6,11 @@ from pydantic import Field, ValidationError
 
 from trade_plan_monitor.domain.daily_plan_models import (
     DailyActivation,
+    DailyMetadata,
+    DailyTradingRules,
     DailyValue,
     Identifier,
+    PositiveQty,
     PositiveWholeQty,
 )
 from trade_plan_monitor.domain.daily_plan_validation import (
@@ -21,6 +24,9 @@ from trade_plan_monitor.domain.unified_plan_models import (
     BuySuspensionDefinition,
     BuySuspensionTradePlan,
     MinuteCloseBelow,
+    Schema11Condition,
+    Schema11PlanVersion,
+    Schema11TradePlan,
     UnifiedCondition,
     UnifiedConfirmation,
     UnifiedExecutionPolicy,
@@ -180,3 +186,44 @@ def unified_plan_issues(draft):
             }
             for e in errors
         )
+
+
+class Schema11DraftRule(DailyValue):
+    status: Literal["ENABLED"] | None
+    side: Literal["BUY", "SELL"]
+    rule_id: Identifier | None
+    quantity: PositiveWholeQty | None
+    bucket: Literal["TACTICAL"] | None
+    condition: Schema11Condition | None
+    confirmation: UnifiedConfirmation | None
+    execution_window: Literal["NEXT_EXCHANGE_SESSION_ONLY", "CURRENT_SESSION"] | None
+    zone: Literal["LOW_BUY", "PRESSURE"] | None
+    validity: UnifiedValidity | None
+    invalidation: Literal["RISK_OR_REVIEWED_INVALIDATION"] | None
+    independent_signal: UnifiedIndependentSignal | None
+
+
+class Schema11PlanDraft(Schema11PlanVersion):
+    """Offline candidate; the legacy to_executable and review interfaces do not apply."""
+
+    plan_id: Identifier
+    version: PositiveQty
+    symbol: str = Field(pattern=r"^[0-9]{6}\.(?:SH|SZ|BJ)$")
+    name: str = Field(min_length=1, max_length=100)
+    market: Literal["SSE", "SZSE", "BSE"]
+    metadata: DailyMetadata
+    activation: DailyActivation | None
+    levels: UnifiedDraftLevels | None
+    position: UnifiedDraftPosition
+    trading_rules: DailyTradingRules = Field(default_factory=DailyTradingRules)
+    monitoring: UnifiedMonitoring | None
+    ordinary_rules: tuple[Schema11DraftRule, ...] = Field(max_length=2)
+    alert_rules: tuple[UnifiedDraftAlertRule, ...] = Field(default=(), max_length=10)
+    risk_branches: tuple[UnifiedDraftRisk, ...] = Field(max_length=64)
+    execution_policy: UnifiedExecutionPolicy | None
+
+    def to_offline_plan(self) -> Schema11TradePlan | None:
+        try:
+            return Schema11TradePlan.model_validate(self.model_dump(mode="json"))
+        except ValidationError:
+            return None

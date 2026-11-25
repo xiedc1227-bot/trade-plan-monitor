@@ -1,7 +1,9 @@
 """Synthetic reviewed daily rules; no historical source threshold is invented."""
 
+import json
 from datetime import date, datetime, timedelta
 from decimal import Decimal
+from hashlib import sha256
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -107,6 +109,11 @@ def test_daily_all_any_missing_retains_each_evidence():
     result = evaluate_daily_condition(DailyAny(type="ANY", conditions=(missing, yes)), series)
     assert result.outcome == "SATISFIED"
     assert len(result.children) == 2
+    old_bytes = result.model_dump_json().encode()
+    assert len(old_bytes) == 1289
+    assert sha256(old_bytes).hexdigest() == (
+        "edeaa2637a5766ea3433c0e810d92cd77ec935530fd456454e8601147497a54e"
+    )
     assert (
         evaluate_daily_condition(DailyAll(type="ALL", conditions=(missing, yes)), series).outcome
         == "MISSING_INPUT"
@@ -121,3 +128,160 @@ def test_raw_or_incoherent_daily_basis_cannot_be_admitted():
         DailySeries.model_validate(
             {**series.model_dump(), "session_dates": series.session_dates[:-1]}
         )
+
+
+def _x09_series(closes, last_volume, *, last_high=None):
+    fixture, _ = synthetic_series(len(closes))
+    raw = fixture.model_dump()
+    raw["symbol"] = "600000.SH"
+    for bar, close in zip(raw["bars"], closes, strict=True):
+        bar.update(symbol=raw["symbol"], open=close, close=close, high=close + 1,
+                   low=close - 1, volume_shares=100)
+    raw["bars"][-1]["volume_shares"] = last_volume
+    if last_high is not None:
+        raw["bars"][-1]["high"] = last_high
+    return DailySeries.model_validate(raw)
+
+
+@pytest.fixture
+def x09_condition():
+    from tests.unit.test_unified_plan_domain import _schema11_x09
+
+    from trade_plan_monitor.domain.plan_codec import load_schema11_plan_json
+
+    return load_schema11_plan_json(json.dumps(_schema11_x09())).ordinary_rules[0].condition
+
+
+@pytest.mark.parametrize("closes,volume,high,rsi,expected", [
+    ([1100, 1175] + [1125] * 19, 101, None, "60", "UNSATISFIED"),
+    ([1100, 1175] + [1150] * 19, 101, None, "75", "SATISFIED"),
+    ([1050, 1125] + [1100] * 19, 101, 1200, "75", "SATISFIED"),
+    ([1000] * 21, 100, 1200, None, "SATISFIED"),
+    ([1125] * 21, 100, None, None, "SATISFIED"),
+    ([1125] * 21, 101, None, None, "MISSING_INPUT"),
+    ([1125] * 14, 100, None, None, "MISSING_INPUT"),
+    ([1000, 1075] + [1050] * 19, 101, None, "75", "UNSATISFIED"),
+    ([1100, 1175] + [1150] * 19, 101, 1201, "75", "UNSATISFIED"),
+    ([999] * 21, 100, None, None, "UNSATISFIED"),
+])
+def test_schema11_x09_daily_graph_evaluates_certified_price_volume_and_rsi(
+    x09_condition, closes, volume, high, rsi, expected,
+):
+    from trade_plan_monitor.decision import daily_conditions
+
+    series = _x09_series(closes, volume, last_high=high)
+    measured = calculate_daily_ta_v2(series)[-1]["RSI14"]
+    assert measured == (None if rsi is None else Decimal(rsi))
+    result = daily_conditions.evaluate_schema11_daily_condition(x09_condition, series)
+    assert result.outcome == expected
+    assert result.condition.model_dump(mode="json") == x09_condition.model_dump(mode="json")
+    wire = result.model_dump_json()
+    assert daily_conditions.Schema11DailyConditionEvidence.model_validate_json(wire) == result
+    quantity, exception = result.children[2].children
+    indicator = exception.children[1]
+    assert indicator.condition.reference.as_of is None
+    assert indicator.condition.reference.source == "RSI14>60"
+    if len(closes) > 20:
+        assert tuple(map(Decimal, quantity.operands)) == (
+            Decimal(volume), Decimal(100), Decimal(volume) / 100, Decimal(1),
+        )
+        assert len(quantity.bar_ids) == 21
+    else:
+        assert quantity.reason == "DAILY_HISTORY_MISSING"
+    if rsi is None:
+        assert indicator.reason == "INDICATOR_HISTORY_OR_PARAMETERS_UNVERIFIED"
+    else:
+        assert tuple(map(Decimal, indicator.operands)) == (Decimal(rsi), Decimal(60))
+        assert indicator.outcome == ("SATISFIED" if Decimal(rsi) > 60 else "UNSATISFIED")
+
+
+def test_schema11_missing_series_is_explicit_and_legacy_evaluator_cannot_opt_in(
+    x09_condition, recwarn,
+):
+    from trade_plan_monitor.decision import daily_conditions
+    from trade_plan_monitor.domain.daily_plan_models import DailyIndicatorCompare
+
+    result = daily_conditions.evaluate_schema11_daily_condition(x09_condition, None)
+    assert result.outcome == "MISSING_INPUT"
+    assert result.children[0].reason == "PRICE_BASIS_UNVERIFIED"
+    with pytest.raises(ValueError):
+        daily_conditions.DailyConditionEvidence.model_validate_json(result.model_dump_json())
+
+    def permissive_evidence(**_):
+        pytest.fail("legacy evaluator must reject a Schema11 node before building evidence")
+
+    leaf = x09_condition.conditions[2].conditions[1].conditions[1]
+    nested = DailyAll.model_construct(type="ALL", conditions=(leaf,))
+    legacy_leaf = DailyIndicatorCompare.model_construct(
+        **{**leaf.model_dump(mode="python"), "reference": leaf.reference},
+    )
+    for condition in (x09_condition, leaf, nested, legacy_leaf):
+        with pytest.raises(TypeError, match="Schema11"):
+            evaluate_daily_condition(condition, None, evidence_model=permissive_evidence)
+    assert not recwarn
+
+
+def test_x09_prior_volume_exclusion_of_d_changes_the_normal_path(x09_condition):
+    from trade_plan_monitor.decision.daily_conditions import evaluate_schema11_daily_condition
+
+    raw = _x09_series([1125] * 21, 100).model_dump()
+    raw["bars"][0]["volume_shares"] = 81
+    series = DailySeries.model_validate(raw)
+    result = evaluate_schema11_daily_condition(x09_condition, series)
+    volume, exception = result.children[2].children
+    assert volume.outcome == "UNSATISFIED"
+    assert Decimal(volume.operands[1]) == Decimal("99.05")
+    assert volume.bar_ids[1:] == tuple(bar.bar_id for bar in series.bars[:-1])
+    assert exception.outcome == result.outcome == "MISSING_INPUT"
+    # A wrong 20-session mean including D drops the first bar and wrongly passes.
+    wrong_mean = sum(bar.volume_shares for bar in series.bars[-20:]) / 20
+    assert wrong_mean == 100 == series.bars[-1].volume_shares
+
+
+@pytest.mark.parametrize(("close", "alert_outcome", "buy_outcome"), [
+    (899, "SATISFIED", "UNSATISFIED"),
+    (900, "UNSATISFIED", "UNSATISFIED"),
+    (None, "MISSING_INPUT", "MISSING_INPUT"),
+])
+def test_x09_daily_alert_condition_is_separate_from_buy(close, alert_outcome, buy_outcome):
+    from tests.unit.test_unified_plan_domain import _schema11_x09, _x09_truth
+
+    from trade_plan_monitor.decision.daily_conditions import evaluate_schema11_daily_condition
+    from trade_plan_monitor.domain.plan_codec import load_schema11_plan_json
+
+    truth, _ = _x09_truth()
+    plan = load_schema11_plan_json(json.dumps(_schema11_x09()))
+    alert, = plan.alert_rules
+    buy, = plan.ordinary_rules
+    alert_oracle, = (row for row in truth["obligations"] if row["id"] == "A-ALERT")
+    assert alert_oracle["obligation"] == "ADVISORY_ONLY_NO_SELL_OR_DEACTIVATION"
+    assert alert.kind == "RISK_ALERT" and buy.side == "BUY" and not plan.risk_branches
+    series = None if close is None else _x09_series([close] * 21, 100)
+    assert evaluate_schema11_daily_condition(alert.condition, series).outcome == alert_outcome
+    assert evaluate_schema11_daily_condition(buy.condition, series).outcome == buy_outcome
+
+
+def test_x09_next_session_selection_and_separate_offline_expiry_oracle():
+    from tests.unit.test_unified_plan_domain import _schema11_x09, _x09_truth
+
+    from trade_plan_monitor.decision.daily_lifecycle import next_session
+    from trade_plan_monitor.domain.plan_codec import load_schema11_plan_json
+
+    truth, _ = _x09_truth()
+    plan = load_schema11_plan_json(json.dumps(_schema11_x09()))
+    rule, = plan.ordinary_rules
+    expiry = rule.validity.end_date
+    assert expiry == plan.activation.end_date
+    assert truth["expiry_oracle"] == {
+        "next_exchange_session_only": True, "end_inclusive": True,
+        "after_end_executable_qty": 0, "missing_next_session_executable_qty": 0,
+    }
+    # A local calendar example, not evidence of the actual SSE session schedule.
+    before = expiry - timedelta(days=2)
+    after = expiry + timedelta(days=2)
+    local_calendar = (before, expiry, after)
+    assert next_session(before, local_calendar) == expiry
+    assert next_session(expiry, local_calendar) == after
+    assert next_session(after, local_calendar) is None
+    assert rule.validity.start_date <= expiry < after
+    # next_session selects a date only. The oracle's zero quantity is not runtime evidence.

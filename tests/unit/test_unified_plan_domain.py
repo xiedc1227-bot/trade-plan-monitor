@@ -1,7 +1,493 @@
+import json
+from hashlib import sha256
+from pathlib import Path
+
 import pytest
 from pydantic import TypeAdapter, ValidationError
 
+from trade_plan_monitor.domain import daily_plan_validation, plan_codec
 from trade_plan_monitor.domain.unified_plan_models import UnifiedCondition
+
+
+def _schema11_x09():
+    source = (Path(__file__).parents[1] / "fixtures/plan_assurance/pma-x09-source.txt").read_bytes()
+    assert sha256(source).hexdigest() == (
+        "cfe5cc3acdc640f4f3e11c82caa329fb54bffaf6c84b92616fc36b66b23cfcb5"
+    )
+    assert len(source.decode()) == 795
+    literal = source.decode()[528:536]
+    assert literal == "RSI14>60"
+
+    def price(field, operator, value):
+        return {
+            "type": "DAILY_PRICE_COMPARE", "field": field, "comparator": operator, "offset": 0,
+            "reference": {
+                "mode": "FIXED", "unit": "FEN", "value": str(value), "as_of": None,
+                "source": f"Source policy literal threshold {value} FEN",
+            },
+        }
+
+    exception = {
+        "type": "ALL",
+        "conditions": [
+            price("close", "GTE", 1100),
+            {
+                "type": "DAILY_INDICATOR_COMPARE", "indicator": "RSI14",
+                "formula_version": "daily-ta-v2", "parameters": {"period": 14}, "offset": 0,
+                "comparator": "GT", "reference": {
+                    "mode": "FIXED", "unit": "INDICATOR", "value": "60",
+                    "as_of": None, "source": literal,
+                },
+            },
+        ],
+    }
+    condition = {
+        "type": "ALL",
+        "conditions": [
+            price("close", "GTE", 1000),
+            price("high", "LTE", 1200),
+            {"type": "ANY", "conditions": [
+                {"type": "DAILY_VOLUME_RATIO", "offset": 0, "baseline": "MEAN", "window": 20,
+                 "comparator": "LTE", "ratio": "1"},
+                exception,
+            ]},
+        ],
+    }
+    validity = {"mode": "DATE_RANGE", "start_date": "2026-11-02", "end_date": "2026-12-31"}
+    return {
+        "schema_version": 11, "execution_mode": "CONDITION_PLAN",
+        "execution_version": "condition-plan-v7", "plan_id": "pma-x09", "version": 1,
+        "symbol": "600000.SH", "name": "PMA-X09 model and codec witness", "market": "SSE",
+        "metadata": {"report_at": None, "reference_price_fen": None},
+        "activation": validity.copy(), "levels": None,
+        "position": {"max_qty": 1000, "core_target_qty": None, "tactical_target_qty": None,
+                     "allocation_provenance": None, "allocation_evidence": None},
+        "trading_rules": {"settlement": "NEXT_EXCHANGE_SESSION", "tick_size_fen": 1,
+                          "special_state_restrictions": "BLOCK_UNVERIFIED"},
+        "monitoring": {"indicator_formula_version": "daily-ta-v2", "price_basis": "QFQ",
+                       "source_requirement": "ONE_VERIFIED_PROVIDER",
+                       "comparability_requirement": "CURRENT_QUOTE_BASIS",
+                       "macd_min_observations": 500},
+        "ordinary_rules": [{
+            "rule_id": "x09-buy", "status": "ENABLED", "side": "BUY", "bucket": "TACTICAL",
+            "quantity": 100, "condition": condition, "zone": None,
+            "confirmation": {"kind": "OFFICIAL_DAILY_CLOSE"},
+            "execution_window": "NEXT_EXCHANGE_SESSION_ONLY", "validity": validity.copy(),
+            "invalidation": "RISK_OR_REVIEWED_INVALIDATION",
+            "independent_signal": {"mode": "ONCE_PER_RULE"},
+        }],
+        "alert_rules": [{
+            "rule_id": "x09-alert", "kind": "RISK_ALERT",
+            "condition": price("close", "LT", 900),
+            "confirmation": {"kind": "OFFICIAL_DAILY_CLOSE"},
+        }],
+        "risk_branches": [],
+        "execution_policy": {"same_signal": "ONE_PLANNED_QUANTITY",
+                             "risk_priority": "SEVERE_THEN_ORDINARY",
+                             "ordinary_conflict": "BLOCK_BOTH"},
+    }
+
+
+def _x09_indicator(raw):
+    return raw["ordinary_rules"][0]["condition"]["conditions"][2]["conditions"][1]["conditions"][1]
+
+
+def _x09_truth():
+    folder = Path(__file__).parents[1] / "fixtures/plan_assurance"
+    return json.loads((folder / "pma-x09-truth.json").read_bytes()), (
+        folder / "pma-x09-source.txt"
+    ).read_bytes()
+
+
+def _assert_x09_truth_source(truth, source):
+    text = source.decode("utf-8")
+    assert truth["case_id"] == "PMA-X09"
+    assert len(text) == truth["source"]["codepoints"] == 795
+    assert len(source) == truth["source"]["utf8_bytes"] == 1749
+    assert sha256(source).hexdigest() == truth["source"]["sha256"] == (
+        "cfe5cc3acdc640f4f3e11c82caa329fb54bffaf6c84b92616fc36b66b23cfcb5"
+    ), "source SHA"
+    partitions = truth["source"]["partitions"]
+    assert partitions == {"PREAMBLE": [0, 331], "A": [331, 630], "B": [630, 795]}
+    assert text[331:339] == "A. 执行计划\n" and text[630:638] == "B. 背景说明\n"
+    ids = [row["id"] for row in truth["obligations"]]
+    assert len(ids) == len(set(ids))
+    for row in truth["obligations"]:
+        start, end = row["span"]
+        left, right = partitions[row["partition"]]
+        assert left <= start < end <= right and text[start:end] == row["quote"], (
+            f"source span for {row['id']}"
+        )
+
+
+def _x09_at(document, pointer):
+    for key in pointer.strip("/").split("/"):
+        document = document[int(key)] if isinstance(document, list) else document[key]
+    return document
+
+
+def _x09_graph(node):
+    kind = node["type"]
+    if kind in {"ALL", "ANY"}:
+        return [kind, *(_x09_graph(child) for child in node["conditions"])]
+    if kind == "DAILY_VOLUME_RATIO":
+        return [kind, node["offset"], node["baseline"], node["window"],
+                node["comparator"], node["ratio"]]
+    ref = node["reference"]
+    if kind == "DAILY_PRICE_COMPARE":
+        return [kind, node["field"], node["offset"], node["comparator"],
+                ref["mode"], ref["unit"], ref["value"], ref["as_of"]]
+    assert kind == "DAILY_INDICATOR_COMPARE"
+    return [kind, node["indicator"], node["formula_version"], node["parameters"],
+            node["offset"], node["comparator"], ref["mode"], ref["unit"], ref["value"],
+            ref["as_of"], ref["source"]]
+
+
+def _assert_x09_truth_candidate(truth, document):
+    for key, count in truth["cardinality"].items():
+        assert len(document[key]) == count, f"{key} count"
+    graph = truth["mandatory_graph"]
+    assert _x09_graph(_x09_at(document, graph["path"])) == graph["expected"], "X09 graph"
+    for row in truth["obligations"]:
+        for path, expected in row["candidate_fields"].items():
+            actual = _x09_at(document, path)
+            assert json.dumps(actual, sort_keys=True) == json.dumps(expected, sort_keys=True), (
+                f"{row['id']} at {path}"
+            )
+
+
+def test_x09_truth_matches_exact_original_bytes():
+    truth, source = _x09_truth()
+    _assert_x09_truth_source(truth, source)
+    assert truth["expected_case"] == "PASS_FOR_HUMAN_REVIEW"
+    assert truth["evidence_status"] == "UNFROZEN_INDEPENDENT_OFFLINE_ORACLE"
+    assert set(truth["unproved_formal"]) == {
+        "SOURCE_COVERAGE", "REVIEW", "HUMAN_ACTIVATION", "OFFICIAL_GRID_AND_ACCOUNT_INPUTS",
+        "EXECUTION_AND_ONCE_CONSUMPTION", "EXPIRY_AND_INVALIDATION",
+        "ALERT_DELIVERY_WITHOUT_STATE_EFFECT", "ACCOUNT_AND_INVENTORY_ISOLATION",
+    }
+    assert truth["partition_mutations"] == {
+        "move_a_hard_condition_to_b": "PARTITION_CONFLICT",
+        "add_b_hard_condition": "PARTITION_CONFLICT",
+    }
+    assert all(not row["candidate_fields"] for row in truth["obligations"]
+               if row["partition"] == "B")
+
+
+def test_x09_truth_matches_complete_native_candidate():
+    truth, source = _x09_truth()
+    _assert_x09_truth_source(truth, source)
+    plan = plan_codec.load_schema11_plan_json(json.dumps(_schema11_x09()))
+    _assert_x09_truth_candidate(truth, json.loads(plan_codec.dump_schema11_plan_json(plan)))
+
+
+@pytest.mark.parametrize("tamper", ["claimed-hash", "source-bytes", "rsi-span"])
+def test_x09_truth_rejects_forged_source_or_span(tamper):
+    truth, source = _x09_truth()
+    if tamper == "claimed-hash":
+        truth["source"]["sha256"] = "0" * 64
+    elif tamper == "source-bytes":
+        source = source.replace(b"RSI14>60", b"RSI14>61")
+    else:
+        row, = (row for row in truth["obligations"] if row["id"] == "A-EXCEPTION-RSI")
+        row["span"] = [529, 537]
+    with pytest.raises(AssertionError, match="source SHA|source span for A-EXCEPTION-RSI"):
+        _assert_x09_truth_source(truth, source)
+
+
+@pytest.mark.parametrize("mutation", [
+    "rsi-comparator", "outer-any", "global-rsi", "waive-floor", "waive-high",
+])
+def test_x09_oracle_rejects_wrong_but_type_valid_candidate_graphs(mutation):
+    truth, source = _x09_truth()
+    _assert_x09_truth_source(truth, source)
+    raw = _schema11_x09()
+    root = raw["ordinary_rules"][0]["condition"]
+    floor, high, alternative = root["conditions"]
+    exception = alternative["conditions"][1]
+    if mutation == "rsi-comparator":
+        exception["conditions"][1]["comparator"] = "GTE"
+    elif mutation == "outer-any":
+        root["type"] = "ANY"
+    elif mutation == "global-rsi":
+        root["conditions"].append(exception["conditions"].pop())
+    else:
+        limit = floor if mutation == "waive-floor" else high
+        # Keep the price node and literals as citations, while permitting the exception alone.
+        waived = {"type": "ANY", "conditions": [limit, exception]}
+        root["conditions"][0 if mutation == "waive-floor" else 1] = waived
+    plan = plan_codec.load_schema11_plan_json(json.dumps(raw))
+    with pytest.raises(AssertionError, match="X09 graph"):
+        _assert_x09_truth_candidate(truth, plan.model_dump(mode="json"))
+
+
+def test_x09_native_candidate_cannot_add_d_to_the_prior_volume_baseline():
+    raw = _schema11_x09()
+    volume = raw["ordinary_rules"][0]["condition"]["conditions"][2]["conditions"][0]
+    volume["include_current"] = True
+    with pytest.raises(plan_codec.PlanDocumentError) as error:
+        plan_codec.load_schema11_plan_json(json.dumps(raw))
+    assert error.value.code == "INVALID_PLAN"
+    assert any(row["loc"][-1] == "include_current" and row["type"] == "extra_forbidden"
+               for row in error.value.__cause__.errors())
+
+
+@pytest.mark.parametrize("mutation,expected", [
+    ("invented-sell", "ordinary_rules count"),
+    ("repeatable-buy", "A-ONCE"),
+    ("changed-expiry", "A-EXPIRY"),
+])
+def test_x09_oracle_locks_trade_and_expiry_obligations(mutation, expected):
+    truth, source = _x09_truth()
+    _assert_x09_truth_source(truth, source)
+    raw = _schema11_x09()
+    buy, = raw["ordinary_rules"]
+    if mutation == "invented-sell":
+        raw["ordinary_rules"].append({**buy, "side": "SELL", "rule_id": "unjustified-sell"})
+    elif mutation == "repeatable-buy":
+        buy["independent_signal"] = {
+            "mode": "REVIEWED_INDEPENDENT_EVENT", "evidence_requirement": "New independent event",
+        }
+    else:
+        buy["validity"]["end_date"] = "2026-12-30"
+    plan = plan_codec.load_schema11_plan_json(json.dumps(raw))
+    with pytest.raises(AssertionError, match=expected):
+        _assert_x09_truth_candidate(truth, plan.model_dump(mode="json"))
+
+
+def test_schema11_explicit_offline_codecs_roundtrip_complete_x09_candidate():
+    raw = _schema11_x09()
+    document = json.dumps(raw, ensure_ascii=False)
+    canonical = json.dumps(raw, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    plan = plan_codec.load_schema11_plan_json(document.encode())
+    draft = daily_plan_validation.load_schema11_draft_json(document)
+    assert draft.to_offline_plan() == plan
+    for restored in (plan.model_dump(mode="json"), draft.model_dump(mode="json")):
+        assert restored == raw
+        assert _x09_indicator(restored)["reference"]["as_of"] is None
+    assert plan_codec.dump_schema11_plan_json(plan) == canonical
+    assert daily_plan_validation.dump_schema11_draft_json(draft) == canonical
+    assert plan_codec.load_schema11_plan_json(canonical) == plan
+    assert daily_plan_validation.load_schema11_draft_json(canonical) == draft
+
+
+def test_schema11_content_hash_binds_canonical_x09_without_legacy_identity_fields():
+    from trade_plan_monitor.domain import plan_hash
+
+    raw = _schema11_x09()
+    document = json.dumps(raw)
+    plan = plan_codec.load_schema11_plan_json(document)
+    draft = daily_plan_validation.load_schema11_draft_json(document)
+    content = {key: value for key, value in raw.items()
+               if key not in {"plan_id", "version", "name", "metadata"}}
+    preimage = b"plan-review-content-v8\x00" + json.dumps(
+        content, ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+    ).encode()
+    golden = "226c133fbe45b1328461dad7025bedc6d5aeb1ed4271299e4996b32a6a5a35c7"
+    assert len(preimage) == 2600 and sha256(preimage).hexdigest() == golden
+    hash_content = plan_hash.schema11_plan_content_sha256
+    assert hash_content(plan) == hash_content(draft) == golden
+    raw.update(plan_id="x09-other", version=2, name="Another label",
+               metadata={"reference_price_fen": 1234})
+    assert hash_content(plan_codec.load_schema11_plan_json(json.dumps(raw))) == golden
+    _x09_indicator(raw)["reference"]["value"] = "61"
+    assert hash_content(plan_codec.load_schema11_plan_json(json.dumps(raw))) != golden
+    _x09_indicator(raw)["reference"]["value"] = "60"
+    raw["ordinary_rules"][0]["condition"]["conditions"].reverse()
+    assert hash_content(plan_codec.load_schema11_plan_json(json.dumps(raw))) != golden
+
+
+def test_schema11_content_hash_has_an_explicit_typed_boundary():
+    from trade_plan_monitor.domain import plan_hash
+    from trade_plan_monitor.domain.unified_plan_models import UnifiedTradePlan
+
+    raw = _schema11_x09()
+    raw["ordinary_rules"][0]["quantity"] = None
+    draft = daily_plan_validation.load_schema11_draft_json(json.dumps(raw))
+    restored = daily_plan_validation.load_schema11_draft_json(
+        daily_plan_validation.dump_schema11_draft_json(draft),
+    )
+    assert plan_hash.schema11_plan_content_sha256(draft) == (
+        plan_hash.schema11_plan_content_sha256(restored)
+    )
+    assert draft.to_offline_plan() is None
+    for unsupported in (raw, UnifiedTradePlan.model_validate(unified_payload())):
+        with pytest.raises(TypeError, match="Schema11"):
+            plan_hash.schema11_plan_content_sha256(unsupported)
+
+
+def test_schema11_incomplete_draft_stays_incomplete_and_roundtrips_offline():
+    raw = _schema11_x09()
+    raw["ordinary_rules"][0]["quantity"] = None
+    document = json.dumps(raw)
+    draft = daily_plan_validation.load_schema11_draft_json(document)
+    assert draft.to_offline_plan() is None
+    assert json.loads(daily_plan_validation.dump_schema11_draft_json(draft)) == raw
+    with pytest.raises(plan_codec.PlanDocumentError, match="schema"):
+        plan_codec.load_schema11_plan_json(document)
+
+
+@pytest.mark.parametrize("field,value,code", [
+    ("schema_version", None, "UNSUPPORTED_PLAN_VERSION"),
+    ("schema_version", "11", "UNSUPPORTED_PLAN_VERSION"),
+    ("schema_version", 11.0, "UNSUPPORTED_PLAN_VERSION"),
+    ("schema_version", 5, "UNSUPPORTED_PLAN_VERSION"),
+    ("execution_version", None, "UNSUPPORTED_EXECUTION_VERSION"),
+    ("execution_version", "condition-plan-v1", "UNSUPPORTED_EXECUTION_VERSION"),
+    ("execution_version", "condition-plan-v2", "UNSUPPORTED_EXECUTION_VERSION"),
+])
+def test_schema11_readers_require_the_exact_explicit_version_pair(field, value, code):
+    raw = _schema11_x09()
+    if value is None:
+        raw.pop(field)
+    else:
+        raw[field] = value
+    for read in (
+        plan_codec.load_schema11_plan_json, daily_plan_validation.load_schema11_draft_json,
+    ):
+        with pytest.raises(plan_codec.PlanDocumentError) as error:
+            read(json.dumps(raw))
+        assert error.value.code == code
+
+
+@pytest.mark.parametrize("field,value", [
+    ("as_of", ...), ("as_of", "2026-12-31"), ("unit", "FEN"), ("mode", "DYNAMIC"),
+    ("value", True), ("value", 60), ("value", 60.0), ("value", "NaN"),
+    ("value", "Infinity"), ("value", "6e1"), ("value", " 60"), ("source", ...),
+    ("source", ""), ("source", "  RSI14>60"), ("asOf", None),
+])
+def test_schema11_fixed_reference_rejects_nonliteral_or_ambiguous_inputs(field, value):
+    raw = _schema11_x09()
+    reference = _x09_indicator(raw)["reference"]
+    if value is ...:
+        reference.pop(field)
+    else:
+        reference[field] = value
+    for read in (
+        plan_codec.load_schema11_plan_json, daily_plan_validation.load_schema11_draft_json,
+    ):
+        with pytest.raises(plan_codec.PlanDocumentError) as error:
+            read(json.dumps(raw))
+        assert error.value.code == "INVALID_PLAN"
+        assert any("reference" in issue["loc"] for issue in error.value.__cause__.errors())
+
+
+@pytest.mark.parametrize("parameters", [{"period": 15}, {"period": 14.0}, {"period": True}])
+def test_schema11_rsi_rejects_unregistered_or_coerced_parameters(parameters):
+    raw = _schema11_x09()
+    _x09_indicator(raw)["parameters"] = parameters
+    with pytest.raises(plan_codec.PlanDocumentError) as error:
+        plan_codec.load_schema11_plan_json(json.dumps(raw))
+    assert error.value.code == "INVALID_PLAN"
+    assert any("parameters" in issue["msg"] or "parameters" in issue["loc"]
+               for issue in error.value.__cause__.errors())
+
+
+@pytest.mark.parametrize("mutation,expected", [
+    ("depth", "condition depth exceeds four"),
+    ("leaves", "condition leaves exceed fifty"),
+    ("history", "daily condition history exceeds 500 observations"),
+    ("window", "confirmation and execution window disagree"),
+])
+def test_schema11_reuses_unified_rule_and_plan_bounds(mutation, expected):
+    raw = _schema11_x09()
+    rule = raw["ordinary_rules"][0]
+    if mutation == "depth":
+        rule["condition"] = {"type": "ALL", "conditions": [rule["condition"]]}
+    elif mutation == "leaves":
+        floor = rule["condition"]["conditions"][0]
+        rule["condition"] = {"type": "ALL", "conditions": [
+            {"type": "ALL", "conditions": [floor] * 26},
+            {"type": "ANY", "conditions": [floor] * 25},
+        ]}
+    elif mutation == "history":
+        _x09_indicator(raw)["offset"] = 486
+    else:
+        rule["execution_window"] = "CURRENT_SESSION"
+    with pytest.raises(plan_codec.PlanDocumentError) as error:
+        plan_codec.load_schema11_plan_json(json.dumps(raw))
+    assert expected in str(error.value.__cause__)
+
+
+@pytest.mark.parametrize("document,code", [
+    (b"\xff", "INVALID_ENCODING"),
+    ('{"schema_version":11,"schema_version":11}', "DUPLICATE_KEY"),
+    ('{"schema_version":11,"x":Infinity}', "UNSUPPORTED_VALUE"),
+    ("[]", "INVALID_ROOT"),
+])
+def test_schema11_readers_reuse_bounded_json_rejections(document, code):
+    for read in (
+        plan_codec.load_schema11_plan_json, daily_plan_validation.load_schema11_draft_json,
+    ):
+        with pytest.raises(plan_codec.PlanDocumentError) as error:
+            read(document)
+        assert error.value.code == code
+
+
+def test_schema11_keeps_tiny_decimal_literals_exact_on_roundtrip():
+    raw = _schema11_x09()
+    literal = "0.00000000000000000000000000000001"
+    _x09_indicator(raw)["reference"]["value"] = literal
+    plan = plan_codec.load_schema11_plan_json(json.dumps(raw))
+    assert _x09_indicator(plan.model_dump(mode="json"))["reference"]["value"] == literal
+    assert plan_codec.load_schema11_plan_json(plan_codec.dump_schema11_plan_json(plan)) == plan
+
+
+def test_schema11_read_and_write_do_not_enter_legacy_codecs_hashes_or_frozen_runner():
+    from trade_plan_monitor.backtest.runner import OfflineBacktestRunner
+    from trade_plan_monitor.domain.daily_plan_models import (
+        DailyIndicatorCompare,
+        FixedDailyReference,
+    )
+    from trade_plan_monitor.domain.plan_hash import (
+        daily_plan_content_sha256,
+        plan_sha256,
+        unified_plan_content_sha256,
+    )
+    from trade_plan_monitor.web.routers.plans import _load_reviewable_plan
+
+    raw = _schema11_x09()
+    document = json.dumps(raw)
+    plan = plan_codec.load_schema11_plan_json(document)
+    draft = daily_plan_validation.load_schema11_draft_json(document)
+    assert not hasattr(draft, "to_executable")
+    for read in (plan_codec.load_plan_json, plan_codec.load_plan_yaml, _load_reviewable_plan):
+        with pytest.raises(plan_codec.PlanDocumentError) as error:
+            read(document)
+        assert error.value.code == "UNSUPPORTED_PLAN_VERSION"
+    with pytest.raises(ValueError, match="not a Schema 4 draft"):
+        daily_plan_validation.load_daily_draft_json(document)
+    for write in (plan_codec.dump_plan_json, plan_codec.dump_plan_yaml, plan_sha256,
+                  daily_plan_content_sha256, unified_plan_content_sha256):
+        with pytest.raises(TypeError):
+            write(plan)
+    for write in (daily_plan_validation.daily_draft_json,
+                  daily_plan_validation.daily_draft_sha256,
+                  daily_plan_validation.daily_draft_content_sha256):
+        with pytest.raises(TypeError, match="Schema11"):
+            write(draft)
+    leaf = plan.ordinary_rules[0].condition.conditions[2].conditions[1].conditions[1]
+    for model, value in ((FixedDailyReference, leaf.reference), (DailyIndicatorCompare, leaf)):
+        with pytest.raises(ValidationError):
+            model.model_validate(value)
+    with pytest.raises(ValidationError):
+        TypeAdapter(UnifiedCondition).validate_python(leaf)
+    old_leaf = _x09_indicator(raw)
+    for reference in (old_leaf["reference"], {
+        key: value for key, value in old_leaf["reference"].items() if key != "as_of"
+    }):
+        with pytest.raises(ValidationError):
+            TypeAdapter(UnifiedCondition).validate_python({**old_leaf, "reference": reference})
+
+    class NoDataset:
+        def open_frozen_dataset(self, _):
+            raise AssertionError("Schema11 must be rejected before opening any dataset")
+
+    with pytest.raises(TypeError, match="plan must be a TradePlan"):
+        OfflineBacktestRunner(NoDataset()).run(
+            plan=plan, dataset_hash="0" * 64, initial_cash_fen=100, execution_config=None,
+            manual_event_risk=False,
+        )
 
 
 def unified_payload():

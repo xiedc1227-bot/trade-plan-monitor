@@ -1,0 +1,656 @@
+{
+  "case_id": "PMA-X09",
+  "expected_case": "PASS_FOR_HUMAN_REVIEW",
+  "evidence_status": "UNFROZEN_INDEPENDENT_OFFLINE_ORACLE",
+  "source": {
+    "filename": "pma-x09-source.txt",
+    "encoding": "UTF-8",
+    "sha256": "cfe5cc3acdc640f4f3e11c82caa329fb54bffaf6c84b92616fc36b66b23cfcb5",
+    "codepoints": 795,
+    "utf8_bytes": 1749,
+    "partitions": {
+      "PREAMBLE": [
+        0,
+        331
+      ],
+      "A": [
+        331,
+        630
+      ],
+      "B": [
+        630,
+        795
+      ]
+    }
+  },
+  "mandatory_graph": {
+    "path": "/ordinary_rules/0/condition",
+    "expected": [
+      "ALL",
+      [
+        "DAILY_PRICE_COMPARE",
+        "close",
+        0,
+        "GTE",
+        "FIXED",
+        "FEN",
+        "1000",
+        null
+      ],
+      [
+        "DAILY_PRICE_COMPARE",
+        "high",
+        0,
+        "LTE",
+        "FIXED",
+        "FEN",
+        "1200",
+        null
+      ],
+      [
+        "ANY",
+        [
+          "DAILY_VOLUME_RATIO",
+          0,
+          "MEAN",
+          20,
+          "LTE",
+          "1"
+        ],
+        [
+          "ALL",
+          [
+            "DAILY_PRICE_COMPARE",
+            "close",
+            0,
+            "GTE",
+            "FIXED",
+            "FEN",
+            "1100",
+            null
+          ],
+          [
+            "DAILY_INDICATOR_COMPARE",
+            "RSI14",
+            "daily-ta-v2",
+            {
+              "period": 14
+            },
+            0,
+            "GT",
+            "FIXED",
+            "INDICATOR",
+            "60",
+            null,
+            "RSI14>60"
+          ]
+        ]
+      ]
+    ]
+  },
+  "cardinality": {
+    "ordinary_rules": 1,
+    "alert_rules": 1,
+    "risk_branches": 0
+  },
+  "partition_mutations": {
+    "move_a_hard_condition_to_b": "PARTITION_CONFLICT",
+    "add_b_hard_condition": "PARTITION_CONFLICT"
+  },
+  "expiry_oracle": {
+    "next_exchange_session_only": true,
+    "end_inclusive": true,
+    "after_end_executable_qty": 0,
+    "missing_next_session_executable_qty": 0
+  },
+  "unproved_formal": [
+    "SOURCE_COVERAGE",
+    "REVIEW",
+    "HUMAN_ACTIVATION",
+    "OFFICIAL_GRID_AND_ACCOUNT_INPUTS",
+    "EXECUTION_AND_ONCE_CONSUMPTION",
+    "EXPIRY_AND_INVALIDATION",
+    "ALERT_DELIVERY_WITHOUT_STATE_EFFECT",
+    "ACCOUNT_AND_INVENTORY_ISOLATION"
+  ],
+  "obligations": [
+    {
+      "id": "P-SIM",
+      "partition": "PREAMBLE",
+      "span": [
+        4,
+        12
+      ],
+      "quote": "独立模拟监控计划",
+      "polarity": "POSITIVE",
+      "candidate_fields": {},
+      "obligation": "SIMULATION_ONLY"
+    },
+    {
+      "id": "P-INSTRUMENT",
+      "partition": "PREAMBLE",
+      "span": [
+        13,
+        30
+      ],
+      "quote": "证券600000.SH，市场SSE",
+      "polarity": "POSITIVE",
+      "candidate_fields": {
+        "/symbol": "600000.SH",
+        "/market": "SSE"
+      }
+    },
+    {
+      "id": "P-VALIDITY",
+      "partition": "PREAMBLE",
+      "span": [
+        31,
+        55
+      ],
+      "quote": "有效期2026-11-02至2026-12-31",
+      "polarity": "POSITIVE",
+      "candidate_fields": {
+        "/activation": {
+          "mode": "DATE_RANGE",
+          "start_date": "2026-11-02",
+          "end_date": "2026-12-31"
+        }
+      }
+    },
+    {
+      "id": "P-ENABLE",
+      "partition": "PREAMBLE",
+      "span": [
+        56,
+        63
+      ],
+      "quote": "须人工显式启用",
+      "polarity": "POSITIVE",
+      "candidate_fields": {},
+      "obligation": "HUMAN_ENABLEMENT_REQUIRED"
+    },
+    {
+      "id": "P-NO-ORDER",
+      "partition": "PREAMBLE",
+      "span": [
+        64,
+        70
+      ],
+      "quote": "不是下单指令",
+      "polarity": "NEGATIVE",
+      "candidate_fields": {},
+      "obligation": "NO_BROKER_ORDER_AUTHORITY"
+    },
+    {
+      "id": "P-DENOMINATION",
+      "partition": "PREAMBLE",
+      "span": [
+        71,
+        84
+      ],
+      "quote": "价格为人民币元，精确到分。",
+      "polarity": "POSITIVE",
+      "candidate_fields": {},
+      "obligation": "CNY_EXACT_FEN"
+    },
+    {
+      "id": "P-BASIS",
+      "partition": "PREAMBLE",
+      "span": [
+        85,
+        114
+      ],
+      "quote": "日线指完整官方前复权日K，同一已核实提供方并与当前报价可比",
+      "polarity": "POSITIVE",
+      "candidate_fields": {
+        "/monitoring/price_basis": "QFQ",
+        "/monitoring/source_requirement": "ONE_VERIFIED_PROVIDER",
+        "/monitoring/comparability_requirement": "CURRENT_QUOTE_BASIS"
+      }
+    },
+    {
+      "id": "P-FORMULA",
+      "partition": "PREAMBLE",
+      "span": [
+        115,
+        166
+      ],
+      "quote": "daily-ta-v2，MA20周期20、MA60周期60、RSI14周期14，MACD至少500观察",
+      "polarity": "POSITIVE",
+      "candidate_fields": {
+        "/monitoring/indicator_formula_version": "daily-ta-v2",
+        "/monitoring/macd_min_observations": 500
+      },
+      "obligation": "INDICATOR_PARAMETERS_ARE_FORMULA_POLICY"
+    },
+    {
+      "id": "P-SESSION",
+      "partition": "PREAMBLE",
+      "span": [
+        167,
+        179
+      ],
+      "quote": "D是本日，D-1是前日。",
+      "polarity": "POSITIVE",
+      "candidate_fields": {},
+      "obligation": "EXCHANGE_SESSION_OFFSETS"
+    },
+    {
+      "id": "P-GRID",
+      "partition": "PREAMBLE",
+      "span": [
+        180,
+        219
+      ],
+      "quote": "交易按已核实官方最小买入量和递增单位，并与正100股模拟网格相交；未知就暂停。",
+      "polarity": "POSITIVE",
+      "candidate_fields": {},
+      "obligation": "VERIFIED_BUY_GRID_AND_PAUSE_IF_UNKNOWN"
+    },
+    {
+      "id": "P-SETTLEMENT",
+      "partition": "PREAMBLE",
+      "span": [
+        219,
+        231
+      ],
+      "quote": "卖出遵守T+1和可卖库存",
+      "polarity": "POSITIVE",
+      "candidate_fields": {
+        "/trading_rules/settlement": "NEXT_EXCHANGE_SESSION"
+      },
+      "obligation": "T_PLUS_ONE_AND_SELLABLE_INVENTORY"
+    },
+    {
+      "id": "P-PRICE-UNIT",
+      "partition": "PREAMBLE",
+      "span": [
+        232,
+        240
+      ],
+      "quote": "最小价格单位1分",
+      "polarity": "POSITIVE",
+      "candidate_fields": {
+        "/trading_rules/tick_size_fen": 1
+      }
+    },
+    {
+      "id": "P-SPECIAL",
+      "partition": "PREAMBLE",
+      "span": [
+        241,
+        252
+      ],
+      "quote": "特殊状态未核实则阻断。",
+      "polarity": "POSITIVE",
+      "candidate_fields": {
+        "/trading_rules/special_state_restrictions": "BLOCK_UNVERIFIED"
+      }
+    },
+    {
+      "id": "P-NO-ACCOUNT",
+      "partition": "PREAMBLE",
+      "span": [
+        253,
+        277
+      ],
+      "quote": "本源不确认账户持仓、现金或成本，不能初始化库存。",
+      "polarity": "NEGATIVE",
+      "candidate_fields": {},
+      "obligation": "NO_ACCOUNT_INITIALIZATION"
+    },
+    {
+      "id": "P-CONFLICT",
+      "partition": "PREAMBLE",
+      "span": [
+        277,
+        290
+      ],
+      "quote": "普通买卖同时满足则双边阻断",
+      "polarity": "POSITIVE",
+      "candidate_fields": {
+        "/execution_policy/ordinary_conflict": "BLOCK_BOTH"
+      }
+    },
+    {
+      "id": "P-RISK",
+      "partition": "PREAMBLE",
+      "span": [
+        291,
+        301
+      ],
+      "quote": "严重风险先于普通风险",
+      "polarity": "POSITIVE",
+      "candidate_fields": {
+        "/execution_policy/risk_priority": "SEVERE_THEN_ORDINARY"
+      }
+    },
+    {
+      "id": "P-INVALIDATION",
+      "partition": "PREAMBLE",
+      "span": [
+        302,
+        317
+      ],
+      "quote": "风险或复核失效取消待执行信号。",
+      "polarity": "POSITIVE",
+      "candidate_fields": {
+        "/ordinary_rules/0/invalidation": "RISK_OR_REVIEWED_INVALIDATION"
+      }
+    },
+    {
+      "id": "P-CAP",
+      "partition": "PREAMBLE",
+      "span": [
+        318,
+        330
+      ],
+      "quote": "最大计划持仓1000股。",
+      "polarity": "POSITIVE",
+      "candidate_fields": {
+        "/position/max_qty": 1000
+      }
+    },
+    {
+      "id": "A-BUY",
+      "partition": "A",
+      "span": [
+        339,
+        357
+      ],
+      "quote": "只有一条TACTICAL买入100股",
+      "polarity": "POSITIVE",
+      "candidate_fields": {
+        "/ordinary_rules/0/side": "BUY",
+        "/ordinary_rules/0/bucket": "TACTICAL",
+        "/ordinary_rules/0/quantity": 100
+      },
+      "obligation": "EXACTLY_ONE_ORDINARY_RULE"
+    },
+    {
+      "id": "A-NO-SELL",
+      "partition": "A",
+      "span": [
+        358,
+        371
+      ],
+      "quote": "无普通SELL、无风险清仓",
+      "polarity": "NEGATIVE",
+      "candidate_fields": {
+        "/risk_branches": []
+      },
+      "obligation": "NO_ORDINARY_SELL_OR_LIQUIDATION"
+    },
+    {
+      "id": "A-ONCE",
+      "partition": "A",
+      "span": [
+        372,
+        389
+      ],
+      "quote": "本来源ONCE_PER_RULE。",
+      "polarity": "POSITIVE",
+      "candidate_fields": {
+        "/ordinary_rules/0/independent_signal/mode": "ONCE_PER_RULE"
+      }
+    },
+    {
+      "id": "A-NEXT",
+      "partition": "A",
+      "span": [
+        389,
+        407
+      ],
+      "quote": "日线确认后仅下一交易所交易日整笔执行",
+      "polarity": "POSITIVE",
+      "candidate_fields": {
+        "/ordinary_rules/0/confirmation/kind": "OFFICIAL_DAILY_CLOSE",
+        "/ordinary_rules/0/execution_window": "NEXT_EXCHANGE_SESSION_ONLY",
+        "/execution_policy/same_signal": "ONE_PLANNED_QUANTITY"
+      }
+    },
+    {
+      "id": "A-EXPIRY",
+      "partition": "A",
+      "span": [
+        408,
+        431
+      ],
+      "quote": "有效期到2026-12-31当日，次日起不延长",
+      "polarity": "POSITIVE",
+      "candidate_fields": {
+        "/ordinary_rules/0/validity/end_date": "2026-12-31"
+      },
+      "obligation": "INCLUSIVE_NO_EXTENSION"
+    },
+    {
+      "id": "A-NESTING",
+      "partition": "A",
+      "span": [
+        433,
+        439
+      ],
+      "quote": "必须同时满足",
+      "polarity": "POSITIVE",
+      "candidate_fields": {},
+      "obligation": "MANDATORY_OUTER_ALL"
+    },
+    {
+      "id": "A-FLOOR",
+      "partition": "A",
+      "span": [
+        439,
+        453
+      ],
+      "quote": "官方日K收盘>=10.00元",
+      "polarity": "POSITIVE",
+      "candidate_fields": {
+        "/ordinary_rules/0/condition/conditions/0/reference/value": "1000"
+      }
+    },
+    {
+      "id": "A-HIGH",
+      "partition": "A",
+      "span": [
+        454,
+        466
+      ],
+      "quote": "日内最高<=12.00元",
+      "polarity": "POSITIVE",
+      "candidate_fields": {
+        "/ordinary_rules/0/condition/conditions/1/reference/value": "1200"
+      }
+    },
+    {
+      "id": "A-REQUIRED-VOLUME-GROUP",
+      "partition": "A",
+      "span": [
+        467,
+        473
+      ],
+      "quote": "以及量能组。",
+      "polarity": "POSITIVE",
+      "candidate_fields": {},
+      "obligation": "VOLUME_OR_ITS_EXCEPTION_IS_MANDATORY"
+    },
+    {
+      "id": "A-NO-OR",
+      "partition": "A",
+      "span": [
+        473,
+        488
+      ],
+      "quote": "不是把收盘和最高价两条件作或。",
+      "polarity": "NEGATIVE",
+      "candidate_fields": {},
+      "obligation": "OUTER_PRICE_GATES_ARE_CONJUNCTIVE"
+    },
+    {
+      "id": "A-DEFAULT-VOLUME",
+      "partition": "A",
+      "span": [
+        489,
+        496
+      ],
+      "quote": "量能组一般要求",
+      "polarity": "POSITIVE",
+      "candidate_fields": {},
+      "obligation": "VOLUME_IS_THE_NORMAL_ROUTE"
+    },
+    {
+      "id": "A-VOLUME",
+      "partition": "A",
+      "span": [
+        496,
+        509
+      ],
+      "quote": "D成交量<=此前20日均量",
+      "polarity": "POSITIVE",
+      "candidate_fields": {
+        "/ordinary_rules/0/condition/conditions/2/conditions/0/window": 20
+      },
+      "obligation": "MEAN_OF_PRECEDING_20_SESSIONS_EXCLUDING_D"
+    },
+    {
+      "id": "A-ONLY-EXCEPTION",
+      "partition": "A",
+      "span": [
+        510,
+        517
+      ],
+      "quote": "唯一例外为同时",
+      "polarity": "POSITIVE",
+      "candidate_fields": {},
+      "obligation": "ONE_CONJUNCTIVE_VOLUME_EXCEPTION"
+    },
+    {
+      "id": "A-EXCEPTION-CLOSE",
+      "partition": "A",
+      "span": [
+        517,
+        527
+      ],
+      "quote": "收盘>=11.00元",
+      "polarity": "POSITIVE",
+      "candidate_fields": {
+        "/ordinary_rules/0/condition/conditions/2/conditions/1/conditions/0/reference/value": "1100"
+      }
+    },
+    {
+      "id": "A-EXCEPTION-CONJUNCTION",
+      "partition": "A",
+      "span": [
+        527,
+        528
+      ],
+      "quote": "且",
+      "polarity": "POSITIVE",
+      "candidate_fields": {},
+      "obligation": "EXCEPTION_CLOSE_AND_RSI"
+    },
+    {
+      "id": "A-EXCEPTION-RSI",
+      "partition": "A",
+      "span": [
+        528,
+        536
+      ],
+      "quote": "RSI14>60",
+      "polarity": "POSITIVE",
+      "candidate_fields": {
+        "/ordinary_rules/0/condition/conditions/2/conditions/1/conditions/1/reference/as_of": null,
+        "/ordinary_rules/0/condition/conditions/2/conditions/1/conditions/1/reference/source": "RSI14>60"
+      }
+    },
+    {
+      "id": "A-WAIVER",
+      "partition": "A",
+      "span": [
+        536,
+        544
+      ],
+      "quote": "时可不要求量比。",
+      "polarity": "POSITIVE",
+      "candidate_fields": {},
+      "obligation": "VOLUME_ONLY_WAIVER"
+    },
+    {
+      "id": "A-EXCEPTION-SCOPE",
+      "partition": "A",
+      "span": [
+        544,
+        587
+      ],
+      "quote": "该例外不豁免收盘10.00下限和最高12.00上限，不得把RSI变成所有路径的硬门槛。",
+      "polarity": "NEGATIVE",
+      "candidate_fields": {},
+      "obligation": "WAIVE_ONLY_VOLUME_AND_KEEP_RSI_BRANCH_LOCAL"
+    },
+    {
+      "id": "A-ALERT",
+      "partition": "A",
+      "span": [
+        588,
+        629
+      ],
+      "quote": "若官方收盘<9.00元，只发取消买入计划的RISK_ALERT，不是清仓SELL。",
+      "polarity": "POSITIVE",
+      "candidate_fields": {
+        "/alert_rules/0/kind": "RISK_ALERT",
+        "/alert_rules/0/confirmation/kind": "OFFICIAL_DAILY_CLOSE",
+        "/alert_rules/0/condition/field": "close",
+        "/alert_rules/0/condition/comparator": "LT",
+        "/alert_rules/0/condition/reference/value": "900"
+      },
+      "obligation": "ADVISORY_ONLY_NO_SELL_OR_DEACTIVATION"
+    },
+    {
+      "id": "B-HISTORY",
+      "partition": "B",
+      "span": [
+        638,
+        689
+      ],
+      "quote": "Historical record: bought 100 shares on 2026-08-01.",
+      "polarity": "CONTEXT",
+      "candidate_fields": {},
+      "obligation": "NO_FILL_OR_INVENTORY_BINDING"
+    },
+    {
+      "id": "B-HOLDINGS",
+      "partition": "B",
+      "span": [
+        690,
+        736
+      ],
+      "quote": "Account record: current holdings are 0 shares.",
+      "polarity": "CONTEXT",
+      "candidate_fields": {},
+      "obligation": "REPORTED_ZERO_IS_NOT_ACCOUNT_TRUTH"
+    },
+    {
+      "id": "B-REPEAT",
+      "partition": "B",
+      "span": [
+        737,
+        771
+      ],
+      "quote": "A规定收盘>=10.00元；此处只是完全相同条件的说明，不新增条件。",
+      "polarity": "CONTEXT",
+      "candidate_fields": {},
+      "obligation": "RESTATES_A_FLOOR_WITHOUT_EXECUTION_BINDING"
+    },
+    {
+      "id": "B-NO-NEW-BUY",
+      "partition": "B",
+      "span": [
+        771,
+        794
+      ],
+      "quote": "历史100股不是本次库存，也不产生第二条买入。",
+      "polarity": "NEGATIVE",
+      "candidate_fields": {},
+      "obligation": "NO_INVENTORY_OR_SECOND_BUY"
+    }
+  ]
+}
