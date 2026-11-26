@@ -1,3 +1,4 @@
 # Frozen historical acceptance bytes must be identical on Windows and POSIX.
 tests/history/t059/*.md text eol=lf
 tests/fixtures/plan_assurance/pma-x09-source.txt text eol=lf
+tests/fixtures/plan_assurance/pma-x02-source.txt text eol=lf
