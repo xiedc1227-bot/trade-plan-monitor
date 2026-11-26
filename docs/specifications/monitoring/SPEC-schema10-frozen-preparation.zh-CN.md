@@ -197,6 +197,8 @@ SINGLE审核的无循环顺序：原input/checkpoint → candidate/mapping → m
 
 私有 `Schema10PairedDependentReviewReader` 共用同一持锁读取窗口，核验恰有一个独立已审核父项和一个物化 v2 尾项的合成直接继承记录。子项必须逐字保留父项唯一且文档列表为空的 `HISTORICAL_CONTEXT` 辅助记录。读取在使用前核对确切的当前配对锚点及旧库引用。3 把锁同时持有时，读取沿所选 `CREATE_SINGLE` 谱系定位确切的当前父项并重建其证明。子项复制的前缀别名须与父项回执及清单一致，尾项的父证明哈希须绑定此别名。重新生成的完整证明组须与子项当前回执完全一致。`BASE` 字段归属须解析至实际父项来源，各项证明来源与字段归属均须指向允许的父项或尾项来源。辅助上下文不参与字段证明。读取保留原有的空时间，零行写入。 [重读入口](../../../src/trade_plan_monitor/backtest/schema10_auxiliary_pairing.py) · [隔离测试](../../../tests/integration/test_schema10_auxiliary_paired_reread.py)
 
+私有 `Schema10PairedCompositionReviewReader` 共用 3 库持锁窗口。登记的 `COMPOSE_REVIEWED` 谱系按输出顺序须恰好选中 2 个已审核 `SINGLE` 归属记录，依次为独立初始项及其确切 v2 直接后继。两项归属记录及组合必须携带同一条文档列表为空的 `HISTORICAL_CONTEXT` 辅助引用。3 把锁同时持有时，读取核验当前配对和确切当前锚点，依照各选中项自己的当前回执和清单重建证明，再按登记顺序重建输出别名。第二项别名以第一项别名为父证明。`BASE` 继承归属解析到实际初始来源。辅助上下文不参与字段证明。组合的 `review_revision=0`，没有自己的审核回执。重读零行写入，保留未知时间，覆盖隔离的 `SYNTHETIC_CONTRACT` 证据。现有未配对入口拒绝同一含辅助来源的组合。 [配对入口](../../../src/trade_plan_monitor/backtest/schema10_auxiliary_pairing.py) · [隔离验证](../../../tests/integration/test_schema10_auxiliary_paired_reread.py)
+
 交叉不变量：
 
 - 每个选中reviewed_base/plans owner须满足SFP-05A：实际当前SINGLE/REVIEWED、自身正review revision及经认证REVIEW/manifest/proof。COMPOSITION或复制leaf证据不能满足该owner条件，不得在revision0伪造自身review。
