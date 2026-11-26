@@ -156,35 +156,89 @@ def test_same_candidate_risk_requires_two_verified_strict_closes(pinned):
     )["status"] for day in dates[1:3]) == ("WAITING", "RISK_EXIT")
 
 
-def test_same_candidate_formal_gap_stays_blocked_after_one_exact_claim(pinned):
+_CAP_PATH = "position.max_qty"
+_CAP_CLAUSE = (120, 186)
+_CAP_SENTENCE = "The maximum total position is 3000 shares;"
+
+
+def _position_mapping(draft, source, *, claimed_span=None):
+    clauses = daily_source_clauses(source)
+    bindings = ()
+    if claimed_span is not None:
+        cap, = (clause for clause in clauses if (clause.start, clause.end) == claimed_span)
+        clauses = tuple(
+            clause.model_copy(update={"disposition": "POLICY", "paths": (_CAP_PATH,)})
+            if clause == cap else clause for clause in clauses
+        )
+        bindings = (DailyFieldBinding(
+            path=_CAP_PATH, value=3000, origin="SOURCE", unit="SHARES",
+            clause_ids=(cap.clause_id,), supplement_id=None,
+        ),)
+    return DailyMapping(
+        mapping_version="daily-mapping-v1",
+        candidate_content_hash=daily_draft_content_sha256(draft),
+        clauses=clauses, bindings=bindings, supplements=(),
+    )
+
+
+@pytest.mark.parametrize("claimed_span", [None, _CAP_CLAUSE], ids=["unbound", "exact-binding"])
+def test_same_candidate_proves_only_the_cap_and_stays_blocked(pinned, claimed_span):
     raw_source, _, draft = pinned
     source = raw_source.decode("utf-8")
-    clauses = daily_source_clauses(source)
-    baseline = DailyMapping(mapping_version="daily-mapping-v1", candidate_content_hash=_CONTENT_SHA,
-                            clauses=clauses, bindings=(), supplements=())
-    cap, = (clause for clause in clauses if (clause.start, clause.end) == (120, 186))
-    assert "The maximum total position is 3000 shares" in cap.excerpt
-    path = "position.max_qty"
-    trial = baseline.model_copy(update={
-        "clauses": tuple(clause.model_copy(update={"disposition": "POLICY", "paths": (path,)})
-                         if clause == cap else clause for clause in clauses),
-        "bindings": (DailyFieldBinding(path=path, value=3000, origin="SOURCE", unit="SHARES",
-                                       clause_ids=(cap.clause_id,), supplement_id=None),),
-    })
-    for mapping in (baseline, trial):
-        analysis = analyze_source(draft, mapping, source)
-        result = assess_source_coverage(draft, mapping, source)
-        assert result.source_hash == _SOURCE_SHA and result.content_hash == _CONTENT_SHA
-        assert result.status == "BLOCKED" and result.authority_granted is False
-        assert Counter(row.state for row in analysis.obligations) == {"UNRESOLVED": 31}
-        assert not analysis.proven_paths
-        issues = Counter(issue.code for issue in result.issues)
-        assert issues["SOURCE_CONTEXT_UNVERIFIED"] == 31
-        if mapping is baseline:
-            assert issues["DAILY_SOURCE_BINDING_REQUIRED"] == 94
-            assert issues["DAILY_SOURCE_CLAUSE_REQUIRED"] == 31
-        else:
-            assert issues["DAILY_SOURCE_BINDING_REQUIRED"] == 93
-            assert issues["DAILY_SOURCE_CLAUSE_REQUIRED"] == 30
-            assert any(issue.path == path and issue.code == "SOURCE_RELATION_MISMATCH"
-                       for issue in result.issues)
+    mapping = _position_mapping(draft, source, claimed_span=claimed_span)
+    analysis = analyze_source(draft, mapping, source)
+    (cap_clause,) = (clause for clause in mapping.clauses
+                     if (clause.start, clause.end) == _CAP_CLAUSE)
+    assert analysis.proven_paths == {_CAP_PATH: frozenset({cap_clause.clause_id})}
+    prefix, cap = sorted(
+        (row for row in analysis.obligations if row.clause_id == cap_clause.clause_id),
+        key=lambda row: row.start,
+    )
+    assert (cap.start, cap.end, cap.excerpt, cap.state, cap.paths) == (
+        144, 186, _CAP_SENTENCE, "MAPPED", (_CAP_PATH,),
+    )
+    assert (prefix.start, prefix.end, prefix.excerpt, prefix.state, prefix.paths) == (
+        120, 144, "with manual activation. ", "UNRESOLVED", (),
+    )
+    assert Counter(row.state for row in analysis.obligations) == {"UNRESOLVED": 31, "MAPPED": 1}
+
+    result = assess_source_coverage(draft, mapping, source)
+    assert result.source_hash == _SOURCE_SHA and result.content_hash == _CONTENT_SHA
+    assert result.status == "BLOCKED" and result.authority_granted is False
+    assert not result.coverage_complete
+    assert "SOURCE_RELATION_MISMATCH" not in {issue.code for issue in result.issues}
+    issues = Counter(issue.code for issue in result.issues)
+    assert issues["SOURCE_CONTEXT_UNVERIFIED"] == 31
+    assert issues["DAILY_SOURCE_BINDING_REQUIRED"] == (94 if claimed_span is None else 93)
+    assert issues["DAILY_SOURCE_CLAUSE_REQUIRED"] == (31 if claimed_span is None else 30)
+
+
+def test_same_candidate_cap_binding_rejects_the_wrong_clause(pinned):
+    raw_source, _, draft = pinned
+    source = raw_source.decode("utf-8")
+    mapping = _position_mapping(draft, source, claimed_span=(187, 227))
+    result = assess_source_coverage(draft, mapping, source)
+    assert any(issue.path == _CAP_PATH and issue.code == "SOURCE_RELATION_MISMATCH"
+               for issue in result.issues)
+    assert result.status == "BLOCKED" and not result.authority_granted
+
+
+@pytest.mark.parametrize(("original", "replacement"), [
+    ("3000 shares;", "3100 shares;"),
+    ("600000.SH", "600001.SH"),
+    ("on SSE,", "on SZSE,"),
+    (_CAP_SENTENCE, "If approved, the maximum total position is 3000 shares;"),
+    (_CAP_SENTENCE, "The maximum total position is 3000 shares if approved;"),
+    (_CAP_SENTENCE, '"The maximum total position is 3000 shares";'),
+    ("This independent", "Historical example: This independent"),
+    ("allocation is supplied.", "allocation is supplied. This cap is pending review."),
+])
+def test_cap_proof_requires_matching_value_identity_and_complete_preamble(
+    pinned, original, replacement,
+):
+    raw_source, _, draft = pinned
+    source = raw_source.decode("utf-8").replace(original, replacement, 1)
+    mapping = _position_mapping(draft, source)
+    analysis = analyze_source(draft, mapping, source)
+    assert _CAP_PATH not in analysis.proven_paths
+    assert not analysis.authority_granted

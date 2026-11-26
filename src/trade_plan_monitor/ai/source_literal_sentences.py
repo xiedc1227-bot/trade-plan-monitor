@@ -1,4 +1,4 @@
-"""Finite complete Chinese minute-rule sentences, without candidate-derived meanings."""
+"""Finite source statements, without candidate-derived meanings."""
 
 import re
 from dataclasses import dataclass, replace
@@ -22,6 +22,14 @@ _TRADE = re.compile(_RANGE + rf"(?:{_VOLUME})?时，(?P<side>提醒买入|提醒
 _ALERT = re.compile(
     rf"当已完成(?P<tf>{_N})分钟K线收盘价(?P<lt>低于)(?P<price>{_P})元时，"
     r"(?P<alert>发出风险提醒)。"
+)
+_SIMULATED_POSITION_CAP = re.compile(
+    r"\AThis independent simulated monitoring plan is for "
+    r"(?P<symbol>[0-9]{6}\.(?:SH|SZ|BJ)) on (?P<market>SSE|SZSE|BSE), "
+    r"valid from [0-9]{4}-[0-9]{2}-[0-9]{2} through [0-9]{4}-[0-9]{2}-[0-9]{2} "
+    r"inclusive, with manual activation\. "
+    rf"(?P<cap>The maximum total position is (?P<qty>{_N}) shares;) "
+    r"no CORE/TACTICAL allocation is supplied\.(?=\r?\n|\Z)"
 )
 _CAP = re.compile(rf"最大计划持仓(?P<qty>{_N})股。")
 _HOLDINGS = re.compile(
@@ -176,6 +184,26 @@ class LiteralSentence:
 
     def paths_at(self, start, end):
         return tuple(path for path, begin, stop in self.atoms if begin < end and stop > start)
+
+
+def simulated_position_cap(source: str) -> LiteralSentence | None:
+    """Recognize only the cap in the complete simulated-plan opening paragraph."""
+    match = _SIMULATED_POSITION_CAP.match(source)
+    if match is None:
+        return None
+    start, end = match.span("cap")
+    expected = (
+        ("symbol", match["symbol"]),
+        ("market", match["market"]),
+        ("position.max_qty", int(match["qty"])),
+    )
+    group = daily_hash("source-literal-sentence-v1", dict(
+        source_hash=scope_hash(source), start=start, end=end, expected=expected,
+        context=None, collection_sizes=[],
+    ))
+    return LiteralSentence(start, end, group, "PLAN", expected, (
+        ("position.max_qty", *match.span("qty")),
+    ))
 
 
 def literal_sentences(source):

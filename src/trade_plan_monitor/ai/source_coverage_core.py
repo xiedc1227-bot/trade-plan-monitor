@@ -18,7 +18,10 @@ from trade_plan_monitor.ai.source_coverage_models import (
     CoverageIssue,
     SourceObligation,
 )
-from trade_plan_monitor.ai.source_literal_sentences import literal_sentences
+from trade_plan_monitor.ai.source_literal_sentences import (
+    literal_sentences,
+    simulated_position_cap,
+)
 from trade_plan_monitor.ai.source_native_support import native_support_issues
 from trade_plan_monitor.ai.source_obligations import (
     MISSING,
@@ -155,7 +158,9 @@ def analyze_source(draft, mapping, source, *, normalization=None, controls=None,
     values = semantic_values(draft)
     payload = draft.executable_payload()
     metadata = draft.model_dump(mode="json")
-    sentences = literal_sentences(source)
+    cap = simulated_position_cap(source) if draft.schema_version == 5 else None
+    cap_spans = () if cap is None else (cap,)
+    sentences = (*literal_sentences(source), *cap_spans)
     parsed = declarations(source)
     human_sides = {}
     for declaration in parsed:
@@ -168,7 +173,7 @@ def analyze_source(draft, mapping, source, *, normalization=None, controls=None,
     proven_paths = {}
     obligations, issues = [], []
     parts = _risk_parts(source,
-        buy_suspension_parts(source, source_parts(source, clauses)), all_risks)
+        buy_suspension_parts(source, source_parts(source, clauses)), (*all_risks, *cap_spans))
     base_counts = Counter(row.clause_id for row in parts)
     expanded_counts = Counter()
     atom_cache, total_expanded = {}, 0
