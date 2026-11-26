@@ -170,6 +170,10 @@ Record exact commands/revisions/counts, original failures and exact reruns. Mark
 
 - On 2026-11-26, `9dafe80` pinned one complete X02 Schema5 candidate and the exact retained source hash for the read-only BUY, SELL and double-close risk recheck. All three proofs returned `PARTIAL_OFFLINE`. Formal source coverage remains `BLOCKED` with 31 `UNRESOLVED` obligations and 0 proven paths, including after the exact 3,000-share maximum binding trial. The independent run passed 274 regressions with 2 existing Windows async cases deselected. X02-R06 and the 12-case freeze remain open. Provider use remains 0/48. [X02 read-only admission gap](../docs/verification/pma-t13-x02-admission-gap-2026-11-26.md)
 
+- On 2026-11-26, the user confirmed X02-R06. If a suspension, trading restriction, or partial fill prevents a confirmed double-close exit from completing on the next exchange session, carry forward the remaining obligation. Continue in later tradable sessions within the verified sellable quantity and exclude shares already filled. Isolated acceptance and formal source admission remain open. [X02-R06 decision](../docs/verification/pma-t13-x02-admission-gap-2026-11-26.md#x02-r06)
+
+- On 2026-11-26, X02-R06 passed 3 isolated scenarios on the fixed Schema5 candidate with temporary SQLite, covering next-session suspension, restricted execution and a synthetic partial fill. Reopening used verified sellable balances, excluded shares already filled and retained the unsellable remainder. The working tree and clean checkout each passed 260 focused regressions. Formal source admission remains `BLOCKED`. [X02-R06 isolated acceptance](../docs/verification/pma-t13-x02-admission-gap-2026-11-26.md#x02-r06)
+
 ### PMA-T14 — Implement independent grading and offline replay
 
 - [ ] Deliver and verify.
