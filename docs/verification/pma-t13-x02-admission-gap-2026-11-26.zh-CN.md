@@ -14,6 +14,8 @@ BUY、SELL 和双收盘风险使用同一份完整的 Schema5 合成候选。留
 
 ## 准入差距
 
+下表记录原先未绑定的基线。当前持仓上限证明另见下方。 [持仓上限证明](#持仓上限证明)
+
 半开区间使用留存 ASCII 原文的偏移。计数沿用现有服务端分句，每个分句对应一项 `UNRESOLVED` 义务。分组区间包含段末分隔换行，三项离线绑定在各自段末分隔符之前结束。
 
 | 原文范围 | 义务数 | 固定候选已核验 | 剩余准入差距 |
@@ -28,6 +30,14 @@ BUY、SELL 和双收盘风险使用同一份完整的 Schema5 合成候选。留
 ## 只读覆盖检查
 
 使用确切服务端分句、空绑定和空补充材料，得到 **31 项 `UNRESOLVED`、0 个已证明路径**。诊断为 `SOURCE_CONTEXT_UNVERIFIED` 31 条、`DAILY_SOURCE_BINDING_REQUIRED` 94 条及 `DAILY_SOURCE_CLAUSE_REQUIRED` 31 条。另在内存中试用确切分句 `[120,186)` 将 `position.max_qty=3000` 提议为单位 `SHARES` 的 `SOURCE` 绑定，并在试算中将该确切服务端分句对该字段标记为 `POLICY`。结果仍为 **31 项 `UNRESOLVED`、0 个已证明路径**。试绑在该路径触发 `SOURCE_RELATION_MISMATCH`，并有 31 条来源上下文、93 条字段绑定和 30 条分句诊断。固定基线 `20c6a49` 与工作树的来源覆盖实现在两组输入上结果一致。 [覆盖评估](../../src/trade_plan_monitor/ai/source_coverage.py) · [来源分析](../../src/trade_plan_monitor/ai/source_coverage_core.py)
+
+## 持仓上限证明
+
+在 `ef6c6f2`，旧字段审核保留了单位为 `SHARES` 的 `position.max_qty=3000` 的 `SOURCE` 绑定。独立覆盖评估要求 `proven_paths` 中有该路径及其所属分句。既有字面语法和声明解析都未识别这条英文上限。服务端分句 `clause-2f5c3eca523022d4` 的 `[120,186)` 还包含单独的手动激活短语。由于没有独立的路径证明，所提交的绑定返回 `SOURCE_RELATION_MISMATCH`。
+
+`bc8c044` 从完整的 Schema5 模拟计划开头识别持仓上限，并独立核对原文与候选的证券、市场及确切股数。上文的原文和候选哈希保持一致。该检查在原服务端分句中把 `[144,186)` 的 `position.max_qty=3000` 证明为已映射，并将 `[120,144)` 的手动激活保留为 `UNRESOLVED`。沿用原单字段试绑时，确切持仓上限成为唯一的已证明路径，上限绑定不再报 `SOURCE_RELATION_MISMATCH`。绑到其他分句仍报错。数量、证券或市场错配，以及带条件、引述、历史示例框架或开头段落边界变化的文本均无法证明上限。
+
+正式评估为 **1 项 `MAPPED`、31 项 `UNRESOLVED`**，整案状态仍为 `BLOCKED`，且 `authority_granted=False`。运行 `python -m pytest -q tests/unit/test_x02_admission_gap.py` 可复现固定输入检查。干净检出通过 1,032 项定向测试。首个模拟异步提取用例在 Windows 无进展后，重跑时排除了 20 项既有异步提取用例。工作树通过 118 项定向测试。 [固定输入回归](../../tests/unit/test_x02_admission_gap.py)
 
 ## X02-R06
 

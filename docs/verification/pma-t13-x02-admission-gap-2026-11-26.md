@@ -14,6 +14,8 @@ The fixture has `schema_version=5`, `execution_version=condition-plan-v1`, and o
 
 ## Admission gap
 
+The table below records the original unbound baseline. The current cap proof is recorded separately. [Position cap proof](#position-cap-proof)
+
 The half-open ranges use offsets in the retained ASCII source. Counts are existing server clauses, each returned as one `UNRESOLVED` obligation. The ranges include the separator newline after each paragraph. The three offline bindings end immediately before their paragraph separator.
 
 | Source range | Obligations | Checked on the fixed candidate | Remaining admission gap |
@@ -28,6 +30,14 @@ The half-open ranges use offsets in the retained ASCII source. Counts are existi
 ## Read-only coverage checks
 
 The exact server clauses, empty bindings and empty supplements gave **31 `UNRESOLVED`, 0 proven paths**. The diagnostics were `SOURCE_CONTEXT_UNVERIFIED` ×31, `DAILY_SOURCE_BINDING_REQUIRED` ×94 and `DAILY_SOURCE_CLAUSE_REQUIRED` ×31. In a separate in-memory attempt, the exact clause `[120,186)` was proposed as a `SOURCE` binding for `position.max_qty=3000` with unit `SHARES`, and its existing server clause was marked `POLICY` for that field in the trial. The result was still **31 `UNRESOLVED`, 0 proven paths**. It produced `SOURCE_RELATION_MISMATCH` at that path, with 31 source-context, 93 field-binding and 30 clause diagnostics. The pinned baseline `20c6a49` and the working-tree source coverage implementation produced identical results on both inputs. [Coverage assessment](../../src/trade_plan_monitor/ai/source_coverage.py) · [Source analysis](../../src/trade_plan_monitor/ai/source_coverage_core.py)
+
+## Position cap proof
+
+At `ef6c6f2`, the legacy field verifier retained the submitted `SOURCE` binding for `position.max_qty=3000` with unit `SHARES`. The independent coverage assessment required that path and its owning clause in `proven_paths`. Neither the existing literal grammar nor the declaration parser recognized the English cap. The server clause `clause-2f5c3eca523022d4` at `[120,186)` also contains the separate manual activation phrase. With no independent path proof, the submitted binding received `SOURCE_RELATION_MISMATCH`.
+
+`bc8c044` recognizes the cap in the complete Schema5 simulated-plan opening paragraph and independently checks the source's security, market and exact share quantity against the candidate. The source and candidate hashes above are unchanged. In the same canonical clause it proves `position.max_qty=3000` at `[144,186)` and leaves manual activation at `[120,144)` as `UNRESOLVED`. With the original single-field trial mapping, the exact cap is the sole proven path and the cap binding no longer raises `SOURCE_RELATION_MISMATCH`. Binding a different clause still raises the mismatch. Changed amounts, securities or markets, qualified or quoted cap text, historical framing and a changed opening-paragraph boundary fail the cap proof.
+
+The formal assessment reports **1 `MAPPED` and 31 `UNRESOLVED` obligations**, with status `BLOCKED` and `authority_granted=False`. Run `python -m pytest -q tests/unit/test_x02_admission_gap.py` to reproduce the pinned checks. The clean checkout passed 1,032 focused tests with 20 existing asynchronous extraction cases deselected after the first mock extraction case stalled on Windows. The working tree passed 118 focused tests. [Pinned regression](../../tests/unit/test_x02_admission_gap.py)
 
 ## X02-R06
 

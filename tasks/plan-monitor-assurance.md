@@ -174,6 +174,8 @@ Record exact commands/revisions/counts, original failures and exact reruns. Mark
 
 - On 2026-11-26, X02-R06 passed 3 isolated scenarios on the fixed Schema5 candidate with temporary SQLite, covering next-session suspension, restricted execution and a synthetic partial fill. Reopening used verified sellable balances, excluded shares already filled and retained the unsellable remainder. The working tree and clean checkout each passed 260 focused regressions. Formal source admission remains `BLOCKED`. [X02-R06 isolated acceptance](../docs/verification/pma-t13-x02-admission-gap-2026-11-26.md#x02-r06)
 
+- On 2026-11-26, `bc8c044` proved the fixed X02 candidate's 3,000-share `position.max_qty` from `[144,186)` of the retained source. The exact source binding clears `SOURCE_RELATION_MISMATCH`. Manual activation at `[120,144)` remains unresolved. Formal admission stays `BLOCKED` with 1 `MAPPED` and 31 `UNRESOLVED` obligations. The clean run passed 1,032 focused tests with 20 asynchronous extraction cases deselected. The working-tree run passed 118 focused tests. [X02 position cap proof](../docs/verification/pma-t13-x02-admission-gap-2026-11-26.md#position-cap-proof)
+
 ### PMA-T14 — Implement independent grading and offline replay
 
 - [ ] Deliver and verify.
