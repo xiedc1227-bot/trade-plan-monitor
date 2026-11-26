@@ -166,6 +166,8 @@ Record exact commands/revisions/counts, original failures and exact reruns. Mark
 
 - On 2026-11-26, the user confirmed the X02 fixed 20-session volume window. `ba3d4c3` passed isolated acceptance. A missing verified volume yields `MISSING_INPUT` without extending the window. Direct integer comparison accepts D volume 0 and rejects D volume 1 against 20 verified zero volumes. The clean checkout passed 200 focused regressions with 2 existing Windows async cases deselected. The evidence remains `PARTIAL_OFFLINE`, and the T13 freeze gates remain open. [X02 fixed-session volume](../docs/verification/pma-t13-x02-source-truth-2026-11-26.md#x02-t09--fixed-session-volume-acceptance)
 
+- On 2026-11-26, `cf9eeb7` passed isolated X02 BUY condition acceptance using a single certified series, cutoff and D. `560b6ab` then bound X02 double-close risk to the exact source and candidate with strict 900-fen comparison, resumption handling and earliest next-session execution. Later eligibility stays open under X02-R06. The clean final run passed 246 focused regressions with 2 existing Windows async cases deselected. The results remain `PARTIAL_OFFLINE`. Formal source admission and the T13 freeze remain open. [X02 combination and risk](../docs/verification/pma-t13-x02-source-truth-2026-11-26.md#x02-t10--same-session-buy-condition)
+
 ### PMA-T14 — Implement independent grading and offline replay
 
 - [ ] Deliver and verify.

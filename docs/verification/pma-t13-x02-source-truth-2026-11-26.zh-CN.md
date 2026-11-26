@@ -138,3 +138,17 @@ BUY 量能条款 `[743,800)` 明确将 D 成交量与前 20 个时段的均量�
 D 及此前 20 个时段的成交量全部核实时，离线量能叶用整数比较 `20 * volume(D) <= sum(prior_volumes)`。此前 20 个量均已核实为零时，D 成交量为 0 得到 `SATISFIED`，为 1 得到 `UNSATISFIED`。隔离样本还覆盖正均量等值、超出一股、非整数均量、停牌缺量但窗外更早一根放量，以及 15:00 截止边界。
 
 `ba3d4c3` 将结果绑定到确切 X02 原文、候选哈希、实际量能叶路径、截止时点、认证交易时段及观测的棒 ID 和成交量。独立干净检出通过 200 项定向回归，排除 2 项既有 Windows 异步用例。结果为 `PARTIAL_OFFLINE`，`authority_granted=False`。现有 `DailySeries` 契约没有单独承载停牌日可信成交量的字段。当前验收覆盖隔离的量能叶及获准输入形态。共用日线求值和 T13 冻结门槛维持原有行为。 [隔离量能入口](../../src/trade_plan_monitor/ai/source_x02_buy_volume_offline.py) · [隔离回归](../../tests/unit/test_x02_buy_volume_offline.py)
+
+## X02-T10 — 同日 BUY 条件组合
+
+`cf9eeb7` 在同一份重验的 `DailySeries`、同一截止时点和同一个 D 上求值来源已绑定的收盘区间、当日 MA20 和固定前序时段量能。结果在 `P AND (M OR V)` 下保留各叶的实际路径和结果。收盘价越界时，即使量能满足，组合也不满足。价区内 MA20 满足时，量能缺失仍可使内层 OR 成立。MA20 不满足且量能缺失时，返回 `MISSING_INPUT`。D 缺少核实的日线棒时，3 个叶子均返回缺输入，不回退到旧 D。
+
+干净检出通过 212 项定向回归，排除 2 项既有 Windows 异步用例。另有六组独立向量与新入口一致，包含可信零量和 D 缺棒。结果为 `PARTIAL_OFFLINE`，`authority_granted=False`。本片验收范围为 BUY 条件。 [同日 BUY 入口](../../src/trade_plan_monitor/ai/source_x02_buy_condition_offline.py) · [组合测试](../../tests/unit/test_x02_buy_condition_offline.py)
+
+## X02-T11 — 双收盘风险离线绑定
+
+`560b6ab` 把确切留存原文 `[1432,1977)` 和 X02-RS01–05 绑定到候选内容哈希、原生分支路径及实际阈值和比较符路径。隔离检查核对含端点的观察区间和唯一普通技术风险分支，要求 2 次正式收盘严格低于 900 分。检查覆盖全部 CORE 和 TACTICAL 退出、保留目标 `0/0`、`RESUME_FIRST_CLOSE`，以及无额外分支或提醒。符合原文的分支覆盖指向其真实字段。冲突覆盖、缩窄范围、更换目标、更换停牌口径或替换来源会被拒绝。
+
+合成原生引擎在 2 次相邻收盘低于门槛时确认，经核实停牌后取首次复牌正式收盘。等于阈值或缺口未核实时，双收盘不获确认。最早可退出时段为随后交易日。X02-R06 同时复现了更晚时段仍有资格，延后执行保留为 `LATER_RISK_ELIGIBILITY` 待证。组合干净检出共通过 246 项定向回归，排除 2 项既有 Windows 异步用例。结果为 `PARTIAL_OFFLINE`，`authority_granted=False`。正式来源准入和 T13 冻结仍待完成。 [风险离线绑定](../../src/trade_plan_monitor/ai/source_x02_risk_offline.py) · [风险回归](../../tests/unit/test_x02_risk_source_offline.py)
+
+未绑定原文的历史基线仍为 31 项未解决义务。新增的离线检查各有明确的原文跨度。剩余工作包括其他计划级声明、正式映射和来源审核，以及运行输入和执行证据。
