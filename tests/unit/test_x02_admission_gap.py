@@ -1,5 +1,6 @@
 """Replay one pinned X02 candidate and measure its formal source gap offline."""
 
+import json
 from collections import Counter
 from datetime import date, datetime, time, timedelta
 from hashlib import sha256
@@ -198,9 +199,13 @@ def test_same_candidate_proves_only_the_cap_and_stays_blocked(pinned, claimed_sp
         144, 186, _CAP_SENTENCE, "MAPPED", (_CAP_PATH,),
     )
     assert (prefix.start, prefix.end, prefix.excerpt, prefix.state, prefix.paths) == (
-        120, 144, "with manual activation. ", "UNRESOLVED", (),
+        120, 144, "with manual activation. ", "MAPPED", (),
     )
-    assert Counter(row.state for row in analysis.obligations) == {"UNRESOLVED": 31, "MAPPED": 1}
+    assert prefix.kind == "RELATION" and prefix.scope == "PLAN"
+    assert json.loads(prefix.semantics_json)["treatment"] == (
+        "EXPLICIT_REVIEWED_ACTIVATION_REQUIRED"
+    )
+    assert Counter(row.state for row in analysis.obligations) == {"UNRESOLVED": 30, "MAPPED": 2}
 
     result = assess_source_coverage(draft, mapping, source)
     assert result.source_hash == _SOURCE_SHA and result.content_hash == _CONTENT_SHA
@@ -208,7 +213,7 @@ def test_same_candidate_proves_only_the_cap_and_stays_blocked(pinned, claimed_sp
     assert not result.coverage_complete
     assert "SOURCE_RELATION_MISMATCH" not in {issue.code for issue in result.issues}
     issues = Counter(issue.code for issue in result.issues)
-    assert issues["SOURCE_CONTEXT_UNVERIFIED"] == 31
+    assert issues["SOURCE_CONTEXT_UNVERIFIED"] == 30
     assert issues["DAILY_SOURCE_BINDING_REQUIRED"] == (94 if claimed_span is None else 93)
     assert issues["DAILY_SOURCE_CLAUSE_REQUIRED"] == (31 if claimed_span is None else 30)
 
@@ -241,4 +246,21 @@ def test_cap_proof_requires_matching_value_identity_and_complete_preamble(
     mapping = _position_mapping(draft, source)
     analysis = analyze_source(draft, mapping, source)
     assert _CAP_PATH not in analysis.proven_paths
+    assert not analysis.authority_granted
+
+
+@pytest.mark.parametrize("replacement", [
+    "with automatic activation.",
+    "with optional manual activation.",
+    "with manual activation unless a scheduler starts it.",
+    "\"with manual activation.\"",
+])
+def test_simulated_plan_does_not_prove_changed_activation_requirement(pinned, replacement):
+    raw_source, _, draft = pinned
+    source = raw_source.decode("utf-8").replace("with manual activation.", replacement, 1)
+    analysis = analyze_source(draft, _position_mapping(draft, source), source)
+    assert not any(
+        row.semantics_json and "EXPLICIT_REVIEWED_ACTIVATION_REQUIRED" in row.semantics_json
+        for row in analysis.obligations
+    )
     assert not analysis.authority_granted

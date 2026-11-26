@@ -23,11 +23,11 @@ _ALERT = re.compile(
     rf"当已完成(?P<tf>{_N})分钟K线收盘价(?P<lt>低于)(?P<price>{_P})元时，"
     r"(?P<alert>发出风险提醒)。"
 )
-_SIMULATED_POSITION_CAP = re.compile(
+_SIMULATED_PLAN_PREAMBLE = re.compile(
     r"\AThis independent simulated monitoring plan is for "
     r"(?P<symbol>[0-9]{6}\.(?:SH|SZ|BJ)) on (?P<market>SSE|SZSE|BSE), "
     r"valid from [0-9]{4}-[0-9]{2}-[0-9]{2} through [0-9]{4}-[0-9]{2}-[0-9]{2} "
-    r"inclusive, with manual activation\. "
+    r"inclusive, (?P<manual>with manual activation\. )"
     rf"(?P<cap>The maximum total position is (?P<qty>{_N}) shares;) "
     r"no CORE/TACTICAL allocation is supplied\.(?=\r?\n|\Z)"
 )
@@ -172,6 +172,7 @@ class LiteralSentence:
     atoms: tuple
     context: str | None = None
     collection_sizes: tuple = ()
+    workflow: str | None = None
 
     def matched(self, payload, metadata):
         from trade_plan_monitor.ai.source_obligations import MISSING, value_at
@@ -186,24 +187,28 @@ class LiteralSentence:
         return tuple(path for path, begin, stop in self.atoms if begin < end and stop > start)
 
 
-def simulated_position_cap(source: str) -> LiteralSentence | None:
-    """Recognize only the cap in the complete simulated-plan opening paragraph."""
-    match = _SIMULATED_POSITION_CAP.match(source)
+def simulated_plan_preamble(source: str) -> tuple[LiteralSentence, ...]:
+    """Recognize the stated position cap and explicit activation requirement."""
+    match = _SIMULATED_PLAN_PREAMBLE.match(source)
     if match is None:
-        return None
-    start, end = match.span("cap")
-    expected = (
-        ("symbol", match["symbol"]),
-        ("market", match["market"]),
-        ("position.max_qty", int(match["qty"])),
+        return ()
+    digest = scope_hash(source)
+    identity = (("symbol", match["symbol"]), ("market", match["market"]))
+
+    def fragment(part, expected, atoms, *, workflow=None):
+        start, end = match.span(part)
+        evidence = dict(source_hash=digest, start=start, end=end, expected=expected,
+                        context=None, collection_sizes=[])
+        if workflow is not None:
+            evidence["workflow"] = workflow
+        group = daily_hash("source-literal-sentence-v1", evidence)
+        return LiteralSentence(start, end, group, "PLAN", expected, atoms, workflow=workflow)
+
+    return (
+        fragment("manual", identity, (), workflow="EXPLICIT_REVIEWED_ACTIVATION_REQUIRED"),
+        fragment("cap", (*identity, ("position.max_qty", int(match["qty"]))),
+                 (("position.max_qty", *match.span("qty")),)),
     )
-    group = daily_hash("source-literal-sentence-v1", dict(
-        source_hash=scope_hash(source), start=start, end=end, expected=expected,
-        context=None, collection_sizes=[],
-    ))
-    return LiteralSentence(start, end, group, "PLAN", expected, (
-        ("position.max_qty", *match.span("qty")),
-    ))
 
 
 def literal_sentences(source):

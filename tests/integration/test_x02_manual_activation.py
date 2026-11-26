@@ -75,7 +75,7 @@ def test_x02_manual_source_phrase_is_not_a_date_range_binding(pinned):
                for row in assessment.issues)
     manual, = (row for row in assessment.obligations if (row.start, row.end) == (120, 144))
     assert manual.excerpt == "with manual activation. "
-    assert manual.state == "UNRESOLVED" and not manual.paths
+    assert manual.kind == "RELATION" and manual.state == "MAPPED" and not manual.paths
 
 
 def test_x02_date_eligible_draft_leaves_no_review_receipt_or_activation(pinned, lifecycle):

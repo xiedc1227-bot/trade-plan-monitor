@@ -20,7 +20,7 @@ from trade_plan_monitor.ai.source_coverage_models import (
 )
 from trade_plan_monitor.ai.source_literal_sentences import (
     literal_sentences,
-    simulated_position_cap,
+    simulated_plan_preamble,
 )
 from trade_plan_monitor.ai.source_native_support import native_support_issues
 from trade_plan_monitor.ai.source_obligations import (
@@ -158,9 +158,8 @@ def analyze_source(draft, mapping, source, *, normalization=None, controls=None,
     values = semantic_values(draft)
     payload = draft.executable_payload()
     metadata = draft.model_dump(mode="json")
-    cap = simulated_position_cap(source) if draft.schema_version == 5 else None
-    cap_spans = () if cap is None else (cap,)
-    sentences = (*literal_sentences(source), *cap_spans)
+    preamble = simulated_plan_preamble(source) if draft.schema_version == 5 else ()
+    sentences = (*literal_sentences(source), *preamble)
     parsed = declarations(source)
     human_sides = {}
     for declaration in parsed:
@@ -173,7 +172,7 @@ def analyze_source(draft, mapping, source, *, normalization=None, controls=None,
     proven_paths = {}
     obligations, issues = [], []
     parts = _risk_parts(source,
-        buy_suspension_parts(source, source_parts(source, clauses)), (*all_risks, *cap_spans))
+        buy_suspension_parts(source, source_parts(source, clauses)), (*all_risks, *preamble))
     base_counts = Counter(row.clause_id for row in parts)
     expanded_counts = Counter()
     atom_cache, total_expanded = {}, 0
@@ -358,14 +357,17 @@ def analyze_source(draft, mapping, source, *, normalization=None, controls=None,
             matched = sentence.matched(payload, metadata)
             context = sentence.context is not None
             scope = sentence.scope
-            kind = "CONTEXT" if context else "PREDICATE"
+            kind = "RELATION" if sentence.workflow else (
+                "CONTEXT" if context else "PREDICATE"
+            )
             path = sentence.paths_at(clause.start, clause.end)
             group = sentence.group_id
             relations = () if context else (group,)
             state = ("CONTEXT_VERIFIED" if context else "MAPPED") if matched else "CONFLICT"
             if not context and partition_at(partitions, clause.start) == "B":
                 state = "CONFLICT"
-            meaning = canonical(dict(treatment=sentence.context or "COMPLETE_LITERAL_SENTENCE",
+            treatment = sentence.workflow or sentence.context or "COMPLETE_LITERAL_SENTENCE"
+            meaning = canonical(dict(treatment=treatment,
                                      expected=sentence.expected, group_id=group,
                                      collection_sizes=sentence.collection_sizes))
             if state == "MAPPED":
