@@ -39,6 +39,19 @@ At `ef6c6f2`, the legacy field verifier retained the submitted `SOURCE` binding 
 
 The formal assessment reports **1 `MAPPED` and 31 `UNRESOLVED` obligations**, with status `BLOCKED` and `authority_granted=False`. Run `python -m pytest -q tests/unit/test_x02_admission_gap.py` to reproduce the pinned checks. The clean checkout passed 1,032 focused tests with 20 existing asynchronous extraction cases deselected after the first mock extraction case stalled on Windows. The working tree passed 118 focused tests. [Pinned regression](../../tests/unit/test_x02_admission_gap.py)
 
+## Manual activation evidence
+
+The fixed X02 source says `with manual activation.` in `[120,144)`. The coverage analyzer returns `SOURCE_CONTEXT_UNVERIFIED` for that span. The cap proof recognizes the following quantity span only. In the candidate, `activation.mode=DATE_RANGE` defines ordinary eligibility from `2026-11-02` to `2026-12-31` inclusive. `MANUAL` is the no-window variant of the same date-eligibility model and rejects the range fields. A trial claiming `activation.mode=DATE_RANGE` from the manual phrase's canonical clause returns `SOURCE_RELATION_MISMATCH`.
+
+| Operation | Required evidence |
+| --- | --- |
+| Confirm the review via `POST /api/v1/plan-review-confirmations` | Exact `planVersionId`, `contentHash`, `sourceHash`, `reviewEvidenceHash` and current review `expectedRevision`. The server revalidates complete current coverage against `coverageEvidenceHash` and `coverageRulesVersion`. The draft must be executable and clear of review issues. A first successful confirmation writes the review identity, revision and time, and its coverage receipt. |
+| Activate via `POST /api/v1/plan-activations` | A separate explicit command carrying the same version and hashes, the current `reviewId` and `reviewRevision`, and the activation state's `expectedRevision`. The activation transaction rereads the current source/coverage receipt. Its source, content and mapping hashes, coverage revision and bundle hash, coverage evidence/rules and review binding must still match. |
+
+The same source and candidate were saved as an inspectable draft in disposable SQLite. The in-window evaluation date was `2026-11-03`. The view reported `canConfirmReview=false` and `canActivate=false`. Review with the exact current inputs returned `SOURCE_COVERAGE_REQUIRED`, and substituting the source hash returned `SOURCE_COVERAGE_STALE`. The activation service rejected the command without a confirmed review. The direct repository call also returned `SOURCE_COVERAGE_REQUIRED`. Rereading the database found review revision 0, zero coverage receipts and no active plan or activation state.
+
+The two isolated X02 checks and the selected review/receipt regressions passed, with **35 passed and 8 deselected** on both the working tree and clean `3e1908f` checkout with the new test. Run `python -m pytest -q tests/integration/test_x02_manual_activation.py` for the two X02 checks. The manual-activation span remains `UNRESOLVED` and the overall source assessment remains `BLOCKED`. [Regression](../../tests/integration/test_x02_manual_activation.py) · [Review writer](../../src/trade_plan_monitor/state/daily_review_store.py) · [Activation service](../../src/trade_plan_monitor/web/plan_service.py) · [Coverage receipt guard](../../src/trade_plan_monitor/state/source_coverage_authority.py)
+
 ## X02-R06
 
 On 2026-11-26, the user confirmed the deferred exit rule. Once both official closes have confirmed the exit, any outstanding quantity carries forward if a suspension, trading restriction, or partial fill prevents completion on the next exchange session. Continue in later tradable sessions, limited to the outstanding quantity and the verified sellable quantity. Count executed fills toward completion and exclude those shares from subsequent exits.

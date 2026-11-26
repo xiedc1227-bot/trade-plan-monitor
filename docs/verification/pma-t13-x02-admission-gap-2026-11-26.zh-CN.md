@@ -39,6 +39,19 @@ BUY、SELL 和双收盘风险使用同一份完整的 Schema5 合成候选。留
 
 正式评估为 **1 项 `MAPPED`、31 项 `UNRESOLVED`**，整案状态仍为 `BLOCKED`，且 `authority_granted=False`。运行 `python -m pytest -q tests/unit/test_x02_admission_gap.py` 可复现固定输入检查。干净检出通过 1,032 项定向测试。首个模拟异步提取用例在 Windows 无进展后，重跑时排除了 20 项既有异步提取用例。工作树通过 118 项定向测试。 [固定输入回归](../../tests/unit/test_x02_admission_gap.py)
 
+## 手动激活证据
+
+固定 X02 原文在 `[120,144)` 写明 `with manual activation.`，覆盖分析对此范围返回 `SOURCE_CONTEXT_UNVERIFIED`。持仓上限证明仅识别随后独立的数量片段。候选的 `activation.mode=DATE_RANGE` 确定 `2026-11-02` 至 `2026-12-31` 的普通规则资格，两端均含。`MANUAL` 是同一日期资格模型中不限制日期窗口的分支，拒绝同时带入起止日期字段。把手动激活短语所属分句试绑到 `activation.mode=DATE_RANGE` 时，返回 `SOURCE_RELATION_MISMATCH`。
+
+| 操作 | 所需证据 |
+| --- | --- |
+| 通过 `POST /api/v1/plan-review-confirmations` 确认审核 | 确切的 `planVersionId`、`contentHash`、`sourceHash`、`reviewEvidenceHash` 及当前审核修订号 `expectedRevision`。服务端重读完整的当前覆盖并核对 `coverageEvidenceHash` 和 `coverageRulesVersion`。候选须可执行且无待解决的审核问题。首次确认成功后写入审核身份、修订号、时间和来源覆盖回执。 |
+| 通过 `POST /api/v1/plan-activations` 激活 | 单独发起显式激活，提交同一版本和哈希、当前的 `reviewId` 与 `reviewRevision`，以及激活状态的 `expectedRevision`。激活事务重读当前来源覆盖回执，核对来源、内容和映射哈希，覆盖修订号及证据包哈希，以及覆盖证据、规则版本和审核绑定。 |
+
+隔离验收用同一原文和候选在临时 SQLite 保存了可查看的草稿。评估时点 `2026-11-03` 位于日期窗口内。读回结果为 `canConfirmReview=false` 和 `canActivate=false`。提交准确的当前审核证据仍返回 `SOURCE_COVERAGE_REQUIRED`，替换原文哈希则返回 `SOURCE_COVERAGE_STALE`。缺少已确认审核时，激活服务拒绝请求。直接调用仓储激活同样返回 `SOURCE_COVERAGE_REQUIRED`。重读数据库确认审核修订号为 0、覆盖回执为 0，且无已激活计划或激活状态。
+
+两项 X02 隔离检查与选定的审核、回执回归均通过。工作树和加入新测试的 `3e1908f` 干净检出各 **35 项通过、8 项未选中**。运行 `python -m pytest -q tests/integration/test_x02_manual_activation.py` 可复现两项 X02 检查。手动激活片段仍为 `UNRESOLVED`，整体来源评估仍为 `BLOCKED`。 [隔离回归](../../tests/integration/test_x02_manual_activation.py) · [审核写入](../../src/trade_plan_monitor/state/daily_review_store.py) · [激活服务](../../src/trade_plan_monitor/web/plan_service.py) · [来源覆盖回执校验](../../src/trade_plan_monitor/state/source_coverage_authority.py)
+
 ## X02-R06
 
 2026-11-26，用户确认延后退出口径。两次正式收盘已确认退出后，如果下一交易日因停牌、交易受限或部分成交而未退出完，保留剩余退出义务。后续可交易时段继续退出，数量同时受剩余待退出量和核实的可卖量限制。已成交数量计入已完成退出量，后续退出时予以扣除。

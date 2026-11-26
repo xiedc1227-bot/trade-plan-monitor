@@ -176,6 +176,8 @@ Record exact commands/revisions/counts, original failures and exact reruns. Mark
 
 - On 2026-11-26, `bc8c044` proved the fixed X02 candidate's 3,000-share `position.max_qty` from `[144,186)` of the retained source. The exact source binding clears `SOURCE_RELATION_MISMATCH`. Manual activation at `[120,144)` remains unresolved. Formal admission stays `BLOCKED` with 1 `MAPPED` and 31 `UNRESOLVED` obligations. The clean run passed 1,032 focused tests with 20 asynchronous extraction cases deselected. The working-tree run passed 118 focused tests. [X02 position cap proof](../docs/verification/pma-t13-x02-admission-gap-2026-11-26.md#position-cap-proof)
 
+- On 2026-11-26, the X02 manual-activation evidence audit reproduced `SOURCE_CONTEXT_UNVERIFIED` at `[120,144)` and tested the exact fixed draft within its date window. The review and activation gates rejected incomplete evidence, and disposable SQLite retained no review receipt or activation state. The working tree and clean checkout each passed 35 focused tests with 8 deselected. The span remains `UNRESOLVED` and admission stays `BLOCKED`. [X02 manual activation evidence](../docs/verification/pma-t13-x02-admission-gap-2026-11-26.md#manual-activation-evidence)
+
 ### PMA-T14 — Implement independent grading and offline replay
 
 - [ ] Deliver and verify.

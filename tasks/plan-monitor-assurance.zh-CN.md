@@ -176,6 +176,8 @@
 
 - 2026-11-26，`bc8c044` 从留存原文 `[144,186)` 证明固定 X02 候选的 3,000 股 `position.max_qty`，确切原文绑定通过 `SOURCE_RELATION_MISMATCH` 检查。`[120,144)` 的手动激活仍待证。正式准入仍为 `BLOCKED`，有 1 项 `MAPPED` 和 31 项 `UNRESOLVED` 义务。干净检出通过 1,032 项定向测试，排除 20 项异步提取用例。工作树通过 118 项定向测试。 [X02 持仓上限证明](../docs/verification/pma-t13-x02-admission-gap-2026-11-26.zh-CN.md#持仓上限证明)
 
+- 2026-11-26，X02 手动激活证据核对在 `[120,144)` 复现 `SOURCE_CONTEXT_UNVERIFIED`，并将确切固定草稿置于日期窗口内验证。证据不完整时审核与激活均被拒绝，临时 SQLite 没有生成审核回执或激活状态。工作树和干净检出各通过 35 项定向测试，8 项未选中。片段仍为 `UNRESOLVED`，准入仍为 `BLOCKED`。 [X02 手动激活证据](../docs/verification/pma-t13-x02-admission-gap-2026-11-26.zh-CN.md#手动激活证据)
+
 ### PMA-T14 — 实现独立评分及离线重放
 
 - [ ] 交付并验证。
