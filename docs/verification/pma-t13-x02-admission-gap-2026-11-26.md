@@ -74,6 +74,13 @@ The exact price binding passed. Wrong scope, clause, window, price, volume thres
 
 The read-only BUY probe independently reproduced the remaining runtime gap on the same candidate, day and certified series. For an unverified suspended session inside the prior 20, the shared evaluator returned `SATISFIED` and the fixed-window evaluator returned `MISSING_INPUT`. With all 20 verified prior volumes equal to zero, the shared evaluator returned `MISSING_INPUT` both when current volume was 0 and when it was 1. The fixed-window evaluator returned `SATISFIED` and `UNSATISFIED`, respectively.
 
+## BUY execution and double-close confirmation
+
+- `260ea1e` maps the BUY execution clause at `[871,1023)` to the fixed candidate. The separate relation verifies the whole planned quantity only in the next exchange session, one occurrence per rule, and cancellation by risk or reviewed invalidation. It owns only the rule's `execution_window`, `independent_signal.mode` and `invalidation`. The first two BUY clauses stay unresolved. The shared volume check still counts bars across a suspended session and reports missing input for a verified zero baseline. The strict 20-session witness remains isolated.
+- `f379228` maps the ordinary technical risk confirmation clause at `[1508,1694)`. It verifies a 900-fen threshold, strict `LT`, and `TWO_OFFICIAL_CLOSES`. A changed cutoff, an inclusive threshold or replaced wording cannot acquire that source proof. The other six risk clauses retain unresolved status. R06 residual exit after suspension, restriction or simulated partial fill keeps its separate isolated acceptance.
+
+The source, candidate bytes and semantic content hashes were rechecked on both copies. Current coverage is **13 `MAPPED`, 22 `UNRESOLVED`, and 33 proven paths**. The three rule spans report SELL 4 mapped, BUY 1 mapped and 2 unresolved, and risk 1 mapped and 6 unresolved. The complete case remains `BLOCKED` with `authority_granted=False`. The independent regression selection passed 305 tests on the clean checkout and 322 on the working tree, including the R06 isolated tests. [Pinned coverage regressions](../../tests/unit/test_x02_admission_gap.py) · [R06 isolated regressions](../../tests/integration/test_x02_deferred_risk.py)
+
 ## X02-R06
 
 On 2026-11-26, the user confirmed the deferred exit rule. Once both official closes have confirmed the exit, any outstanding quantity carries forward if a suspension, trading restriction, or partial fill prevents completion on the next exchange session. Continue in later tradable sessions, limited to the outstanding quantity and the verified sellable quantity. Count executed fills toward completion and exclude those shares from subsequent exits.

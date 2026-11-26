@@ -182,6 +182,8 @@ Record exact commands/revisions/counts, original failures and exact reruns. Mark
 
 - On 2026-11-26, `a9cb6af` proved all 4 retained X02 SELL clauses on the fixed candidate and added 17 verified field paths. Independent focused runs passed 297 in the clean checkout and 314 in the working tree. Overall coverage stays `BLOCKED` with 11 `MAPPED`, 24 `UNRESOLVED` and 26 proven paths. The BUY read-only probe reproduced the shared evaluator's suspended-session and verified zero-baseline divergence. [X02 SELL formal proof](../docs/verification/pma-t13-x02-admission-gap-2026-11-26.md#sell-formal-source-proof)
 
+- On 2026-11-26, `260ea1e` proved the X02 next-session BUY execution clause and `f379228` proved strict double-close risk confirmation with the same source and candidate. SELL is 4/4, BUY 1/3 and risk 1/7 for the exact rule spans. Overall coverage is `BLOCKED` with 13 `MAPPED`, 22 `UNRESOLVED` and 33 proven paths. The shared BUY volume gap, remaining risk obligations, and the 12-case freeze remain open. Clean and working-tree runs passed 305 and 322 tests. [X02 rule source progress](../docs/verification/pma-t13-x02-admission-gap-2026-11-26.md#buy-execution-and-double-close-confirmation)
+
 ### PMA-T14 — Implement independent grading and offline replay
 
 - [ ] Deliver and verify.
