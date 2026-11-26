@@ -155,6 +155,13 @@ class BuySuspensionPlanCandidateReview(PlanCandidateReview):
         raise ValueError("BUY_SUSPENSION_FROZEN_UNSUPPORTED")
 
 
+def revalidate_candidate_review(review: PlanCandidateReview) -> PlanCandidateReview:
+    """Clone review evidence with its original policy and hash domain."""
+    model = (BuySuspensionPlanCandidateReview
+             if type(review) is BuySuspensionPlanCandidateReview else PlanCandidateReview)
+    return model.model_validate_json(review.model_dump_json())
+
+
 def _issues(values):
     unique = tuple(dict.fromkeys(value[:512] for value in values))
     return unique if len(unique) <= 128 else (*unique[:127], "ADDITIONAL_REVIEW_ISSUES")
