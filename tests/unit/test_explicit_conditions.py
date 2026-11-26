@@ -237,3 +237,93 @@ def test_zero_mean_is_data_and_logical_three_value_semantics_are_scoped() -> Non
     assert zero.outcome is ConditionOutcome.SATISFIED
     assert any_result.outcome is ConditionOutcome.SATISFIED
     assert all_result.outcome is ConditionOutcome.MISSING_INPUT
+
+
+def _schema5_minute_volume_plan(ratio):
+    import json
+
+    from tests.unit.test_unified_plan_domain import unified_payload
+
+    from trade_plan_monitor.domain.plan_codec import load_plan_json
+
+    raw = unified_payload()
+    raw["ordinary_rules"][0].update(
+        side="SELL", zone=None, execution_window="CURRENT_SESSION",
+        confirmation={"kind": "COMPLETED_BAR_CLOSE", "timeframe_minutes": 5},
+        condition={"type": "ALL", "conditions": [
+            {"type": "MINUTE_CLOSE_BELOW", "timeframe_minutes": 5, "price_fen": 950},
+            {"type": "MINUTE_VOLUME_TO_MEAN_GTE", "timeframe_minutes": 5, "window_bars": 3,
+             "minimum_ratio": ratio, "history_scope": "CONTIGUOUS_TRADING_BARS"},
+        ]},
+    )
+    return load_plan_json(json.dumps(raw))
+
+
+@pytest.mark.parametrize(("ratio", "threshold"), [("1.5", 150), ("1.50", 150),
+                                                ("10", 1000), ("10.0", 1000)])
+@pytest.mark.parametrize(("close", "volume_delta", "expected"), [
+    (949, 0, "SATISFIED"), (949, -1, "UNSATISFIED"), (950, 0, "UNSATISFIED"),
+])
+def test_schema5_minute_volume_preserves_decimal_value_and_plan_identity(
+    ratio, threshold, close, volume_delta, expected,
+):
+    from trade_plan_monitor.decision.unified_conditions import evaluate_unified_condition
+    from trade_plan_monitor.domain.plan_codec import dump_plan_json, load_plan_json
+    from trade_plan_monitor.domain.plan_hash import plan_sha256, unified_plan_content_sha256
+
+    plan = _schema5_minute_volume_plan(ratio)
+    before = dump_plan_json(plan), plan_sha256(plan), unified_plan_content_sha256(plan)
+    assert f'"minimum_ratio":"{ratio}"' in before[0]
+    assert dump_plan_json(load_plan_json(before[0])) == before[0]
+    condition = plan.ordinary_rules[0].condition
+    target = datetime(2026, 9, 14, 10, 0, tzinfo=SHANGHAI)
+    bars = tuple(_bar(target - timedelta(minutes=5 * offset), 100, symbol=plan.symbol)
+                 for offset in (3, 2, 1))
+    bars += (_bar(target, threshold + volume_delta, close=close, symbol=plan.symbol),)
+    result = evaluate_unified_condition(condition, None, bars=bars, target=target)
+    assert result.outcome == expected
+    assert result.children[0].bar_ids[-1] == result.children[1].bar_ids[-1]
+    observed_ratio = result.children[1].condition.model_dump(mode="json")["minimum_ratio"]
+    assert observed_ratio == ratio
+    assert before == (dump_plan_json(plan), plan_sha256(plan), unified_plan_content_sha256(plan))
+
+
+def test_schema5_minute_volume_adapts_without_using_decimal_context_precision():
+    from trade_plan_monitor.decision.unified_conditions import evaluate_unified_condition
+
+    ratio = "1.5000000000000000000001000"
+    plan = _schema5_minute_volume_plan(ratio)
+    condition = plan.ordinary_rules[0].condition
+    target = datetime(2026, 9, 14, 10, 0, tzinfo=SHANGHAI)
+    bars = tuple(_bar(target - timedelta(minutes=5 * offset), 100, symbol=plan.symbol)
+                 for offset in (3, 2, 1))
+    bars += (_bar(target, 150, close=949, symbol=plan.symbol),)
+    original_precision = getcontext().prec
+    try:
+        getcontext().prec = 2
+        result = evaluate_unified_condition(condition, None, bars=bars, target=target)
+        assert getcontext().prec == 2
+    finally:
+        getcontext().prec = original_precision
+
+    assert result.outcome == "UNSATISFIED"
+    assert result.children[1].condition.model_dump(mode="json")["minimum_ratio"] == ratio
+
+
+@pytest.mark.parametrize("ratio", ["0", "-1", "10.01", "NaN", "Infinity"])
+def test_schema5_minute_volume_still_rejects_invalid_numeric_values(ratio):
+    from trade_plan_monitor.domain.plan_codec import PlanDocumentError
+
+    with pytest.raises(PlanDocumentError) as error:
+        _schema5_minute_volume_plan(ratio)
+    assert error.value.code == "INVALID_PLAN"
+
+
+@pytest.mark.parametrize("ratio", ["1.50", "10.0", "1E-7"])
+def test_explicit_minute_volume_still_requires_canonical_decimal_text(ratio):
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError, match="positive canonical non-exponent decimal text"):
+        VolumeToMeanGteCondition(
+            minimum_ratio=ratio, window_bars=3, history_scope="CONTIGUOUS_TRADING_BARS",
+        )

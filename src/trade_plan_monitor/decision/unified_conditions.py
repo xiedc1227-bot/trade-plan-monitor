@@ -112,6 +112,11 @@ def evaluate_unified_condition(
             outcome="MISSING_INPUT", condition=condition, reason="COMPLETE_5M_BAR_WINDOW"
         )
     parameters = {k: v for k, v in raw.items() if k not in {"type", "timeframe_minutes"}}
+    if tag == "MINUTE_VOLUME_TO_MEAN_GTE":
+        ratio = parameters["minimum_ratio"]
+        # Trim fractional padding only in the input to the explicit evaluator.
+        if ratio.partition(".")[2].isdecimal():
+            parameters["minimum_ratio"] = ratio.rstrip("0").rstrip(".")
     model, original_tag = {
         "MINUTE_CLOSE_IN_RANGE": (CompletedCloseInRangeCondition, "COMPLETED_CLOSE_IN_RANGE"),
         "MINUTE_CLOSE_BELOW": (CompletedCloseBelowCondition, "COMPLETED_CLOSE_BELOW"),
