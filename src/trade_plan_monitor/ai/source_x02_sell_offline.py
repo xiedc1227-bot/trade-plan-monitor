@@ -58,32 +58,49 @@ class X02SellOfflineSourceEvidence:
     authority_granted: Literal[False] = field(default=False, init=False)
 
 
-def analyze_x02_sell_source_offline(
-    plan: UnifiedTradePlan, source_bytes: bytes, *, source_sha256: str,
-) -> X02SellOfflineSourceEvidence:
-    """Compare X02-SS01 through X02-SS04 with the submitted native Schema5 SELL."""
+def _read_x02_rule_source(
+    plan: UnifiedTradePlan,
+    source_bytes: bytes,
+    *,
+    source_sha256: str,
+    side: Literal["BUY", "SELL"],
+    span: tuple[int, int],
+    pattern: re.Pattern[str],
+):
+    """Verify the exact retained bytes and native candidate before comparing a rule."""
     if type(plan) is not UnifiedTradePlan:
-        raise TypeError("X02 SELL analysis requires a native executable Schema5 plan")
+        raise TypeError(f"X02 {side} analysis requires a native executable Schema5 plan")
     if (type(plan.schema_version) is not int or plan.schema_version != 5
             or plan.execution_version != "condition-plan-v1"
             or plan.execution_mode != "CONDITION_PLAN"):
-        raise ValueError("X02 SELL analysis requires Schema5 condition-plan-v1")
+        raise ValueError(f"X02 {side} analysis requires Schema5 condition-plan-v1")
     if type(source_bytes) is not bytes:
-        raise TypeError("X02 SELL analysis requires exact UTF-8 bytes")
+        raise TypeError(f"X02 {side} analysis requires exact UTF-8 bytes")
     if (len(source_bytes) != _SOURCE_BYTES or source_sha256 != _SOURCE_SHA256
             or sha256(source_bytes).hexdigest() != _SOURCE_SHA256):
-        raise ValueError("X02 SELL analysis requires the retained X02 UTF-8 source and SHA-256")
+        raise ValueError(f"X02 {side} analysis requires the retained X02 UTF-8 source and SHA-256")
 
     source = source_bytes.decode("utf-8")
-    start, end = _SELL_SPAN
     identity = _PLAN_IDENTITY.match(source)
-    declared = _SELL.fullmatch(source[start:end])
+    declared = pattern.fullmatch(source[slice(*span)])
     if identity is None or declared is None:
-        raise ValueError("the retained X02 SELL declarations are invalid")
+        raise ValueError(f"the retained X02 {side} declarations are invalid")
 
     candidate = load_plan_json(dump_plan_json(plan))
     if (candidate.symbol, candidate.market) != (identity["symbol"], identity["market"]):
         raise ValueError("candidate does not match the retained X02 source security and market")
+    return candidate, source, declared
+
+
+def analyze_x02_sell_source_offline(
+    plan: UnifiedTradePlan, source_bytes: bytes, *, source_sha256: str,
+) -> X02SellOfflineSourceEvidence:
+    """Compare X02-SS01 through X02-SS04 with the submitted native Schema5 SELL."""
+    candidate, source, declared = _read_x02_rule_source(
+        plan, source_bytes, source_sha256=source_sha256,
+        side="SELL", span=_SELL_SPAN, pattern=_SELL,
+    )
+    start, end = _SELL_SPAN
     sell_rules = [(index, rule) for index, rule in enumerate(candidate.ordinary_rules)
                   if rule.side == "SELL"]
     if len(sell_rules) != 1:

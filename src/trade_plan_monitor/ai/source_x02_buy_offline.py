@@ -1,0 +1,172 @@
+"""Offline source correspondence for the retained X02 ordinary BUY."""
+
+import re
+from dataclasses import dataclass, field
+from typing import Literal
+
+from trade_plan_monitor.ai.source_x02_sell_offline import _read_x02_rule_source
+from trade_plan_monitor.domain.daily_plan_models import (
+    DailyPriceInRange,
+    DailyVolumeRatio,
+    DynamicDailyReference,
+)
+from trade_plan_monitor.domain.plan_hash import unified_plan_content_sha256
+from trade_plan_monitor.domain.unified_plan_models import (
+    UnifiedAll,
+    UnifiedAny,
+    UnifiedPriceCompare,
+    UnifiedTradePlan,
+)
+
+_BUY_SPAN = (596, 1023)
+_FORMULA_SPAN = (377, 408)
+_OFFSET_SPAN = (473, 520)
+_FORMULA = re.compile(r"Use (?P<formula>daily-ta-v2), MA20 period (?P<period>[1-9][0-9]*)")
+_OFFSET = re.compile(r"D means the latest completed session, offset (?P<offset>[0-9]+)\.")
+_YUAN = r"[0-9]+(?:\.[0-9]{1,2})?"
+_BUY = re.compile(
+    r"(?P<declaration>There is exactly one ordinary BUY of (?P<quantity>[1-9][0-9]*) "
+    r"(?P<bucket>TACTICAL) shares\.) "
+    rf"(?P<range>Its daily close must be in \[(?P<low>{_YUAN}),(?P<high>{_YUAN})\] inclusive) "
+    r"(?P<outer_connector>AND either) (?P<ma>close>=its own day (?P<indicator>MA20)) "
+    r"(?P<inner_connector>OR) (?P<volume>volume<=the mean of the previous "
+    r"(?P<prior_count>[1-9][0-9]*) sessions excluding D\.) "
+    r"(?P<relationship>Preserve the outer AND and inner OR\.) "
+    r"(?P<confirmation>Confirm at official daily close;) "
+    r"(?P<execution>execute the whole quantity only in the next exchange session\.) "
+    r"(?P<occurrence>This source rule is (?P<mode>ONCE_PER_RULE) and "
+    r"risk/review invalidation cancels its pending signal\.)"
+)
+
+
+@dataclass(frozen=True, slots=True)
+class X02BuyOfflineSourceEvidence:
+    """Matched declarations for the BUY. Data interpretation and execution remain separate."""
+
+    source_sha256: str
+    candidate_content_hash: str
+    schema_version: Literal[5]
+    execution_version: Literal["condition-plan-v1"]
+    rule_path: str
+    range_path: str
+    ma_path: str
+    volume_path: str
+    source_span: tuple[int, int]
+    declaration_span: tuple[int, int]
+    range_span: tuple[int, int]
+    outer_connector_span: tuple[int, int]
+    ma_span: tuple[int, int]
+    inner_connector_span: tuple[int, int]
+    volume_span: tuple[int, int]
+    relationship_span: tuple[int, int]
+    confirmation_span: tuple[int, int]
+    execution_span: tuple[int, int]
+    occurrence_span: tuple[int, int]
+    formula_context_span: tuple[int, int]
+    offset_context_span: tuple[int, int]
+    unverified_source_spans: tuple[tuple[int, int], ...]
+    open_checks: tuple[str, str] = field(
+        default=("SUSPENDED_SESSION_WINDOW", "CERTIFIED_ZERO_VOLUME_BASELINE"), init=False,
+    )
+    status: Literal["PARTIAL_OFFLINE"] = field(default="PARTIAL_OFFLINE", init=False)
+    authority_granted: Literal[False] = field(default=False, init=False)
+
+
+def _fen(value: str) -> int:
+    yuan, _, cents = value.partition(".")
+    return int(yuan) * 100 + int(cents.ljust(2, "0"))
+
+
+def analyze_x02_buy_source_offline(
+    plan: UnifiedTradePlan, source_bytes: bytes, *, source_sha256: str,
+) -> X02BuyOfflineSourceEvidence:
+    """Compare X02-BS01 through X02-BS06 with the submitted native Schema5 BUY."""
+    candidate, source, declared = _read_x02_rule_source(
+        plan, source_bytes, source_sha256=source_sha256, side="BUY", span=_BUY_SPAN, pattern=_BUY,
+    )
+    formula = _FORMULA.fullmatch(source[slice(*_FORMULA_SPAN)])
+    day = _OFFSET.fullmatch(source[slice(*_OFFSET_SPAN)])
+    if formula is None or day is None:
+        raise ValueError("the retained X02 BUY formula and offset declarations are invalid")
+    offset = int(day["offset"])
+
+    buys = [(i, rule) for i, rule in enumerate(candidate.ordinary_rules) if rule.side == "BUY"]
+    if len(buys) != 1:
+        raise ValueError("the retained X02 BUY requires exactly one ordinary BUY")
+    index, buy = buys[0]
+    if (buy.status != "ENABLED" or buy.bucket != declared["bucket"] or buy.zone is not None
+            or buy.quantity != int(declared["quantity"])
+            or buy.independent_signal.mode != declared["mode"]
+            or buy.confirmation.kind != "OFFICIAL_DAILY_CLOSE"
+            or buy.execution_window != "NEXT_EXCHANGE_SESSION_ONLY"
+            or candidate.execution_policy.same_signal != "ONE_PLANNED_QUANTITY"
+            or buy.invalidation != "RISK_OR_REVIEWED_INVALIDATION"):
+        raise ValueError("candidate does not match the retained X02 BUY declaration and window")
+
+    root = buy.condition
+    if not isinstance(root, UnifiedAll) or len(root.conditions) != 2:
+        raise ValueError("the retained X02 BUY requires a price range and an inner ANY under ALL")
+    outer = {type(child): (i, child) for i, child in enumerate(root.conditions)}
+    if set(outer) != {DailyPriceInRange, UnifiedAny}:
+        raise ValueError("the retained X02 BUY requires a price range and an inner ANY under ALL")
+    range_index, price = outer[DailyPriceInRange]
+    alternatives_index, alternatives = outer[UnifiedAny]
+    if (price.field != "close" or price.offset != offset
+            or not price.range.include_low or not price.range.include_high
+            or price.range.low_fen != _fen(declared["low"])
+            or price.range.high_fen != _fen(declared["high"])):
+        raise ValueError("candidate differs from the retained X02 BUY inclusive close range")
+
+    branches = {type(child): (i, child) for i, child in enumerate(alternatives.conditions)}
+    if (len(alternatives.conditions) != 2
+            or set(branches) != {UnifiedPriceCompare, DailyVolumeRatio}):
+        raise ValueError("the retained X02 BUY requires exactly the MA and volume alternatives")
+    ma_index, ma = branches[UnifiedPriceCompare]
+    volume_index, volume = branches[DailyVolumeRatio]
+    reference = ma.reference
+    if (ma.field != "close" or ma.offset != offset or ma.comparator != "GTE"
+            or not isinstance(reference, DynamicDailyReference)
+            or reference.indicator != declared["indicator"]
+            or reference.offset != offset or reference.formula_version != formula["formula"]
+            or reference.parameters != {"period": int(formula["period"])}):
+        raise ValueError("candidate differs from the retained X02 BUY same-day MA20 comparison")
+    if (volume.offset != offset or volume.comparator != "LTE" or volume.baseline != "MEAN"
+            or volume.window != int(declared["prior_count"]) or volume.ratio != 1):
+        raise ValueError("candidate differs from the retained X02 BUY prior-volume declaration")
+
+    start, end = _BUY_SPAN
+
+    def span(name):
+        left, right = declared.span(name)
+        return start + left, start + right
+
+    rule_path = f"ordinary_rules[{index}]"
+    parent = f"{rule_path}.condition.conditions"
+    paths = f"{parent}[{alternatives_index}].conditions"
+    return X02BuyOfflineSourceEvidence(
+        source_sha256=source_sha256,
+        candidate_content_hash=unified_plan_content_sha256(candidate),
+        schema_version=candidate.schema_version,
+        execution_version=candidate.execution_version,
+        rule_path=rule_path,
+        range_path=f"{parent}[{range_index}]",
+        ma_path=f"{paths}[{ma_index}]",
+        volume_path=f"{paths}[{volume_index}]",
+        source_span=_BUY_SPAN,
+        declaration_span=span("declaration"),
+        range_span=span("range"),
+        outer_connector_span=span("outer_connector"),
+        ma_span=span("ma"),
+        inner_connector_span=span("inner_connector"),
+        volume_span=span("volume"),
+        relationship_span=span("relationship"),
+        confirmation_span=span("confirmation"),
+        execution_span=span("execution"),
+        occurrence_span=span("occurrence"),
+        formula_context_span=_FORMULA_SPAN,
+        offset_context_span=_OFFSET_SPAN,
+        unverified_source_spans=(
+            (0, _FORMULA_SPAN[0]), (_FORMULA_SPAN[1], _OFFSET_SPAN[0]),
+            (_OFFSET_SPAN[1], start), (end, len(source)),
+        ),
+    )
