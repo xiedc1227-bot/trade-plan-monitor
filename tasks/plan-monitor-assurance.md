@@ -162,6 +162,8 @@ Record exact commands/revisions/counts, original failures and exact reruns. Mark
 
 - On 2026-11-26, `2dad6ed` repaired the X02 minute volume adapter while keeping the original plan bytes and hashes. `15d5cc7` verified the exact X02 SELL source, same-bar relationship and current-session window as `PARTIAL_OFFLINE`. The clean checkout passed 124 focused regressions, excluding 2 existing Windows async cases. A separate synthetic comparison confirmed that the daily source leaves suspension-volume handling unspecified and that proven zero volume differs from unavailable inputs. The existing daily evaluator and the T13 freeze gates are unchanged. [X02 follow-up](../docs/verification/pma-t13-x02-source-truth-2026-11-26.md#x02-t07--offline-sell-binding-and-daily-volume-follow-up)
 
+- On 2026-11-26, `1c45a63` bound the X02 BUY source to its exact Schema5 candidate, inclusive close range, same-day MA20, `ALL/ANY` tree, prior-volume declaration and next-session execution window. The independent checkout passed 183 regressions with 2 existing Windows async cases deselected. The result stays `PARTIAL_OFFLINE`. Verified zero-mean handling and suspension sampling are still open. No new actual 03→04 evidence was found in retained exports, and the 12-case freeze remains open. [X02 BUY follow-up](../docs/verification/pma-t13-x02-source-truth-2026-11-26.md#x02-t08--offline-buy-source-binding)
+
 ### PMA-T14 — Implement independent grading and offline replay
 
 - [ ] Deliver and verify.
