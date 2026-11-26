@@ -169,6 +169,34 @@ SINGLE审核的无循环顺序：原input/checkpoint → candidate/mapping → m
 
 私有 `reread_synthetic_initial_review(reference)` 核对无辅助来源的独立当前 `SINGLE`/`REVIEWED` 记录。在调用方已有事务内，通过单份快照选择确切 manifest、登记审核操作和回执。重建完整证明组，并逐字节比对其规范表示与回执。此入口保持现有事务且零行写入。它拒绝依赖型 `SINGLE`、`COMPOSITION`、`ACTUAL_SOURCE`、缺失或替换的归属以及重算哈希的残缺证明。 [私有存储](../../../src/trade_plan_monitor/backtest/schema10_preparation_store.py#L638)
 
+私有 `reread_synthetic_dependent_review(reference)` 对当前合成依赖型 `SINGLE`/`REVIEWED` 沿用相同的事务和确切引用要求，并核对其自身的 `CREATE_SINGLE` 谱系。它要求确切的已审核祖先链且不含辅助来源，重建父证明和子记录的继承前缀与尾项，再与相应当前登记回执逐字节比对完整证明组。事务保持打开，读取零行写入。初始记录继续使用单独的初始入口。 [依赖型审核回归](../../../tests/integration/test_schema10_registered_derivation.py)
+
+私有 `reread_synthetic_composition_review(reference)` 在同一个调用方事务内核验确切的合成 `COMPOSITION` 及登记的 `COMPOSE_REVIEWED` 谱系。它重建每个所选 `SINGLE` 归属方的证明，将所选尾项的证明按经认证的输出顺序放入组合，并保留原归属方和回执身份。首项必须独立，每个依赖项绑定组合中的上一项证明。组合自身审核为空，`review_revision=0`。读取要求链中没有辅助来源，并且零行写入。 [组合审核回归](../../../tests/integration/test_schema10_registered_derivation.py)
+
+独立的旧版辅助来源解析器在调用方事务内核验确切的当前 `SINGLE`/`REVIEWED` 归属方及其回执。引文必须与原文匹配，并由引文区间内完整且已证明的子句连续覆盖。登记的人工确认命令按文档精确匹配。请求字段已独立核验时，文档列表可以为空。后续使用时还须核验这些字段与候选的确切关系。 [旧版辅助来源解析器](../../../src/trade_plan_monitor/backtest/schema10_preparation_authority.py)
+
+私有 `resolve_current_plan_anchor` 核验 `Schema10CurrentPlanAnchor` 的全部 7 项字段，并返回相应的当前 `PlanVersionDetailsRecord`、`StoredCoverage` 和 `CoverageReviewReceipt`。调用方提供已登记在单一绑定状态库 UoW 内的确切连接，并持有活动 SQLite 原生事务。读取关闭自动刷写，刷新确切的存储归属方，并复用既有当前覆盖与审核核验。调用方事务保持开启，读取零写入。连接核验使用仓库锁定的 SQLAlchemy 2.0.52 的连接登记元数据。原始 `PreparationSource` 身份和时间、引文、人答归属、继承使用和跨库绑定仍需单独证据。 [锚点核验入口](../../../src/trade_plan_monitor/backtest/schema10_preparation_authority.py#L56)
+
+私有 `resolve_current_plan_source_identity` 在锚点读取基础上，精确核对关联的状态库 `PlanSource.id` 和原文的 UTF-8 字节。调用方提供 `expected_state_source_id` 和 `expected_source_bytes`。字节相同的另一条本地来源、替换版本后的锚点或任何字节变化均返回 `SOURCE_COVERAGE_STALE`。读取保持已有事务开启且零行写入。原生提取及其覆盖输入未保存原始 `PreparationSource` ID 或时间绑定。`PlanSource.created_at` 记录导入时间。该路径的来源 `authored_at`、`available_at` 和 `effective_trade_date` 仍为未知。旧版已审核归属方精确比对来源及其三项原始时间字段，包括已保存的空值。 [定向测试](../../../tests/integration/test_schema10_auxiliary_authority.py)
+
+私有 `resolve_current_plan_extraction_input` 在同一个状态库事务内，按已核验版本登记的 `extraction_id` 查找其原生提取记录、登记投影和输入槽位。登记的提取记录、原始输入、当前覆盖输入和审核回执的原文哈希必须一致。支持正常版本分配时重建的覆盖输入。原生提取没有原始来源时间绑定。这一路径上的任一 `source_binding_hash` 被填入时，读取会拒绝该声明，原始时间保留为未知。测试覆盖两处输入的非空哈希相同且当前回执有效的情况。
+
+回执绑定 `StoredCoverage.evidence_hash`，覆盖包哈希再绑定输入及其中可选的 `source_binding_hash`，后者绑定 `PreparationSource` 的内容。两个分别通过审核的旧版准备实例可以共享该内容，包括时间和空值，同时拥有各自的准备 ID、清单和审核证明。实际跨库绑定仍需受信登记，将确切的旧版归属方及其原始输入与当前回执配对，并明确两个快照的一致性条件。 [跨库边界测试](../../../tests/integration/test_schema10_auxiliary_authority.py)
+
+私有 `resolve_legacy_auxiliary_input` 先认证确切的旧制已审核尾项，再按证明登记的 `preparation_id`、`item_index` 和 `attempt_id` 解析原始输入。输入载体、规范证据键和哈希、覆盖输入哈希及来源绑定均与登记归属比对。原始输入缺失的旧制已审核记录仍可使用既有辅助来源解析入口。此原始输入读取要求输入实际存在。
+
+隔离配对测试在登记时固定预期坐标，将状态库当前版本和审核回执，与旧库准备记录修订、冻结清单、审核证明、选中尾项证明、确切原始输入槽位与载体，以及来源绑定配对。在读取任何一侧归属前，先在状态库执行 `BEGIN IMMEDIATE`，再在旧库执行 `BEGIN IMMEDIATE`。两个写入锁提供共同稳定窗口。竞争写入连接收到 `SQLITE_BUSY`，第二把锁获取失败会释放第一把锁，且不会返回配对。跨过一次提交的两个独立延迟读可以分别通过。稳定窗口只覆盖双锁同时持有的期间。登记器位于隔离测试内，实际跨库准入仍需受信的服务端登记。 [定向测试](../../../tests/integration/test_schema10_auxiliary_authority.py)
+
+私有 `Schema10AuxiliaryPairing` 服务配置两份不同且已存在的 SQLite 文件。显式调用 `install()` 会在状态库创建仅可追加的 `schema10_auxiliary_pairing` 表，并核验不可变约束。表内保存证据坐标的规范编码及其摘要。
+
+`register(pair_id, current_plan, legacy_preparation)` 先取得状态库写入锁，再取得旧库写入锁。两把锁均持有时读取指定的当前回执与旧库确切原始输入，固定准备记录修订、清单、审核和证明哈希、原始输入槽位及哈希和来源绑定。登记只在状态库提交，提交时旧库锁仍在持有。同一份当前证据重试返回同一登记。同一编号换配对会被拒绝。`reread(pair_id)` 在同样的双锁内加载已登记引用，重新解析两侧归属并比对全部登记证据。重读零行写入。过期回执、替换或损坏的证据及缺失输入均会被拒绝。原有的空时间保持为空。 [服务实现](../../../src/trade_plan_monitor/backtest/schema10_auxiliary_pairing.py) · [隔离测试](../../../tests/integration/test_schema10_auxiliary_pairing.py)
+
+私有 `Schema10PairedInitialReviewReader` 接收服务端选定的 `pair_id`、确切的预期 `Schema10CurrentPlanAnchor` 和确切的 Schema10 `ReviewedPlanReference`。它在持有状态库和旧库写入锁时重核持久登记的两侧证据，再对已配置的 Schema10 准备库开启新连接，在选择记录前取得 `BEGIN IMMEDIATE`。在重新生成完整 Schema10 证明并与本地登记回执比对期间，两把配对锁持续持有，三份快照因此具有共同稳定窗口。
+
+此入口覆盖 `SYNTHETIC_CONTRACT` 模式下的独立初始 `SINGLE`/`REVIEWED` 记录，要求一个旧制 `HISTORICAL_CONTEXT` 辅助来源且文档列表为空。读取核对完整当前锚点、确切的旧制准备记录与清单、辅助来源 ID 与绑定哈希。候选证明使用自身来源，继承字段仍不获证明。操作零行写入，保留来源的空时间。实际来源准入、继承字段、依赖型审核和组合仍需单独证据和实现。 [配对读取入口](../../../src/trade_plan_monitor/backtest/schema10_auxiliary_pairing.py) · [隔离测试](../../../tests/integration/test_schema10_auxiliary_paired_reread.py)
+
+私有 `Schema10PairedDependentReviewReader` 共用同一持锁读取窗口，核验恰有一个独立已审核父项和一个物化 v2 尾项的合成直接继承记录。子项必须逐字保留父项唯一且文档列表为空的 `HISTORICAL_CONTEXT` 辅助记录。读取在使用前核对确切的当前配对锚点及旧库引用。3 把锁同时持有时，读取沿所选 `CREATE_SINGLE` 谱系定位确切的当前父项并重建其证明。子项复制的前缀别名须与父项回执及清单一致，尾项的父证明哈希须绑定此别名。重新生成的完整证明组须与子项当前回执完全一致。`BASE` 字段归属须解析至实际父项来源，各项证明来源与字段归属均须指向允许的父项或尾项来源。辅助上下文不参与字段证明。读取保留原有的空时间，零行写入。 [重读入口](../../../src/trade_plan_monitor/backtest/schema10_auxiliary_pairing.py) · [隔离测试](../../../tests/integration/test_schema10_auxiliary_paired_reread.py)
+
 交叉不变量：
 
 - 每个选中reviewed_base/plans owner须满足SFP-05A：实际当前SINGLE/REVIEWED、自身正review revision及经认证REVIEW/manifest/proof。COMPOSITION或复制leaf证据不能满足该owner条件，不得在revision0伪造自身review。
