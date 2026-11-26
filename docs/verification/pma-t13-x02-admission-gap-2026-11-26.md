@@ -1,0 +1,36 @@
+# PMA-T13 X02 read-only admission gap
+
+The same complete synthetic Schema5 candidate was used for the BUY, SELL and double-close risk. The retained X02 source is a constructed acceptance case. Its expected outcome is still `PASS_FOR_HUMAN_REVIEW`. The three isolated proofs returned `PARTIAL_OFFLINE` with `authority_granted=False`. The existing admission assessment returned `BLOCKED` with `authority_granted=False`. [Independent source truth](pma-t13-x02-source-truth-2026-11-26.md) · [Acceptance matrix](../specifications/monitoring/SPEC-extraction-v12-acceptance.md)
+
+## Fixed inputs
+
+| Input | SHA-256 |
+| --- | --- |
+| `pma-x02-source.txt`, exact UTF-8 bytes | `de189ccc330601cdb9349f295497f388483dc847f6ee2ee9c18794b63ed11b28` |
+| `pma-x02-candidate.json`, exact canonical Schema5 JSON bytes | `217a70f627e1250b00b45277e68a191aad904deb21cde5136eae74132ce4bbb8` |
+| Candidate semantic content, identical for the executable plan and review draft | `b6dba5654607d2e08e13888003d935308809bdbe760e7b90133c6201b64e803d` |
+
+The fixture has `schema_version=5`, `execution_version=condition-plan-v1`, and one BUY, one SELL, and one ordinary risk branch. Its synthetic plan and rule IDs let all three checks use the same decoded object. The canonical codec round-trips the exact fixture bytes and both contracts compute the same candidate content hash. [Retained source](../../tests/fixtures/plan_assurance/pma-x02-source.txt) · [Fixed candidate](../../tests/fixtures/plan_assurance/pma-x02-candidate.json)
+
+## Admission gap
+
+The half-open ranges use offsets in the retained ASCII source. Counts are existing server clauses, each returned as one `UNRESOLVED` obligation. The ranges include the separator newline after each paragraph. The three offline bindings end immediately before their paragraph separator.
+
+| Source range | Obligations | Checked on the fixed candidate | Remaining admission gap |
+| --- | ---: | --- | --- |
+| `[0,228)` · Security, dates and position | 4 | `600000.SH` on `SSE`, inclusive `2026-11-02` through `2026-12-31`, 3,000-share cap and unspecified CORE/TACTICAL allocation. | Formal proof of the identity, dates, manual activation and position declarations. Manual activation still needs its own authorized workflow evidence. |
+| `[228,596)` · Quote, indicators and settlement | 7 | One-fen tick, QFQ, one verified provider, comparability with the current quote, `daily-ta-v2`, MACD minimum 500, `BLOCK_UNVERIFIED` and T+1 declarations in the candidate. The BUY uses MA20 period 20 and D at offset 0. | Formal proof of the market-data and settlement clauses, including the MA60 and RSI14 observation declarations and 500-observation requirement. Runtime use separately needs authenticated comparable data, verified market state and sellable inventory. |
+| `[596,1024)` · BUY | 3 | `[596,1023)` binds 100 TACTICAL, inclusive close 1,000–1,100 fen, same-D MA20 or fixed 20-session volume, official close and `NEXT_EXCHANGE_SESSION_ONLY`. The isolated evaluator uses one certified series, cutoff and D. Missing verified volume yields `MISSING_INPUT` for that leaf. With 20 verified zeros, D volume 0 satisfies it and D volume 1 fails it. | Source-owned proof of the nested relation, exact paths, quantity, one-shot behavior, execution window and risk/review invalidation. An actual action also needs verified inputs and the sizing gates below. |
+| `[1024,1432)` · SELL | 4 | `[1024,1431)` binds 100 TACTICAL at `CURRENT_SESSION` using the same completed 5-minute bar, strict close below 950 fen and volume at least 1.5× the mean of the previous 3 contiguous completed bars, without a pressure-zone prerequisite. | Source-owned proof of same-bar identity, thresholds, window, one-shot behavior and independent scope, with actual completed-bar and inventory evidence needed for action. |
+| `[1432,1978)` · Levels and double-close risk | 7 | `[1432,1977)` binds two verified official closes strictly below 900 fen. After an intervening verified suspension, the second close is the first official close after resumption. CORE/TACTICAL retained targets are 0/0 and the earliest exit is in the following exchange session. Later native eligibility was reproduced and left open as `LATER_RISK_ELIGIBILITY`. The candidate has zero severe branches and zero alerts. | Formal proof of zones, strict threshold, confirmation sequence, suspension transition and scope. `X02-R06` later-session behavior remains a separate business decision for a confirmed exit that could not be completed on its following session. |
+| `[1978,2285)` · Conflicts, account and sizing | 6 | The candidate declares severe-before-ordinary and blocks conflicting ordinary BUY/SELL. The constructed source supplies no actual account or fill evidence. | Formal proof of conflicts and the grid. The 100-share simulation grid requires intersection with verified official buying minimum and increment. Holdings, sellable lots, available cash, costs, approval and fill evidence are absent. |
+
+## Read-only coverage checks
+
+The exact server clauses, empty bindings and empty supplements gave **31 `UNRESOLVED`, 0 proven paths**. The diagnostics were `SOURCE_CONTEXT_UNVERIFIED` ×31, `DAILY_SOURCE_BINDING_REQUIRED` ×94 and `DAILY_SOURCE_CLAUSE_REQUIRED` ×31. In a separate in-memory attempt, the exact clause `[120,186)` was proposed as a `SOURCE` binding for `position.max_qty=3000` with unit `SHARES`, and its existing server clause was marked `POLICY` for that field in the trial. The result was still **31 `UNRESOLVED`, 0 proven paths**. It produced `SOURCE_RELATION_MISMATCH` at that path, with 31 source-context, 93 field-binding and 30 clause diagnostics. The pinned baseline `20c6a49` and the working-tree source coverage implementation produced identical results on both inputs. [Coverage assessment](../../src/trade_plan_monitor/ai/source_coverage.py) · [Source analysis](../../src/trade_plan_monitor/ai/source_coverage_core.py)
+
+## Reproduction and limits
+
+Run the same-candidate checks from the repository with `python -m pytest -q tests/unit/test_x02_admission_gap.py`. The independent clean regression passed 274 tests, including the 5 new shared-candidate checks. Two existing Windows async cases were deselected (`current_persistent_review_and_activation` and `current_extraction_keeps_missing_review_and_mixed_conditions_visible`). On the synthetic vectors, BUY executable quantities on D, the next session and a later one were 0/100/0. SELL executable quantities on the confirming session and the next session were 100/0. The risk changed from `WAITING` at the second close's session to `RISK_EXIT` on the next session. [Regression](../../tests/unit/test_x02_admission_gap.py)
+
+Zero provider calls were made (0/48 total), with zero automatic retries. The coverage assessment and trial mapping ran in memory. This evidence leaves formal review and source admission, the 12-case freeze, T14/T15 and actual execution open.

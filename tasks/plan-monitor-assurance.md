@@ -168,6 +168,8 @@ Record exact commands/revisions/counts, original failures and exact reruns. Mark
 
 - On 2026-11-26, `cf9eeb7` passed isolated X02 BUY condition acceptance using a single certified series, cutoff and D. `560b6ab` then bound X02 double-close risk to the exact source and candidate with strict 900-fen comparison, resumption handling and earliest next-session execution. Later eligibility stays open under X02-R06. The clean final run passed 246 focused regressions with 2 existing Windows async cases deselected. The results remain `PARTIAL_OFFLINE`. Formal source admission and the T13 freeze remain open. [X02 combination and risk](../docs/verification/pma-t13-x02-source-truth-2026-11-26.md#x02-t10--same-session-buy-condition)
 
+- On 2026-11-26, `9dafe80` pinned one complete X02 Schema5 candidate and the exact retained source hash for the read-only BUY, SELL and double-close risk recheck. All three proofs returned `PARTIAL_OFFLINE`. Formal source coverage remains `BLOCKED` with 31 `UNRESOLVED` obligations and 0 proven paths, including after the exact 3,000-share maximum binding trial. The independent run passed 274 regressions with 2 existing Windows async cases deselected. X02-R06 and the 12-case freeze remain open. Provider use remains 0/48. [X02 read-only admission gap](../docs/verification/pma-t13-x02-admission-gap-2026-11-26.md)
+
 ### PMA-T14 — Implement independent grading and offline replay
 
 - [ ] Deliver and verify.
