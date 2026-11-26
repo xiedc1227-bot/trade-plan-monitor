@@ -37,11 +37,11 @@ At `ef6c6f2`, the legacy field verifier retained the submitted `SOURCE` binding 
 
 `bc8c044` recognizes the cap in the complete Schema5 simulated-plan opening paragraph and independently checks the source's security, market and exact share quantity against the candidate. The source and candidate hashes above are unchanged. In the same canonical clause it proves `position.max_qty=3000` at `[144,186)` and leaves manual activation at `[120,144)` as `UNRESOLVED`. With the original single-field trial mapping, the exact cap is the sole proven path and the cap binding no longer raises `SOURCE_RELATION_MISMATCH`. Binding a different clause still raises the mismatch. Changed amounts, securities or markets, qualified or quoted cap text, historical framing and a changed opening-paragraph boundary fail the cap proof.
 
-The formal assessment reports **1 `MAPPED` and 31 `UNRESOLVED` obligations**, with status `BLOCKED` and `authority_granted=False`. Run `python -m pytest -q tests/unit/test_x02_admission_gap.py` to reproduce the pinned checks. The clean checkout passed 1,032 focused tests with 20 existing asynchronous extraction cases deselected after the first mock extraction case stalled on Windows. The working tree passed 118 focused tests. [Pinned regression](../../tests/unit/test_x02_admission_gap.py)
+At `bc8c044` the formal assessment reported **1 `MAPPED` and 31 `UNRESOLVED` obligations**, with status `BLOCKED` and `authority_granted=False`. Run `python -m pytest -q tests/unit/test_x02_admission_gap.py` to reproduce the pinned checks. The clean checkout passed 1,032 focused tests with 20 existing asynchronous extraction cases deselected after the first mock extraction case stalled on Windows. The working tree passed 118 focused tests. [Pinned regression](../../tests/unit/test_x02_admission_gap.py)
 
 ## Manual activation evidence
 
-The fixed X02 source says `with manual activation.` in `[120,144)`. The coverage analyzer returns `SOURCE_CONTEXT_UNVERIFIED` for that span. The cap proof recognizes the following quantity span only. In the candidate, `activation.mode=DATE_RANGE` defines ordinary eligibility from `2026-11-02` to `2026-12-31` inclusive. `MANUAL` is the no-window variant of the same date-eligibility model and rejects the range fields. A trial claiming `activation.mode=DATE_RANGE` from the manual phrase's canonical clause returns `SOURCE_RELATION_MISMATCH`.
+The fixed X02 source says `with manual activation.` in `[120,144)`. At the `ab4f4f2` checkpoint the coverage analyzer returned `SOURCE_CONTEXT_UNVERIFIED` for that span. The cap proof recognizes the following quantity span only. In the candidate, `activation.mode=DATE_RANGE` defines ordinary eligibility from `2026-11-02` to `2026-12-31` inclusive. `MANUAL` is the no-window variant of the same date-eligibility model and rejects the range fields. A trial claiming `activation.mode=DATE_RANGE` from the manual phrase's canonical clause returns `SOURCE_RELATION_MISMATCH`.
 
 | Operation | Required evidence |
 | --- | --- |
@@ -50,7 +50,21 @@ The fixed X02 source says `with manual activation.` in `[120,144)`. The coverage
 
 The same source and candidate were saved as an inspectable draft in disposable SQLite. The in-window evaluation date was `2026-11-03`. The view reported `canConfirmReview=false` and `canActivate=false`. Review with the exact current inputs returned `SOURCE_COVERAGE_REQUIRED`, and substituting the source hash returned `SOURCE_COVERAGE_STALE`. The activation service rejected the command without a confirmed review. The direct repository call also returned `SOURCE_COVERAGE_REQUIRED`. Rereading the database found review revision 0, zero coverage receipts and no active plan or activation state.
 
-The two isolated X02 checks and the selected review/receipt regressions passed, with **35 passed and 8 deselected** on both the working tree and clean `3e1908f` checkout with the new test. Run `python -m pytest -q tests/integration/test_x02_manual_activation.py` for the two X02 checks. The manual-activation span remains `UNRESOLVED` and the overall source assessment remains `BLOCKED`. [Regression](../../tests/integration/test_x02_manual_activation.py) · [Review writer](../../src/trade_plan_monitor/state/daily_review_store.py) · [Activation service](../../src/trade_plan_monitor/web/plan_service.py) · [Coverage receipt guard](../../src/trade_plan_monitor/state/source_coverage_authority.py)
+The two isolated X02 checks and the selected review/receipt regressions passed, with **35 passed and 8 deselected** on both the working tree and clean `3e1908f` checkout with the new test. Run `python -m pytest -q tests/integration/test_x02_manual_activation.py` for the two X02 checks. At that checkpoint the manual-activation span was `UNRESOLVED` and the overall source assessment was `BLOCKED`. [Current plan declaration evidence](#plan-declaration-acceptance) [Regression](../../tests/integration/test_x02_manual_activation.py) · [Review writer](../../src/trade_plan_monitor/state/daily_review_store.py) · [Activation service](../../src/trade_plan_monitor/web/plan_service.py) · [Coverage receipt guard](../../src/trade_plan_monitor/state/source_coverage_authority.py)
+
+## Plan declaration acceptance
+
+The fixed source bytes and executable candidate are unchanged. The formal analyzer now proves these plan declarations with separate source spans and retains unsupported neighboring text.
+
+| Implementation | Source range | Proven requirement |
+| --- | --- | --- |
+| `a4784fb` | `[120,144)` | `with manual activation.` is a plan-level `RELATION` with treatment `EXPLICIT_REVIEWED_ACTIVATION_REQUIRED` and no candidate field paths. The review receipt and separate activation command remain required. Wrong date-field binding and missing or stale review evidence are rejected. |
+| `3311212` | `[0,67)`, `[68,119)` | Security and market `600000.SH / SSE` and `DATE_RANGE` from `2026-11-02` through `2026-12-31`, both inclusive. The date-field source binding belongs to the date clause. Changed bounds, identity or exclusive wording fail their proof. |
+| `2d0a17a` | `[228,267)`, `[521,557)`, `[558,572)` | One-fen tick, unknown-special-state blocking and T+1 settlement. The neighboring QFQ data clause, D offset and sellable-inventory phrase retain separate unresolved spans. |
+
+The clean checkout and working tree both return **7 `MAPPED`, 28 `UNRESOLVED`, 9 proven field paths** and `BLOCKED` with `authority_granted=False`. Reusing the fixed candidate in the three offline rule binders leaves 3 formal obligations for BUY, 4 for SELL and 7 for double-close risk unresolved in their exact spans. Their existing offline results remain `PARTIAL_OFFLINE`.
+
+The clean checkout passed 299 focused regressions. The review and receipt selection passed 47 cases on the working tree and clean checkout, with 8 deselected. Run `python -m pytest -q tests/unit/test_x02_admission_gap.py tests/integration/test_x02_manual_activation.py` for the pinned checks. [Source regressions](../../tests/unit/test_x02_admission_gap.py) · [Review and activation regressions](../../tests/integration/test_x02_manual_activation.py)
 
 ## X02-R06
 

@@ -178,6 +178,8 @@ Record exact commands/revisions/counts, original failures and exact reruns. Mark
 
 - On 2026-11-26, the X02 manual-activation evidence audit reproduced `SOURCE_CONTEXT_UNVERIFIED` at `[120,144)` and tested the exact fixed draft within its date window. The review and activation gates rejected incomplete evidence, and disposable SQLite retained no review receipt or activation state. The working tree and clean checkout each passed 35 focused tests with 8 deselected. The span remains `UNRESOLVED` and admission stays `BLOCKED`. [X02 manual activation evidence](../docs/verification/pma-t13-x02-admission-gap-2026-11-26.md#manual-activation-evidence)
 
+- On 2026-11-26, `a4784fb`, `3311212` and `2d0a17a` independently proved the X02 explicit activation requirement, security/market, inclusive dates, tick, unverified-special-state blocking and T+1 using the fixed source and candidate. Formal coverage is `BLOCKED` with 7 `MAPPED`, 28 `UNRESOLVED` and 9 proven field paths. The clean run passed 299 tests. The review selection passed 47 tests with 8 deselected in both trees. Full source admission and the 12-case freeze remain open. [X02 plan declaration acceptance](../docs/verification/pma-t13-x02-admission-gap-2026-11-26.md#plan-declaration-acceptance)
+
 ### PMA-T14 — Implement independent grading and offline replay
 
 - [ ] Deliver and verify.

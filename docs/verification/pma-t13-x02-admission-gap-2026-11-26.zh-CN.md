@@ -37,11 +37,11 @@ BUY、SELL 和双收盘风险使用同一份完整的 Schema5 合成候选。留
 
 `bc8c044` 从完整的 Schema5 模拟计划开头识别持仓上限，并独立核对原文与候选的证券、市场及确切股数。上文的原文和候选哈希保持一致。该检查在原服务端分句中把 `[144,186)` 的 `position.max_qty=3000` 证明为已映射，并将 `[120,144)` 的手动激活保留为 `UNRESOLVED`。沿用原单字段试绑时，确切持仓上限成为唯一的已证明路径，上限绑定不再报 `SOURCE_RELATION_MISMATCH`。绑到其他分句仍报错。数量、证券或市场错配，以及带条件、引述、历史示例框架或开头段落边界变化的文本均无法证明上限。
 
-正式评估为 **1 项 `MAPPED`、31 项 `UNRESOLVED`**，整案状态仍为 `BLOCKED`，且 `authority_granted=False`。运行 `python -m pytest -q tests/unit/test_x02_admission_gap.py` 可复现固定输入检查。干净检出通过 1,032 项定向测试。首个模拟异步提取用例在 Windows 无进展后，重跑时排除了 20 项既有异步提取用例。工作树通过 118 项定向测试。 [固定输入回归](../../tests/unit/test_x02_admission_gap.py)
+`bc8c044` 阶段的正式评估为 **1 项 `MAPPED`、31 项 `UNRESOLVED`**，整案状态仍为 `BLOCKED`，且 `authority_granted=False`。运行 `python -m pytest -q tests/unit/test_x02_admission_gap.py` 可复现固定输入检查。干净检出通过 1,032 项定向测试。首个模拟异步提取用例在 Windows 无进展后，重跑时排除了 20 项既有异步提取用例。工作树通过 118 项定向测试。 [固定输入回归](../../tests/unit/test_x02_admission_gap.py)
 
 ## 手动激活证据
 
-固定 X02 原文在 `[120,144)` 写明 `with manual activation.`，覆盖分析对此范围返回 `SOURCE_CONTEXT_UNVERIFIED`。持仓上限证明仅识别随后独立的数量片段。候选的 `activation.mode=DATE_RANGE` 确定 `2026-11-02` 至 `2026-12-31` 的普通规则资格，两端均含。`MANUAL` 是同一日期资格模型中不限制日期窗口的分支，拒绝同时带入起止日期字段。把手动激活短语所属分句试绑到 `activation.mode=DATE_RANGE` 时，返回 `SOURCE_RELATION_MISMATCH`。
+固定 X02 原文在 `[120,144)` 写明 `with manual activation.`。在 `ab4f4f2` 阶段，覆盖分析对此范围返回 `SOURCE_CONTEXT_UNVERIFIED`。持仓上限证明仅识别随后独立的数量片段。候选的 `activation.mode=DATE_RANGE` 确定 `2026-11-02` 至 `2026-12-31` 的普通规则资格，两端均含。`MANUAL` 是同一日期资格模型中不限制日期窗口的分支，拒绝同时带入起止日期字段。把手动激活短语所属分句试绑到 `activation.mode=DATE_RANGE` 时，返回 `SOURCE_RELATION_MISMATCH`。
 
 | 操作 | 所需证据 |
 | --- | --- |
@@ -50,7 +50,21 @@ BUY、SELL 和双收盘风险使用同一份完整的 Schema5 合成候选。留
 
 隔离验收用同一原文和候选在临时 SQLite 保存了可查看的草稿。评估时点 `2026-11-03` 位于日期窗口内。读回结果为 `canConfirmReview=false` 和 `canActivate=false`。提交准确的当前审核证据仍返回 `SOURCE_COVERAGE_REQUIRED`，替换原文哈希则返回 `SOURCE_COVERAGE_STALE`。缺少已确认审核时，激活服务拒绝请求。直接调用仓储激活同样返回 `SOURCE_COVERAGE_REQUIRED`。重读数据库确认审核修订号为 0、覆盖回执为 0，且无已激活计划或激活状态。
 
-两项 X02 隔离检查与选定的审核、回执回归均通过。工作树和加入新测试的 `3e1908f` 干净检出各 **35 项通过、8 项未选中**。运行 `python -m pytest -q tests/integration/test_x02_manual_activation.py` 可复现两项 X02 检查。手动激活片段仍为 `UNRESOLVED`，整体来源评估仍为 `BLOCKED`。 [隔离回归](../../tests/integration/test_x02_manual_activation.py) · [审核写入](../../src/trade_plan_monitor/state/daily_review_store.py) · [激活服务](../../src/trade_plan_monitor/web/plan_service.py) · [来源覆盖回执校验](../../src/trade_plan_monitor/state/source_coverage_authority.py)
+两项 X02 隔离检查与选定的审核、回执回归均通过。工作树和加入新测试的 `3e1908f` 干净检出各 **35 项通过、8 项未选中**。运行 `python -m pytest -q tests/integration/test_x02_manual_activation.py` 可复现两项 X02 检查。该阶段的手动激活片段为 `UNRESOLVED`，整体来源评估为 `BLOCKED`。 [当前计划声明证据](#计划声明验收) [隔离回归](../../tests/integration/test_x02_manual_activation.py) · [审核写入](../../src/trade_plan_monitor/state/daily_review_store.py) · [激活服务](../../src/trade_plan_monitor/web/plan_service.py) · [来源覆盖回执校验](../../src/trade_plan_monitor/state/source_coverage_authority.py)
+
+## 计划声明验收
+
+沿用确切的固定原文字节及可执行候选。正式覆盖分析按独立原文范围证明以下计划声明，相邻仍缺证据的文字各自保留。
+
+| 实现 | 原文范围 | 已证明要求 |
+| --- | --- | --- |
+| `a4784fb` | `[120,144)` | `with manual activation.` 是计划级 `RELATION`，处理语义为 `EXPLICIT_REVIEWED_ACTIVATION_REQUIRED`，无候选字段路径。审核回执和单独激活命令仍是必要证据。日期字段错绑、审核证据缺失或过期均被拒绝。 |
+| `3311212` | `[0,67)`、`[68,119)` | 证券与市场 `600000.SH / SSE`，以及 `2026-11-02` 至 `2026-12-31` 两端均含的 `DATE_RANGE`。日期字段绑定到日期分句。日期、证券、市场错配或排除端点的改写无法取得相应证明。 |
+| `2d0a17a` | `[228,267)`、`[521,557)`、`[558,572)` | 一分报价单位、未知特殊状态阻断与 T+1 交收。相邻的 QFQ 行情声明、D 偏移和可卖持仓短语分别保留为待证。 |
+
+干净副本与工作树均得到 **7 项 `MAPPED`、28 项 `UNRESOLVED`、9 条已证明字段路径**，整案仍为 `BLOCKED`，且 `authority_granted=False`。用同一候选复跑三项离线规则绑定后，确切原文范围内仍有 BUY 3 项、SELL 4 项、双收盘风险 7 项正式义务待证。三项既有离线结果保持 `PARTIAL_OFFLINE`。
+
+干净检出通过 299 项定向回归。审核与回执定向组在工作树和干净检出均为 47 项通过、8 项未选中。运行 `python -m pytest -q tests/unit/test_x02_admission_gap.py tests/integration/test_x02_manual_activation.py` 可复现固定输入检查。 [来源回归](../../tests/unit/test_x02_admission_gap.py) · [审核及激活回归](../../tests/integration/test_x02_manual_activation.py)
 
 ## X02-R06
 
