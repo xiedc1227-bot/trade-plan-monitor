@@ -4,7 +4,10 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, time
 from typing import Literal
 
-from trade_plan_monitor.ai.source_x02_buy_offline import analyze_x02_buy_source_offline
+from trade_plan_monitor.ai.source_x02_buy_offline import (
+    X02BuyOfflineSourceEvidence,
+    analyze_x02_buy_source_offline,
+)
 from trade_plan_monitor.domain.unified_plan_models import UnifiedTradePlan
 from trade_plan_monitor.market_data.daily_data import DailySeries
 
@@ -57,10 +60,17 @@ def evaluate_x02_buy_volume_offline(
     volume field for those sessions. A missing observation remains missing.
     """
     proof = analyze_x02_buy_source_offline(plan, source_bytes, source_sha256=source_sha256)
+    _, evidence = _evaluate_bound_x02_buy_volume(proof, series, symbol=plan.symbol)
+    return evidence
+
+
+def _evaluate_bound_x02_buy_volume(
+    proof: X02BuyOfflineSourceEvidence, series: DailySeries, *, symbol: str,
+) -> tuple[DailySeries, X02BuyVolumeOfflineEvidence]:
     if type(series) is not DailySeries:
         raise TypeError("X02 BUY volume analysis needs a certified DailySeries")
     data = DailySeries.model_validate(series.model_dump())
-    if data.symbol != plan.symbol:
+    if data.symbol != symbol:
         raise ValueError("certified DailySeries does not match the X02 plan security")
 
     cutoff = data.cutoff
@@ -96,7 +106,7 @@ def evaluate_x02_buy_volume_offline(
         outcome = "SATISFIED" if within_mean else "UNSATISFIED"
         reason = None
 
-    return X02BuyVolumeOfflineEvidence(
+    return data, X02BuyVolumeOfflineEvidence(
         source_sha256=proof.source_sha256,
         candidate_content_hash=proof.candidate_content_hash,
         volume_path=proof.volume_path,
