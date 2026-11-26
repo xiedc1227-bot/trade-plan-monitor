@@ -203,7 +203,9 @@ def test_same_candidate_proves_plan_and_sell_declarations_and_stays_blocked(pinn
         for path in _PLAN_DECLARATION_PATHS.get((row.start, row.end), ())
     }
     expected[_CAP_PATH] = frozenset({cap_clause.clause_id})
-    assert analysis.proven_paths == expected | _sell_source_owners(mapping.clauses)
+    assert analysis.proven_paths == (
+        expected | _sell_source_owners(mapping.clauses) | _buy_execution_owners(mapping.clauses)
+    )
     prefix, cap = sorted(
         (row for row in analysis.obligations if row.clause_id == cap_clause.clause_id),
         key=lambda row: row.start,
@@ -227,7 +229,7 @@ def test_same_candidate_proves_plan_and_sell_declarations_and_stays_blocked(pinn
     assert rules[558, 572] == (("trading_rules.settlement",), "MAPPED")
     assert all(rules[span] == ((), "UNRESOLVED")
                for span in ((267, 343), (511, 521), (572, 595)))
-    assert Counter(row.state for row in analysis.obligations) == {"UNRESOLVED": 24, "MAPPED": 11}
+    assert Counter(row.state for row in analysis.obligations) == {"UNRESOLVED": 23, "MAPPED": 12}
 
     result = assess_source_coverage(draft, mapping, source)
     assert result.source_hash == _SOURCE_SHA and result.content_hash == _CONTENT_SHA
@@ -235,7 +237,7 @@ def test_same_candidate_proves_plan_and_sell_declarations_and_stays_blocked(pinn
     assert not result.coverage_complete
     assert "SOURCE_RELATION_MISMATCH" not in {issue.code for issue in result.issues}
     issues = Counter(issue.code for issue in result.issues)
-    assert issues["SOURCE_CONTEXT_UNVERIFIED"] == 24
+    assert issues["SOURCE_CONTEXT_UNVERIFIED"] == 23
     assert issues["DAILY_SOURCE_BINDING_REQUIRED"] == (94 if claimed_span is None else 93)
     assert issues["DAILY_SOURCE_CLAUSE_REQUIRED"] == (31 if claimed_span is None else 30)
 
@@ -487,6 +489,60 @@ def test_x02_formal_sell_rejects_mutated_candidates_or_replaced_source(pinned, m
     mapping = _position_mapping(draft, source_text)
     analysis = analyze_source(draft, mapping, source_text)
     assert analysis.source_hash == sha256(source).hexdigest()
-    assert not any(path.startswith("ordinary_rules[") for path in analysis.proven_paths)
+    sell_paths = tuple(f"ordinary_rules[{index}]." for index, rule in enumerate(
+        draft.ordinary_rules
+    ) if rule.side == "SELL")
+    assert not any(path.startswith(sell_paths) for path in analysis.proven_paths)
     rows = [row for row in analysis.obligations if 1024 <= row.start < 1431]
     assert len(rows) == 4 and all(row.state == "UNRESOLVED" and not row.paths for row in rows)
+
+
+_BUY_EXECUTION_SPAN = (871, 1023)
+_BUY_EXECUTION_PATHS = (
+    "ordinary_rules[0].execution_window",
+    "ordinary_rules[0].independent_signal.mode",
+    "ordinary_rules[0].invalidation",
+)
+
+
+def _buy_execution_owners(clauses):
+    identity, = (c.clause_id for c in clauses if (c.start, c.end) == _BUY_EXECUTION_SPAN)
+    return dict.fromkeys(_BUY_EXECUTION_PATHS, frozenset({identity}))
+
+
+def test_x02_formal_buy_execution_is_independent_of_unresolved_volume(pinned):
+    source, _, draft = pinned
+    source = source.decode()
+    mapping = _position_mapping(draft, source, claimed_span=_CAP_CLAUSE)
+    analysis = analyze_source(draft, mapping, source)
+    buy = [row for row in analysis.obligations if 596 <= row.start < row.end <= 1023]
+    assert [(row.start, row.end, row.state) for row in buy] == [
+        (596, 688, "UNRESOLVED"), (688, 870, "UNRESOLVED"), (871, 1023, "MAPPED"),
+    ]
+    assert buy[-1].kind == "RELATION" and buy[-1].scope == "BUY"
+    assert set(buy[-1].paths) == set(_BUY_EXECUTION_PATHS)
+    assert {path: owners for path, owners in analysis.proven_paths.items()
+            if path.startswith("ordinary_rules[0].")} == _buy_execution_owners(mapping.clauses)
+    assert not analysis.authority_granted
+
+
+@pytest.mark.parametrize("changed", ["window", "extra-date-limit", "source-bytes"])
+def test_x02_formal_buy_execution_rejects_changed_window_and_source(pinned, changed):
+    source, _, draft = pinned
+    source = source.decode()
+    if changed == "source-bytes":
+        source = source.replace("only in the next exchange session",
+                                "also in later exchange sessions", 1)
+    else:
+        raw = draft.model_dump(mode="json")
+        rule = raw["ordinary_rules"][0]
+        if changed == "window":
+            rule["execution_window"] = "CURRENT_SESSION"
+        else:
+            rule["validity"] = {
+                "mode": "DATE_RANGE", "start_date": "2026-11-10", "end_date": "2026-12-30",
+            }
+        draft = type(draft).model_validate(raw)
+    analysis = analyze_source(draft, _position_mapping(draft, source), source)
+    assert not any(path in analysis.proven_paths for path in _BUY_EXECUTION_PATHS)
+    assert not analysis.authority_granted

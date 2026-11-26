@@ -4,7 +4,9 @@ import re
 from dataclasses import dataclass, field
 from typing import Literal
 
-from trade_plan_monitor.ai.source_x02_sell_offline import _read_x02_rule_source
+from trade_plan_monitor.ai.source_literal_sentences import LiteralSentence
+from trade_plan_monitor.ai.source_x02_sell_offline import _SOURCE_SHA256, _read_x02_rule_source
+from trade_plan_monitor.domain.daily_hash import daily_hash
 from trade_plan_monitor.domain.daily_plan_models import (
     DailyPriceInRange,
     DailyVolumeRatio,
@@ -17,6 +19,7 @@ from trade_plan_monitor.domain.unified_plan_models import (
     UnifiedPriceCompare,
     UnifiedTradePlan,
 )
+from trade_plan_monitor.domain.unified_plan_validation import UnifiedPlanDraft
 
 _BUY_SPAN = (596, 1023)
 _FORMULA_SPAN = (377, 408)
@@ -170,3 +173,42 @@ def analyze_x02_buy_source_offline(
             (_OFFSET_SPAN[1], start), (end, len(source)),
         ),
     )
+
+
+def x02_buy_execution_sentence(draft, source, source_hash) -> tuple[LiteralSentence, ...]:
+    """Prove the retained execution clause while leaving the trigger separate."""
+    if type(draft) is not UnifiedPlanDraft or source_hash != _SOURCE_SHA256:
+        return ()
+    plan = draft.to_executable()
+    if plan is None:
+        return ()
+    try:
+        proof = analyze_x02_buy_source_offline(plan, source.encode("utf-8"),
+                                              source_sha256=source_hash)
+    except (TypeError, ValueError):
+        return ()
+    prefix = proof.rule_path
+    rule = next(rule for rule in plan.ordinary_rules if rule.side == "BUY")
+    if rule.validity.mode != "PLAN_ACTIVE":
+        return ()
+
+    window = f"{prefix}.execution_window"
+    once = f"{prefix}.independent_signal.mode"
+    invalidation = f"{prefix}.invalidation"
+    expected = (
+        (window, "NEXT_EXCHANGE_SESSION_ONLY"),
+        (once, "ONCE_PER_RULE"),
+        (invalidation, "RISK_OR_REVIEWED_INVALIDATION"),
+    )
+    atoms = (
+        (window, *proof.execution_span),
+        (once, *proof.occurrence_span),
+        (invalidation, *proof.occurrence_span),
+    )
+    start, end = proof.execution_span[0], proof.occurrence_span[1]
+    workflow = "RETAINED_X02_BUY_EXECUTION"
+    group_id = daily_hash("source-literal-sentence-v1", dict(
+        source_hash=source_hash, start=start, end=end, expected=expected,
+        context=None, collection_sizes=[], workflow=workflow,
+    ))
+    return (LiteralSentence(start, end, group_id, "BUY", expected, atoms, workflow=workflow),)
