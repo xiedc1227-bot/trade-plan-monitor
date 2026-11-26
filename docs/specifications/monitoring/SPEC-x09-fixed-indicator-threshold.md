@@ -31,6 +31,10 @@ The explicit `alert_span=(588,629)` option also checks that the candidate has a 
 
 The explicit `buy_policy_spans=((318,330),(339,432))` option checks the 1,000-share position ceiling and the one enabled `TACTICAL BUY` for 100 shares. It verifies `ONCE_PER_RULE`, `OFFICIAL_DAILY_CLOSE`, `NEXT_EXCHANGE_SESSION_ONLY`, `ONE_PLANNED_QUANTITY`, and the candidate's plan and rule date ranges through 2026-12-31 inclusive. The candidate has no ordinary SELL or liquidation branch. These are checks of the source and candidate declarations. Actual whole-quantity execution, exchange calendar, expiration behavior, and account effects require separate evidence. This option composes with the alert option and retains its unresolved purpose. [Source boundary tests](../../../tests/unit/test_source_coverage_boundaries.py)
 
+The explicit `preamble_spans=((31,55),(85,167))` option verifies the plan's `DATE_RANGE` from 2026-11-02 through 2026-12-31 and the daily monitoring declaration. It checks `QFQ`, `ONE_VERIFIED_PROVIDER`, `CURRENT_QUOTE_BASIS`, `daily-ta-v2`, the 500-observation minimum for MACD, and the registered MA20, MA60 and RSI14 periods of 20, 60 and 14. The result remains `PARTIAL_OFFLINE`. Rule start inheritance, actual market admission, manual activation, `D-1`, trading units, account effects and the alert purpose still require separate evidence.
+
+The explicit `trading_rule_spans=((219,226),(232,240),(241,252))` option matches the T+1 declaration, the 1-fen tick, and blocking when special trading status is unverified. It compares those source phrases with the normalized candidate’s `trading_rules` and binds the result to the same source bytes and v8 candidate hash. The trailing sellable-inventory clause at `[226,231)`, the actual exchange grid, realized settlement, and operational blocking still require independent evidence. The result remains `PARTIAL_OFFLINE`.
+
 ## X09-FT03 — Acceptance cases
 
 | ID | Required evidence |

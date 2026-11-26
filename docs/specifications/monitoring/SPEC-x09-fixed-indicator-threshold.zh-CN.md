@@ -31,6 +31,10 @@
 
 显式传入 `buy_policy_spans=((318,330),(339,432))` 时，核对 1,000 股持仓上限和唯一一条已启用的 `TACTICAL BUY` 100 股。核对 `ONCE_PER_RULE`、`OFFICIAL_DAILY_CLOSE`、`NEXT_EXCHANGE_SESSION_ONLY`、`ONE_PLANNED_QUANTITY`，以及候选计划和规则的日期范围均持续到 2026-12-31 当日。候选无普通 SELL 或清仓分支。以上核对原文及候选声明。实际整笔执行、交易所日历、到期行为和账户影响需要单独证据。该选项可与提醒选项同时启用，并保留提醒用途的待证状态。 [来源边界回归](../../../tests/unit/test_source_coverage_boundaries.py)
 
+显式传入 `preamble_spans=((31,55),(85,167))` 时，核对计划的 `DATE_RANGE` 为 2026-11-02 至 2026-12-31 当日，以及日线监测声明。核对 `QFQ`、`ONE_VERIFIED_PROVIDER`、`CURRENT_QUOTE_BASIS`、`daily-ta-v2`、MACD 的 500 条最低观测要求，以及 MA20、MA60 和 RSI14 在注册表中的 20、60 和 14 周期。结果仍为 `PARTIAL_OFFLINE`。规则起始日继承、实际行情准入、人工启用、`D-1`、交易单位、账户影响和提醒用途仍需单独证据。
+
+显式选项 `trading_rule_spans=((219,226),(232,240),(241,252))` 核对 T+1 声明、1 分价格步长与特殊交易状态未核实则阻断。它将这些原文片段与规范化候选的 `trading_rules` 对照，仍绑定同一原文字节及 v8 候选哈希。后接的可卖库存片段 `[226,231)`、实际交易网格、实际结算和运行阻断仍需独立证据。结果保持 `PARTIAL_OFFLINE`。
+
 ## X09-FT03 — 验收用例
 
 | ID | 必需证据 |
