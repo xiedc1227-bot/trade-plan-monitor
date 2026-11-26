@@ -24,8 +24,9 @@ _RISK = re.compile(
     r"close <(?P=risk) followed by the next exchange-session official close also<(?P=risk)\.) "
     r"(?P<exit>Only after both, exit all CORE and TACTICAL in the following exchange session, "
     r"retained targets (?P<core>[0-9]+)/(?P<tactical>[0-9]+)\.) "
-    r"(?P<suspension>If the stock is suspended between confirmations, continue with its first "
-    r"official close after resumption; do not restart the adjacentpair\.) "
+    r"(?P<suspension>If the stock is suspended between confirmations, "
+    r"(?P<resumption_clause>continue with its first official close after resumption;) "
+    r"do not restart the adjacentpair\.) "
     r"(?P<exclusions>There is no severe one-close risk branch and no alert rule\.)"
 )
 
@@ -141,7 +142,7 @@ def analyze_x02_risk_source_offline(
 
 
 def x02_risk_confirmation_sentence(draft, source, source_hash) -> tuple[LiteralSentence, ...]:
-    """Prove the two price ranges and strict double-close confirmation."""
+    """Prove the price ranges, double-close confirmation, and first close after resumption."""
     if type(draft) is not UnifiedPlanDraft or source_hash != _SOURCE_SHA256:
         return ()
     plan = draft.to_executable()
@@ -186,4 +187,12 @@ def x02_risk_confirmation_sentence(draft, source, source_hash) -> tuple[LiteralS
         context=None, collection_sizes=[], workflow=workflow,
     ))
     confirmation = LiteralSentence(start, end, group_id, "RISK", expected, atoms, workflow=workflow)
-    return (*zones, confirmation)
+    left, right = declared.span("resumption_clause")
+    policy = f"{proof.branch_path}.suspension_confirmation_policy"
+    expected = ((policy, "RESUME_FIRST_CLOSE"),)
+    group_id = daily_hash("source-literal-sentence-v1", dict(
+        source_hash=source_hash, start=left, end=right, expected=expected,
+        context=None, collection_sizes=[],
+    ))
+    resumption = LiteralSentence(left, right, group_id, "RISK", expected, ((policy, left, right),))
+    return (*zones, confirmation, resumption)
