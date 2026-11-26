@@ -12,7 +12,11 @@ from uuid import uuid4
 
 from pydantic import TypeAdapter
 
-from trade_plan_monitor.ai.source_candidate_models import CandidateBinding, SourceCandidateAssurance
+from trade_plan_monitor.ai.source_candidate_models import (
+    CandidateBinding,
+    PrefixAssuranceRef,
+    SourceCandidateAssurance,
+)
 from trade_plan_monitor.ai.source_human_initial_assurance import (
     _assess_schema10_human_initial_current,
 )
@@ -30,6 +34,7 @@ from trade_plan_monitor.backtest.schema10_initial_derivation import (
 from trade_plan_monitor.backtest.schema10_update_derivation import (
     UpdateDerivationCheckpoint,
     UpdateDerivationVerification,
+    _regenerate_update_assurance,
     verify_schema10_update_derivation,
 )
 from trade_plan_monitor.domain.daily_hash import daily_hash
@@ -109,6 +114,15 @@ class SyntheticPredecessor:
     creation_lineage: models.Schema10Lineage | None
     review_command: models.Schema10ReviewCommand
     review_response: models.Schema10OperationResponse
+
+
+@dataclass(frozen=True)
+class SyntheticComposition:
+    """An exact synthetic composition and its regenerated consumer proof aliases."""
+
+    record: models.Schema10PreparationRecord
+    lineage: models.Schema10Lineage
+    proofs: tuple[SourceCandidateAssurance, ...]
 
 
 def _fail(message):
@@ -228,6 +242,7 @@ class _Snapshot:
         _schema(connection)
         self.records, self.operations, self.history, self.evidence = {}, {}, {}, {}
         self.review_floors, self.latest_review_revisions = {}, {}
+        self.verified_review_proofs = {}
         pending, queue, seen = [], [preparation_id], set()
         while queue:
             target = queue.pop()
@@ -645,10 +660,70 @@ class Schema10PreparationStore:
             _fail("semantic reread requires an initial reviewed SINGLE without a predecessor")
         if record.auxiliary_sources:
             _fail("semantic reread does not resolve auxiliary sources")
-        regenerated = (self._initial_proof(snapshot, record),)
-        if _validated_bytes(regenerated) != _validated_bytes(selection.review.proofs):
-            _fail("regenerated source proofs differ from the registered review receipt")
+        self._verify_reviewed_proofs(snapshot, record, selection.review, require_no_auxiliary=True)
         return selection
+
+    def reread_synthetic_dependent_review(
+        self, reference: models.ReviewedPlanReference,
+    ) -> SyntheticPredecessor:
+        """Verify a registered synthetic v2 successor in the caller's transaction.
+
+        The current child and its selected ancestor chain must each match their
+        reviews in one snapshot. Auxiliary sources require a separate resolver.
+        This grants no runtime authority.
+        """
+        snapshot, selection = self._read_synthetic_selection(reference)
+        record = selection.record
+        lineage = selection.creation_lineage
+        if record.reviewed_base is None or lineage is None or lineage.operation != "CREATE_SINGLE":
+            _fail("semantic reread requires a dependent reviewed SINGLE with its own lineage")
+        self._verify_reviewed_proofs(
+            snapshot, record, selection.review, require_no_auxiliary=True,
+        )
+        return selection
+
+    def reread_synthetic_composition_review(
+        self, reference: models.ReviewedPlanReference,
+    ) -> SyntheticComposition:
+        """Rebuild an exact private synthetic composition in one caller-owned snapshot."""
+        if type(reference) is not models.ReviewedPlanReference:
+            raise ValueError("exact ReviewedPlanReference required")
+        reference = models.ReviewedPlanReference(
+            preparation_id=reference.preparation_id, manifest_hash=reference.manifest_hash,
+        )
+        snapshot = self._snapshot(reference.preparation_id)
+        record = snapshot.records.get(reference.preparation_id)
+        if record is None or record.workflow != "COMPOSITION" or record.status != "REVIEWED":
+            _fail("selection is not the registered current reviewed COMPOSITION")
+        if record.manifest.manifest_hash != reference.manifest_hash:
+            _fail("selected composition reference differs from current manifest")
+        if record.auxiliary_sources:
+            _fail("semantic reread does not resolve composition auxiliary sources")
+        if not record.items[0].independent:
+            _fail("composition begins with a dependent item without its parent proof")
+        lineage = snapshot.evidence.get(_key("LINEAGE", preparation_id=record.preparation_id))
+        if type(lineage) is not models.Schema10Lineage or lineage.operation != "COMPOSE_REVIEWED":
+            _fail("composition lacks registered COMPOSE_REVIEWED lineage")
+        command, _ = snapshot.operations[lineage.command_id]
+
+        proofs, prefix = [], []
+        for item_index, selected_index in enumerate(lineage.selection_order):
+            owner, receipt = snapshot._selected_reference(command.plans[selected_index])
+            original = self._verify_reviewed_proofs(
+                snapshot, owner, receipt, require_no_auxiliary=True,
+            )[-1]
+            alias = build_reuse_alias(
+                original, binding=original.binding.model_copy(update={
+                    "preparation_id": record.preparation_id, "item_index": item_index,
+                }), prefix=tuple(prefix), lineage_hash=lineage.evidence_hash,
+                current_review_hash=receipt.evidence_hash,
+                manifest_hash=owner.manifest.manifest_hash,
+            )
+            proofs.append(alias)
+            prefix.append(PrefixAssuranceRef(
+                binding=alias.binding, assurance_hash=alias.evidence_hash,
+            ))
+        return SyntheticComposition(record, lineage, tuple(proofs))
 
     def _read_synthetic_selection(self, reference):
         if type(reference) is not models.ReviewedPlanReference:
@@ -851,6 +926,91 @@ class Schema10PreparationStore:
         )
         return operation, binding
 
+    def regenerate_synthetic_update_assurance(
+        self, preparation_id: str,
+    ) -> SourceCandidateAssurance:
+        """Rebuild the dependent v2 tail using exact, receipt-verified native ancestors.
+
+        A candidate can be assessed before review. For a reviewed update the
+        regenerated full proof tuple must match its own current registered receipt.
+        The caller's active transaction supplies one read-only synthetic snapshot.
+        """
+        preparation_id = _IDENTIFIER.validate_python(preparation_id)
+        snapshot = self._snapshot(preparation_id)
+        record = snapshot.records.get(preparation_id)
+        if record is None:
+            raise KeyError(preparation_id)
+        if record.reviewed_base is None or record.status not in {"CANDIDATE", "REVIEWED"}:
+            _fail("update proof requires a dependent SINGLE candidate or review")
+        if record.status == "REVIEWED":
+            _, receipt = snapshot._selected_owner(preparation_id)
+            return self._verify_reviewed_proofs(snapshot, record, receipt)[-1]
+        return self._update_proofs(snapshot, record)[-1]
+
+    def _verify_reviewed_proofs(self, snapshot, record, receipt, *, require_no_auxiliary=False):
+        if require_no_auxiliary and record.auxiliary_sources:
+            _fail("semantic reread does not resolve auxiliary sources in the review chain")
+        key = (record.preparation_id, receipt.evidence_hash, require_no_auxiliary)
+        verified = snapshot.verified_review_proofs.get(key)
+        if verified is not None:
+            return verified
+        if record.reviewed_base is None:
+            regenerated = (self._initial_proof(snapshot, record),)
+        else:
+            regenerated = self._update_proofs(
+                snapshot, record, require_no_auxiliary=require_no_auxiliary,
+            )
+        if _validated_bytes(regenerated) != _validated_bytes(receipt.proofs):
+            _fail("regenerated source proofs differ from the registered review receipt")
+        snapshot.verified_review_proofs[key] = regenerated
+        return regenerated
+
+    def _update_proofs(self, snapshot, record, *, require_no_auxiliary=False):
+        _, item, evidence = self._registered_automatic_tail(snapshot, record.preparation_id)
+        owner, receipt, lineage, predecessor, checkpoint = self._registered_update_inputs(
+            snapshot, record, item, evidence,
+        )
+        parent_proofs = self._verify_reviewed_proofs(
+            snapshot, owner, receipt, require_no_auxiliary=require_no_auxiliary,
+        )
+        proofs, prefix = [], []
+        for original in parent_proofs:
+            alias = build_reuse_alias(
+                original, binding=original.binding.model_copy(update={
+                    "preparation_id": record.preparation_id,
+                }), prefix=tuple(prefix), lineage_hash=lineage.evidence_hash,
+                current_review_hash=receipt.evidence_hash,
+                manifest_hash=owner.manifest.manifest_hash,
+            )
+            proofs.append(alias)
+            prefix.append(PrefixAssuranceRef(
+                binding=alias.binding, assurance_hash=alias.evidence_hash,
+            ))
+        tail = _regenerate_update_assurance(
+            item, evidence, predecessor, checkpoint=checkpoint, verified_parent=proofs[-1],
+        )
+        return (*proofs, tail)
+
+    def _registered_update_inputs(self, snapshot, record, item, evidence):
+        preparation_id = record.preparation_id
+        index = len(record.items) - 1
+        lineage = snapshot.evidence.get(_key("LINEAGE", preparation_id=preparation_id))
+        if (type(lineage) is not models.Schema10Lineage or lineage.operation != "CREATE_SINGLE"
+                or lineage.command().reviewed_base != record.reviewed_base):
+            _fail("update replay lacks its own exact SINGLE creation lineage")
+        owner, receipt = snapshot._selected_reference(record.reviewed_base)
+        if (index != len(owner.items) or item.independent
+                or _validated_bytes(record.items[:index]) != _validated_bytes(owner.items)):
+            _fail("update replay changed the selected current owner's complete copied prefix")
+        predecessor = models.Schema10Item.model_validate(
+            owner.items[-1].model_dump(mode="python", exclude={"status"})
+        )
+        checkpoint = UpdateDerivationCheckpoint(
+            preparation_id, index, models.content_bytes(item), evidence.evidence_hash,
+            models.content_bytes(predecessor),
+        )
+        return owner, receipt, lineage, predecessor, checkpoint
+
     def replay_synthetic_derivation(
         self, preparation_id: str,
     ) -> InitialDerivationVerification | UpdateDerivationVerification:
@@ -866,29 +1026,17 @@ class Schema10PreparationStore:
         snapshot = self._snapshot(preparation_id)
         record, item, evidence = self._registered_automatic_tail(snapshot, preparation_id)
         index = len(record.items) - 1
-        item_bytes = models.content_bytes(item)
         if record.reviewed_base is None:
             if index != 0 or not item.independent or item.base_hash is not None:
                 _fail("initial replay requires exact independent index zero without base")
             return verify_schema10_initial_derivation(item, evidence, checkpoint=(
-                InitialDerivationCheckpoint(preparation_id, index, item_bytes,
+                InitialDerivationCheckpoint(preparation_id, index, models.content_bytes(item),
                                             evidence.evidence_hash)
             ))
-        lineage = snapshot.evidence.get(_key("LINEAGE", preparation_id=preparation_id))
-        if (type(lineage) is not models.Schema10Lineage or lineage.operation != "CREATE_SINGLE"
-                or lineage.command().reviewed_base != record.reviewed_base):
-            _fail("update replay lacks its own exact SINGLE creation lineage")
-        owner, _ = snapshot._selected_reference(record.reviewed_base)
-        if (index != len(owner.items) or item.independent
-                or _validated_bytes(record.items[:index]) != _validated_bytes(owner.items)):
-            _fail("update replay changed the selected current owner's complete copied prefix")
-        predecessor = models.Schema10Item.model_validate(
-            owner.items[-1].model_dump(mode="python", exclude={"status"})
+        _, _, _, predecessor, checkpoint = self._registered_update_inputs(
+            snapshot, record, item, evidence,
         )
-        return verify_schema10_update_derivation(item, evidence, predecessor, checkpoint=(
-            UpdateDerivationCheckpoint(preparation_id, index, item_bytes, evidence.evidence_hash,
-                                       models.content_bytes(predecessor))
-        ))
+        return verify_schema10_update_derivation(item, evidence, predecessor, checkpoint=checkpoint)
 
     def register_synthetic_operation(
         self, command: Schema10Command, response: models.Schema10OperationResponse, *,

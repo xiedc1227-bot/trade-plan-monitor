@@ -16,19 +16,28 @@ from trade_plan_monitor.state.source_coverage_values import CoverageInputs
 def assess_source_changes(source, output, materialized, inputs, *, context, base_review,
                           verified_parent, binding):
     """This proof covers the whole current source and writes, never an invented full draft."""
+    candidate = CollectionPreparationCandidate(
+        **materialized.to_preparation_candidate().model_dump(mode="python"),
+        source_revision=binding.source_revision, source_hash=source.binding_hash,
+        base_hash=context.base_hash)
+    return _assess_bound_source_changes(
+        source, output, materialized, inputs, context=context, base_review=base_review,
+        verified_parent=verified_parent, binding=binding, candidate_hash=candidate.candidate_hash,
+    )
+
+
+def _assess_bound_source_changes(source, output, materialized, inputs, *, context, base_review,
+                                 verified_parent, binding, candidate_hash):
+    """Assess changes after the caller authenticates the format-specific candidate hash."""
     binding = CandidateBinding.model_validate_json(binding.model_dump_json())
     verified_parent = SourceCandidateAssurance.model_validate_json(
         verified_parent.model_dump_json())
     if inputs is not None:
         inputs = CoverageInputs.model_validate_json(inputs.model_dump_json())
-    candidate = CollectionPreparationCandidate(
-        **materialized.to_preparation_candidate().model_dump(mode="python"),
-        source_revision=binding.source_revision, source_hash=source.binding_hash,
-        base_hash=context.base_hash)
     if (binding.independent or binding.preparation_id != verified_parent.binding.preparation_id
             or binding.item_index != verified_parent.binding.item_index + 1
             or binding.source_id == verified_parent.binding.source_id
-            or binding.candidate_hash != candidate.candidate_hash
+            or binding.candidate_hash != candidate_hash
             or binding.attempt_id != str(materialized.extraction.request_id)):
         raise ValueError("current update belongs to another preparation/candidate/attempt")
     if (binding.source_id, binding.source_binding_hash, binding.review_evidence_hash,

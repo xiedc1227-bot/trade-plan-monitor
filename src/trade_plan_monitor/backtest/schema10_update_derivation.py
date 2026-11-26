@@ -1,7 +1,7 @@
-"""Pure v2 dependent semantic replay, without owner, store or ACTUAL authority.
+"""Pure v2 dependent replay and source proof construction for Schema10.
 
 Checkpoints are independently retained comparison inputs. They do not authenticate
-an owner or select a predecessor; that remains a later transaction-local check.
+an owner or select a predecessor; the store authenticates the registered evidence.
 """
 
 import json
@@ -9,6 +9,13 @@ from dataclasses import dataclass
 from typing import Literal
 
 from trade_plan_monitor.ai.plan_update_extraction import BuySuspensionPlanUpdateContext
+from trade_plan_monitor.ai.source_candidate_models import (
+    CandidateBinding,
+    PrefixAssuranceRef,
+    SourceCandidateAssurance,
+)
+from trade_plan_monitor.ai.source_change_assurance import _assess_bound_source_changes
+from trade_plan_monitor.ai.source_change_composition import compose_source_change_assurance
 from trade_plan_monitor.ai.source_derivation_replay import verify_update_derivation
 from trade_plan_monitor.ai.source_normalization import (
     capture_normalization,
@@ -163,4 +170,47 @@ def verify_schema10_update_derivation(
         evidence.attempt_id,
         evidence.evidence_key,
         replayed.review.issues,
+    )
+
+
+def _regenerate_update_assurance(
+    item: Schema10Item,
+    evidence: PreparationInputEvidence,
+    predecessor: Schema10Item,
+    *,
+    checkpoint: UpdateDerivationCheckpoint,
+    verified_parent: SourceCandidateAssurance,
+) -> SourceCandidateAssurance:
+    """Rebuild native v2 ownership after replaying the original registered input."""
+    verify_schema10_update_derivation(item, evidence, predecessor, checkpoint=checkpoint)
+    item = Schema10Item.model_validate_json(checkpoint.item_bytes)
+    predecessor = Schema10Item.model_validate_json(checkpoint.predecessor_bytes)
+    evidence = PreparationInputEvidence.model_validate_json(canonical_json(evidence))
+    materialized = item.candidate.decoded_payload()
+    candidate_hash = item.candidate.candidate_hash
+    binding = CandidateBinding(
+        preparation_id=evidence.preparation_id,
+        item_index=evidence.item_index,
+        source_id=item.source.source_id,
+        source_revision=item.source_revision,
+        source_binding_hash=item.source.binding_hash,
+        candidate_revision=item.candidate_revision,
+        candidate_hash=candidate_hash,
+        review_evidence_hash=item.mapping.evidence_hash,
+        attempt_id=evidence.attempt_id,
+        inputs_hash=evidence.inputs.evidence_hash,
+        independent=item.independent,
+    )
+    context = context_from_review(predecessor.mapping, predecessor.candidate.candidate_hash)
+    prefix = (*verified_parent.prefix, PrefixAssuranceRef(
+        binding=verified_parent.binding, assurance_hash=verified_parent.evidence_hash,
+    ))
+    assessment = _assess_bound_source_changes(
+        item.source, materialized.extraction.output, materialized, evidence.inputs,
+        context=context, base_review=predecessor.mapping, verified_parent=verified_parent,
+        binding=binding, candidate_hash=candidate_hash,
+    )
+    return compose_source_change_assurance(
+        item.source, materialized.review, assessment, base_review=predecessor.mapping,
+        verified_parent=verified_parent, binding=binding, prefix=prefix,
     )
