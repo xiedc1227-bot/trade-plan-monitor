@@ -686,6 +686,15 @@ class Schema10PreparationStore:
         self, reference: models.ReviewedPlanReference,
     ) -> SyntheticComposition:
         """Rebuild an exact private synthetic composition in one caller-owned snapshot."""
+        snapshot, record = self._read_synthetic_composition(reference)
+        if record.auxiliary_sources:
+            _fail("semantic reread does not resolve composition auxiliary sources")
+        lineage, selections = self._composition_selections(snapshot, record)
+        return self._rebuild_synthetic_composition(
+            snapshot, record, lineage, selections, require_no_auxiliary=True,
+        )
+
+    def _read_synthetic_composition(self, reference):
         if type(reference) is not models.ReviewedPlanReference:
             raise ValueError("exact ReviewedPlanReference required")
         reference = models.ReviewedPlanReference(
@@ -697,20 +706,26 @@ class Schema10PreparationStore:
             _fail("selection is not the registered current reviewed COMPOSITION")
         if record.manifest.manifest_hash != reference.manifest_hash:
             _fail("selected composition reference differs from current manifest")
-        if record.auxiliary_sources:
-            _fail("semantic reread does not resolve composition auxiliary sources")
+        return snapshot, record
+
+    def _composition_selections(self, snapshot, record):
         if not record.items[0].independent:
             _fail("composition begins with a dependent item without its parent proof")
         lineage = snapshot.evidence.get(_key("LINEAGE", preparation_id=record.preparation_id))
         if type(lineage) is not models.Schema10Lineage or lineage.operation != "COMPOSE_REVIEWED":
             _fail("composition lacks registered COMPOSE_REVIEWED lineage")
         command, _ = snapshot.operations[lineage.command_id]
+        selections = tuple(snapshot._selected_reference(command.plans[index])
+                           for index in lineage.selection_order)
+        return lineage, selections
 
+    def _rebuild_synthetic_composition(
+        self, snapshot, record, lineage, selections, *, require_no_auxiliary,
+    ):
         proofs, prefix = [], []
-        for item_index, selected_index in enumerate(lineage.selection_order):
-            owner, receipt = snapshot._selected_reference(command.plans[selected_index])
+        for item_index, (owner, receipt) in enumerate(selections):
             original = self._verify_reviewed_proofs(
-                snapshot, owner, receipt, require_no_auxiliary=True,
+                snapshot, owner, receipt, require_no_auxiliary=require_no_auxiliary,
             )[-1]
             alias = build_reuse_alias(
                 original, binding=original.binding.model_copy(update={

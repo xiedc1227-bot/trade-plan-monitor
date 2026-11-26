@@ -30,6 +30,7 @@ from trade_plan_monitor.backtest.schema10_preparation_models import (
 from trade_plan_monitor.backtest.schema10_preparation_store import (
     Schema10PreparationStore,
     Schema10StoreIntegrityError,
+    SyntheticComposition,
     SyntheticPredecessor,
 )
 from trade_plan_monitor.state.database import (
@@ -275,10 +276,7 @@ class _PairedReviewReader:
         self._preparation_uri = path.as_uri() + "?mode=rw"
 
     @contextmanager
-    def _fenced_selection(
-        self, pair_id: str, expected_current_plan: Schema10CurrentPlanAnchor,
-        reference: ReviewedPlanReference,
-    ):
+    def _fenced_store(self, pair_id: str, expected_current_plan: Schema10CurrentPlanAnchor):
         if type(expected_current_plan) is not Schema10CurrentPlanAnchor:
             raise ValueError("exact expected current plan anchor required")
         anchor = Schema10CurrentPlanAnchor.model_validate(expected_current_plan)
@@ -288,11 +286,15 @@ class _PairedReviewReader:
             with closing(sqlite3.connect(self._preparation_uri, uri=True, timeout=0)) as connection:
                 connection.execute("BEGIN IMMEDIATE")
                 try:
-                    store = Schema10PreparationStore(connection)
-                    snapshot, selection = store._read_synthetic_selection(reference)
-                    yield store, snapshot, selection, registered
+                    yield Schema10PreparationStore(connection), registered
                 finally:
                     connection.rollback()
+
+    @contextmanager
+    def _fenced_selection(self, pair_id, expected_current_plan, reference):
+        with self._fenced_store(pair_id, expected_current_plan) as (store, registered):
+            snapshot, selection = store._read_synthetic_selection(reference)
+            yield store, snapshot, selection, registered
 
 
 class Schema10PairedInitialReviewReader(_PairedReviewReader):
@@ -326,42 +328,78 @@ class Schema10PairedDependentReviewReader(_PairedReviewReader):
             lineage = selection.creation_lineage
             base = record.reviewed_base
             if (base is None or lineage is None or lineage.operation != "CREATE_SINGLE"
-                    or lineage.command().reviewed_base != base or len(record.items) != 2):
+                    or lineage.command().reviewed_base != base):
                 raise Schema10StoreIntegrityError(
                     "paired reread requires a direct dependent SINGLE",
                 )
-            parent, _ = snapshot._selected_reference(base)
-            first, tail = record.items
-            if (parent.reviewed_base is not None or len(parent.items) != 1 or not first.independent
-                    or tail.independent or tail.candidate.payload_kind != "MATERIALIZED_UPDATE"):
-                raise Schema10StoreIntegrityError(
-                    "paired reread requires one initial owner and v2 tail",
-                )
-            if parent.auxiliary_sources != record.auxiliary_sources:
-                raise Schema10StoreIntegrityError(
-                    "paired reread changed the inherited auxiliary context",
-                )
-            _require_paired_auxiliary(parent, registered)
-            _require_paired_auxiliary(record, registered)
-
-            parent_source = first.source.source_id, first.source.binding_hash
-            tail_source = tail.source.source_id, tail.source.binding_hash
-            allowed = ({parent_source}, {parent_source, tail_source})
-            for item, permitted in zip(record.items, allowed, strict=True):
-                if any((field.source_id, field.source_hash) not in permitted
-                       for field in item.mapping.bindings):
-                    raise Schema10StoreIntegrityError("paired reread forbids auxiliary fields")
+            allowed = _require_paired_successor(snapshot, record, registered)
             proofs = store._verify_reviewed_proofs(snapshot, record, selection.review)
-            for proof, permitted in zip(proofs, allowed, strict=True):
-                if any((row.source_id, row.source_binding_hash) not in permitted
-                       for row in (*proof.source_refs, *proof.owners)):
-                    raise Schema10StoreIntegrityError(
-                        "paired reread forbids auxiliary proof credit",
-                    )
-            if any(owner.origin == "BASE" and (owner.source_id, owner.source_binding_hash)
-                   != parent_source for owner in proofs[-1].owners):
-                raise Schema10StoreIntegrityError("paired reread requires the exact BASE source")
+            _require_local_pair_proofs(proofs, allowed)
             return selection
+
+
+class Schema10PairedCompositionReviewReader(_PairedReviewReader):
+    """Private reread of a composition selecting an initial owner and its direct successor."""
+
+    def reread(
+        self, pair_id: str, expected_current_plan: Schema10CurrentPlanAnchor,
+        reference: ReviewedPlanReference,
+    ) -> SyntheticComposition:
+        with self._fenced_store(pair_id, expected_current_plan) as (store, registered):
+            snapshot, record = store._read_synthetic_composition(reference)
+            _require_paired_auxiliary(record, registered)
+            lineage, selections = store._composition_selections(snapshot, record)
+            if len(selections) != 2:
+                raise Schema10StoreIntegrityError("paired composition requires exactly two owners")
+            (initial, _), (successor, _) = selections
+            if successor.reviewed_base != ReviewedPlanReference(
+                preparation_id=initial.preparation_id,
+                manifest_hash=initial.manifest.manifest_hash,
+            ):
+                raise Schema10StoreIntegrityError("paired composition changed its selected parent")
+            if record.auxiliary_sources != initial.auxiliary_sources:
+                raise Schema10StoreIntegrityError(
+                    "paired composition changed the auxiliary context",
+                )
+            allowed = _require_paired_successor(snapshot, successor, registered)
+            result = store._rebuild_synthetic_composition(
+                snapshot, record, lineage, selections, require_no_auxiliary=False,
+            )
+            _require_local_pair_proofs(result.proofs, allowed)
+            return result
+
+
+def _require_paired_successor(snapshot, record, registered: _PairRegistration):
+    if record.reviewed_base is None or len(record.items) != 2:
+        raise Schema10StoreIntegrityError("paired reread requires a direct dependent SINGLE")
+    parent, _ = snapshot._selected_reference(record.reviewed_base)
+    first, tail = record.items
+    if (parent.reviewed_base is not None or len(parent.items) != 1 or not first.independent
+            or tail.independent or tail.candidate.payload_kind != "MATERIALIZED_UPDATE"):
+        raise Schema10StoreIntegrityError("paired reread requires one initial owner and v2 tail")
+    if parent.auxiliary_sources != record.auxiliary_sources:
+        raise Schema10StoreIntegrityError("paired reread changed the inherited auxiliary context")
+    _require_paired_auxiliary(parent, registered)
+    _require_paired_auxiliary(record, registered)
+
+    parent_source = first.source.source_id, first.source.binding_hash
+    tail_source = tail.source.source_id, tail.source.binding_hash
+    allowed = ({parent_source}, {parent_source, tail_source})
+    for item, permitted in zip(record.items, allowed, strict=True):
+        if any((field.source_id, field.source_hash) not in permitted
+               for field in item.mapping.bindings):
+            raise Schema10StoreIntegrityError("paired reread forbids auxiliary fields")
+    return allowed
+
+
+def _require_local_pair_proofs(proofs, allowed):
+    for proof, permitted in zip(proofs, allowed, strict=True):
+        if any((row.source_id, row.source_binding_hash) not in permitted
+               for row in (*proof.source_refs, *proof.owners)):
+            raise Schema10StoreIntegrityError("paired reread forbids auxiliary proof credit")
+    if any(owner.origin == "BASE" and (owner.source_id, owner.source_binding_hash) not in allowed[0]
+           for owner in proofs[-1].owners):
+        raise Schema10StoreIntegrityError("paired reread requires the exact BASE source")
 
 
 def _require_paired_auxiliary(record, registered: _PairRegistration):
