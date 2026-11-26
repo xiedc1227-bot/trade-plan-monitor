@@ -32,6 +32,14 @@ _SIMULATED_PLAN_PREAMBLE = re.compile(
     rf"(?P<cap>The maximum total position is (?P<qty>{_N}) shares;) "
     r"no CORE/TACTICAL allocation is supplied\.(?=\r?\n|\Z)"
 )
+_SIMULATED_TRADING_RULES = re.compile(
+    r"(?P<tick>All prices are yuan with one-fen ticks\.) "
+    r"Daily conditions use complete official QFQ bars from one verified provider, "
+    r"comparable to the current quote\. Use daily-ta-v2, MA20 period 20, MA60 period 60, "
+    r"RSI14 period 14 and 500 observations for MACD\. D means the latest completed session, "
+    r"offset 0\. (?P<special>Unknown special market states block;) "
+    r"(?P<settlement>sales obey T\+1) and sellableinventory\.(?=\r?\n|\Z)"
+)
 _CAP = re.compile(rf"最大计划持仓(?P<qty>{_N})股。")
 _HOLDINGS = re.compile(
     rf"(?P<symbol>[0-9]{{6}}\.(?:SZ|SH|BJ))当前持仓{_N}股，"
@@ -189,14 +197,14 @@ class LiteralSentence:
 
 
 def simulated_plan_preamble(source: str) -> tuple[LiteralSentence, ...]:
-    """Recognize the independent plan declarations in the complete opening paragraph."""
+    """Recognize finite plan declarations without assuming current market facts."""
     match = _SIMULATED_PLAN_PREAMBLE.match(source)
     if match is None:
         return ()
     digest = scope_hash(source)
     identity = (("symbol", match["symbol"]), ("market", match["market"]))
 
-    def fragment(part, expected, atoms, *, workflow=None):
+    def fragment(match, part, expected, atoms, *, workflow=None):
         start, end = match.span(part)
         evidence = dict(source_hash=digest, start=start, end=end, expected=expected,
                         context=None, collection_sizes=[])
@@ -210,19 +218,31 @@ def simulated_plan_preamble(source: str) -> tuple[LiteralSentence, ...]:
         ("activation.start_date", match["start_date"]),
         ("activation.end_date", match["end_date"]),
     )
-    return (
-        fragment("identity", identity, (
+    preamble = (
+        fragment(match, "identity", identity, (
             ("symbol", *match.span("symbol")), ("market", *match.span("market")),
         )),
-        fragment("dates", (*identity, *dates), (
+        fragment(match, "dates", (*identity, *dates), (
             ("activation.mode", *match.span("dates")),
             ("activation.start_date", *match.span("start_date")),
             ("activation.end_date", *match.span("end_date")),
         )),
-        fragment("manual", identity, (), workflow="EXPLICIT_REVIEWED_ACTIVATION_REQUIRED"),
-        fragment("cap", (*identity, ("position.max_qty", int(match["qty"]))),
+        fragment(match, "manual", identity, (), workflow="EXPLICIT_REVIEWED_ACTIVATION_REQUIRED"),
+        fragment(match, "cap", (*identity, ("position.max_qty", int(match["qty"]))),
                  (("position.max_qty", *match.span("qty")),)),
     )
+    next_line = match.end() + (2 if source.startswith("\r\n", match.end()) else 1)
+    trading = _SIMULATED_TRADING_RULES.match(source, next_line)
+    if trading is None:
+        return preamble
+    declarations = (
+        ("tick", "trading_rules.tick_size_fen", 1),
+        ("special", "trading_rules.special_state_restrictions", "BLOCK_UNVERIFIED"),
+        ("settlement", "trading_rules.settlement", "NEXT_EXCHANGE_SESSION"),
+    )
+    return (*preamble, *(fragment(trading, part, (*identity, (path, value)), (
+        (path, *trading.span(part)),
+    )) for part, path, value in declarations))
 
 
 def literal_sentences(source):

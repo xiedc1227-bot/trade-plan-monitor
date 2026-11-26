@@ -160,9 +160,12 @@ def test_same_candidate_risk_requires_two_verified_strict_closes(pinned):
 _CAP_PATH = "position.max_qty"
 _CAP_CLAUSE = (120, 186)
 _CAP_SENTENCE = "The maximum total position is 3000 shares;"
-_PREAMBLE_PATHS = {
+_PLAN_DECLARATION_PATHS = {
     (0, 67): ("symbol", "market"),
     (68, 119): ("activation.mode", "activation.start_date", "activation.end_date"),
+    (228, 343): ("trading_rules.tick_size_fen",),
+    (511, 557): ("trading_rules.special_state_restrictions",),
+    (558, 595): ("trading_rules.settlement",),
 }
 
 
@@ -187,7 +190,7 @@ def _position_mapping(draft, source, *, claimed_span=None):
 
 
 @pytest.mark.parametrize("claimed_span", [None, _CAP_CLAUSE], ids=["unbound", "exact-binding"])
-def test_same_candidate_proves_the_preamble_and_stays_blocked(pinned, claimed_span):
+def test_same_candidate_proves_plan_declarations_and_stays_blocked(pinned, claimed_span):
     raw_source, _, draft = pinned
     source = raw_source.decode("utf-8")
     mapping = _position_mapping(draft, source, claimed_span=claimed_span)
@@ -197,7 +200,7 @@ def test_same_candidate_proves_the_preamble_and_stays_blocked(pinned, claimed_sp
     expected = {
         path: frozenset({row.clause_id})
         for row in mapping.clauses
-        for path in _PREAMBLE_PATHS.get((row.start, row.end), ())
+        for path in _PLAN_DECLARATION_PATHS.get((row.start, row.end), ())
     }
     assert analysis.proven_paths == expected | {_CAP_PATH: frozenset({cap_clause.clause_id})}
     prefix, cap = sorted(
@@ -214,7 +217,16 @@ def test_same_candidate_proves_the_preamble_and_stays_blocked(pinned, claimed_sp
     assert json.loads(prefix.semantics_json)["treatment"] == (
         "EXPLICIT_REVIEWED_ACTIVATION_REQUIRED"
     )
-    assert Counter(row.state for row in analysis.obligations) == {"UNRESOLVED": 28, "MAPPED": 4}
+    rules = {
+        (row.start, row.end): (row.paths, row.state)
+        for row in analysis.obligations if 228 <= row.start < 596
+    }
+    assert rules[228, 267] == (("trading_rules.tick_size_fen",), "MAPPED")
+    assert rules[521, 557] == (("trading_rules.special_state_restrictions",), "MAPPED")
+    assert rules[558, 572] == (("trading_rules.settlement",), "MAPPED")
+    assert all(rules[span] == ((), "UNRESOLVED")
+               for span in ((267, 343), (511, 521), (572, 595)))
+    assert Counter(row.state for row in analysis.obligations) == {"UNRESOLVED": 28, "MAPPED": 7}
 
     result = assess_source_coverage(draft, mapping, source)
     assert result.source_hash == _SOURCE_SHA and result.content_hash == _CONTENT_SHA
@@ -277,18 +289,21 @@ def test_simulated_plan_does_not_prove_changed_activation_requirement(pinned, re
     assert not analysis.authority_granted
 
 
-def test_same_candidate_exact_preamble_bindings_pass_the_source_relation_gate(pinned):
+def test_same_candidate_exact_plan_bindings_pass_the_source_relation_gate(pinned):
     raw_source, _, draft = pinned
     source = raw_source.decode("utf-8")
     trial = _position_mapping(draft, source, claimed_span=_CAP_CLAUSE)
     values = {
         "symbol": "600000.SH", "market": "SSE", "activation.mode": "DATE_RANGE",
         "activation.start_date": "2026-11-02", "activation.end_date": "2026-12-31",
+        "trading_rules.tick_size_fen": 1,
+        "trading_rules.special_state_restrictions": "BLOCK_UNVERIFIED",
+        "trading_rules.settlement": "NEXT_EXCHANGE_SESSION",
     }
     clauses = []
     bindings = list(trial.bindings)
     for row in trial.clauses:
-        paths = _PREAMBLE_PATHS.get((row.start, row.end))
+        paths = _PLAN_DECLARATION_PATHS.get((row.start, row.end))
         if paths is not None:
             row = row.model_copy(update={"disposition": "POLICY", "paths": paths})
             bindings.extend(DailyFieldBinding(
@@ -317,4 +332,17 @@ def test_preamble_date_proof_rejects_changed_bounds_and_qualifications(
     source = raw_source.decode("utf-8").replace(original, replacement, 1)
     result = analyze_source(draft, _position_mapping(draft, source), source)
     assert not any(path.startswith("activation.") for path in result.proven_paths)
+    assert not result.authority_granted
+
+
+@pytest.mark.parametrize(("original", "replacement"), [
+    ("one-fen ticks", "two-fen ticks"),
+    ("Unknown special market states block", "Unknown special market states are allowed"),
+    ("sales obey T+1", "sales obey T+0"),
+])
+def test_plan_trading_declarations_reject_unsupported_alternatives(pinned, original, replacement):
+    raw_source, _, draft = pinned
+    source = raw_source.decode("utf-8").replace(original, replacement, 1)
+    result = analyze_source(draft, _position_mapping(draft, source), source)
+    assert not any(path.startswith("trading_rules.") for path in result.proven_paths)
     assert not result.authority_granted
