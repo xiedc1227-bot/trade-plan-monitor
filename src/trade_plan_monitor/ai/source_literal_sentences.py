@@ -24,10 +24,11 @@ _ALERT = re.compile(
     r"(?P<alert>发出风险提醒)。"
 )
 _SIMULATED_PLAN_PREAMBLE = re.compile(
-    r"\AThis independent simulated monitoring plan is for "
-    r"(?P<symbol>[0-9]{6}\.(?:SH|SZ|BJ)) on (?P<market>SSE|SZSE|BSE), "
-    r"valid from [0-9]{4}-[0-9]{2}-[0-9]{2} through [0-9]{4}-[0-9]{2}-[0-9]{2} "
-    r"inclusive, (?P<manual>with manual activation\. )"
+    r"\A(?P<identity>This independent simulated monitoring plan is for "
+    r"(?P<symbol>[0-9]{6}\.(?:SH|SZ|BJ)) on (?P<market>SSE|SZSE|BSE),) "
+    r"(?P<dates>valid from (?P<start_date>[0-9]{4}-[0-9]{2}-[0-9]{2}) through "
+    r"(?P<end_date>[0-9]{4}-[0-9]{2}-[0-9]{2}) inclusive,) "
+    r"(?P<manual>with manual activation\. )"
     rf"(?P<cap>The maximum total position is (?P<qty>{_N}) shares;) "
     r"no CORE/TACTICAL allocation is supplied\.(?=\r?\n|\Z)"
 )
@@ -188,7 +189,7 @@ class LiteralSentence:
 
 
 def simulated_plan_preamble(source: str) -> tuple[LiteralSentence, ...]:
-    """Recognize the stated position cap and explicit activation requirement."""
+    """Recognize the independent plan declarations in the complete opening paragraph."""
     match = _SIMULATED_PLAN_PREAMBLE.match(source)
     if match is None:
         return ()
@@ -204,7 +205,20 @@ def simulated_plan_preamble(source: str) -> tuple[LiteralSentence, ...]:
         group = daily_hash("source-literal-sentence-v1", evidence)
         return LiteralSentence(start, end, group, "PLAN", expected, atoms, workflow=workflow)
 
+    dates = (
+        ("activation.mode", "DATE_RANGE"),
+        ("activation.start_date", match["start_date"]),
+        ("activation.end_date", match["end_date"]),
+    )
     return (
+        fragment("identity", identity, (
+            ("symbol", *match.span("symbol")), ("market", *match.span("market")),
+        )),
+        fragment("dates", (*identity, *dates), (
+            ("activation.mode", *match.span("dates")),
+            ("activation.start_date", *match.span("start_date")),
+            ("activation.end_date", *match.span("end_date")),
+        )),
         fragment("manual", identity, (), workflow="EXPLICIT_REVIEWED_ACTIVATION_REQUIRED"),
         fragment("cap", (*identity, ("position.max_qty", int(match["qty"]))),
                  (("position.max_qty", *match.span("qty")),)),

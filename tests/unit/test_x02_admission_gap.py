@@ -160,6 +160,10 @@ def test_same_candidate_risk_requires_two_verified_strict_closes(pinned):
 _CAP_PATH = "position.max_qty"
 _CAP_CLAUSE = (120, 186)
 _CAP_SENTENCE = "The maximum total position is 3000 shares;"
+_PREAMBLE_PATHS = {
+    (0, 67): ("symbol", "market"),
+    (68, 119): ("activation.mode", "activation.start_date", "activation.end_date"),
+}
 
 
 def _position_mapping(draft, source, *, claimed_span=None):
@@ -183,14 +187,19 @@ def _position_mapping(draft, source, *, claimed_span=None):
 
 
 @pytest.mark.parametrize("claimed_span", [None, _CAP_CLAUSE], ids=["unbound", "exact-binding"])
-def test_same_candidate_proves_only_the_cap_and_stays_blocked(pinned, claimed_span):
+def test_same_candidate_proves_the_preamble_and_stays_blocked(pinned, claimed_span):
     raw_source, _, draft = pinned
     source = raw_source.decode("utf-8")
     mapping = _position_mapping(draft, source, claimed_span=claimed_span)
     analysis = analyze_source(draft, mapping, source)
     (cap_clause,) = (clause for clause in mapping.clauses
                      if (clause.start, clause.end) == _CAP_CLAUSE)
-    assert analysis.proven_paths == {_CAP_PATH: frozenset({cap_clause.clause_id})}
+    expected = {
+        path: frozenset({row.clause_id})
+        for row in mapping.clauses
+        for path in _PREAMBLE_PATHS.get((row.start, row.end), ())
+    }
+    assert analysis.proven_paths == expected | {_CAP_PATH: frozenset({cap_clause.clause_id})}
     prefix, cap = sorted(
         (row for row in analysis.obligations if row.clause_id == cap_clause.clause_id),
         key=lambda row: row.start,
@@ -205,7 +214,7 @@ def test_same_candidate_proves_only_the_cap_and_stays_blocked(pinned, claimed_sp
     assert json.loads(prefix.semantics_json)["treatment"] == (
         "EXPLICIT_REVIEWED_ACTIVATION_REQUIRED"
     )
-    assert Counter(row.state for row in analysis.obligations) == {"UNRESOLVED": 30, "MAPPED": 2}
+    assert Counter(row.state for row in analysis.obligations) == {"UNRESOLVED": 28, "MAPPED": 4}
 
     result = assess_source_coverage(draft, mapping, source)
     assert result.source_hash == _SOURCE_SHA and result.content_hash == _CONTENT_SHA
@@ -213,7 +222,7 @@ def test_same_candidate_proves_only_the_cap_and_stays_blocked(pinned, claimed_sp
     assert not result.coverage_complete
     assert "SOURCE_RELATION_MISMATCH" not in {issue.code for issue in result.issues}
     issues = Counter(issue.code for issue in result.issues)
-    assert issues["SOURCE_CONTEXT_UNVERIFIED"] == 30
+    assert issues["SOURCE_CONTEXT_UNVERIFIED"] == 28
     assert issues["DAILY_SOURCE_BINDING_REQUIRED"] == (94 if claimed_span is None else 93)
     assert issues["DAILY_SOURCE_CLAUSE_REQUIRED"] == (31 if claimed_span is None else 30)
 
@@ -246,6 +255,8 @@ def test_cap_proof_requires_matching_value_identity_and_complete_preamble(
     mapping = _position_mapping(draft, source)
     analysis = analyze_source(draft, mapping, source)
     assert _CAP_PATH not in analysis.proven_paths
+    if original in {"600000.SH", "on SSE,"}:
+        assert not {"symbol", "market"} & analysis.proven_paths.keys()
     assert not analysis.authority_granted
 
 
@@ -264,3 +275,46 @@ def test_simulated_plan_does_not_prove_changed_activation_requirement(pinned, re
         for row in analysis.obligations
     )
     assert not analysis.authority_granted
+
+
+def test_same_candidate_exact_preamble_bindings_pass_the_source_relation_gate(pinned):
+    raw_source, _, draft = pinned
+    source = raw_source.decode("utf-8")
+    trial = _position_mapping(draft, source, claimed_span=_CAP_CLAUSE)
+    values = {
+        "symbol": "600000.SH", "market": "SSE", "activation.mode": "DATE_RANGE",
+        "activation.start_date": "2026-11-02", "activation.end_date": "2026-12-31",
+    }
+    clauses = []
+    bindings = list(trial.bindings)
+    for row in trial.clauses:
+        paths = _PREAMBLE_PATHS.get((row.start, row.end))
+        if paths is not None:
+            row = row.model_copy(update={"disposition": "POLICY", "paths": paths})
+            bindings.extend(DailyFieldBinding(
+                path=path, value=values[path], origin="SOURCE", unit="JSON",
+                clause_ids=(row.clause_id,), supplement_id=None,
+            ) for path in paths)
+        clauses.append(row)
+    trial = trial.model_copy(update={"clauses": tuple(clauses), "bindings": tuple(bindings)})
+    result = assess_source_coverage(draft, trial, source)
+    assert result.status == "BLOCKED" and not result.authority_granted
+    assert result.source_hash == _SOURCE_SHA and result.content_hash == _CONTENT_SHA
+    assert not any(issue.path in values for issue in result.issues)
+    assert "SOURCE_RELATION_MISMATCH" not in {issue.code for issue in result.issues}
+
+
+@pytest.mark.parametrize(("original", "replacement"), [
+    ("2026-11-02", "2026-11-03"),
+    ("2026-12-31", "2026-12-30"),
+    (" inclusive,", " exclusive,"),
+    ("valid from", "suggested from"),
+])
+def test_preamble_date_proof_rejects_changed_bounds_and_qualifications(
+    pinned, original, replacement,
+):
+    raw_source, _, draft = pinned
+    source = raw_source.decode("utf-8").replace(original, replacement, 1)
+    result = analyze_source(draft, _position_mapping(draft, source), source)
+    assert not any(path.startswith("activation.") for path in result.proven_paths)
+    assert not result.authority_granted
