@@ -164,6 +164,8 @@ Record exact commands/revisions/counts, original failures and exact reruns. Mark
 
 - On 2026-11-26, `1c45a63` bound the X02 BUY source to its exact Schema5 candidate, inclusive close range, same-day MA20, `ALL/ANY` tree, prior-volume declaration and next-session execution window. The independent checkout passed 183 regressions with 2 existing Windows async cases deselected. The result stays `PARTIAL_OFFLINE`. Verified zero-mean handling and suspension sampling are still open. No new actual 03→04 evidence was found in retained exports, and the 12-case freeze remains open. [X02 BUY follow-up](../docs/verification/pma-t13-x02-source-truth-2026-11-26.md#x02-t08--offline-buy-source-binding)
 
+- On 2026-11-26, the user confirmed the X02 fixed 20-session volume window. `ba3d4c3` passed isolated acceptance. A missing verified volume yields `MISSING_INPUT` without extending the window. Direct integer comparison accepts D volume 0 and rejects D volume 1 against 20 verified zero volumes. The clean checkout passed 200 focused regressions with 2 existing Windows async cases deselected. The evidence remains `PARTIAL_OFFLINE`, and the T13 freeze gates remain open. [X02 fixed-session volume](../docs/verification/pma-t13-x02-source-truth-2026-11-26.md#x02-t09--fixed-session-volume-acceptance)
+
 ### PMA-T14 — Implement independent grading and offline replay
 
 - [ ] Deliver and verify.
