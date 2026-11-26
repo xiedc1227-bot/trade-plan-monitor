@@ -14,7 +14,7 @@ from trade_plan_monitor.ai.source_risk_control_models import (
     SourceRiskControlAnalysis,
     SourceRiskControlSpan,
 )
-from trade_plan_monitor.ai.update_review import PlanCandidateReview
+from trade_plan_monitor.ai.update_review import revalidate_candidate_review
 from trade_plan_monitor.backtest.preparation_models import PreparationSource
 from trade_plan_monitor.domain.daily_hash import daily_hash
 from trade_plan_monitor.domain.daily_plan_validation import daily_draft_content_sha256
@@ -197,7 +197,7 @@ def parse_source_risk_controls(source, base_review, verified_parent):
     """
     source = PreparationSource.model_validate_json(source.model_dump_json())
     bounded_clauses(source.text)
-    base = PlanCandidateReview.model_validate_json(base_review.model_dump_json())
+    base = revalidate_candidate_review(base_review)
     parent = SourceCandidateAssurance.model_validate_json(verified_parent.model_dump_json())
     if (parent.binding.review_evidence_hash != base.evidence_hash
             or parent.content_hash != daily_draft_content_sha256(base.draft)

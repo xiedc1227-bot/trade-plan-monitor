@@ -15,7 +15,7 @@ from trade_plan_monitor.ai.source_risk_table_models import (
     StructuralRecoveryReference,
     risk_table_frame_id,
 )
-from trade_plan_monitor.ai.update_review import PlanCandidateReview, SourceBoundField
+from trade_plan_monitor.ai.update_review import SourceBoundField, revalidate_candidate_review
 from trade_plan_monitor.domain.daily_hash import canonical
 from trade_plan_monitor.domain.daily_plan_models import DailyValue
 from trade_plan_monitor.domain.daily_scope import scope_hash
@@ -114,7 +114,7 @@ def _price_dependency(group, base, parent):
 
 def build_risk_table_coverage(source, base_review, verified_parent):
     """Freshly derive both meanings from the source and authenticated complete parent."""
-    base = PlanCandidateReview.model_validate_json(base_review.model_dump_json())
+    base = revalidate_candidate_review(base_review)
     parent = SourceCandidateAssurance.model_validate_json(verified_parent.model_dump_json())
     analysis = parse_source_risk_table_controls(source, base, parent)
     references, issues = [], list(analysis.issues)

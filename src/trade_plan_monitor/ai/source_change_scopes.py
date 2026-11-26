@@ -16,7 +16,7 @@ from trade_plan_monitor.ai.source_semantics import (
     equal_declaration,
     relation_groups,
 )
-from trade_plan_monitor.ai.update_review import PlanCandidateReview
+from trade_plan_monitor.ai.update_review import revalidate_candidate_review
 from trade_plan_monitor.domain.daily_hash import canonical
 from trade_plan_monitor.domain.daily_plan_validation import daily_draft_content_sha256
 from trade_plan_monitor.domain.daily_scope import scope_hash
@@ -27,7 +27,7 @@ _SOURCE_ORIGINS = frozenset({"SOURCE", "SOURCE_INTERPRETATION", "SOURCE_SEMANTIC
 
 def _parent_identity(base_review, verified_parent):
     parent = SourceCandidateAssurance.model_validate_json(verified_parent.model_dump_json())
-    base = PlanCandidateReview.model_validate_json(base_review.model_dump_json())
+    base = revalidate_candidate_review(base_review)
     if (parent.binding.review_evidence_hash, parent.content_hash,
         parent.binding.source_id, parent.binding.source_binding_hash) != (
         base.evidence_hash, daily_draft_content_sha256(base.draft),

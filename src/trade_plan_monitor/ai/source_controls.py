@@ -206,11 +206,11 @@ def _units(source):
 
 def parse_source_controls(source, base_review, verified_parent):
     """Recognize exact source controls; a proposed AI operation is never an input."""
-    from trade_plan_monitor.ai.update_review import PlanCandidateReview
+    from trade_plan_monitor.ai.update_review import revalidate_candidate_review
 
     text = source if isinstance(source, str) else source.text
     bounded_clauses(text)
-    base = PlanCandidateReview.model_validate_json(base_review.model_dump_json())
+    base = revalidate_candidate_review(base_review)
     parent = SourceCandidateAssurance.model_validate_json(verified_parent.model_dump_json())
     if (parent.binding.review_evidence_hash != base.evidence_hash
             or parent.content_hash != daily_draft_content_sha256(base.draft)
