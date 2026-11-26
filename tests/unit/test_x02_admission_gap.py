@@ -206,6 +206,7 @@ def test_same_candidate_proves_plan_and_sell_declarations_and_stays_blocked(pinn
     assert analysis.proven_paths == (
         expected | _sell_source_owners(mapping.clauses) | _buy_execution_owners(mapping.clauses)
         | _risk_pair_owners(mapping.clauses)
+        | _risk_zone_owners(mapping.clauses)
     )
     prefix, cap = sorted(
         (row for row in analysis.obligations if row.clause_id == cap_clause.clause_id),
@@ -230,7 +231,7 @@ def test_same_candidate_proves_plan_and_sell_declarations_and_stays_blocked(pinn
     assert rules[558, 572] == (("trading_rules.settlement",), "MAPPED")
     assert all(rules[span] == ((), "UNRESOLVED")
                for span in ((267, 343), (511, 521), (572, 595)))
-    assert Counter(row.state for row in analysis.obligations) == {"UNRESOLVED": 22, "MAPPED": 13}
+    assert Counter(row.state for row in analysis.obligations) == {"UNRESOLVED": 20, "MAPPED": 15}
 
     result = assess_source_coverage(draft, mapping, source)
     assert result.source_hash == _SOURCE_SHA and result.content_hash == _CONTENT_SHA
@@ -238,7 +239,7 @@ def test_same_candidate_proves_plan_and_sell_declarations_and_stays_blocked(pinn
     assert not result.coverage_complete
     assert "SOURCE_RELATION_MISMATCH" not in {issue.code for issue in result.issues}
     issues = Counter(issue.code for issue in result.issues)
-    assert issues["SOURCE_CONTEXT_UNVERIFIED"] == 22
+    assert issues["SOURCE_CONTEXT_UNVERIFIED"] == 20
     assert issues["DAILY_SOURCE_BINDING_REQUIRED"] == (94 if claimed_span is None else 93)
     assert issues["DAILY_SOURCE_CLAUSE_REQUIRED"] == (31 if claimed_span is None else 30)
 
@@ -550,6 +551,8 @@ def test_x02_formal_buy_execution_rejects_changed_window_and_source(pinned, chan
 
 
 _RISK_PAIR_CLAUSE = (1508, 1694)
+_RISK_ZONE_CLAUSES = {(1432, 1471): "levels.low_buy", (1472, 1507): "levels.pressure"}
+_ZONE_FIELDS = ("low_fen", "high_fen", "include_low", "include_high")
 _RISK_PAIR_PATHS = (
     "levels.risk_line_fen", "levels.risk_comparison",
     "risk_branches[0].kind", "risk_branches[0].evidence_mode",
@@ -561,16 +564,71 @@ def _risk_pair_owners(clauses):
     return dict.fromkeys(_RISK_PAIR_PATHS, frozenset({owner}))
 
 
+def _risk_zone_owners(clauses):
+    return {
+        f"{zone}.{field}": frozenset({row.clause_id})
+        for row in clauses
+        if (zone := _RISK_ZONE_CLAUSES.get((row.start, row.end))) is not None
+        for field in _ZONE_FIELDS
+    }
+
+
 def test_x02_formal_risk_pair_leaves_exit_and_r06_separate(pinned):
     source, _, draft = pinned
     source = source.decode()
     mapping = _position_mapping(draft, source)
     analysis = analyze_source(draft, mapping, source)
     risks = [row for row in analysis.obligations if 1432 <= row.start < row.end <= 1977]
-    pair, = (row for row in risks if row.state == "MAPPED")
+    pair, = (row for row in risks if (row.start, row.end) == _RISK_PAIR_CLAUSE)
+    assert pair.state == "MAPPED"
     assert (pair.start, pair.end, pair.kind, pair.scope) == (*_RISK_PAIR_CLAUSE, "RELATION", "RISK")
     assert set(pair.paths) == set(_RISK_PAIR_PATHS)
-    assert len(risks) == 7 and all(not row.paths for row in risks if row is not pair)
+    assert len(risks) == 7
+    assert all(row.state == "UNRESOLVED" and not row.paths for row in risks if row.start >= 1695)
+    assert not analysis.authority_granted
+
+
+@pytest.mark.parametrize(("span", "zone"), _RISK_ZONE_CLAUSES.items())
+@pytest.mark.parametrize("wrong_owner", [False, True], ids=["exact-owner", "wrong-owner"])
+def test_x02_risk_zone_binding_requires_the_owning_clause(pinned, span, zone, wrong_owner):
+    source, _, draft = pinned
+    source = source.decode()
+    mapping = _position_mapping(draft, source)
+    field = f"{zone}.low_fen"
+    claimed_span = span
+    if wrong_owner:
+        claimed_span = next(other for other in _RISK_ZONE_CLAUSES if other != span)
+    owner, = (row for row in mapping.clauses if (row.start, row.end) == claimed_span)
+    binding = DailyFieldBinding(
+        path=field, value=getattr(draft.levels, zone.split(".")[1]).low_fen,
+        origin="SOURCE", unit="FEN_FROM_YUAN", clause_ids=(owner.clause_id,), supplement_id=None,
+    )
+    trial = mapping.model_copy(update={
+        "bindings": (binding,),
+        "clauses": tuple(
+            row.model_copy(update={"disposition": "POLICY", "paths": (field,)})
+            if row == owner else row for row in mapping.clauses
+        ),
+    })
+    assessment = assess_source_coverage(draft, trial, source)
+    row, = (row for row in assessment.obligations if (row.start, row.end) == span)
+    assert row.state == "MAPPED" and set(row.paths) == {f"{zone}.{key}" for key in _ZONE_FIELDS}
+    assert any(issue.path == field and issue.code == "SOURCE_RELATION_MISMATCH"
+               for issue in assessment.issues) is wrong_owner
+    assert assessment.status == "BLOCKED" and not assessment.authority_granted
+
+
+@pytest.mark.parametrize("zone", ["low_buy", "pressure"])
+@pytest.mark.parametrize("field", _ZONE_FIELDS)
+def test_x02_risk_zone_proof_rejects_changed_bounds_and_inclusiveness(pinned, zone, field):
+    source, _, draft = pinned
+    source = source.decode()
+    raw = draft.model_dump(mode="json")
+    current = raw["levels"][zone][field]
+    raw["levels"][zone][field] = not current if field.startswith("include_") else current + 1
+    changed = type(draft).model_validate(raw)
+    analysis = analyze_source(changed, _position_mapping(changed, source), source)
+    assert not any(path.startswith(f"levels.{zone}.") for path in analysis.proven_paths)
     assert not analysis.authority_granted
 
 

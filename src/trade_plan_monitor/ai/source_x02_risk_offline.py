@@ -15,8 +15,10 @@ from trade_plan_monitor.domain.unified_plan_validation import UnifiedPlanDraft
 _RISK_SPAN = (1432, 1977)
 _YUAN = r"[0-9]+(?:\.[0-9]{1,2})?"
 _RISK = re.compile(
-    rf"(?P<levels>Low-buy zone is(?P<buy_low>{_YUAN}) to(?P<buy_high>{_YUAN}) inclusive, "
-    rf"pressure is(?P<pressure_low>{_YUAN}) to(?P<pressure_high>{_YUAN}) inclusive, "
+    rf"(?P<levels>(?P<low_buy_clause>Low-buy zone is(?P<buy_low>{_YUAN}) "
+    rf"to(?P<buy_high>{_YUAN}) inclusive,) "
+    rf"(?P<pressure_clause>pressure is(?P<pressure_low>{_YUAN}) "
+    rf"to(?P<pressure_high>{_YUAN}) inclusive,) "
     rf"and the risk line is(?P<risk>{_YUAN})\.) "
     r"(?P<close_pair>A separate ordinary technical-risk branch requires a first official "
     r"close <(?P=risk) followed by the next exchange-session official close also<(?P=risk)\.) "
@@ -139,7 +141,7 @@ def analyze_x02_risk_source_offline(
 
 
 def x02_risk_confirmation_sentence(draft, source, source_hash) -> tuple[LiteralSentence, ...]:
-    """Prove the strict double-close clause alongside the separate exit obligations."""
+    """Prove the two price ranges and strict double-close confirmation."""
     if type(draft) is not UnifiedPlanDraft or source_hash != _SOURCE_SHA256:
         return ()
     plan = draft.to_executable()
@@ -150,6 +152,23 @@ def x02_risk_confirmation_sentence(draft, source, source_hash) -> tuple[LiteralS
                                                source_sha256=source_hash)
     except (TypeError, ValueError):
         return ()
+
+    declared = _RISK.fullmatch(source, *proof.source_span)
+    assert declared is not None  # The offline check above matched these exact bytes.
+    zones = []
+    for capture, path, zone in (
+        ("low_buy_clause", proof.low_buy_path, plan.levels.low_buy),
+        ("pressure_clause", proof.pressure_path, plan.levels.pressure),
+    ):
+        left, right = declared.span(capture)
+        fields = tuple((f"{path}.{leaf}", value) for leaf, value in zone.model_dump().items())
+        group = daily_hash("source-literal-sentence-v1", dict(
+            source_hash=source_hash, start=left, end=right, expected=fields,
+            context=None, collection_sizes=[],
+        ))
+        zones.append(LiteralSentence(
+            left, right, group, "PLAN", fields, tuple((leaf, left, right) for leaf, _ in fields),
+        ))
 
     start = source.index("and the risk line is", *proof.levels_span)
     end = proof.exit_span[0] + len("Only after both,")
@@ -166,4 +185,5 @@ def x02_risk_confirmation_sentence(draft, source, source_hash) -> tuple[LiteralS
         source_hash=source_hash, start=start, end=end, expected=expected,
         context=None, collection_sizes=[], workflow=workflow,
     ))
-    return (LiteralSentence(start, end, group_id, "RISK", expected, atoms, workflow=workflow),)
+    confirmation = LiteralSentence(start, end, group_id, "RISK", expected, atoms, workflow=workflow)
+    return (*zones, confirmation)
