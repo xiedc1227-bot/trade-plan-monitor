@@ -209,8 +209,9 @@ def test_same_candidate_proves_plan_and_sell_declarations_and_stays_blocked(pinn
         | _risk_zone_owners(mapping.clauses)
         | _risk_resumption_owner(mapping.clauses)
         | _risk_retained_target_owners(mapping.clauses)
+        | _risk_exclusions_owner(mapping.clauses)
     )
-    assert len(analysis.proven_paths) == 44
+    assert len(analysis.proven_paths) == 45
     prefix, cap = sorted(
         (row for row in analysis.obligations if row.clause_id == cap_clause.clause_id),
         key=lambda row: row.start,
@@ -234,7 +235,7 @@ def test_same_candidate_proves_plan_and_sell_declarations_and_stays_blocked(pinn
     assert rules[558, 572] == (("trading_rules.settlement",), "MAPPED")
     assert all(rules[span] == ((), "UNRESOLVED")
                for span in ((267, 343), (511, 521), (572, 595)))
-    assert Counter(row.state for row in analysis.obligations) == {"UNRESOLVED": 18, "MAPPED": 17}
+    assert Counter(row.state for row in analysis.obligations) == {"UNRESOLVED": 17, "MAPPED": 18}
 
     result = assess_source_coverage(draft, mapping, source)
     assert result.source_hash == _SOURCE_SHA and result.content_hash == _CONTENT_SHA
@@ -242,7 +243,7 @@ def test_same_candidate_proves_plan_and_sell_declarations_and_stays_blocked(pinn
     assert not result.coverage_complete
     assert "SOURCE_RELATION_MISMATCH" not in {issue.code for issue in result.issues}
     issues = Counter(issue.code for issue in result.issues)
-    assert issues["SOURCE_CONTEXT_UNVERIFIED"] == 18
+    assert issues["SOURCE_CONTEXT_UNVERIFIED"] == 17
     assert issues["DAILY_SOURCE_BINDING_REQUIRED"] == (94 if claimed_span is None else 93)
     assert issues["DAILY_SOURCE_CLAUSE_REQUIRED"] == (31 if claimed_span is None else 30)
 
@@ -560,6 +561,8 @@ _RISK_RETAINED_TARGET_PATHS = (
 )
 _RISK_RESUMPTION_CLAUSE = (1828, 1884)
 _RISK_RESUMPTION_PATH = "risk_branches[0].suspension_confirmation_policy"
+_RISK_EXCLUSIONS_CLAUSE = (1885, 1977)
+_RISK_EXCLUSIONS_PATH = "alert_rules"
 _RISK_ZONE_CLAUSES = {(1432, 1471): "levels.low_buy", (1472, 1507): "levels.pressure"}
 _ZONE_FIELDS = ("low_fen", "high_fen", "include_low", "include_high")
 _RISK_PAIR_PATHS = (
@@ -593,6 +596,11 @@ def _risk_retained_target_owners(clauses):
     return dict.fromkeys(_RISK_RETAINED_TARGET_PATHS, frozenset({owner}))
 
 
+def _risk_exclusions_owner(clauses):
+    owner, = (row.clause_id for row in clauses if (row.start, row.end) == _RISK_EXCLUSIONS_CLAUSE)
+    return {_RISK_EXCLUSIONS_PATH: frozenset({owner})}
+
+
 def test_x02_formal_risk_pair_leaves_exit_and_r06_separate(pinned):
     source, _, draft = pinned
     source = source.decode()
@@ -604,9 +612,7 @@ def test_x02_formal_risk_pair_leaves_exit_and_r06_separate(pinned):
     assert (pair.start, pair.end, pair.kind, pair.scope) == (*_RISK_PAIR_CLAUSE, "RELATION", "RISK")
     assert set(pair.paths) == set(_RISK_PAIR_PATHS)
     assert len(risks) == 7
-    assert {(row.start, row.end) for row in risks if row.state == "UNRESOLVED"} == {
-        (1695, 1756), (1885, 1977),
-    }
+    assert {(row.start, row.end) for row in risks if row.state == "UNRESOLVED"} == {(1695, 1756)}
     assert all(not row.paths for row in risks if row.state == "UNRESOLVED")
     assert not analysis.authority_granted
 
@@ -698,6 +704,82 @@ def test_x02_risk_resumption_proof_requires_the_complete_source_and_matching_pol
         source = source.replace("do not restart the adjacentpair.", "restart the adjacentpair.", 1)
     analysis = analyze_source(draft, _position_mapping(draft, source), source)
     assert _RISK_RESUMPTION_PATH not in analysis.proven_paths
+    assert not analysis.authority_granted
+
+
+@pytest.mark.parametrize("claimed_span", [
+    _RISK_EXCLUSIONS_CLAUSE, _RISK_RESUMPTION_CLAUSE, _RISK_RETAINED_TARGET_CLAUSE, (1695, 1756),
+], ids=["right-mixed", "resumption", "retained-targets", "exit-session"])
+def test_x02_risk_exclusions_require_the_owning_clause(pinned, claimed_span):
+    raw_source, _, draft = pinned
+    source = raw_source.decode("utf-8")
+    mapping = _position_mapping(draft, source)
+    claimed, = (row for row in mapping.clauses if (row.start, row.end) == claimed_span)
+    field = _RISK_EXCLUSIONS_PATH
+    trial = mapping.model_copy(update={
+        "bindings": (DailyFieldBinding(
+            path=field, value=[], origin="SOURCE_SEMANTIC", unit="JSON",
+            clause_ids=(claimed.clause_id,), supplement_id=None,
+        ),),
+        "clauses": tuple(
+            row.model_copy(update={"disposition": "POLICY", "paths": (field,)})
+            if row == claimed else row for row in mapping.clauses
+        ),
+    })
+    assessment = assess_source_coverage(draft, trial, source)
+    row, = (row for row in assessment.obligations if (row.start, row.end) == _RISK_EXCLUSIONS_CLAUSE)
+    assert (row.state, row.scope, row.paths) == ("MAPPED", "RISK", (field,))
+    semantics = json.loads(row.semantics_json)
+    assert dict(semantics["expected"]) == {
+        _RISK_RESUMPTION_PATH: "RESUME_FIRST_CLOSE",
+        "risk_branches[0].kind": "ORDINARY_TECHNICAL",
+        field: [],
+    }
+    assert semantics["collection_sizes"] == [["risk_branches", 1]]
+    assert any(issue.path == field and issue.code == "SOURCE_RELATION_MISMATCH"
+               for issue in assessment.issues) is (claimed_span != _RISK_EXCLUSIONS_CLAUSE)
+    assert not any(issue.code == "SOURCE_COVERAGE_REQUIRED" for issue in assessment.issues)
+    assert assessment.status == "BLOCKED" and not assessment.authority_granted
+
+
+@pytest.mark.parametrize("change", ["restart-policy", "severe-branch", "alert-rule"])
+def test_x02_risk_exclusions_reject_changed_candidate_policy(pinned, change):
+    raw_source, _, draft = pinned
+    source = raw_source.decode("utf-8")
+    raw = draft.model_dump(mode="json")
+    branch = raw["risk_branches"][0]
+    close_condition = raw["ordinary_rules"][0]["condition"]["conditions"][0]
+    if change == "restart-policy":
+        branch["suspension_confirmation_policy"] = "RESTART_ADJACENT_PAIR"
+    elif change == "severe-branch":
+        raw["risk_branches"].append(dict(
+            branch, rule_id="extra-severe", kind="SEVERE_TECHNICAL", priority=2,
+            evidence_mode="STRUCTURE_AND_DETERIORATION", suspension_confirmation_policy=None,
+            condition=close_condition,
+        ))
+    else:
+        raw["alert_rules"].append({
+            "rule_id": "extra-alert", "kind": "RISK_ALERT", "condition": close_condition,
+            "confirmation": {"kind": "OFFICIAL_DAILY_CLOSE"},
+        })
+    changed = type(draft).model_validate(raw)
+    assert changed.to_executable() is not None
+    analysis = analyze_source(changed, _position_mapping(changed, source), source)
+    assert _RISK_EXCLUSIONS_PATH not in analysis.proven_paths
+    assert not analysis.authority_granted
+
+
+@pytest.mark.parametrize(("original", "replacement"), [
+    ("do not restart the adjacentpair", "restart the adjacentpair"),
+    ("no severe one-close risk branch", "a severe one-close risk branch"),
+    ("and no alert rule", "and an alert rule"),
+], ids=["restart-text", "severe-text", "alert-text"])
+def test_x02_risk_exclusions_reject_changed_source(pinned, original, replacement):
+    raw_source, _, draft = pinned
+    source = raw_source.decode("utf-8").replace(original, replacement, 1)
+    assert source.encode("utf-8") != raw_source
+    analysis = analyze_source(draft, _position_mapping(draft, source), source)
+    assert _RISK_EXCLUSIONS_PATH not in analysis.proven_paths
     assert not analysis.authority_granted
 
 

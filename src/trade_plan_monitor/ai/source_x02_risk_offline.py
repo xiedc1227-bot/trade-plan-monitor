@@ -26,7 +26,7 @@ _RISK = re.compile(
     r"(?P<retained_targets>retained targets (?P<core>[0-9]+)/(?P<tactical>[0-9]+)\.)) "
     r"(?P<suspension>(?P<suspension_antecedent>If the stock is suspended between confirmations,) "
     r"(?P<resumption_clause>continue with its first official close after resumption;) "
-    r"do not restart the adjacentpair\.) "
+    r"(?P<no_restart>do not restart the adjacentpair\.)) "
     r"(?P<exclusions>There is no severe one-close risk branch and no alert rule\.)"
 )
 
@@ -142,7 +142,7 @@ def analyze_x02_risk_source_offline(
 
 
 def x02_risk_confirmation_sentence(draft, source, source_hash) -> tuple[LiteralSentence, ...]:
-    """Prove the price ranges, double-close confirmation, retained targets, and resumption."""
+    """Prove the retained levels, double-close policy, targets, and explicit exclusions."""
     if type(draft) is not UnifiedPlanDraft or source_hash != _SOURCE_SHA256:
         return ()
     plan = draft.to_executable()
@@ -212,4 +212,22 @@ def x02_risk_confirmation_sentence(draft, source, source_hash) -> tuple[LiteralS
         context=None, collection_sizes=[],
     ))
     resumption = LiteralSentence(left, right, group_id, "RISK", expected, ((policy, left, right),))
-    return (*zones, confirmation, retained_targets, resumption)
+
+    left = declared.start("no_restart")
+    exclusions_start, right = proof.exclusions_span
+    expected = (
+        (policy, "RESUME_FIRST_CLOSE"),
+        (f"{proof.branch_path}.kind", "ORDINARY_TECHNICAL"),
+        ("alert_rules", []),
+    )
+    sizes = (("risk_branches", 1),)
+    group_id = daily_hash("source-literal-sentence-v1", dict(
+        source_hash=source_hash, start=left, end=right, expected=expected,
+        context=None, collection_sizes=sizes,
+    ))
+    # The existing confirmation clauses own the policy and branch kind.
+    exclusions = LiteralSentence(
+        left, right, group_id, "RISK", expected, (("alert_rules", exclusions_start, right),),
+        collection_sizes=sizes,
+    )
+    return (*zones, confirmation, retained_targets, resumption, exclusions)
