@@ -160,6 +160,8 @@ Record exact commands/revisions/counts, original failures and exact reruns. Mark
 
 - On 2026-11-26, the X02 independent source review pinned the exact retained text and 28 source anchors. It checked the nested daily `ALL/ANY` BUY, independent same-completed-5-minute SELL, execution windows, and 2-close risk sequence with suspension resumption. The independent clean checkout passed 22 existing regressions and 11 BUY and SELL condition vectors. Schema5 accepts `1.50` on decode, but its minute evaluator rejects that decimal text. The daily-volume evaluator can also reach past a suspended session and rejects a zero baseline. The unbound-source baseline leaves 31 `UNRESOLVED` obligations and 0 proved paths. The X02 positive expectation and the remaining 12-case freeze gates are preserved. [X02 independent source truth](../docs/verification/pma-t13-x02-source-truth-2026-11-26.md)
 
+- On 2026-11-26, `2dad6ed` repaired the X02 minute volume adapter while keeping the original plan bytes and hashes. `15d5cc7` verified the exact X02 SELL source, same-bar relationship and current-session window as `PARTIAL_OFFLINE`. The clean checkout passed 124 focused regressions, excluding 2 existing Windows async cases. A separate synthetic comparison confirmed that the daily source leaves suspension-volume handling unspecified and that proven zero volume differs from unavailable inputs. The existing daily evaluator and the T13 freeze gates are unchanged. [X02 follow-up](../docs/verification/pma-t13-x02-source-truth-2026-11-26.md#x02-t07--offline-sell-binding-and-daily-volume-follow-up)
+
 ### PMA-T14 — Implement independent grading and offline replay
 
 - [ ] Deliver and verify.
