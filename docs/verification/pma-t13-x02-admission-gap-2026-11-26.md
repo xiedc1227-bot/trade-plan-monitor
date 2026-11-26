@@ -66,6 +66,14 @@ The clean checkout and working tree both return **7 `MAPPED`, 28 `UNRESOLVED`, 9
 
 The clean checkout passed 299 focused regressions. The review and receipt selection passed 47 cases on the working tree and clean checkout, with 8 deselected. Run `python -m pytest -q tests/unit/test_x02_admission_gap.py tests/integration/test_x02_manual_activation.py` for the pinned checks. [Source regressions](../../tests/unit/test_x02_admission_gap.py) · [Review and activation regressions](../../tests/integration/test_x02_manual_activation.py)
 
+## SELL formal source proof
+
+`a9cb6af` uses the retained X02 source and fixed Schema5 candidate to rebuild one SELL relationship, then assigns only the stated fields to their owning clauses. All four canonical spans at `[1024,1094)`, `[1095,1181)`, `[1182,1391)` and `[1392,1431)` are `MAPPED`. They prove the single independent 100-share TACTICAL SELL, two leaves on the same completed five-minute bar, strict price below 950 fen, volume at least 1.5 times the mean of the preceding 3 contiguous completed bars, `CURRENT_SESSION` and `ONCE_PER_RULE`. The relation requires no pressure-zone precondition and requires the completed minute bar for confirmation. Rule ID, status, validity mode and invalidation still lack formal field proof. The four spans contribute 17 newly proven paths, so whole-plan coverage is **11 `MAPPED`, 24 `UNRESOLVED`, 26 proven paths**, with status `BLOCKED` and `authority_granted=False`.
+
+The exact price binding passed. Wrong scope, clause, window, price, volume threshold, candidate shape and replaced source bytes were rejected. The proof follows the actual leaf paths after equivalent reordering. Independent focused regressions passed on the clean checkout (297) and the working tree (314). Run `python -m pytest -q tests/unit/test_x02_admission_gap.py tests/unit/test_x02_sell_source_offline.py` for the pinned SELL acceptance. [Pinned regressions](../../tests/unit/test_x02_admission_gap.py)
+
+The read-only BUY probe independently reproduced the remaining runtime gap on the same candidate, day and certified series. For an unverified suspended session inside the prior 20, the shared evaluator returned `SATISFIED` and the fixed-window evaluator returned `MISSING_INPUT`. With all 20 verified prior volumes equal to zero, the shared evaluator returned `MISSING_INPUT` both when current volume was 0 and when it was 1. The fixed-window evaluator returned `SATISFIED` and `UNSATISFIED`, respectively.
+
 ## X02-R06
 
 On 2026-11-26, the user confirmed the deferred exit rule. Once both official closes have confirmed the exit, any outstanding quantity carries forward if a suspension, trading restriction, or partial fill prevents completion on the next exchange session. Continue in later tradable sessions, limited to the outstanding quantity and the verified sellable quantity. Count executed fills toward completion and exclude those shares from subsequent exits.

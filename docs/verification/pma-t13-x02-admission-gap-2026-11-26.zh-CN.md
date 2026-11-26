@@ -66,6 +66,14 @@ BUY、SELL 和双收盘风险使用同一份完整的 Schema5 合成候选。留
 
 干净检出通过 299 项定向回归。审核与回执定向组在工作树和干净检出均为 47 项通过、8 项未选中。运行 `python -m pytest -q tests/unit/test_x02_admission_gap.py tests/integration/test_x02_manual_activation.py` 可复现固定输入检查。 [来源回归](../../tests/unit/test_x02_admission_gap.py) · [审核及激活回归](../../tests/integration/test_x02_manual_activation.py)
 
+## SELL 正式来源证明
+
+`a9cb6af` 用留存 X02 原文及固定的 Schema5 候选重建同一条 SELL 关系，各分句只取得原文明确声明的字段归属。`[1024,1094)`、`[1095,1181)`、`[1182,1391)` 和 `[1392,1431)` 四个服务端分句均为 `MAPPED`。它们证明唯一的独立 100 股 TACTICAL SELL、同一根已完成五分钟棒上的两个条件、收盘价严格低于 950 分、成交量至少为前 3 根连续已完成交易棒均量的 1.5 倍，以及 `CURRENT_SESSION` 和 `ONCE_PER_RULE`。关系无压力区前置，并要求以已完成分钟棒确认。规则 ID、状态、有效期模式和失效策略仍无正式字段证明。四个分句新增 17 条已证明路径，整案为 **11 项 `MAPPED`、24 项 `UNRESOLVED`、26 条已证明路径**，状态为 `BLOCKED`，且 `authority_granted=False`。
+
+准确的价格绑定通过。作用域、分句、窗口、价格、量比门槛、候选形态错配或原文字节被替换时均被拒绝。等价调整两叶顺序后仍能绑定到实际叶路径。独立定向回归在干净检出通过 297 项，在工作树通过 314 项。运行 `python -m pytest -q tests/unit/test_x02_admission_gap.py tests/unit/test_x02_sell_source_offline.py` 可复现固定 SELL 验收。 [固定输入回归](../../tests/unit/test_x02_admission_gap.py)
+
+BUY 只读探针使用同一候选、同一天和同一认证序列，独立复现了剩余运行差距。前 20 个交易时段内有停牌且成交量未核实时，共享求值器返回 `SATISFIED`，固定窗口求值器返回 `MISSING_INPUT`。此前 20 个量均已核实为零时，当前成交量为 0 和 1 的共享求值均返回 `MISSING_INPUT`，固定窗口求值依次返回 `SATISFIED` 和 `UNSATISFIED`。
+
 ## X02-R06
 
 2026-11-26，用户确认延后退出口径。两次正式收盘已确认退出后，如果下一交易日因停牌、交易受限或部分成交而未退出完，保留剩余退出义务。后续可交易时段继续退出，数量同时受剩余待退出量和核实的可卖量限制。已成交数量计入已完成退出量，后续退出时予以扣除。
