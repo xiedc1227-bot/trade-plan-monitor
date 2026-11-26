@@ -208,7 +208,9 @@ def test_same_candidate_proves_plan_and_sell_declarations_and_stays_blocked(pinn
         | _risk_pair_owners(mapping.clauses)
         | _risk_zone_owners(mapping.clauses)
         | _risk_resumption_owner(mapping.clauses)
+        | _risk_retained_target_owners(mapping.clauses)
     )
+    assert len(analysis.proven_paths) == 44
     prefix, cap = sorted(
         (row for row in analysis.obligations if row.clause_id == cap_clause.clause_id),
         key=lambda row: row.start,
@@ -232,7 +234,7 @@ def test_same_candidate_proves_plan_and_sell_declarations_and_stays_blocked(pinn
     assert rules[558, 572] == (("trading_rules.settlement",), "MAPPED")
     assert all(rules[span] == ((), "UNRESOLVED")
                for span in ((267, 343), (511, 521), (572, 595)))
-    assert Counter(row.state for row in analysis.obligations) == {"UNRESOLVED": 19, "MAPPED": 16}
+    assert Counter(row.state for row in analysis.obligations) == {"UNRESOLVED": 18, "MAPPED": 17}
 
     result = assess_source_coverage(draft, mapping, source)
     assert result.source_hash == _SOURCE_SHA and result.content_hash == _CONTENT_SHA
@@ -240,7 +242,7 @@ def test_same_candidate_proves_plan_and_sell_declarations_and_stays_blocked(pinn
     assert not result.coverage_complete
     assert "SOURCE_RELATION_MISMATCH" not in {issue.code for issue in result.issues}
     issues = Counter(issue.code for issue in result.issues)
-    assert issues["SOURCE_CONTEXT_UNVERIFIED"] == 19
+    assert issues["SOURCE_CONTEXT_UNVERIFIED"] == 18
     assert issues["DAILY_SOURCE_BINDING_REQUIRED"] == (94 if claimed_span is None else 93)
     assert issues["DAILY_SOURCE_CLAUSE_REQUIRED"] == (31 if claimed_span is None else 30)
 
@@ -552,6 +554,10 @@ def test_x02_formal_buy_execution_rejects_changed_window_and_source(pinned, chan
 
 
 _RISK_PAIR_CLAUSE = (1508, 1694)
+_RISK_RETAINED_TARGET_CLAUSE = (1757, 1827)
+_RISK_RETAINED_TARGET_PATHS = (
+    "risk_branches[0].target_core_qty", "risk_branches[0].target_tactical_qty",
+)
 _RISK_RESUMPTION_CLAUSE = (1828, 1884)
 _RISK_RESUMPTION_PATH = "risk_branches[0].suspension_confirmation_policy"
 _RISK_ZONE_CLAUSES = {(1432, 1471): "levels.low_buy", (1472, 1507): "levels.pressure"}
@@ -581,6 +587,12 @@ def _risk_resumption_owner(clauses):
     return {_RISK_RESUMPTION_PATH: frozenset({owner})}
 
 
+def _risk_retained_target_owners(clauses):
+    owner, = (row.clause_id for row in clauses
+              if (row.start, row.end) == _RISK_RETAINED_TARGET_CLAUSE)
+    return dict.fromkeys(_RISK_RETAINED_TARGET_PATHS, frozenset({owner}))
+
+
 def test_x02_formal_risk_pair_leaves_exit_and_r06_separate(pinned):
     source, _, draft = pinned
     source = source.decode()
@@ -592,8 +604,56 @@ def test_x02_formal_risk_pair_leaves_exit_and_r06_separate(pinned):
     assert (pair.start, pair.end, pair.kind, pair.scope) == (*_RISK_PAIR_CLAUSE, "RELATION", "RISK")
     assert set(pair.paths) == set(_RISK_PAIR_PATHS)
     assert len(risks) == 7
-    assert all(row.state == "UNRESOLVED" and not row.paths for row in risks
-               if row.start >= 1695 and (row.start, row.end) != _RISK_RESUMPTION_CLAUSE)
+    assert {(row.start, row.end) for row in risks if row.state == "UNRESOLVED"} == {
+        (1695, 1756), (1885, 1977),
+    }
+    assert all(not row.paths for row in risks if row.state == "UNRESOLVED")
+    assert not analysis.authority_granted
+
+
+@pytest.mark.parametrize("claimed_span", [
+    _RISK_RETAINED_TARGET_CLAUSE, (1695, 1756), _RISK_RESUMPTION_CLAUSE, (1885, 1977),
+], ids=["targets", "exit-session", "resumption", "right-mixed"])
+def test_x02_risk_retained_targets_require_the_owning_clause(pinned, claimed_span):
+    raw_source, _, draft = pinned
+    source = raw_source.decode("utf-8")
+    mapping = _position_mapping(draft, source)
+    claimed, = (row for row in mapping.clauses if (row.start, row.end) == claimed_span)
+    fields = _RISK_RETAINED_TARGET_PATHS
+    trial = mapping.model_copy(update={
+        "bindings": tuple(DailyFieldBinding(
+            path=field, value=0, origin="SOURCE", unit="SHARES",
+            clause_ids=(claimed.clause_id,), supplement_id=None,
+        ) for field in fields),
+        "clauses": tuple(
+            row.model_copy(update={"disposition": "POLICY", "paths": fields})
+            if row == claimed else row for row in mapping.clauses
+        ),
+    })
+    assessment = assess_source_coverage(draft, trial, source)
+    row, = (row for row in assessment.obligations
+            if (row.start, row.end) == _RISK_RETAINED_TARGET_CLAUSE)
+    assert row.state == "MAPPED" and row.scope == "RISK" and set(row.paths) == set(fields)
+    mismatched = {issue.path for issue in assessment.issues
+                  if issue.code == "SOURCE_RELATION_MISMATCH" and issue.path in fields}
+    assert mismatched == (set() if claimed_span == _RISK_RETAINED_TARGET_CLAUSE else set(fields))
+    assert assessment.status == "BLOCKED" and not assessment.authority_granted
+
+
+@pytest.mark.parametrize("change", ["target_core_qty", "target_tactical_qty", "suspension-text"])
+def test_x02_risk_retained_targets_require_both_zeros_and_the_suspension_context(pinned, change):
+    raw_source, _, draft = pinned
+    source = raw_source.decode("utf-8")
+    if change == "suspension-text":
+        source = source.replace("If the stock is suspended between confirmations,",
+                                "If a close is missing between confirmations,", 1)
+        assert source.encode("utf-8") != raw_source
+    else:
+        raw = draft.model_dump(mode="json")
+        raw["risk_branches"][0][change] = 100
+        draft = type(draft).model_validate(raw)
+    analysis = analyze_source(draft, _position_mapping(draft, source), source)
+    assert not set(_RISK_RETAINED_TARGET_PATHS) & analysis.proven_paths.keys()
     assert not analysis.authority_granted
 
 
