@@ -1,0 +1,135 @@
+"""Offline source correspondence for the retained X02 ordinary technical risk."""
+
+import re
+from dataclasses import dataclass, field
+from typing import Literal
+
+from trade_plan_monitor.ai.source_x02_sell_offline import _read_x02_rule_source
+from trade_plan_monitor.domain.daily_plan_models import DailyZone
+from trade_plan_monitor.domain.plan_hash import unified_plan_content_sha256
+from trade_plan_monitor.domain.unified_plan_models import UnifiedTradePlan
+
+_RISK_SPAN = (1432, 1977)
+_YUAN = r"[0-9]+(?:\.[0-9]{1,2})?"
+_RISK = re.compile(
+    rf"(?P<levels>Low-buy zone is(?P<buy_low>{_YUAN}) to(?P<buy_high>{_YUAN}) inclusive, "
+    rf"pressure is(?P<pressure_low>{_YUAN}) to(?P<pressure_high>{_YUAN}) inclusive, "
+    rf"and the risk line is(?P<risk>{_YUAN})\.) "
+    r"(?P<close_pair>A separate ordinary technical-risk branch requires a first official "
+    r"close <(?P=risk) followed by the next exchange-session official close also<(?P=risk)\.) "
+    r"(?P<exit>Only after both, exit all CORE and TACTICAL in the following exchange session, "
+    r"retained targets (?P<core>[0-9]+)/(?P<tactical>[0-9]+)\.) "
+    r"(?P<suspension>If the stock is suspended between confirmations, continue with its first "
+    r"official close after resumption; do not restart the adjacentpair\.) "
+    r"(?P<exclusions>There is no severe one-close risk branch and no alert rule\.)"
+)
+
+
+@dataclass(frozen=True, slots=True)
+class X02RiskOfflineSourceEvidence:
+    """Matched risk declarations, with only the native earliest-session boundary supported."""
+
+    source_sha256: str
+    candidate_content_hash: str
+    schema_version: Literal[5]
+    execution_version: Literal["condition-plan-v1"]
+    branch_path: str
+    low_buy_path: str
+    pressure_path: str
+    declared_risk_line_path: str
+    effective_risk_line_path: str
+    effective_risk_comparison_path: str
+    source_span: tuple[int, int]
+    levels_span: tuple[int, int]
+    close_pair_span: tuple[int, int]
+    exit_span: tuple[int, int]
+    suspension_span: tuple[int, int]
+    exclusions_span: tuple[int, int]
+    unverified_source_spans: tuple[tuple[int, int], ...]
+    execution_timing: Literal["EARLIEST_FOLLOWING_EXCHANGE_SESSION"] = field(
+        default="EARLIEST_FOLLOWING_EXCHANGE_SESSION", init=False,
+    )
+    # The native engine can still offer an unfilled risk exit after its earliest date.
+    open_checks: tuple[Literal["LATER_RISK_ELIGIBILITY"]] = field(
+        default=("LATER_RISK_ELIGIBILITY",), init=False,
+    )
+    status: Literal["PARTIAL_OFFLINE"] = field(default="PARTIAL_OFFLINE", init=False)
+    authority_granted: Literal[False] = field(default=False, init=False)
+
+
+def _fen(value: str) -> int:
+    yuan, _, cents = value.partition(".")
+    return int(yuan) * 100 + int(cents.ljust(2, "0"))
+
+
+def _matches_zone(zone: DailyZone | None, low: str, high: str) -> bool:
+    return (zone is not None and zone.include_low and zone.include_high
+            and zone.low_fen == _fen(low) and zone.high_fen == _fen(high))
+
+
+def analyze_x02_risk_source_offline(
+    plan: UnifiedTradePlan, source_bytes: bytes, *, source_sha256: str,
+) -> X02RiskOfflineSourceEvidence:
+    """Compare X02-RS01 through X02-RS05 with the native Schema5 risk settings."""
+    candidate, source, declared = _read_x02_rule_source(
+        plan, source_bytes, source_sha256=source_sha256,
+        side="RISK", span=_RISK_SPAN, pattern=_RISK,
+    )
+    levels = candidate.levels
+    risk_line = _fen(declared["risk"])
+    if (
+        levels is None
+        or not _matches_zone(levels.low_buy, declared["buy_low"], declared["buy_high"])
+        or not _matches_zone(levels.pressure, declared["pressure_low"], declared["pressure_high"])
+        or levels.risk_line_fen != risk_line
+        or levels.risk_comparison not in (None, "LT")
+    ):
+        raise ValueError("candidate differs from the retained X02 RISK levels declaration")
+    if len(candidate.risk_branches) != 1 or candidate.alert_rules:
+        raise ValueError("the retained X02 RISK requires one ordinary branch and no alert")
+    branch, = candidate.risk_branches
+    if (
+        branch.kind != "ORDINARY_TECHNICAL"
+        or branch.evidence_mode != "TWO_OFFICIAL_CLOSES"
+        or branch.condition is not None
+        or branch.suspension_confirmation_policy != "RESUME_FIRST_CLOSE"
+        or not branch.involves_core
+        or branch.holding_scope is not None
+        or branch.target_core_qty != int(declared["core"])
+        or branch.target_tactical_qty != int(declared["tactical"])
+    ):
+        raise ValueError("candidate differs from the retained X02 RISK pair or liquidation scope")
+
+    branch_path = "risk_branches[0]"
+    if branch.risk_line_fen is not None:
+        effective, owner = branch, branch_path
+    else:
+        effective, owner = levels, "levels"
+    if effective.risk_line_fen != risk_line or effective.risk_comparison != "LT":
+        raise ValueError("candidate differs from the retained X02 RISK effective strict cutoff")
+
+    start, end = _RISK_SPAN
+
+    def span(name):
+        left, right = declared.span(name)
+        return start + left, start + right
+
+    return X02RiskOfflineSourceEvidence(
+        source_sha256=source_sha256,
+        candidate_content_hash=unified_plan_content_sha256(candidate),
+        schema_version=candidate.schema_version,
+        execution_version=candidate.execution_version,
+        branch_path=branch_path,
+        low_buy_path="levels.low_buy",
+        pressure_path="levels.pressure",
+        declared_risk_line_path="levels.risk_line_fen",
+        effective_risk_line_path=f"{owner}.risk_line_fen",
+        effective_risk_comparison_path=f"{owner}.risk_comparison",
+        source_span=_RISK_SPAN,
+        levels_span=span("levels"),
+        close_pair_span=span("close_pair"),
+        exit_span=span("exit"),
+        suspension_span=span("suspension"),
+        exclusions_span=span("exclusions"),
+        unverified_source_spans=((0, start), (end, len(source))),
+    )

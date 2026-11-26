@@ -63,7 +63,7 @@ def _read_x02_rule_source(
     source_bytes: bytes,
     *,
     source_sha256: str,
-    side: Literal["BUY", "SELL"],
+    side: Literal["BUY", "SELL", "RISK"],
     span: tuple[int, int],
     pattern: re.Pattern[str],
 ):
