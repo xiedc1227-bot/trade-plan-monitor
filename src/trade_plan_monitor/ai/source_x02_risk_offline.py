@@ -4,10 +4,13 @@ import re
 from dataclasses import dataclass, field
 from typing import Literal
 
-from trade_plan_monitor.ai.source_x02_sell_offline import _read_x02_rule_source
+from trade_plan_monitor.ai.source_literal_sentences import LiteralSentence
+from trade_plan_monitor.ai.source_x02_sell_offline import _SOURCE_SHA256, _read_x02_rule_source
+from trade_plan_monitor.domain.daily_hash import daily_hash
 from trade_plan_monitor.domain.daily_plan_models import DailyZone
 from trade_plan_monitor.domain.plan_hash import unified_plan_content_sha256
 from trade_plan_monitor.domain.unified_plan_models import UnifiedTradePlan
+from trade_plan_monitor.domain.unified_plan_validation import UnifiedPlanDraft
 
 _RISK_SPAN = (1432, 1977)
 _YUAN = r"[0-9]+(?:\.[0-9]{1,2})?"
@@ -133,3 +136,34 @@ def analyze_x02_risk_source_offline(
         exclusions_span=span("exclusions"),
         unverified_source_spans=((0, start), (end, len(source))),
     )
+
+
+def x02_risk_confirmation_sentence(draft, source, source_hash) -> tuple[LiteralSentence, ...]:
+    """Prove the strict double-close clause alongside the separate exit obligations."""
+    if type(draft) is not UnifiedPlanDraft or source_hash != _SOURCE_SHA256:
+        return ()
+    plan = draft.to_executable()
+    if plan is None:
+        return ()
+    try:
+        proof = analyze_x02_risk_source_offline(plan, source.encode("utf-8"),
+                                               source_sha256=source_hash)
+    except (TypeError, ValueError):
+        return ()
+
+    start = source.index("and the risk line is", *proof.levels_span)
+    end = proof.exit_span[0] + len("Only after both,")
+    expected = (
+        (proof.declared_risk_line_path, plan.levels.risk_line_fen),
+        (proof.effective_risk_comparison_path, "LT"),
+        (f"{proof.branch_path}.kind", "ORDINARY_TECHNICAL"),
+        (f"{proof.branch_path}.evidence_mode", "TWO_OFFICIAL_CLOSES"),
+    )
+    atoms = ((proof.declared_risk_line_path, start, proof.levels_span[1]),
+             *((path, *proof.close_pair_span) for path, _ in expected[1:]))
+    workflow = "RETAINED_X02_RISK_DOUBLE_CLOSE"
+    group_id = daily_hash("source-literal-sentence-v1", dict(
+        source_hash=source_hash, start=start, end=end, expected=expected,
+        context=None, collection_sizes=[], workflow=workflow,
+    ))
+    return (LiteralSentence(start, end, group_id, "RISK", expected, atoms, workflow=workflow),)

@@ -52,6 +52,7 @@ from trade_plan_monitor.ai.source_treatments import (
     source_parts,
 )
 from trade_plan_monitor.ai.source_x02_buy_offline import x02_buy_execution_sentence
+from trade_plan_monitor.ai.source_x02_risk_offline import x02_risk_confirmation_sentence
 from trade_plan_monitor.ai.source_x02_sell_offline import x02_sell_sentence
 from trade_plan_monitor.domain.daily_hash import canonical
 from trade_plan_monitor.domain.daily_plan_validation import daily_draft_content_sha256
@@ -163,7 +164,8 @@ def analyze_source(draft, mapping, source, *, normalization=None, controls=None,
     preamble = simulated_plan_preamble(source) if draft.schema_version == 5 else ()
     sentences = (*literal_sentences(source), *preamble,
                  *x02_sell_sentence(draft, source, source_hash),
-                 *x02_buy_execution_sentence(draft, source, source_hash))
+                 *x02_buy_execution_sentence(draft, source, source_hash),
+                 *x02_risk_confirmation_sentence(draft, source, source_hash))
     parsed = declarations(source)
     human_sides = {}
     for declaration in parsed:

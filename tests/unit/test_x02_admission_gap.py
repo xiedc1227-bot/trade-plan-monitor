@@ -205,6 +205,7 @@ def test_same_candidate_proves_plan_and_sell_declarations_and_stays_blocked(pinn
     expected[_CAP_PATH] = frozenset({cap_clause.clause_id})
     assert analysis.proven_paths == (
         expected | _sell_source_owners(mapping.clauses) | _buy_execution_owners(mapping.clauses)
+        | _risk_pair_owners(mapping.clauses)
     )
     prefix, cap = sorted(
         (row for row in analysis.obligations if row.clause_id == cap_clause.clause_id),
@@ -229,7 +230,7 @@ def test_same_candidate_proves_plan_and_sell_declarations_and_stays_blocked(pinn
     assert rules[558, 572] == (("trading_rules.settlement",), "MAPPED")
     assert all(rules[span] == ((), "UNRESOLVED")
                for span in ((267, 343), (511, 521), (572, 595)))
-    assert Counter(row.state for row in analysis.obligations) == {"UNRESOLVED": 23, "MAPPED": 12}
+    assert Counter(row.state for row in analysis.obligations) == {"UNRESOLVED": 22, "MAPPED": 13}
 
     result = assess_source_coverage(draft, mapping, source)
     assert result.source_hash == _SOURCE_SHA and result.content_hash == _CONTENT_SHA
@@ -237,7 +238,7 @@ def test_same_candidate_proves_plan_and_sell_declarations_and_stays_blocked(pinn
     assert not result.coverage_complete
     assert "SOURCE_RELATION_MISMATCH" not in {issue.code for issue in result.issues}
     issues = Counter(issue.code for issue in result.issues)
-    assert issues["SOURCE_CONTEXT_UNVERIFIED"] == 23
+    assert issues["SOURCE_CONTEXT_UNVERIFIED"] == 22
     assert issues["DAILY_SOURCE_BINDING_REQUIRED"] == (94 if claimed_span is None else 93)
     assert issues["DAILY_SOURCE_CLAUSE_REQUIRED"] == (31 if claimed_span is None else 30)
 
@@ -545,4 +546,48 @@ def test_x02_formal_buy_execution_rejects_changed_window_and_source(pinned, chan
         draft = type(draft).model_validate(raw)
     analysis = analyze_source(draft, _position_mapping(draft, source), source)
     assert not any(path in analysis.proven_paths for path in _BUY_EXECUTION_PATHS)
+    assert not analysis.authority_granted
+
+
+_RISK_PAIR_CLAUSE = (1508, 1694)
+_RISK_PAIR_PATHS = (
+    "levels.risk_line_fen", "levels.risk_comparison",
+    "risk_branches[0].kind", "risk_branches[0].evidence_mode",
+)
+
+
+def _risk_pair_owners(clauses):
+    owner, = (row.clause_id for row in clauses if (row.start, row.end) == _RISK_PAIR_CLAUSE)
+    return dict.fromkeys(_RISK_PAIR_PATHS, frozenset({owner}))
+
+
+def test_x02_formal_risk_pair_leaves_exit_and_r06_separate(pinned):
+    source, _, draft = pinned
+    source = source.decode()
+    mapping = _position_mapping(draft, source)
+    analysis = analyze_source(draft, mapping, source)
+    risks = [row for row in analysis.obligations if 1432 <= row.start < row.end <= 1977]
+    pair, = (row for row in risks if row.state == "MAPPED")
+    assert (pair.start, pair.end, pair.kind, pair.scope) == (*_RISK_PAIR_CLAUSE, "RELATION", "RISK")
+    assert set(pair.paths) == set(_RISK_PAIR_PATHS)
+    assert len(risks) == 7 and all(not row.paths for row in risks if row is not pair)
+    assert not analysis.authority_granted
+
+
+@pytest.mark.parametrize("change", ["inclusive-level", "risk-cutoff", "source-threshold"])
+def test_x02_formal_risk_pair_rejects_mismatched_thresholds(pinned, change):
+    source, _, draft = pinned
+    source = source.decode()
+    if change == "source-threshold":
+        source = source.replace("next exchange-session official close also<9.00",
+                                "next exchange-session official close also<=9.00", 1)
+    else:
+        raw = draft.model_dump(mode="json")
+        if change == "inclusive-level":
+            raw["levels"]["risk_comparison"] = "LTE"
+        else:
+            raw["levels"]["risk_line_fen"] = 901
+        draft = type(draft).model_validate(raw)
+    analysis = analyze_source(draft, _position_mapping(draft, source), source)
+    assert not set(_RISK_PAIR_PATHS) & analysis.proven_paths.keys()
     assert not analysis.authority_granted
