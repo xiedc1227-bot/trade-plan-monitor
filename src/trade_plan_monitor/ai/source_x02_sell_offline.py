@@ -6,6 +6,8 @@ from decimal import Decimal
 from hashlib import sha256
 from typing import Literal
 
+from trade_plan_monitor.ai.source_literal_sentences import LiteralSentence
+from trade_plan_monitor.domain.daily_hash import daily_hash
 from trade_plan_monitor.domain.plan_codec import dump_plan_json, load_plan_json
 from trade_plan_monitor.domain.plan_hash import unified_plan_content_sha256
 from trade_plan_monitor.domain.unified_plan_models import (
@@ -14,6 +16,7 @@ from trade_plan_monitor.domain.unified_plan_models import (
     UnifiedAll,
     UnifiedTradePlan,
 )
+from trade_plan_monitor.domain.unified_plan_validation import UnifiedPlanDraft
 
 _SOURCE_SHA256 = "de189ccc330601cdb9349f295497f388483dc847f6ee2ee9c18794b63ed11b28"
 _SOURCE_BYTES = 2285
@@ -23,7 +26,7 @@ _PLAN_IDENTITY = re.compile(
     r"(?P<symbol>[0-9]{6}\.(?:SH|SZ|BJ)) on (?P<market>SSE|SZSE|BSE), "
 )
 _SELL = re.compile(
-    r"(?P<declaration>There is exactly one independent ordinary SELL of "
+    r"(?P<declaration>There is exactly one independent ordinary (?P<side>SELL) of "
     r"(?P<quantity>[1-9][0-9]*) (?P<bucket>TACTICAL) shares, with no pressure-zone requirement\.) "
     r"(?P<price>On a completed (?P<minutes>[1-9][0-9]*)-minute bar in the current session, "
     r"close <(?P<yuan>[0-9]+(?:\.[0-9]{1,2})?)) (?P<conjunction>AND) "
@@ -31,7 +34,7 @@ _SELL = re.compile(
     r"(?P<prior_count>[1-9][0-9]*) contiguous completed trading bars\.) "
     r"(?P<same_bar>Both predicates refer to the same completedbar\.) "
     r"(?P<window>Its execution window is (?P<execution_window>CURRENT_SESSION) and it is "
-    r"(?P<occurrence>ONCE_PER_RULE); daily confirmation is not a substitute\.)"
+    r"(?P<occurrence>ONCE_PER_RULE); (?P<no_daily>daily confirmation is not a substitute\.))"
 )
 
 
@@ -92,15 +95,8 @@ def _read_x02_rule_source(
     return candidate, source, declared
 
 
-def analyze_x02_sell_source_offline(
-    plan: UnifiedTradePlan, source_bytes: bytes, *, source_sha256: str,
-) -> X02SellOfflineSourceEvidence:
-    """Compare X02-SS01 through X02-SS04 with the submitted native Schema5 SELL."""
-    candidate, source, declared = _read_x02_rule_source(
-        plan, source_bytes, source_sha256=source_sha256,
-        side="SELL", span=_SELL_SPAN, pattern=_SELL,
-    )
-    start, end = _SELL_SPAN
+def _match_sell(candidate, declared):
+    """Compare the whole retained SELL relationship and locate its native leaves."""
     sell_rules = [(index, rule) for index, rule in enumerate(candidate.ordinary_rules)
                   if rule.side == "SELL"]
     if len(sell_rules) != 1:
@@ -132,6 +128,19 @@ def analyze_x02_sell_source_offline(
             or volume.history_scope != "CONTIGUOUS_TRADING_BARS"
             or volume.minimum_ratio != Decimal(declared["ratio"])):
         raise ValueError("candidate differs from the X02 SELL thresholds or prior window")
+    return index, price_index, volume_index
+
+
+def analyze_x02_sell_source_offline(
+    plan: UnifiedTradePlan, source_bytes: bytes, *, source_sha256: str,
+) -> X02SellOfflineSourceEvidence:
+    """Compare X02-SS01 through X02-SS04 with the submitted native Schema5 SELL."""
+    candidate, source, declared = _read_x02_rule_source(
+        plan, source_bytes, source_sha256=source_sha256,
+        side="SELL", span=_SELL_SPAN, pattern=_SELL,
+    )
+    index, price_index, volume_index = _match_sell(candidate, declared)
+    start, end = _SELL_SPAN
 
     def span(name):
         left, right = declared.span(name)
@@ -156,3 +165,69 @@ def analyze_x02_sell_source_offline(
         window_span=span("window"),
         unverified_source_spans=((0, start), (end, len(source))),
     )
+
+
+def x02_sell_sentence(draft, source, source_hash) -> tuple[LiteralSentence, ...]:
+    """Derive server-side path ownership for the exact retained SELL text."""
+    if type(draft) is not UnifiedPlanDraft or source_hash != _SOURCE_SHA256:
+        return ()
+    executable = draft.to_executable()
+    if executable is None:
+        return ()
+    try:
+        candidate, _, declared = _read_x02_rule_source(
+            executable, source.encode("utf-8"), source_sha256=source_hash,
+            side="SELL", span=_SELL_SPAN, pattern=_SELL,
+        )
+        index, price_index, volume_index = _match_sell(candidate, declared)
+    except (TypeError, ValueError):
+        return ()
+
+    # A rule-specific date range introduces an additional gate absent from this SELL.
+    rule = candidate.ordinary_rules[index]
+    if rule.validity.mode != "PLAN_ACTIVE":
+        return ()
+
+    prefix = f"ordinary_rules[{index}]"
+    root = f"{prefix}.condition"
+    price_path = f"{root}.conditions[{price_index}]"
+    volume_path = f"{root}.conditions[{volume_index}]"
+    price, volume = (rule.condition.conditions[i] for i in (price_index, volume_index))
+    confirmation_kind = f"{prefix}.confirmation.kind"
+    minutes = int(declared["minutes"])
+    fields = (
+        (f"{prefix}.side", declared["side"], "side"),
+        (f"{prefix}.quantity", int(declared["quantity"]), "quantity"),
+        (f"{prefix}.bucket", declared["bucket"], "bucket"),
+        (confirmation_kind, "COMPLETED_BAR_CLOSE", "minutes"),
+        (f"{prefix}.confirmation.timeframe_minutes", minutes, "minutes"),
+        (f"{price_path}.timeframe_minutes", minutes, "minutes"),
+        (f"{volume_path}.timeframe_minutes", minutes, "minutes"),
+        (f"{root}.type", "ALL", "conjunction"),
+        (f"{price_path}.type", "MINUTE_CLOSE_BELOW", "yuan"),
+        (f"{price_path}.price_fen", price.price_fen, "yuan"),
+        (f"{volume_path}.type", "MINUTE_VOLUME_TO_MEAN_GTE", "volume"),
+        (f"{volume_path}.window_bars", int(declared["prior_count"]), "prior_count"),
+        # The native comparison already verified exact decimal equality to the source.
+        (f"{volume_path}.minimum_ratio", str(volume.minimum_ratio), "ratio"),
+        (f"{volume_path}.history_scope", "CONTIGUOUS_TRADING_BARS", "volume"),
+        (f"{prefix}.execution_window", declared["execution_window"], "execution_window"),
+        (f"{prefix}.independent_signal.mode", declared["occurrence"], "occurrence"),
+    )
+    start, end = _SELL_SPAN
+
+    def atom(path, capture):
+        left, right = declared.span(capture)
+        return path, start + left, start + right
+
+    expected = (*((path, value) for path, value, _ in fields), (f"{prefix}.zone", None))
+    atoms = (*(atom(path, capture) for path, _, capture in fields),
+             atom(root, "conjunction"), atom(confirmation_kind, "no_daily"))
+    collection_sizes = ((f"{root}.conditions", 2),)
+    workflow = "RETAINED_X02_ORDINARY_SELL"
+    group_id = daily_hash("source-literal-sentence-v1", dict(
+        source_hash=source_hash, start=start, end=end, expected=expected, context=None,
+        collection_sizes=collection_sizes, workflow=workflow,
+    ))
+    return (LiteralSentence(start, end, group_id, "SELL", expected, atoms,
+                            collection_sizes=collection_sizes, workflow=workflow),)

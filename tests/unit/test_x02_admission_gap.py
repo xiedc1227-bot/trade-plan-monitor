@@ -190,7 +190,7 @@ def _position_mapping(draft, source, *, claimed_span=None):
 
 
 @pytest.mark.parametrize("claimed_span", [None, _CAP_CLAUSE], ids=["unbound", "exact-binding"])
-def test_same_candidate_proves_plan_declarations_and_stays_blocked(pinned, claimed_span):
+def test_same_candidate_proves_plan_and_sell_declarations_and_stays_blocked(pinned, claimed_span):
     raw_source, _, draft = pinned
     source = raw_source.decode("utf-8")
     mapping = _position_mapping(draft, source, claimed_span=claimed_span)
@@ -202,7 +202,8 @@ def test_same_candidate_proves_plan_declarations_and_stays_blocked(pinned, claim
         for row in mapping.clauses
         for path in _PLAN_DECLARATION_PATHS.get((row.start, row.end), ())
     }
-    assert analysis.proven_paths == expected | {_CAP_PATH: frozenset({cap_clause.clause_id})}
+    expected[_CAP_PATH] = frozenset({cap_clause.clause_id})
+    assert analysis.proven_paths == expected | _sell_source_owners(mapping.clauses)
     prefix, cap = sorted(
         (row for row in analysis.obligations if row.clause_id == cap_clause.clause_id),
         key=lambda row: row.start,
@@ -226,7 +227,7 @@ def test_same_candidate_proves_plan_declarations_and_stays_blocked(pinned, claim
     assert rules[558, 572] == (("trading_rules.settlement",), "MAPPED")
     assert all(rules[span] == ((), "UNRESOLVED")
                for span in ((267, 343), (511, 521), (572, 595)))
-    assert Counter(row.state for row in analysis.obligations) == {"UNRESOLVED": 28, "MAPPED": 7}
+    assert Counter(row.state for row in analysis.obligations) == {"UNRESOLVED": 24, "MAPPED": 11}
 
     result = assess_source_coverage(draft, mapping, source)
     assert result.source_hash == _SOURCE_SHA and result.content_hash == _CONTENT_SHA
@@ -234,7 +235,7 @@ def test_same_candidate_proves_plan_declarations_and_stays_blocked(pinned, claim
     assert not result.coverage_complete
     assert "SOURCE_RELATION_MISMATCH" not in {issue.code for issue in result.issues}
     issues = Counter(issue.code for issue in result.issues)
-    assert issues["SOURCE_CONTEXT_UNVERIFIED"] == 28
+    assert issues["SOURCE_CONTEXT_UNVERIFIED"] == 24
     assert issues["DAILY_SOURCE_BINDING_REQUIRED"] == (94 if claimed_span is None else 93)
     assert issues["DAILY_SOURCE_CLAUSE_REQUIRED"] == (31 if claimed_span is None else 30)
 
@@ -346,3 +347,146 @@ def test_plan_trading_declarations_reject_unsupported_alternatives(pinned, origi
     result = analyze_source(draft, _position_mapping(draft, source), source)
     assert not any(path.startswith("trading_rules.") for path in result.proven_paths)
     assert not result.authority_granted
+
+
+_SELL_RULE = "ordinary_rules[1]"
+_SELL_CLAUSE_PATHS = {
+    (1024, 1094): ("side", "quantity", "bucket"),
+    (1095, 1181): (
+        "confirmation.kind", "confirmation.timeframe_minutes",
+        "condition.conditions[0].timeframe_minutes", "condition.conditions[1].timeframe_minutes",
+    ),
+    (1182, 1391): (
+        "condition", "condition.type", "condition.conditions[0].type",
+        "condition.conditions[0].price_fen", "condition.conditions[1].type",
+        "condition.conditions[1].window_bars", "condition.conditions[1].minimum_ratio",
+        "condition.conditions[1].history_scope", "execution_window", "independent_signal.mode",
+    ),
+    (1392, 1431): ("confirmation.kind",),
+}
+
+
+def _sell_source_owners(clauses, paths_by_span=_SELL_CLAUSE_PATHS):
+    owners = {}
+    for row in clauses:
+        for suffix in paths_by_span.get((row.start, row.end), ()):
+            owners.setdefault(f"{_SELL_RULE}.{suffix}", set()).add(row.clause_id)
+    return {path: frozenset(ids) for path, ids in owners.items()}
+
+
+def _assert_sell_source_ownership(draft, source, paths_by_span):
+    mapping = _position_mapping(draft, source)
+    analysis = analyze_source(draft, mapping, source)
+    clause_ids = {(row.start, row.end): row.clause_id for row in mapping.clauses}
+    expected = _sell_source_owners(mapping.clauses, paths_by_span)
+    obligations = {(row.start, row.end): row for row in analysis.obligations
+                   if 1024 <= row.start < 1431}
+    assert obligations.keys() == paths_by_span.keys()
+    for span, suffixes in paths_by_span.items():
+        row = obligations[span]
+        assert (row.state, row.kind, row.scope) == ("MAPPED", "RELATION", "SELL")
+        assert row.excerpt == source[slice(*span)] and row.clause_id == clause_ids[span]
+        paths = {_SELL_RULE + "." + suffix for suffix in suffixes}
+        assert set(row.paths) == paths
+    assert {p: ids for p, ids in analysis.proven_paths.items()
+            if p.startswith(_SELL_RULE + ".")} == expected
+    assert len({row.group_id for row in obligations.values()}) == 1
+    assert all(row.group_id and row.relation_ids == (row.group_id,)
+               for row in obligations.values())
+
+
+def test_x02_same_candidate_formally_owns_only_exact_sell_clauses(pinned):
+    source, _, draft = pinned
+    _assert_sell_source_ownership(draft, source.decode(), _SELL_CLAUSE_PATHS)
+
+
+def test_x02_formal_sell_owns_the_actual_leaf_path_after_equivalent_reordering(pinned):
+    source, plan, _ = pinned
+    data = json.loads(dump_plan_json(plan))
+    leaves = data["ordinary_rules"][1]["condition"]["conditions"]
+    leaves[1]["minimum_ratio"] = "1.50"
+    leaves.reverse()
+    draft = load_daily_draft_json(json.dumps(data))
+    swapped = {span: tuple(path.translate(str.maketrans({"0": "1", "1": "0"}))
+                           if ".conditions[" in path else path for path in paths)
+               for span, paths in _SELL_CLAUSE_PATHS.items()}
+    _assert_sell_source_ownership(draft, source.decode(), swapped)
+
+
+@pytest.mark.parametrize("wrong_owner", [False, True])
+def test_x02_formal_sell_price_rejects_claiming_another_clause(pinned, wrong_owner):
+    source, _, draft = pinned
+    source = source.decode()
+    trial = _position_mapping(draft, source)
+    price = _SELL_RULE + ".condition.conditions[0].price_fen"
+    claimed = {(1182, 1391), (1095, 1181)} if wrong_owner else {(1182, 1391)}
+    clauses = tuple(row.model_copy(update={"disposition": "POLICY", "paths": (price,)})
+                    if (row.start, row.end) in claimed else row for row in trial.clauses)
+    binding = DailyFieldBinding(
+        path=price, value=950, origin="SOURCE", unit="FEN_FROM_YUAN", supplement_id=None,
+        clause_ids=tuple(row.clause_id for row in clauses if (row.start, row.end) in claimed),
+    )
+    trial = trial.model_copy(update={"clauses": clauses, "bindings": (binding,)})
+    result = assess_source_coverage(draft, trial, source)
+    assert any(i.code == "SOURCE_RELATION_MISMATCH" and i.path == price
+               for i in result.issues) is wrong_owner
+    assert not any(i.code == "SOURCE_COVERAGE_REQUIRED" for i in result.issues)
+    assert result.status == "BLOCKED" and not result.authority_granted
+
+
+@pytest.mark.parametrize("mutation", [
+    "another_bar", "any", "inclusive_price", "price", "ratio", "lookback",
+    "daily_window", "pressure_zone", "rule_validity", "rearm", "duplicate_sell",
+    "another_asset", "different_source_bytes",
+])
+def test_x02_formal_sell_rejects_mutated_candidates_or_replaced_source(pinned, mutation):
+    source, plan, _ = pinned
+    data = json.loads(dump_plan_json(plan))
+    rule = data["ordinary_rules"][1]
+    price, volume = rule["condition"]["conditions"]
+    if mutation == "another_bar":
+        rule["condition"]["conditions"][0] = {
+            "type": "DAILY_PRICE_COMPARE", "field": "close", "offset": 1, "comparator": "LT",
+            "reference": {"mode": "FIXED", "value": "950", "unit": "FEN",
+                          "as_of": None, "source": "Different session"},
+        }
+    elif mutation == "any":
+        rule["condition"]["type"] = "ANY"
+    elif mutation == "inclusive_price":
+        rule["condition"]["conditions"][0] = {
+            "type": "MINUTE_CLOSE_IN_RANGE", "timeframe_minutes": 5,
+            "low_fen": 1, "high_fen": 950, "include_low": True, "include_high": True,
+        }
+    elif mutation == "price":
+        price["price_fen"] = 951
+    elif mutation == "ratio":
+        volume["minimum_ratio"] = "1.49"
+    elif mutation == "lookback":
+        volume["window_bars"] = 4
+    elif mutation == "daily_window":
+        rule.update(confirmation={"kind": "OFFICIAL_DAILY_CLOSE"},
+                    execution_window="NEXT_EXCHANGE_SESSION_ONLY")
+    elif mutation == "pressure_zone":
+        rule["zone"] = "PRESSURE"
+    elif mutation == "rule_validity":
+        rule["validity"] = {"mode": "DATE_RANGE", "start_date": "2026-11-10",
+                            "end_date": "2026-12-31"}
+    elif mutation == "rearm":
+        rule["independent_signal"] = {"mode": "REVIEWED_INDEPENDENT_EVENT",
+                                      "evidence_requirement": "Reviewed independent signal"}
+    elif mutation == "duplicate_sell":
+        data["ordinary_rules"][0] = {**rule, "rule_id": "another-sell"}
+    elif mutation == "another_asset":
+        data["symbol"] = "600001.SH"
+    else:
+        alternate = source.replace(b"3000 shares", b"4000 shares")
+        assert alternate != source and alternate[1024:1431] == source[1024:1431]
+        source = alternate
+    draft = load_daily_draft_json(json.dumps(data))
+    source_text = source.decode()
+    mapping = _position_mapping(draft, source_text)
+    analysis = analyze_source(draft, mapping, source_text)
+    assert analysis.source_hash == sha256(source).hexdigest()
+    assert not any(path.startswith("ordinary_rules[") for path in analysis.proven_paths)
+    rows = [row for row in analysis.obligations if 1024 <= row.start < 1431]
+    assert len(rows) == 4 and all(row.state == "UNRESOLVED" and not row.paths for row in rows)
