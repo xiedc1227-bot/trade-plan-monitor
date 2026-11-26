@@ -12,7 +12,9 @@ from trade_plan_monitor.ai.source_literal_sentences import (
     x09_buy_policy,
     x09_daily_alert,
     x09_daily_relationship,
+    x09_plan_preamble,
     x09_source_identity,
+    x09_trading_rules,
 )
 from trade_plan_monitor.ai.source_obligations import MAX_SOURCE_CODEPOINTS
 from trade_plan_monitor.domain.daily_hash import daily_hash
@@ -89,6 +91,8 @@ _X09_RELATIONSHIP = (433, 588)
 _X09_RSI = (528, 536)
 _X09_ALERT = (588, 629)
 _X09_BUY_POLICY_SPANS = ((318, 330), (339, 432))
+_X09_PREAMBLE_SPANS = ((31, 55), (85, 167))
+_X09_TRADING_RULE_SPANS = ((219, 226), (232, 240), (241, 252))
 
 
 @dataclass(frozen=True, slots=True)
@@ -145,6 +149,43 @@ class Schema11OfflineSourceWithBuyPolicy(Schema11OfflineSourceAnalysis):
     alert: Schema11OfflineAlertAnalysis | None
 
 
+@dataclass(frozen=True, slots=True)
+class Schema11OfflinePreambleAnalysis:
+    """Matched plan dates and daily settings. Runtime admission requires its own evidence."""
+
+    activation_span: tuple[int, int]
+    monitoring_span: tuple[int, int]
+    activation_path: str
+    monitoring_path: str
+    date_range: tuple[date, date]
+    indicator_periods: tuple[tuple[str, int], ...]
+
+
+@dataclass(frozen=True, slots=True)
+class Schema11OfflineSourceWithPreamble(Schema11OfflineSourceAnalysis):
+    preamble: Schema11OfflinePreambleAnalysis
+    alert: Schema11OfflineAlertAnalysis | None
+    buy_policy: Schema11OfflineBuyPolicyAnalysis | None
+
+
+@dataclass(frozen=True, slots=True)
+class Schema11OfflineTradingRulesAnalysis:
+    """Matched trade-policy settings. Settlement and account effects need separate evidence."""
+
+    spans: tuple[tuple[int, int], tuple[int, int], tuple[int, int]]
+    settlement: Literal["NEXT_EXCHANGE_SESSION"]
+    tick_size_fen: int
+    special_state_restrictions: Literal["BLOCK_UNVERIFIED"]
+
+
+@dataclass(frozen=True, slots=True)
+class Schema11OfflineSourceWithTradingRules(Schema11OfflineSourceAnalysis):
+    trading_rules: Schema11OfflineTradingRulesAnalysis
+    preamble: Schema11OfflinePreambleAnalysis | None
+    alert: Schema11OfflineAlertAnalysis | None
+    buy_policy: Schema11OfflineBuyPolicyAnalysis | None
+
+
 def analyze_schema11_source_offline(
     draft: Schema11PlanDraft,
     source_bytes: bytes,
@@ -154,6 +195,8 @@ def analyze_schema11_source_offline(
     rsi_span: tuple[int, int],
     alert_span: tuple[int, int] | None = None,
     buy_policy_spans: tuple[tuple[int, int], tuple[int, int]] | None = None,
+    preamble_spans: tuple[tuple[int, int], tuple[int, int]] | None = None,
+    trading_rule_spans: tuple[tuple[int, int], tuple[int, int], tuple[int, int]] | None = None,
 ) -> Schema11OfflineSourceAnalysis:
     """Verify the retained X09 buy relationship and optionally adjacent source obligations."""
     if type(source_bytes) is not bytes:
@@ -181,10 +224,16 @@ def analyze_schema11_source_offline(
             or _relationship_values(buy.condition.model_dump(mode="python")) != expected):
         raise ValueError("candidate does not match the retained X09 daily relationship")
 
+    preamble = None
+    if preamble_spans is not None:
+        preamble = _analyze_x09_preamble(plan, source, preamble_spans)
     alert = None if alert_span is None else _analyze_x09_alert(plan, source, alert_span)
     buy_policy = None
     if buy_policy_spans is not None:
         buy_policy = _analyze_x09_buy_policy(plan, buy, source, buy_policy_spans)
+    trading_rules = None
+    if trading_rule_spans is not None:
+        trading_rules = _analyze_x09_trading_rules(plan, source, trading_rule_spans)
     evidence = dict(
         source_sha256=_X09_SOURCE_SHA256,
         candidate_content_hash=schema11_plan_content_sha256(plan),
@@ -195,9 +244,18 @@ def analyze_schema11_source_offline(
         rsi_excerpt=source[slice(*rsi_span)],
         condition_path=f"ordinary_rules[{index}].condition",
         unverified_source_spans=_unverified_x09_spans(
-            len(source), relationship_span, alert, buy_policy,
+            len(source), relationship_span, alert, buy_policy, preamble, trading_rules,
         ),
     )
+    if trading_rules is not None:
+        return Schema11OfflineSourceWithTradingRules(
+            **evidence, trading_rules=trading_rules, preamble=preamble, alert=alert,
+            buy_policy=buy_policy,
+        )
+    if preamble is not None:
+        return Schema11OfflineSourceWithPreamble(
+            **evidence, preamble=preamble, alert=alert, buy_policy=buy_policy,
+        )
     if buy_policy is not None:
         return Schema11OfflineSourceWithBuyPolicy(**evidence, buy_policy=buy_policy, alert=alert)
     if alert is not None:
@@ -258,7 +316,55 @@ def _analyze_x09_buy_policy(plan, buy, source, spans):
     )
 
 
-def _unverified_x09_spans(source_length, relationship_span, alert, buy_policy):
+def _analyze_x09_preamble(plan, source, spans):
+    if spans != _X09_PREAMBLE_SPANS or any(type(v) is not int for span in spans for v in span):
+        raise ValueError("offline source analysis needs the exact retained X09 preamble spans")
+    activation_span, monitoring_span = spans
+    dates, declared = x09_plan_preamble(source, activation_span, monitoring_span)
+    start = date.fromisoformat(dates["start"])
+    end = date.fromisoformat(dates["end"])
+    activation = plan.activation
+    if (activation.mode != "DATE_RANGE"
+            or (activation.start_date, activation.end_date) != (start, end)):
+        raise ValueError("candidate does not match the retained X09 preamble activation")
+
+    expected = {
+        "price_basis": "QFQ",
+        "source_requirement": "ONE_VERIFIED_PROVIDER",
+        "comparability_requirement": "CURRENT_QUOTE_BASIS",
+        "indicator_formula_version": declared["formula"],
+        "macd_min_observations": int(declared["macd"]),
+    }
+    if plan.monitoring is None or plan.monitoring.model_dump() != expected:
+        raise ValueError("candidate does not match the retained X09 preamble monitoring")
+
+    from trade_plan_monitor.market_data.daily_indicators import PARAMETERS
+
+    periods = tuple((name, int(declared[name])) for name in ("MA20", "MA60", "RSI14"))
+    if any(PARAMETERS.get(name) != {"period": period} for name, period in periods):
+        raise ValueError("formula differs from the retained X09 preamble indicator periods")
+    return Schema11OfflinePreambleAnalysis(
+        activation_span=activation_span,
+        monitoring_span=monitoring_span,
+        activation_path="activation",
+        monitoring_path="monitoring",
+        date_range=(start, end),
+        indicator_periods=periods,
+    )
+
+
+def _analyze_x09_trading_rules(plan, source, spans):
+    if spans != _X09_TRADING_RULE_SPANS or any(type(v) is not int for span in spans for v in span):
+        raise ValueError("offline source analysis needs the exact retained X09 trading rule spans")
+    expected = x09_trading_rules(source, spans)
+    if plan.trading_rules.model_dump() != expected:
+        raise ValueError("candidate does not match the retained X09 trading rule declarations")
+    return Schema11OfflineTradingRulesAnalysis(spans=spans, **expected)
+
+
+def _unverified_x09_spans(
+    source_length, relationship_span, alert, buy_policy, preamble, trading_rules,
+):
     verified = [relationship_span]
     if alert is not None:
         # The native reminder has no field corresponding to the quoted purpose.
@@ -266,6 +372,10 @@ def _unverified_x09_spans(source_length, relationship_span, alert, buy_policy):
                          (alert.purpose_span[1], alert.span[1])))
     if buy_policy is not None:
         verified.extend((buy_policy.position_span, buy_policy.rule_span))
+    if preamble is not None:
+        verified.extend((preamble.activation_span, preamble.monitoring_span))
+    if trading_rules is not None:
+        verified.extend(trading_rules.spans)
     cursor = 0
     unresolved = []
     for start, end in sorted(verified):

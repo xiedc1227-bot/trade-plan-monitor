@@ -58,6 +58,38 @@ _X09_BUY_POLICY = re.compile(
     r"有效期到(?P<expiry>[0-9]{4}-[0-9]{2}-[0-9]{2})当日，次日起不延长。"
 )
 
+_X09_PLAN_ACTIVATION = re.compile(
+    r"有效期(?P<start>[0-9]{4}-[0-9]{2}-[0-9]{2})至(?P<end>[0-9]{4}-[0-9]{2}-[0-9]{2})"
+)
+_X09_DAILY_POLICY = re.compile(
+    r"日线指完整官方前复权日K，同一已核实提供方并与当前报价可比；"
+    rf"(?P<formula>daily-ta-v2)，MA20周期(?P<MA20>{_N})、MA60周期(?P<MA60>{_N})、"
+    rf"RSI14周期(?P<RSI14>{_N})，MACD至少(?P<macd>{_N})观察。"
+)
+
+
+def x09_plan_preamble(source, activation_span, monitoring_span):
+    """Read the selected date clause and complete daily-policy sentence."""
+    dates = _X09_PLAN_ACTIVATION.fullmatch(source[slice(*activation_span)])
+    monitoring = _X09_DAILY_POLICY.fullmatch(source[slice(*monitoring_span)])
+    if dates is None or monitoring is None:
+        raise ValueError("the retained X09 preamble declarations are invalid")
+    return dates, monitoring
+
+
+def x09_trading_rules(source, spans):
+    """Read the selected settlement, price tick and special-state declarations."""
+    settlement, price_tick, special_state = (source[start:end] for start, end in spans)
+    tick = re.fullmatch(rf"最小价格单位(?P<fen>{_N})分", price_tick)
+    if (settlement != "卖出遵守T+1" or tick is None
+            or special_state != "特殊状态未核实则阻断。"):
+        raise ValueError("the retained X09 trading rule declarations are invalid")
+    return {
+        "settlement": "NEXT_EXCHANGE_SESSION",
+        "tick_size_fen": int(tick["fen"]),
+        "special_state_restrictions": "BLOCK_UNVERIFIED",
+    }
+
 
 def x09_buy_policy(source, position_span, rule_span):
     """Read the exact position ceiling and single-buy declarations."""

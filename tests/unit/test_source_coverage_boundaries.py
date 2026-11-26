@@ -385,8 +385,9 @@ def test_schema11_offline_source_x09_unverified_terms_only_change_candidate_iden
 
 @pytest.mark.parametrize("alert_span", [None, (588, 629)])
 @pytest.mark.parametrize("buy_policy_spans", [None, ((318, 330), (339, 432))])
+@pytest.mark.parametrize("preamble_spans", [None, ((31, 55), (85, 167))])
 def test_schema11_offline_source_x09_cannot_enter_legacy_coverage_or_review(
-    x09_schema11_source_witness, alert_span, buy_policy_spans,
+    x09_schema11_source_witness, alert_span, buy_policy_spans, preamble_spans,
 ):
     from dataclasses import asdict
 
@@ -402,6 +403,7 @@ def test_schema11_offline_source_x09_cannot_enter_legacy_coverage_or_review(
     raw, source_bytes = x09_schema11_source_witness
     result = _analyze_x09_schema11(
         raw, source_bytes, alert_span=alert_span, buy_policy_spans=buy_policy_spans,
+        preamble_spans=preamble_spans,
     )
     for model in (CoverageAssessment, DailyReviewSnapshot, CoverageReviewReceipt):
         with pytest.raises(ValidationError):
@@ -707,3 +709,315 @@ def test_schema11_offline_source_x09_buy_policy_rejects_native_mutations(
     load_schema11_plan_json(json.dumps(candidate))
     with pytest.raises(ValueError, match="X09 (daily relationship|buy policy)"):
         _analyze_x09_schema11(candidate, source_bytes, buy_policy_spans=_X09_BUY_POLICY_SPANS)
+
+
+_X09_PREAMBLE_SPANS = ((31, 55), (85, 167))
+
+
+@pytest.mark.parametrize("other_options", [
+    {},
+    {"alert_span": (588, 629), "buy_policy_spans": _X09_BUY_POLICY_SPANS},
+], ids=["preamble-only", "all-fragments"])
+def test_schema11_offline_source_x09_preamble_matches_dates_and_daily_policy(
+    x09_schema11_source_witness, other_options,
+):
+    raw, source_bytes = x09_schema11_source_witness
+    source = source_bytes.decode("utf-8")
+    baseline = _analyze_x09_schema11(raw, source_bytes, **other_options)
+    result = _analyze_x09_schema11(
+        raw, source_bytes, preamble_spans=_X09_PREAMBLE_SPANS, **other_options,
+    )
+    preamble = result.preamble
+    assert result.status == baseline.status == "PARTIAL_OFFLINE"
+    assert result.authority_granted is False
+    assert result.source_sha256 == baseline.source_sha256 == sha256(source_bytes).hexdigest()
+    assert result.candidate_content_hash == baseline.candidate_content_hash
+    assert (preamble.activation_span, preamble.monitoring_span) == _X09_PREAMBLE_SPANS
+    assert source[slice(*preamble.activation_span)] == "有效期2026-11-02至2026-12-31"
+    assert source[slice(*preamble.monitoring_span)] == (
+        "日线指完整官方前复权日K，同一已核实提供方并与当前报价可比；"
+        "daily-ta-v2，MA20周期20、MA60周期60、RSI14周期14，MACD至少500观察。"
+    )
+    assert tuple(day.isoformat() for day in preamble.date_range) == (
+        "2026-11-02", "2026-12-31",
+    )
+    assert preamble.indicator_periods == (("MA20", 20), ("MA60", 60), ("RSI14", 14))
+    assert preamble.activation_path == "activation"
+    assert preamble.monitoring_path == "monitoring"
+    assert not hasattr(baseline, "preamble")
+
+    common_gaps = ((0, 31), (55, 85))
+    if other_options:
+        assert result.alert == baseline.alert
+        assert result.buy_policy == baseline.buy_policy
+        assert result.unverified_source_spans == (
+            *common_gaps, (167, 318), (330, 339), (432, 433), (602, 608), (629, 795),
+        )
+    else:
+        assert result.alert is None and result.buy_policy is None
+        assert result.unverified_source_spans == (*common_gaps, (167, 433), (588, 795))
+
+
+@pytest.mark.parametrize("spans", [
+    ((31, 56), (85, 167)),
+    ((31, 55), (85, 166)),
+    ((31, 55), (85, 179)),
+    ((85, 167), (31, 55)),
+    ((31.0, 55), (85, 167)),
+])
+def test_schema11_offline_source_x09_preamble_rejects_wrong_spans(
+    x09_schema11_source_witness, spans,
+):
+    raw, source_bytes = x09_schema11_source_witness
+    with pytest.raises(ValueError, match="retained X09 preamble spans"):
+        _analyze_x09_schema11(raw, source_bytes, preamble_spans=spans)
+
+
+def test_schema11_offline_source_x09_preamble_rejects_equal_quotes_from_another_source(
+    x09_schema11_source_witness,
+):
+    raw, source_bytes = x09_schema11_source_witness
+    foreign = source_bytes.replace(b"2026-08-01", b"2026-08-02")
+    assert foreign != source_bytes
+    for span in _X09_PREAMBLE_SPANS:
+        assert foreign.decode()[slice(*span)] == source_bytes.decode()[slice(*span)]
+    with pytest.raises(ValueError, match="retained X09"):
+        _analyze_x09_schema11(raw, foreign, preamble_spans=_X09_PREAMBLE_SPANS,
+                              source_sha256=sha256(foreign).hexdigest())
+
+
+@pytest.mark.parametrize("activation", [
+    {"mode": "DATE_RANGE", "start_date": "2026-11-01", "end_date": "2026-12-31"},
+    {"mode": "DATE_RANGE", "start_date": "2026-11-03", "end_date": "2026-12-31"},
+    {"mode": "DATE_RANGE", "start_date": "2026-11-02", "end_date": "2026-12-30"},
+    {"mode": "DATE_RANGE", "start_date": "2026-11-02", "end_date": "2027-01-01"},
+    {"mode": "MANUAL"},
+    {"mode": "TRADING_DAY", "trading_day": "2026-11-02"},
+])
+def test_schema11_offline_source_x09_preamble_rejects_wrong_native_activation(
+    x09_schema11_source_witness, activation,
+):
+    from trade_plan_monitor.domain.plan_codec import load_schema11_plan_json
+
+    raw, source_bytes = x09_schema11_source_witness
+    changed = {**raw, "activation": activation}
+    load_schema11_plan_json(json.dumps(changed))
+    with pytest.raises(ValueError, match="retained X09 preamble activation"):
+        _analyze_x09_schema11(changed, source_bytes, preamble_spans=_X09_PREAMBLE_SPANS)
+
+
+def test_schema11_offline_source_x09_preamble_leaves_rule_start_date_outside_scope(
+    x09_schema11_source_witness,
+):
+    from copy import deepcopy
+
+    raw, source_bytes = x09_schema11_source_witness
+    changed = deepcopy(raw)
+    changed["ordinary_rules"][0]["validity"]["start_date"] = "2026-11-03"
+    options = {
+        "preamble_spans": _X09_PREAMBLE_SPANS, "buy_policy_spans": _X09_BUY_POLICY_SPANS,
+    }
+    baseline = _analyze_x09_schema11(raw, source_bytes, **options)
+    result = _analyze_x09_schema11(changed, source_bytes, **options)
+    assert result.preamble == baseline.preamble
+    assert result.candidate_content_hash != baseline.candidate_content_hash
+
+
+@pytest.mark.parametrize(("field", "value"), [
+    ("price_basis", "RAW"),
+    ("source_requirement", "MIXED_PROVIDERS"),
+    ("comparability_requirement", "RAW_QUOTE_BASIS"),
+    ("indicator_formula_version", "daily-ta-v1"),
+])
+def test_schema11_offline_source_x09_preamble_codec_rejects_unregistered_monitoring(
+    x09_schema11_source_witness, field, value,
+):
+    from trade_plan_monitor.domain.plan_codec import PlanDocumentError
+
+    raw, source_bytes = x09_schema11_source_witness
+    changed = {**raw, "monitoring": {**raw["monitoring"], field: value}}
+    with pytest.raises(PlanDocumentError) as error:
+        _analyze_x09_schema11(changed, source_bytes, preamble_spans=_X09_PREAMBLE_SPANS)
+    assert error.value.code == "INVALID_PLAN"
+
+
+@pytest.mark.parametrize("monitoring", [None, {"macd_min_observations": 499}])
+def test_schema11_offline_source_x09_preamble_rejects_missing_or_wrong_observation_policy(
+    x09_schema11_source_witness, monitoring,
+):
+    raw, source_bytes = x09_schema11_source_witness
+    override = None if monitoring is None else {**raw["monitoring"], **monitoring}
+    expected = "complete offline Schema11 candidate" if override is None else "preamble monitoring"
+    with pytest.raises(ValueError, match=expected):
+        _analyze_x09_schema11(
+            {**raw, "monitoring": override}, source_bytes, preamble_spans=_X09_PREAMBLE_SPANS,
+        )
+
+
+@pytest.mark.parametrize("name", ["MA20", "MA60"])
+def test_schema11_offline_source_x09_preamble_checks_registered_formula_periods(
+    x09_schema11_source_witness, monkeypatch, name,
+):
+    from trade_plan_monitor.market_data.daily_indicators import PARAMETERS
+
+    raw, source_bytes = x09_schema11_source_witness
+    monkeypatch.setitem(PARAMETERS, name, {"period": PARAMETERS[name]["period"] - 1})
+    with pytest.raises(ValueError, match="retained X09 preamble indicator periods"):
+        _analyze_x09_schema11(raw, source_bytes, preamble_spans=_X09_PREAMBLE_SPANS)
+
+
+_X09_TRADING_RULE_SPANS = ((219, 226), (232, 240), (241, 252))
+
+
+@pytest.mark.parametrize("other_options", [
+    {},
+    {"alert_span": (588, 629), "buy_policy_spans": _X09_BUY_POLICY_SPANS,
+     "preamble_spans": _X09_PREAMBLE_SPANS},
+], ids=["trading-rules-only", "all-fragments"])
+def test_schema11_offline_source_x09_trading_rules_match_only_selected_declarations(
+    x09_schema11_source_witness, other_options,
+):
+    raw, source_bytes = x09_schema11_source_witness
+    source = source_bytes.decode("utf-8")
+    assert source[226:231] == "和可卖库存"
+    prior = _analyze_x09_schema11(raw, source_bytes, **other_options)
+    result = _analyze_x09_schema11(
+        raw, source_bytes, trading_rule_spans=_X09_TRADING_RULE_SPANS, **other_options,
+    )
+    rules = result.trading_rules
+    assert not hasattr(prior, "trading_rules")
+    assert result.source_sha256 == prior.source_sha256 == sha256(source_bytes).hexdigest()
+    assert result.candidate_content_hash == prior.candidate_content_hash
+    assert result.status == prior.status == "PARTIAL_OFFLINE"
+    assert result.authority_granted is False
+    assert rules.spans == _X09_TRADING_RULE_SPANS
+    assert tuple(source[start:end] for start, end in rules.spans) == (
+        "卖出遵守T+1", "最小价格单位1分", "特殊状态未核实则阻断。",
+    )
+    assert rules.settlement == "NEXT_EXCHANGE_SESSION"
+    assert rules.tick_size_fen == 1
+    assert rules.special_state_restrictions == "BLOCK_UNVERIFIED"
+    if other_options:
+        assert result.preamble == prior.preamble
+        assert result.buy_policy == prior.buy_policy
+        assert result.alert == prior.alert
+        assert result.unverified_source_spans == (
+            (0, 31), (55, 85), (167, 219), (226, 232), (240, 241), (252, 318),
+            (330, 339), (432, 433), (602, 608), (629, 795),
+        )
+    else:
+        assert result.unverified_source_spans == (
+            (0, 219), (226, 232), (240, 241), (252, 433), (588, 795),
+        )
+
+
+@pytest.mark.parametrize("spans", [
+    ((219, 231), (232, 240), (241, 252)),
+    ((219, 226), (233, 241), (241, 252)),
+    ((219, 226), (232, 240), (241, 253)),
+    ((232, 240), (219, 226), (241, 252)),
+    ((219.0, 226), (232, 240), (241, 252)),
+])
+def test_schema11_offline_source_x09_trading_rules_reject_shifted_or_expanded_spans(
+    x09_schema11_source_witness, spans,
+):
+    raw, source_bytes = x09_schema11_source_witness
+    with pytest.raises(ValueError, match="retained X09 trading rule spans"):
+        _analyze_x09_schema11(raw, source_bytes, trading_rule_spans=spans)
+
+
+def test_schema11_offline_source_x09_trading_rules_reject_foreign_or_forged_source(
+    x09_schema11_source_witness,
+):
+    raw, source_bytes = x09_schema11_source_witness
+    foreign = source_bytes.replace(b"2026-08-01", b"2026-08-02")
+    assert foreign != source_bytes
+    assert all(foreign.decode()[start:end] == source_bytes.decode()[start:end]
+               for start, end in _X09_TRADING_RULE_SPANS)
+    for original, claimed_hash in ((foreign, sha256(foreign).hexdigest()),
+                                   (foreign, sha256(source_bytes).hexdigest()),
+                                   (source_bytes, sha256(foreign).hexdigest())):
+        with pytest.raises(ValueError, match="retained X09 UTF-8 source"):
+            _analyze_x09_schema11(raw, original, trading_rule_spans=_X09_TRADING_RULE_SPANS,
+                                  source_sha256=claimed_hash)
+
+
+def test_schema11_offline_source_x09_trading_rules_read_tick_from_the_exact_clause(
+    x09_schema11_source_witness,
+):
+    from trade_plan_monitor.ai.source_literal_sentences import x09_trading_rules
+
+    raw, source_bytes = x09_schema11_source_witness
+    source = source_bytes.decode()
+    start, end = _X09_TRADING_RULE_SPANS[1]
+    changed = source[:start] + source[start:end].replace("1分", "2分") + source[end:]
+    assert changed != source and len(changed) == len(source)
+    assert x09_trading_rules(changed, _X09_TRADING_RULE_SPANS)["tick_size_fen"] == 2
+    encoded = changed.encode("utf-8")
+    with pytest.raises(ValueError, match="retained X09 UTF-8 source"):
+        _analyze_x09_schema11(raw, encoded, trading_rule_spans=_X09_TRADING_RULE_SPANS,
+                              source_sha256=sha256(encoded).hexdigest())
+
+
+@pytest.mark.parametrize(("field", "value"), [
+    ("settlement", "SAME_SESSION"),
+    ("tick_size_fen", 2),
+    ("special_state_restrictions", "ALLOW_UNVERIFIED"),
+])
+def test_schema11_offline_source_x09_trading_rules_keep_native_codec_rejections(
+    x09_schema11_source_witness, field, value,
+):
+    from trade_plan_monitor.domain.plan_codec import PlanDocumentError
+
+    raw, source_bytes = x09_schema11_source_witness
+    changed = {**raw, "trading_rules": {**raw["trading_rules"], field: value}}
+    with pytest.raises(PlanDocumentError) as error:
+        _analyze_x09_schema11(changed, source_bytes, trading_rule_spans=_X09_TRADING_RULE_SPANS)
+    assert error.value.code == "INVALID_PLAN"
+
+
+@pytest.mark.parametrize("wire_rules", [None, {"tick_size_fen": True}, {"tick_size_fen": 1.0}])
+def test_schema11_offline_source_x09_trading_rules_compare_the_normalized_candidate(
+    x09_schema11_source_witness, wire_rules,
+):
+    raw, source_bytes = x09_schema11_source_witness
+    changed = raw.copy()
+    if wire_rules is None:
+        del changed["trading_rules"]
+    else:
+        changed["trading_rules"] = wire_rules
+    expected = _analyze_x09_schema11(raw, source_bytes, trading_rule_spans=_X09_TRADING_RULE_SPANS)
+    result = _analyze_x09_schema11(changed, source_bytes,
+                                  trading_rule_spans=_X09_TRADING_RULE_SPANS)
+    assert result == expected
+
+
+def test_schema11_offline_source_x09_trading_rules_result_has_no_review_or_storage_shape(
+    x09_schema11_source_witness,
+):
+    from dataclasses import asdict
+
+    from pydantic import ValidationError
+
+    from trade_plan_monitor.ai.daily_review import DailyReviewSnapshot
+    from trade_plan_monitor.ai.source_coverage_models import CoverageAssessment
+    from trade_plan_monitor.state.source_coverage_values import (
+        CoverageReviewReceipt,
+        StoredCoverage,
+    )
+
+    raw, source_bytes = x09_schema11_source_witness
+    result = _analyze_x09_schema11(raw, source_bytes, trading_rule_spans=_X09_TRADING_RULE_SPANS)
+    for model in (CoverageAssessment, DailyReviewSnapshot, CoverageReviewReceipt):
+        with pytest.raises(ValidationError):
+            model.model_validate(result)
+        with pytest.raises(ValidationError):
+            model.model_validate(asdict(result))
+    with pytest.raises(ValidationError) as error:
+        StoredCoverage.model_validate({
+            "plan_version_id": "pma-x09", "revision": 1, "before_hash": None,
+            "command_id": "request", "request_hash": "0" * 64,
+            "assessment": asdict(result), "created_at": "2026-11-26T10:00:00+08:00",
+            "evidence_hash": "0" * 64,
+        })
+    assert {row["loc"][0] for row in error.value.errors()} == {"assessment"}
