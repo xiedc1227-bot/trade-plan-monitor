@@ -388,6 +388,20 @@ def x02_buy_declaration_sentence(draft, source, source_hash) -> tuple[LiteralSen
             *_buy_confirmation_sentence(index, buy, declared, source_hash))
 
 
+def x02_buy_reference_formula_field(draft, source, source_hash) -> tuple:
+    """Return the referenced formula field when the exact retained BUY matches."""
+    if type(draft) is not UnifiedPlanDraft or source_hash != _SOURCE_SHA256:
+        return ()
+    plan = draft.to_executable()
+    if plan is None:
+        return ()
+    try:
+        proof = analyze_x02_buy_source_offline(plan, source.encode("utf-8"), source_sha256=source_hash)
+    except (TypeError, ValueError):
+        return ()
+    return ((f"{proof.ma_path}.reference.formula_version", "daily-ta-v2"),)
+
+
 def x02_buy_execution_sentence(draft, source, source_hash) -> tuple[LiteralSentence, ...]:
     """Prove the retained BUY execution, grid policies, MA20 period and D clauses."""
     if type(draft) is not UnifiedPlanDraft or source_hash != _SOURCE_SHA256:

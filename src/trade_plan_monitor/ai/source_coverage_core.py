@@ -54,6 +54,7 @@ from trade_plan_monitor.ai.source_treatments import (
 from trade_plan_monitor.ai.source_x02_buy_offline import (
     x02_buy_declaration_sentence,
     x02_buy_execution_sentence,
+    x02_buy_reference_formula_field,
 )
 from trade_plan_monitor.ai.source_x02_risk_offline import (
     x02_ordinary_conflict_sentence,
@@ -167,7 +168,9 @@ def analyze_source(draft, mapping, source, *, normalization=None, controls=None,
     values = semantic_values(draft)
     payload = draft.executable_payload()
     metadata = draft.model_dump(mode="json")
-    preamble = simulated_plan_preamble(source) if draft.schema_version == 5 else ()
+    preamble = simulated_plan_preamble(
+        source, buy_reference_formula=x02_buy_reference_formula_field(draft, source, source_hash),
+    ) if draft.schema_version == 5 else ()
     buy_declaration = x02_buy_declaration_sentence(draft, source, source_hash)
     ordinary_conflict = x02_ordinary_conflict_sentence(draft, source, source_hash)
     sentences = (*literal_sentences(source), *preamble,

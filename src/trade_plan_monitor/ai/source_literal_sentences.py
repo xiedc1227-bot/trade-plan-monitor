@@ -198,7 +198,7 @@ class LiteralSentence:
         return tuple(path for path, begin, stop in self.atoms if begin < end and stop > start)
 
 
-def simulated_plan_preamble(source: str) -> tuple[LiteralSentence, ...]:
+def simulated_plan_preamble(source: str, *, buy_reference_formula: tuple = ()) -> tuple[LiteralSentence, ...]:
     """Recognize finite plan declarations without assuming current market facts."""
     match = _SIMULATED_PLAN_PREAMBLE.match(source)
     if match is None:
@@ -275,6 +275,7 @@ def simulated_plan_preamble(source: str) -> tuple[LiteralSentence, ...]:
         ("monitoring", (
             ("monitoring.comparability_requirement", "CURRENT_QUOTE_BASIS"),
             ("monitoring.indicator_formula_version", "daily-ta-v2"),
+            *buy_reference_formula,
         )),
         ("macd", (("monitoring.macd_min_observations", 500),)),
     )

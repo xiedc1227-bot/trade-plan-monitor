@@ -491,6 +491,7 @@ def test_same_candidate_proves_plan_and_sell_declarations_and_stays_blocked(pinn
     expected[_ORDINARY_CONFLICT_PATH] = frozenset({conflict_clause.clause_id})
     monitoring, = (row for row in mapping.clauses if (row.start, row.end) == _MONITORING_CLAUSE)
     expected.update((path, frozenset({monitoring.clause_id})) for path, _ in _MONITORING_FIELDS)
+    expected[_BUY_REFERENCE_FORMULA_PATH] = frozenset({monitoring.clause_id})
     daily_source, = (row for row in mapping.clauses
                       if (row.start, row.end) == _DAILY_SOURCE_CLAUSE)
     expected.update((path, frozenset({daily_source.clause_id})) for path, _ in _DAILY_SOURCE_FIELDS)
@@ -517,7 +518,7 @@ def test_same_candidate_proves_plan_and_sell_declarations_and_stays_blocked(pinn
             if (row.start, row.end) in _RISK_SCOPE_EVIDENCE_CLAUSES
         )}
     )
-    assert len(analysis.proven_paths) == 83
+    assert len(analysis.proven_paths) == 84
     prefix, cap = sorted(
         (row for row in analysis.obligations if row.clause_id == cap_clause.clause_id),
         key=lambda row: row.start,
@@ -792,7 +793,8 @@ def test_x02_monitoring_declarations_require_their_own_clause(pinned, claimed_sp
     result = assess_source_coverage(draft, trial, source)
     row, = (row for row in result.obligations if (row.start, row.end) == _MONITORING_CLAUSE)
     assert (row.excerpt, row.state, row.scope, row.paths) == (
-        "comparable to the current quote. Use daily-ta-v2,", "MAPPED", "PLAN", fields,
+        "comparable to the current quote. Use daily-ta-v2,", "MAPPED", "PLAN",
+        (*fields, _BUY_REFERENCE_FORMULA_PATH),
     )
     mismatched = {issue.path for issue in result.issues
                   if issue.code == "SOURCE_RELATION_MISMATCH" and issue.path in fields}
@@ -1550,6 +1552,7 @@ def test_x02_formal_buy_policy_maps_its_exact_clauses(pinned):
     ]
     assert buy[-1].kind == "RELATION" and buy[-1].scope == "BUY"
     assert set(buy[-1].paths) == set(_BUY_EXECUTION_PATHS)
+    formula, = (row for row in mapping.clauses if (row.start, row.end) == _MONITORING_CLAUSE)
     assert {path: owners for path, owners in analysis.proven_paths.items()
             if path.startswith("ordinary_rules[0].")} == (
         _buy_execution_owners(mapping.clauses) | _buy_ma20_owner(mapping.clauses)
@@ -1560,6 +1563,7 @@ def test_x02_formal_buy_policy_maps_its_exact_clauses(pinned):
         | _buy_volume_owners(mapping.clauses)
         | _buy_trigger_owners(mapping.clauses)
         | _buy_confirmation_owner(mapping.clauses)
+        | {_BUY_REFERENCE_FORMULA_PATH: frozenset({formula.clause_id})}
     )
     assert not analysis.authority_granted
 
@@ -2413,6 +2417,60 @@ def test_x02_buy_model_review_mapping(pinned, step, wrong_span, remaining, extra
     _assert_x02_review_group(
         draft, source, mapping, _X02_BUY_MODEL_REVIEW_GROUPS[step], wrong_span, remaining, extra_owner,
     )
+
+
+_BUY_REFERENCE_FORMULA_PATH = f"{_BUY_MA_PREFIX}.reference.formula_version"
+_BUY_REFERENCE_FORMULA_BINDING = (
+    _MONITORING_CLAUSE, ((_BUY_REFERENCE_FORMULA_PATH, "daily-ta-v2", "SOURCE", "JSON"),),
+)
+
+
+@pytest.mark.parametrize("extra_owner", [False, True], ids=["formula-only", "also-period"])
+def test_x02_buy_reference_formula_review_mapping(pinned, extra_owner):
+    raw_source, _, draft = pinned
+    source = raw_source.decode("utf-8")
+    mapping = _x02_scope_review_mapping(draft, source)
+    mapping = _apply_x02_review_groups(mapping, _X02_BUY_MODEL_REVIEW_GROUPS)
+    assert len(mapping.bindings) == 89
+    owner, = (row for row in mapping.clauses if (row.start, row.end) == _MONITORING_CLAUSE)
+    assert "Use daily-ta-v2," in owner.excerpt
+    _assert_x02_review_group(
+        draft, source, mapping, _BUY_REFERENCE_FORMULA_BINDING,
+        _MA20_DECLARATION, (6, 3), extra_owner,
+    )
+
+
+def test_x02_buy_reference_formula_requires_a_matching_buy(pinned):
+    raw_source, _, draft = pinned
+    source = raw_source.decode("utf-8")
+    payload = draft.model_dump(mode="json")
+    payload["ordinary_rules"][0]["condition"]["conditions"][1]["conditions"][0]["comparator"] = "GT"
+    changed = type(draft).model_validate(payload)
+    analysis = analyze_source(changed, _position_mapping(changed, source), source)
+    assert _BUY_REFERENCE_FORMULA_PATH not in analysis.proven_paths
+    assert "monitoring.indicator_formula_version" in analysis.proven_paths
+    assert not analysis.authority_granted
+
+
+def test_x02_remaining_review_gaps_after_all_supported_bindings(pinned):
+    raw_source, _, draft = pinned
+    source = raw_source.decode("utf-8")
+    mapping = _x02_scope_review_mapping(draft, source)
+    mapping = _apply_x02_review_groups(mapping, (*_X02_BUY_MODEL_REVIEW_GROUPS, _BUY_REFERENCE_FORMULA_BINDING))
+    result = assess_source_coverage(draft, mapping, source)
+    assert len(mapping.bindings) == 90
+    assert (result.source_hash, result.content_hash) == (_SOURCE_SHA, _CONTENT_SHA)
+    assert result.status == "BLOCKED" and not result.authority_granted
+    assert Counter(row.state for row in result.obligations) == {"MAPPED": 41, "CONTEXT_VERIFIED": 5}
+    issues = {(issue.code, issue.path) for issue in result.issues}
+    assert issues == {
+        *(("DAILY_SOURCE_BINDING_REQUIRED", path) for path in (
+            "ordinary_rules[0].rule_id", "ordinary_rules[1].rule_id", "risk_branches[0].rule_id",
+            "ordinary_rules[0].status", "ordinary_rules[1].status", "ordinary_rules[1].invalidation",
+        )),
+        *(("DAILY_SOURCE_CLAUSE_REQUIRED", f"source.{row.clause_id}") for row in mapping.clauses
+          if (row.start, row.end) in _X02_UNBOUND_CLAUSE_SPANS),
+    }
 
 
 @pytest.mark.parametrize("change", ["quantity", "second-buy", "missing-buy"])
