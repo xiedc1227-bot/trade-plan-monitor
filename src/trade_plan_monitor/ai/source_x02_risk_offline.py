@@ -22,7 +22,8 @@ _RISK = re.compile(
     rf"and the risk line is(?P<risk>{_YUAN})\.) "
     r"(?P<close_pair>A separate ordinary technical-risk branch requires a first official "
     r"close <(?P=risk) followed by the next exchange-session official close also<(?P=risk)\.) "
-    r"(?P<exit>Only after both, exit all CORE and TACTICAL in the following exchange session, "
+    r"(?P<exit>Only after both, "
+    r"(?P<exit_session>exit all CORE and TACTICAL in the following exchange session,) "
     r"(?P<retained_targets>retained targets (?P<core>[0-9]+)/(?P<tactical>[0-9]+)\.)) "
     r"(?P<suspension>(?P<suspension_antecedent>If the stock is suspended between confirmations,) "
     r"(?P<resumption_clause>continue with its first official close after resumption;) "
@@ -142,7 +143,7 @@ def analyze_x02_risk_source_offline(
 
 
 def x02_risk_confirmation_sentence(draft, source, source_hash) -> tuple[LiteralSentence, ...]:
-    """Prove the retained levels, double-close policy, targets, and explicit exclusions."""
+    """Prove the retained levels, double-close policy, exit scope and timing, and exclusions."""
     if type(draft) is not UnifiedPlanDraft or source_hash != _SOURCE_SHA256:
         return ()
     plan = draft.to_executable()
@@ -173,11 +174,12 @@ def x02_risk_confirmation_sentence(draft, source, source_hash) -> tuple[LiteralS
 
     start = source.index("and the risk line is", *proof.levels_span)
     end = proof.exit_span[0] + len("Only after both,")
+    evidence_mode = (f"{proof.branch_path}.evidence_mode", "TWO_OFFICIAL_CLOSES")
     expected = (
         (proof.declared_risk_line_path, plan.levels.risk_line_fen),
         (proof.effective_risk_comparison_path, "LT"),
         (f"{proof.branch_path}.kind", "ORDINARY_TECHNICAL"),
-        (f"{proof.branch_path}.evidence_mode", "TWO_OFFICIAL_CLOSES"),
+        evidence_mode,
     )
     atoms = ((proof.declared_risk_line_path, start, proof.levels_span[1]),
              *((path, *proof.close_pair_span) for path, _ in expected[1:]))
@@ -188,20 +190,32 @@ def x02_risk_confirmation_sentence(draft, source, source_hash) -> tuple[LiteralS
     ))
     confirmation = LiteralSentence(start, end, group_id, "RISK", expected, atoms, workflow=workflow)
 
-    left, targets_end = declared.span("retained_targets")
-    right = declared.end("suspension_antecedent")
-    expected = (
+    targets = (
         (f"{proof.branch_path}.target_core_qty", int(declared["core"])),
         (f"{proof.branch_path}.target_tactical_qty", int(declared["tactical"])),
     )
-    # The partition joins the targets with the verified suspension antecedent.
+    left, right = declared.span("exit_session")
+    core_scope = f"{proof.branch_path}.involves_core"
+    expected = (evidence_mode, (core_scope, True), *targets)
+    workflow = proof.execution_timing
     group_id = daily_hash("source-literal-sentence-v1", dict(
         source_hash=source_hash, start=left, end=right, expected=expected,
+        context=None, collection_sizes=[], workflow=workflow,
+    ))
+    exit_session = LiteralSentence(
+        left, right, group_id, "RISK", expected, ((core_scope, left, right),), workflow=workflow,
+    )
+
+    left, targets_end = declared.span("retained_targets")
+    right = declared.end("suspension_antecedent")
+    # The partition joins the targets with the verified suspension antecedent.
+    group_id = daily_hash("source-literal-sentence-v1", dict(
+        source_hash=source_hash, start=left, end=right, expected=targets,
         context=None, collection_sizes=[],
     ))
     retained_targets = LiteralSentence(
-        left, right, group_id, "RISK", expected,
-        tuple((path, left, targets_end) for path, _ in expected),
+        left, right, group_id, "RISK", targets,
+        tuple((path, left, targets_end) for path, _ in targets),
     )
 
     left, right = declared.span("resumption_clause")
@@ -230,4 +244,4 @@ def x02_risk_confirmation_sentence(draft, source, source_hash) -> tuple[LiteralS
         left, right, group_id, "RISK", expected, (("alert_rules", exclusions_start, right),),
         collection_sizes=sizes,
     )
-    return (*zones, confirmation, retained_targets, resumption, exclusions)
+    return (*zones, confirmation, exit_session, retained_targets, resumption, exclusions)

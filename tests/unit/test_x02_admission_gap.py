@@ -130,7 +130,7 @@ def test_same_candidate_sell_keeps_both_leaves_on_the_current_bar(pinned):
 
 def test_same_candidate_risk_requires_two_verified_strict_closes(pinned):
     _, plan, _ = pinned
-    dates = tuple(date(2026, 11, day) for day in (2, 3, 4, 5))
+    dates = tuple(date(2026, 11, day) for day in (5, 6, 9, 10))
 
     def advance(previous, session, price, suspended=()):
         return advance_daily_risks(
@@ -151,10 +151,15 @@ def test_same_candidate_risk_requires_two_verified_strict_closes(pinned):
     assert paired[0]["status"] == "CONFIRMED"
     assert paired[0]["earliest_execution_date"] == str(dates[2])
     assert (paired[0]["target_core_qty"], paired[0]["target_tactical_qty"]) == (0, 0)
-    assert tuple(risk_execution(
-        paired, plan=plan, inventory=_KNOWN_LOTS, tradable=True,
-        evaluated_at=datetime.combine(day, time(10), _SHANGHAI),
-    )["status"] for day in dates[1:3]) == ("WAITING", "RISK_EXIT")
+    for state, at, expected in (
+        (first, datetime.combine(dates[1], time(10), _SHANGHAI), ("NONE", 0, 0)),
+        (paired, datetime.combine(dates[1], time(16), _SHANGHAI), ("WAITING", 0, 0)),
+        (paired, datetime(2026, 11, 7, 10, tzinfo=_SHANGHAI), ("WAITING", 0, 0)),
+        (paired, datetime.combine(dates[2], time(10), _SHANGHAI), ("RISK_EXIT", 100, 100)),
+    ):
+        result = risk_execution(state, plan=plan, inventory=_KNOWN_LOTS, tradable=True,
+                                evaluated_at=at)
+        assert (result["status"], result["core_qty"], result["tactical_qty"]) == expected
 
 
 _CAP_PATH = "position.max_qty"
@@ -210,8 +215,9 @@ def test_same_candidate_proves_plan_and_sell_declarations_and_stays_blocked(pinn
         | _risk_resumption_owner(mapping.clauses)
         | _risk_retained_target_owners(mapping.clauses)
         | _risk_exclusions_owner(mapping.clauses)
+        | _risk_exit_owner(mapping.clauses)
     )
-    assert len(analysis.proven_paths) == 45
+    assert len(analysis.proven_paths) == 46
     prefix, cap = sorted(
         (row for row in analysis.obligations if row.clause_id == cap_clause.clause_id),
         key=lambda row: row.start,
@@ -235,7 +241,7 @@ def test_same_candidate_proves_plan_and_sell_declarations_and_stays_blocked(pinn
     assert rules[558, 572] == (("trading_rules.settlement",), "MAPPED")
     assert all(rules[span] == ((), "UNRESOLVED")
                for span in ((267, 343), (511, 521), (572, 595)))
-    assert Counter(row.state for row in analysis.obligations) == {"UNRESOLVED": 17, "MAPPED": 18}
+    assert Counter(row.state for row in analysis.obligations) == {"UNRESOLVED": 16, "MAPPED": 19}
 
     result = assess_source_coverage(draft, mapping, source)
     assert result.source_hash == _SOURCE_SHA and result.content_hash == _CONTENT_SHA
@@ -243,7 +249,7 @@ def test_same_candidate_proves_plan_and_sell_declarations_and_stays_blocked(pinn
     assert not result.coverage_complete
     assert "SOURCE_RELATION_MISMATCH" not in {issue.code for issue in result.issues}
     issues = Counter(issue.code for issue in result.issues)
-    assert issues["SOURCE_CONTEXT_UNVERIFIED"] == 17
+    assert issues["SOURCE_CONTEXT_UNVERIFIED"] == 16
     assert issues["DAILY_SOURCE_BINDING_REQUIRED"] == (94 if claimed_span is None else 93)
     assert issues["DAILY_SOURCE_CLAUSE_REQUIRED"] == (31 if claimed_span is None else 30)
 
@@ -555,6 +561,8 @@ def test_x02_formal_buy_execution_rejects_changed_window_and_source(pinned, chan
 
 
 _RISK_PAIR_CLAUSE = (1508, 1694)
+_RISK_EXIT_CLAUSE = (1695, 1756)
+_RISK_EXIT_PATH = "risk_branches[0].involves_core"
 _RISK_RETAINED_TARGET_CLAUSE = (1757, 1827)
 _RISK_RETAINED_TARGET_PATHS = (
     "risk_branches[0].target_core_qty", "risk_branches[0].target_tactical_qty",
@@ -601,7 +609,12 @@ def _risk_exclusions_owner(clauses):
     return {_RISK_EXCLUSIONS_PATH: frozenset({owner})}
 
 
-def test_x02_formal_risk_pair_leaves_exit_and_r06_separate(pinned):
+def _risk_exit_owner(clauses):
+    owner, = (row.clause_id for row in clauses if (row.start, row.end) == _RISK_EXIT_CLAUSE)
+    return {_RISK_EXIT_PATH: frozenset({owner})}
+
+
+def test_x02_formal_risk_source_covers_the_seven_exact_clauses(pinned):
     source, _, draft = pinned
     source = source.decode()
     mapping = _position_mapping(draft, source)
@@ -612,13 +625,78 @@ def test_x02_formal_risk_pair_leaves_exit_and_r06_separate(pinned):
     assert (pair.start, pair.end, pair.kind, pair.scope) == (*_RISK_PAIR_CLAUSE, "RELATION", "RISK")
     assert set(pair.paths) == set(_RISK_PAIR_PATHS)
     assert len(risks) == 7
-    assert {(row.start, row.end) for row in risks if row.state == "UNRESOLVED"} == {(1695, 1756)}
-    assert all(not row.paths for row in risks if row.state == "UNRESOLVED")
+    assert all(row.state == "MAPPED" for row in risks)
     assert not analysis.authority_granted
 
 
 @pytest.mark.parametrize("claimed_span", [
-    _RISK_RETAINED_TARGET_CLAUSE, (1695, 1756), _RISK_RESUMPTION_CLAUSE, (1885, 1977),
+    _RISK_EXIT_CLAUSE, _RISK_PAIR_CLAUSE, _RISK_RETAINED_TARGET_CLAUSE, _RISK_RESUMPTION_CLAUSE,
+], ids=["exit-session", "confirmation", "retained-targets", "resumption"])
+def test_x02_risk_exit_requires_the_owning_clause(pinned, claimed_span):
+    raw_source, _, draft = pinned
+    source = raw_source.decode("utf-8")
+    mapping = _position_mapping(draft, source)
+    claimed, = (row for row in mapping.clauses if (row.start, row.end) == claimed_span)
+    field = _RISK_EXIT_PATH
+    trial = mapping.model_copy(update={
+        "bindings": (DailyFieldBinding(
+            path=field, value=True, origin="SOURCE_SEMANTIC", unit="JSON",
+            clause_ids=(claimed.clause_id,), supplement_id=None,
+        ),),
+        "clauses": tuple(
+            row.model_copy(update={"disposition": "POLICY", "paths": (field,)})
+            if row == claimed else row for row in mapping.clauses
+        ),
+    })
+    assessment = assess_source_coverage(draft, trial, source)
+    row, = (row for row in assessment.obligations if (row.start, row.end) == _RISK_EXIT_CLAUSE)
+    assert (row.state, row.kind, row.scope, row.paths) == ("MAPPED", "RELATION", "RISK", (field,))
+    semantics = json.loads(row.semantics_json)
+    assert semantics["treatment"] == "EARLIEST_FOLLOWING_EXCHANGE_SESSION"
+    assert dict(semantics["expected"]) == {
+        "risk_branches[0].evidence_mode": "TWO_OFFICIAL_CLOSES",
+        field: True,
+        **dict.fromkeys(_RISK_RETAINED_TARGET_PATHS, 0),
+    }
+    assert any(issue.path == field and issue.code == "SOURCE_RELATION_MISMATCH"
+               for issue in assessment.issues) is (claimed_span != _RISK_EXIT_CLAUSE)
+    assert not any(issue.code == "SOURCE_COVERAGE_REQUIRED" for issue in assessment.issues)
+    assert assessment.status == "BLOCKED" and not assessment.authority_granted
+
+
+@pytest.mark.parametrize("override", [
+    {"involves_core": False},
+    {"holding_scope": {"mode": "BEFORE_TRADE_DATE", "trade_date": "2026-11-05"}},
+], ids=["protect-core", "restrict-lots"])
+def test_x02_risk_exit_rejects_narrowed_candidate_scope(pinned, override):
+    raw_source, _, draft = pinned
+    source = raw_source.decode("utf-8")
+    raw = draft.model_dump(mode="json")
+    raw["risk_branches"][0].update(override)
+    changed = type(draft).model_validate(raw)
+    assert changed.to_executable() is not None
+    analysis = analyze_source(changed, _position_mapping(changed, source), source)
+    assert _RISK_EXIT_PATH not in analysis.proven_paths
+    assert not analysis.authority_granted
+
+
+@pytest.mark.parametrize(("original", "replacement"), [
+    ("Only after both,", "After the first close,"),
+    ("in the following exchange session", "in the confirmation session"),
+    ("in the following exchange session", "on the next calendar day"),
+    ("exit all CORE and TACTICAL", "exit only TACTICAL"),
+], ids=["first-close", "same-session", "calendar-day", "tactical-only"])
+def test_x02_risk_exit_rejects_changed_source(pinned, original, replacement):
+    raw_source, _, draft = pinned
+    source = raw_source.decode("utf-8").replace(original, replacement, 1)
+    assert source.encode("utf-8") != raw_source
+    analysis = analyze_source(draft, _position_mapping(draft, source), source)
+    assert _RISK_EXIT_PATH not in analysis.proven_paths
+    assert not analysis.authority_granted
+
+
+@pytest.mark.parametrize("claimed_span", [
+    _RISK_RETAINED_TARGET_CLAUSE, _RISK_EXIT_CLAUSE, _RISK_RESUMPTION_CLAUSE, (1885, 1977),
 ], ids=["targets", "exit-session", "resumption", "right-mixed"])
 def test_x02_risk_retained_targets_require_the_owning_clause(pinned, claimed_span):
     raw_source, _, draft = pinned
@@ -708,7 +786,7 @@ def test_x02_risk_resumption_proof_requires_the_complete_source_and_matching_pol
 
 
 @pytest.mark.parametrize("claimed_span", [
-    _RISK_EXCLUSIONS_CLAUSE, _RISK_RESUMPTION_CLAUSE, _RISK_RETAINED_TARGET_CLAUSE, (1695, 1756),
+    _RISK_EXCLUSIONS_CLAUSE, _RISK_RESUMPTION_CLAUSE, _RISK_RETAINED_TARGET_CLAUSE, _RISK_EXIT_CLAUSE,
 ], ids=["right-mixed", "resumption", "retained-targets", "exit-session"])
 def test_x02_risk_exclusions_require_the_owning_clause(pinned, claimed_span):
     raw_source, _, draft = pinned
