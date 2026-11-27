@@ -109,6 +109,14 @@ BUY 只读探针使用同一候选、同一天和同一认证序列，独立复�
 
 覆盖仍为 **36 项 `MAPPED`、4 项 `CONTEXT_VERIFIED`、6 项 `UNRESOLVED`、77 条已证明路径**。整案准入仍为 `BLOCKED`，且 `authority_granted=False`。缺数据分句 `[2244,2284)` 留待单独核对。 [覆盖回归](../../tests/unit/test_x02_admission_gap.py)
 
+## X02 缺数量数据时的字段缺口
+
+留存分句 `[2244,2284)` 写作 `missing data blocks instead of resizing.`。固定 Schema5 候选没有字段可将这一行为绑定到官方最低买入量或递增单位缺失的情况。试绑 `ordinary_rules[0].quantity`、`trading_rules.special_state_restrictions` 和 `execution_policy.same_signal` 均返回 `SOURCE_RELATION_MISMATCH`。该分句保持 `UNRESOLVED`，无已证明路径。 [固定候选](../../tests/fixtures/plan_assurance/pma-x02-candidate.json)
+
+用固定 BUY 的 100 股计划数量隔离核对现有 `calculate_quantity`。有合成递增单位但缺最低买入量，或有合成最低买入量但缺递增单位时，均返回 `MARKET_RULES_UNKNOWN`。两种情况的基准数量均保持 100 股，候选执行数量均未计算，授权数量均为零。固定 Schema5 BUY 在这些输入缺失时的正式准入仍待证。 [数量检查助手](../../src/trade_plan_monitor/decision/quantity_policy.py)
+
+覆盖仍为 **36 项 `MAPPED`、4 项 `CONTEXT_VERIFIED`、6 项 `UNRESOLVED`、77 条已证明路径**。整案准入仍为 `BLOCKED`，且 `authority_granted=False`。 [覆盖回归](../../tests/unit/test_x02_admission_gap.py)
+
 ## X02-R06
 
 2026-11-26，用户确认延后退出口径。两次正式收盘已确认退出后，如果下一交易日因停牌、交易受限或部分成交而未退出完，保留剩余退出义务。后续可交易时段继续退出，数量同时受剩余待退出量和核实的可卖量限制。已成交数量计入已完成退出量，后续退出时予以扣除。

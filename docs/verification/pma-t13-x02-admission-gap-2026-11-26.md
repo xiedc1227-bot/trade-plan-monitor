@@ -109,6 +109,14 @@ A read-only check of `quantity_preflight` used a planned quantity of 100 and syn
 
 Coverage remains **36 `MAPPED`, 4 `CONTEXT_VERIFIED`, 6 `UNRESOLVED`, and 77 proven paths**. Overall admission remains `BLOCKED` with `authority_granted=False`. The missing-data clause `[2244,2284)` remains a separate check. [Coverage regression](../../tests/unit/test_x02_admission_gap.py)
 
+## X02 missing quantity data field gap
+
+The retained clause `[2244,2284)` says `missing data blocks instead of resizing.` The fixed Schema5 candidate has no field that binds this behavior to missing official minimum or increment data. Trial bindings to `ordinary_rules[0].quantity`, `trading_rules.special_state_restrictions`, and `execution_policy.same_signal` each returned `SOURCE_RELATION_MISMATCH`. The clause remains `UNRESOLVED` with no proven path. [Pinned candidate](../../tests/fixtures/plan_assurance/pma-x02-candidate.json)
+
+The existing `calculate_quantity` helper was checked in isolation using the fixed BUY quantity of 100. With a synthetic increment and no minimum, or a synthetic minimum and no increment, it returned `MARKET_RULES_UNKNOWN`. In both cases the base quantity remained 100, no candidate execution quantity was calculated, and the authorized quantity was zero. The fixed Schema5 BUY's formal admission for these missing inputs remains open. [Quantity check helper](../../src/trade_plan_monitor/decision/quantity_policy.py)
+
+Coverage remains **36 `MAPPED`, 4 `CONTEXT_VERIFIED`, 6 `UNRESOLVED`, and 77 proven paths**. Overall admission remains `BLOCKED` with `authority_granted=False`. [Coverage regression](../../tests/unit/test_x02_admission_gap.py)
+
 ## X02-R06
 
 On 2026-11-26, the user confirmed the deferred exit rule. Once both official closes have confirmed the exit, any outstanding quantity carries forward if a suspension, trading restriction, or partial fill prevents completion on the next exchange session. Continue in later tradable sessions, limited to the outstanding quantity and the verified sellable quantity. Count executed fills toward completion and exclude those shares from subsequent exits.
