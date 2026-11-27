@@ -23,6 +23,7 @@ from trade_plan_monitor.domain.unified_plan_validation import UnifiedPlanDraft
 
 _BUY_SPAN = (596, 1023)
 _FORMULA_SPAN = (377, 408)
+_MA20_SPAN = (394, 409)
 _OFFSET_SPAN = (473, 520)
 _FORMULA = re.compile(r"Use (?P<formula>daily-ta-v2), MA20 period (?P<period>[1-9][0-9]*)")
 _OFFSET = re.compile(r"D means the latest completed session, offset (?P<offset>[0-9]+)\.")
@@ -176,7 +177,7 @@ def analyze_x02_buy_source_offline(
 
 
 def x02_buy_execution_sentence(draft, source, source_hash) -> tuple[LiteralSentence, ...]:
-    """Prove the retained execution clause while leaving the trigger separate."""
+    """Prove the retained execution clause and the BUY's explicit MA20 period."""
     if type(draft) is not UnifiedPlanDraft or source_hash != _SOURCE_SHA256:
         return ()
     plan = draft.to_executable()
@@ -211,4 +212,14 @@ def x02_buy_execution_sentence(draft, source, source_hash) -> tuple[LiteralSente
         source_hash=source_hash, start=start, end=end, expected=expected,
         context=None, collection_sizes=[], workflow=workflow,
     ))
-    return (LiteralSentence(start, end, group_id, "BUY", expected, atoms, workflow=workflow),)
+    execution = LiteralSentence(start, end, group_id, "BUY", expected, atoms, workflow=workflow)
+
+    start, end = _MA20_SPAN
+    period = f"{proof.ma_path}.reference.parameters.period"
+    expected = ((period, 20),)
+    group_id = daily_hash("source-literal-sentence-v1", dict(
+        source_hash=source_hash, start=start, end=end, expected=expected,
+        context=None, collection_sizes=[],
+    ))
+    ma20 = LiteralSentence(start, end, group_id, "BUY", expected, ((period, start, end),))
+    return execution, ma20

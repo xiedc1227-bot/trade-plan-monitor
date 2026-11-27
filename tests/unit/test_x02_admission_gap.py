@@ -232,6 +232,7 @@ def test_same_candidate_proves_plan_and_sell_declarations_and_stays_blocked(pinn
     expected.update((path, frozenset({daily_source.clause_id})) for path, _ in _DAILY_SOURCE_FIELDS)
     assert analysis.proven_paths == (
         expected | _sell_source_owners(mapping.clauses) | _buy_execution_owners(mapping.clauses)
+        | _buy_ma20_owner(mapping.clauses)
         | _risk_pair_owners(mapping.clauses)
         | _risk_zone_owners(mapping.clauses)
         | _risk_resumption_owner(mapping.clauses)
@@ -239,7 +240,7 @@ def test_same_candidate_proves_plan_and_sell_declarations_and_stays_blocked(pinn
         | _risk_exclusions_owner(mapping.clauses)
         | _risk_exit_owner(mapping.clauses)
     )
-    assert len(analysis.proven_paths) == 52
+    assert len(analysis.proven_paths) == 53
     prefix, cap = sorted(
         (row for row in analysis.obligations if row.clause_id == cap_clause.clause_id),
         key=lambda row: row.start,
@@ -263,8 +264,8 @@ def test_same_candidate_proves_plan_and_sell_declarations_and_stays_blocked(pinn
     assert rules[521, 557] == (("trading_rules.special_state_restrictions",), "MAPPED")
     assert rules[558, 572] == (("trading_rules.settlement",), "MAPPED")
     assert all(rules[span] == ((), "UNRESOLVED")
-               for span in ((394, 409), (410, 425), (426, 510), (511, 521), (572, 595)))
-    assert Counter(row.state for row in analysis.obligations) == {"UNRESOLVED": 13, "MAPPED": 23}
+               for span in ((410, 425), (426, 510), (511, 521), (572, 595)))
+    assert Counter(row.state for row in analysis.obligations) == {"UNRESOLVED": 12, "MAPPED": 24}
 
     result = assess_source_coverage(draft, mapping, source)
     assert result.source_hash == _SOURCE_SHA and result.content_hash == _CONTENT_SHA
@@ -272,7 +273,7 @@ def test_same_candidate_proves_plan_and_sell_declarations_and_stays_blocked(pinn
     assert not result.coverage_complete
     assert "SOURCE_RELATION_MISMATCH" not in {issue.code for issue in result.issues}
     issues = Counter(issue.code for issue in result.issues)
-    assert issues["SOURCE_CONTEXT_UNVERIFIED"] == 13
+    assert issues["SOURCE_CONTEXT_UNVERIFIED"] == 12
     assert issues["DAILY_SOURCE_BINDING_REQUIRED"] == (94 if claimed_span is None else 93)
     assert issues["DAILY_SOURCE_CLAUSE_REQUIRED"] == (31 if claimed_span is None else 30)
 
@@ -626,6 +627,8 @@ def test_x02_formal_sell_rejects_mutated_candidates_or_replaced_source(pinned, m
 
 
 _BUY_EXECUTION_SPAN = (871, 1023)
+_MA20_DECLARATION = (394, 409)
+_MA20_PATH = "ordinary_rules[0].condition.conditions[1].conditions[0].reference.parameters.period"
 _BUY_EXECUTION_PATHS = (
     "ordinary_rules[0].execution_window",
     "ordinary_rules[0].independent_signal.mode",
@@ -636,6 +639,11 @@ _BUY_EXECUTION_PATHS = (
 def _buy_execution_owners(clauses):
     identity, = (c.clause_id for c in clauses if (c.start, c.end) == _BUY_EXECUTION_SPAN)
     return dict.fromkeys(_BUY_EXECUTION_PATHS, frozenset({identity}))
+
+
+def _buy_ma20_owner(clauses):
+    owner, = (row.clause_id for row in clauses if (row.start, row.end) == _MA20_DECLARATION)
+    return {_MA20_PATH: frozenset({owner})}
 
 
 def test_x02_formal_buy_execution_is_independent_of_unresolved_volume(pinned):
@@ -650,7 +658,9 @@ def test_x02_formal_buy_execution_is_independent_of_unresolved_volume(pinned):
     assert buy[-1].kind == "RELATION" and buy[-1].scope == "BUY"
     assert set(buy[-1].paths) == set(_BUY_EXECUTION_PATHS)
     assert {path: owners for path, owners in analysis.proven_paths.items()
-            if path.startswith("ordinary_rules[0].")} == _buy_execution_owners(mapping.clauses)
+            if path.startswith("ordinary_rules[0].")} == (
+        _buy_execution_owners(mapping.clauses) | _buy_ma20_owner(mapping.clauses)
+    )
     assert not analysis.authority_granted
 
 
@@ -674,6 +684,72 @@ def test_x02_formal_buy_execution_rejects_changed_window_and_source(pinned, chan
     analysis = analyze_source(draft, _position_mapping(draft, source), source)
     assert not any(path in analysis.proven_paths for path in _BUY_EXECUTION_PATHS)
     assert not analysis.authority_granted
+
+
+@pytest.mark.parametrize("claimed_span", [
+    _MA20_DECLARATION, _MONITORING_CLAUSE, (410, 425),
+], ids=["ma20", "formula-version", "ma60"])
+def test_x02_ma20_period_requires_the_owning_clause(pinned, claimed_span):
+    raw_source, _, draft = pinned
+    source = raw_source.decode("utf-8")
+    mapping = _position_mapping(draft, source)
+    claimed, = (row for row in mapping.clauses if (row.start, row.end) == claimed_span)
+    binding = DailyFieldBinding(
+        path=_MA20_PATH, value=20, origin="SOURCE", unit="JSON",
+        clause_ids=(claimed.clause_id,), supplement_id=None,
+    )
+    trial = mapping.model_copy(update={
+        "bindings": (binding,),
+        "clauses": tuple(
+            row.model_copy(update={"disposition": "POLICY", "paths": (_MA20_PATH,)})
+            if row == claimed else row for row in mapping.clauses
+        ),
+    })
+    result = assess_source_coverage(draft, trial, source)
+    row, = (row for row in result.obligations if (row.start, row.end) == _MA20_DECLARATION)
+    assert (row.excerpt, row.state, row.scope, row.paths) == (
+        "MA20 period 20,", "MAPPED", "BUY", (_MA20_PATH,),
+    )
+    assert json.loads(row.semantics_json)["expected"] == [[_MA20_PATH, 20]]
+    assert any(issue.path == _MA20_PATH and issue.code == "SOURCE_RELATION_MISMATCH"
+               for issue in result.issues) is (claimed_span != _MA20_DECLARATION)
+    if claimed_span == _MA20_DECLARATION:
+        assert not any(issue.code == "SOURCE_COVERAGE_REQUIRED" for issue in result.issues)
+    assert result.status == "BLOCKED" and not result.authority_granted
+
+
+def test_x02_ma20_period_uses_the_actual_leaf_after_reordering(pinned):
+    raw_source, _, draft = pinned
+    source = raw_source.decode("utf-8")
+    raw = draft.model_dump(mode="json")
+    outer = raw["ordinary_rules"][0]["condition"]["conditions"]
+    outer[1]["conditions"].reverse()
+    outer.reverse()
+    reordered = type(draft).model_validate(raw)
+    mapping = _position_mapping(reordered, source)
+    analysis = analyze_source(reordered, mapping, source)
+    actual = "ordinary_rules[0].condition.conditions[0].conditions[1].reference.parameters.period"
+    assert analysis.proven_paths[actual] == _buy_ma20_owner(mapping.clauses)[_MA20_PATH]
+    assert _MA20_PATH not in analysis.proven_paths
+
+
+@pytest.mark.parametrize("rewrite", [False, True], ids=["candidate", "source"])
+def test_x02_ma20_period_rejects_changed_period(pinned, rewrite):
+    raw_source, _, draft = pinned
+    source = raw_source.decode("utf-8")
+    if rewrite:
+        source = source.replace("MA20 period 20,", "MA20 period 21,", 1)
+        assert source.encode("utf-8") != raw_source
+    else:
+        raw = draft.model_dump(mode="json")
+        outer = raw["ordinary_rules"][0]["condition"]["conditions"]
+        ma = outer[1]["conditions"][0]
+        ma["reference"]["parameters"]["period"] = 21
+        draft = type(draft).model_validate(raw)
+        assert draft.to_executable() is not None
+    result = analyze_source(draft, _position_mapping(draft, source), source)
+    assert _MA20_PATH not in result.proven_paths
+    assert not result.authority_granted
 
 
 _RISK_PAIR_CLAUSE = (1508, 1694)
