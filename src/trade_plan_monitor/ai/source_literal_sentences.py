@@ -30,7 +30,7 @@ _SIMULATED_PLAN_PREAMBLE = re.compile(
     r"(?P<end_date>[0-9]{4}-[0-9]{2}-[0-9]{2}) inclusive,) "
     r"(?P<manual>with manual activation\. )"
     rf"(?P<cap>The maximum total position is (?P<qty>{_N}) shares;) "
-    r"no CORE/TACTICAL allocation is supplied\.(?=\r?\n|\Z)"
+    r"(?P<allocation>no CORE/TACTICAL allocation is supplied\.)(?=\r?\n|\Z)"
 )
 _SIMULATED_TRADING_RULES = re.compile(
     r"(?P<tick>All prices are yuan with one-fen ticks\.)"
@@ -206,14 +206,15 @@ def simulated_plan_preamble(source: str) -> tuple[LiteralSentence, ...]:
     digest = scope_hash(source)
     identity = (("symbol", match["symbol"]), ("market", match["market"]))
 
-    def fragment(match, part, expected, atoms, *, workflow=None):
+    def fragment(match, part, expected, atoms, *, workflow=None, context=None):
         start, end = match.span(part)
         evidence = dict(source_hash=digest, start=start, end=end, expected=expected,
-                        context=None, collection_sizes=[])
+                        context=context, collection_sizes=[])
         if workflow is not None:
             evidence["workflow"] = workflow
         group = daily_hash("source-literal-sentence-v1", evidence)
-        return LiteralSentence(start, end, group, "PLAN", expected, atoms, workflow=workflow)
+        return LiteralSentence(start, end, group, "PLAN", expected, atoms,
+                               context=context, workflow=workflow)
 
     dates = (
         ("activation.mode", "DATE_RANGE"),
@@ -250,6 +251,13 @@ def simulated_plan_preamble(source: str) -> tuple[LiteralSentence, ...]:
 
     if digest != _SOURCE_SHA256:
         return proven
+    allocation = (
+        *identity,
+        ("position.core_target_qty", None), ("position.tactical_target_qty", None),
+        ("position.allocation_provenance", None), ("position.allocation_evidence", None),
+    )
+    proven = (*proven, fragment(match, "allocation", allocation, (),
+                               context="ALLOCATION_NOT_DECLARED"))
     x02_declarations = (
         ("daily_source", (
             ("monitoring.price_basis", "QFQ"),

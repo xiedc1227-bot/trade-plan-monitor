@@ -169,6 +169,11 @@ def test_same_candidate_risk_requires_two_verified_strict_closes(pinned):
 _CAP_PATH = "position.max_qty"
 _CAP_CLAUSE = (120, 186)
 _CAP_SENTENCE = "The maximum total position is 3000 shares;"
+_ALLOCATION_SPAN = (187, 227)
+_ALLOCATION_EXCERPT = "no CORE/TACTICAL allocation is supplied."
+_ALLOCATION_FIELDS = (
+    "core_target_qty", "tactical_target_qty", "allocation_provenance", "allocation_evidence",
+)
 _DAILY_SOURCE_CLAUSE = (228, 343)
 _DAILY_SOURCE_SPAN = (267, 343)
 _DAILY_SOURCE_FIELDS = (
@@ -285,7 +290,7 @@ def test_same_candidate_proves_plan_and_sell_declarations_and_stays_blocked(pinn
     assert all(rules[span] == ((), "UNRESOLVED")
                for span in ((410, 425), (426, 446), (572, 595)))
     assert Counter(row.state for row in analysis.obligations) == {
-        "UNRESOLVED": 6, "MAPPED": 36, "CONTEXT_VERIFIED": 4,
+        "UNRESOLVED": 5, "MAPPED": 36, "CONTEXT_VERIFIED": 5,
     }
 
     result = assess_source_coverage(draft, mapping, source)
@@ -294,7 +299,7 @@ def test_same_candidate_proves_plan_and_sell_declarations_and_stays_blocked(pinn
     assert not result.coverage_complete
     assert "SOURCE_RELATION_MISMATCH" not in {issue.code for issue in result.issues}
     issues = Counter(issue.code for issue in result.issues)
-    assert issues["SOURCE_CONTEXT_UNVERIFIED"] == 6
+    assert issues["SOURCE_CONTEXT_UNVERIFIED"] == 5
     assert issues["DAILY_SOURCE_BINDING_REQUIRED"] == (94 if claimed_span is None else 93)
     assert issues["DAILY_SOURCE_CLAUSE_REQUIRED"] == (31 if claimed_span is None else 30)
 
@@ -302,11 +307,63 @@ def test_same_candidate_proves_plan_and_sell_declarations_and_stays_blocked(pinn
 def test_same_candidate_cap_binding_rejects_the_wrong_clause(pinned):
     raw_source, _, draft = pinned
     source = raw_source.decode("utf-8")
-    mapping = _position_mapping(draft, source, claimed_span=(187, 227))
+    mapping = _position_mapping(draft, source, claimed_span=_ALLOCATION_SPAN)
     result = assess_source_coverage(draft, mapping, source)
     assert any(issue.path == _CAP_PATH and issue.code == "SOURCE_RELATION_MISMATCH"
                for issue in result.issues)
     assert result.status == "BLOCKED" and not result.authority_granted
+
+
+def test_x02_unspecified_allocation_verifies_nulls_as_context(pinned):
+    raw_source, plan, draft = pinned
+    source = raw_source.decode("utf-8")
+    mapping = _position_mapping(draft, source)
+    result = assess_source_coverage(draft, mapping, source)
+    row, = (row for row in result.obligations if (row.start, row.end) == _ALLOCATION_SPAN)
+    assert (row.excerpt, row.state, row.kind, row.scope, row.paths, row.relation_ids) == (
+        _ALLOCATION_EXCERPT, "CONTEXT_VERIFIED", "CONTEXT", "PLAN", (), (),
+    )
+    expected = dict(json.loads(row.semantics_json)["expected"])
+    assert expected == {
+        "symbol": plan.symbol, "market": plan.market,
+        **dict.fromkeys(f"position.{field}" for field in _ALLOCATION_FIELDS),
+    }
+    assert all(getattr(plan.position, field) is None for field in _ALLOCATION_FIELDS)
+    account = OpeningAccountFacts(inventory_quantity=None, lots=(), cash_fen=None, snapshot_at=None)
+    assert recover_zero_inventory(account, source).inventory_quantity is None
+    assert result.status == "BLOCKED" and not result.authority_granted
+
+
+@pytest.mark.parametrize("changes", [
+    {"core_target_qty": 0}, {"tactical_target_qty": 0},
+    {"core_target_qty": 0, "tactical_target_qty": 0},
+    {"allocation_provenance": "PROPOSED"}, {"allocation_evidence": "Proposed allocation."},
+], ids=["core-zero", "tactical-zero", "both-zero", "claimed-provenance", "claimed-evidence"])
+def test_x02_unspecified_allocation_rejects_values_in_place_of_nulls(pinned, changes):
+    raw_source, _, draft = pinned
+    source = raw_source.decode("utf-8")
+    raw = draft.model_dump(mode="json")
+    raw["position"].update(changes)
+    changed = type(draft).model_validate(raw)
+    assert changed.to_executable() is not None
+    result = assess_source_coverage(changed, _position_mapping(changed, source), source)
+    row, = (row for row in result.obligations if (row.start, row.end) == _ALLOCATION_SPAN)
+    assert row.state == "CONFLICT" and not row.paths
+    assert any(issue.code == "SOURCE_RELATION_MISMATCH"
+               and (issue.start, issue.end) == _ALLOCATION_SPAN for issue in result.issues)
+    assert not result.authority_granted
+
+
+def test_x02_rewritten_allocation_cannot_inherit_the_context_proof(pinned):
+    raw_source, _, draft = pinned
+    source = raw_source.decode("utf-8").replace(
+        _ALLOCATION_EXCERPT, "CORE and TACTICAL are each allocated 0 shares.", 1,
+    )
+    assert source.encode("utf-8") != raw_source
+    result = analyze_source(draft, _position_mapping(draft, source), source)
+    assert not any(row.state == "CONTEXT_VERIFIED" and "TACTICAL" in row.excerpt
+                   for row in result.obligations)
+    assert not result.authority_granted
 
 
 @pytest.mark.parametrize(("original", "replacement"), [
