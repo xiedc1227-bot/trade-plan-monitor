@@ -21,6 +21,7 @@ from trade_plan_monitor.domain.unified_plan_validation import UnifiedPlanDraft
 _SOURCE_SHA256 = "de189ccc330601cdb9349f295497f388483dc847f6ee2ee9c18794b63ed11b28"
 _SOURCE_BYTES = 2285
 _SELL_SPAN = (1024, 1431)
+_SELLABLE_INVENTORY_SPAN = (572, 595)
 _PLAN_IDENTITY = re.compile(
     r"\AThis independent simulated monitoring plan is for "
     r"(?P<symbol>[0-9]{6}\.(?:SH|SZ|BJ)) on (?P<market>SSE|SZSE|BSE), "
@@ -168,7 +169,7 @@ def analyze_x02_sell_source_offline(
 
 
 def x02_sell_sentence(draft, source, source_hash) -> tuple[LiteralSentence, ...]:
-    """Derive server-side path ownership for the exact retained SELL text."""
+    """Derive source ownership and the inventory requirement for the exact retained SELL."""
     if type(draft) is not UnifiedPlanDraft or source_hash != _SOURCE_SHA256:
         return ()
     executable = draft.to_executable()
@@ -229,5 +230,16 @@ def x02_sell_sentence(draft, source, source_hash) -> tuple[LiteralSentence, ...]
         source_hash=source_hash, start=start, end=end, expected=expected, context=None,
         collection_sizes=collection_sizes, workflow=workflow,
     ))
-    return (LiteralSentence(start, end, group_id, "SELL", expected, atoms,
-                            collection_sizes=collection_sizes, workflow=workflow),)
+    sell_sentence = LiteralSentence(start, end, group_id, "SELL", expected, atoms,
+                                    collection_sizes=collection_sizes, workflow=workflow)
+
+    # The execution check gets actual sellability from the ledger at runtime.
+    start, end = _SELLABLE_INVENTORY_SPAN
+    workflow = "RETAINED_X02_ORDINARY_SELL_REQUIRES_SELLABLE_INVENTORY"
+    expected = ((f"{prefix}.side", declared["side"]), (f"{prefix}.bucket", declared["bucket"]))
+    group_id = daily_hash("source-literal-sentence-v1", dict(
+        source_hash=source_hash, start=start, end=end, expected=expected, context=None,
+        collection_sizes=(), workflow=workflow,
+    ))
+    return sell_sentence, LiteralSentence(start, end, group_id, "SELL", expected, (),
+                                          workflow=workflow)

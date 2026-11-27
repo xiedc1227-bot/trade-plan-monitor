@@ -455,9 +455,12 @@ def test_same_candidate_proves_plan_and_sell_declarations_and_stays_blocked(pinn
     assert rules[558, 572] == (("trading_rules.settlement",), "MAPPED")
     assert rules[410, 425] == ((), "MAPPED")
     assert rules[426, 446] == ((), "MAPPED")
-    assert rules[572, 595] == ((), "UNRESOLVED")
+    assert rules[572, 595] == ((), "MAPPED")
     assert Counter(row.state for row in analysis.obligations) == {
-        "UNRESOLVED": 3, "MAPPED": 38, "CONTEXT_VERIFIED": 5,
+        "UNRESOLVED": 2, "MAPPED": 39, "CONTEXT_VERIFIED": 5,
+    }
+    assert {(row.start, row.end) for row in analysis.obligations if row.state == "UNRESOLVED"} == {
+        (2132, 2243), (2244, 2284),
     }
 
     result = assess_source_coverage(draft, mapping, source)
@@ -466,7 +469,7 @@ def test_same_candidate_proves_plan_and_sell_declarations_and_stays_blocked(pinn
     assert not result.coverage_complete
     assert "SOURCE_RELATION_MISMATCH" not in {issue.code for issue in result.issues}
     issues = Counter(issue.code for issue in result.issues)
-    assert issues["SOURCE_CONTEXT_UNVERIFIED"] == 3
+    assert issues["SOURCE_CONTEXT_UNVERIFIED"] == 2
     assert issues["DAILY_SOURCE_BINDING_REQUIRED"] == (94 if claimed_span is None else 93)
     assert issues["DAILY_SOURCE_CLAUSE_REQUIRED"] == (31 if claimed_span is None else 30)
 
@@ -828,6 +831,55 @@ def test_x02_same_candidate_formally_owns_only_exact_sell_clauses(pinned):
     _assert_sell_source_ownership(draft, source.decode(), _SELL_CLAUSE_PATHS)
 
 
+def test_x02_sellable_inventory_owns_only_its_exact_source_span(pinned):
+    raw_source, _, draft = pinned
+    source = raw_source.decode("utf-8")
+    mapping = _position_mapping(draft, source)
+    analysis = analyze_source(draft, mapping, source)
+    settlement, sellable = (row for row in analysis.obligations if 558 <= row.start < 595)
+    assert (settlement.start, settlement.end, settlement.excerpt, settlement.paths) == (
+        558, 572, "sales obey T+1", ("trading_rules.settlement",),
+    )
+    assert (sellable.start, sellable.end, sellable.excerpt, sellable.paths) == (
+        572, 595, " and sellableinventory.", (),
+    )
+    assert (sellable.state, sellable.kind, sellable.scope) == ("MAPPED", "RELATION", "SELL")
+    assert sellable.group_id != settlement.group_id
+    assert sellable.relation_ids == (sellable.group_id,)
+    assert json.loads(sellable.semantics_json)["treatment"] == (
+        "RETAINED_X02_ORDINARY_SELL_REQUIRES_SELLABLE_INVENTORY"
+    )
+
+    # The two spans share one mapping clause. It cannot claim the SELL quantity.
+    quantity = f"{_SELL_RULE}.quantity"
+    trial = mapping.model_copy(update={
+        "clauses": tuple(row.model_copy(update={"disposition": "POLICY", "paths": (quantity,)})
+                         if row.clause_id == settlement.clause_id else row
+                         for row in mapping.clauses),
+        "bindings": (DailyFieldBinding(
+            path=quantity, value=100, origin="SOURCE", unit="SHARES",
+            clause_ids=(settlement.clause_id,), supplement_id=None,
+        ),),
+    })
+    result = assess_source_coverage(draft, trial, source)
+    assert any(issue.code == "SOURCE_RELATION_MISMATCH" and issue.path == quantity
+               for issue in result.issues)
+    assert not result.authority_granted
+
+
+def test_x02_sellable_inventory_rejects_a_source_without_the_requirement(pinned):
+    raw_source, _, draft = pinned
+    source = raw_source.decode("utf-8")
+    rewritten = source.replace(" and sellableinventory.", "; inventory is optional.", 1)
+    assert rewritten != source
+    result = assess_source_coverage(draft, _position_mapping(draft, rewritten), rewritten)
+    assert not any("RETAINED_X02_ORDINARY_SELL_REQUIRES_SELLABLE_INVENTORY"
+                   in (row.semantics_json or "") for row in result.obligations)
+    assert any(row.state == "UNRESOLVED" and "inventory is optional." in row.excerpt
+               for row in result.obligations)
+    assert result.status == "BLOCKED" and not result.authority_granted
+
+
 def test_x02_formal_sell_owns_the_actual_leaf_path_after_equivalent_reordering(pinned):
     source, plan, _ = pinned
     data = json.loads(dump_plan_json(plan))
@@ -864,7 +916,7 @@ def test_x02_formal_sell_price_rejects_claiming_another_clause(pinned, wrong_own
 
 @pytest.mark.parametrize("mutation", [
     "another_bar", "any", "inclusive_price", "price", "ratio", "lookback",
-    "daily_window", "pressure_zone", "rule_validity", "rearm", "duplicate_sell",
+    "daily_window", "pressure_zone", "rule_validity", "rearm", "quantity", "duplicate_sell",
     "another_asset", "different_source_bytes",
 ])
 def test_x02_formal_sell_rejects_mutated_candidates_or_replaced_source(pinned, mutation):
@@ -902,6 +954,8 @@ def test_x02_formal_sell_rejects_mutated_candidates_or_replaced_source(pinned, m
     elif mutation == "rearm":
         rule["independent_signal"] = {"mode": "REVIEWED_INDEPENDENT_EVENT",
                                       "evidence_requirement": "Reviewed independent signal"}
+    elif mutation == "quantity":
+        rule["quantity"] = 200
     elif mutation == "duplicate_sell":
         data["ordinary_rules"][0] = {**rule, "rule_id": "another-sell"}
     elif mutation == "another_asset":
@@ -919,6 +973,7 @@ def test_x02_formal_sell_rejects_mutated_candidates_or_replaced_source(pinned, m
         draft.ordinary_rules
     ) if rule.side == "SELL")
     assert not any(path.startswith(sell_paths) for path in analysis.proven_paths)
+    assert not any(row.scope == "SELL" and row.state == "MAPPED" for row in analysis.obligations)
     rows = [row for row in analysis.obligations if 1024 <= row.start < 1431]
     assert len(rows) == 4 and all(row.state == "UNRESOLVED" and not row.paths for row in rows)
 
