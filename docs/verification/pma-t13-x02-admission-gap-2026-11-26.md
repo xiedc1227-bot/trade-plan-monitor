@@ -160,6 +160,27 @@ On 2026-11-27, the user approved three pathless clauses and six candidate values
 
 The existing supplement endpoint recorded all six values at revision 1 as `EXPLICIT_HUMAN_OPERATION`. A subsequent preview and database reread found 0 field gaps and 0 clause gaps. Source coverage was `COMPLETE` and the version stayed `DRAFT`. The receipt table remained empty and no activation existed. Original source bytes and the candidate content hash matched on both saved versions. A missing-grid simulation kept the historical snapshot readable and returned `SOURCE_COVERAGE_STALE` for current coverage. Account facts remain unknown. The clean snapshot passed 430 focused regressions. [Isolated regression](../../tests/integration/test_x02_manual_activation.py)
 
+## X02 offline prompt and output budget
+
+On 2026-11-28, the offline check used the fixed source and candidate above and the committed [X02 independent truth fixture](../../tests/fixtures/plan_assurance/pma-x02-truth.json). It checked the assembled single user message with the full original source. X02 has no predecessor payload. The synthetic request used an input cap of 50,000 characters, an output cap of 4,096 tokens, a 30-second timeout and zero retries. The check loaded no user configuration.
+
+| Prompt snapshot | Characters | UTF-8 bytes | Characters remaining | UTF-8 SHA-256 |
+| --- | ---: | ---: | ---: | --- |
+| Historical `plan-extract-v12`, reproduced from `81fd9af` | 47,894 | 47,924 | 2,106 | `556985054b35a57166f7e0d1b77ca9085d808e9cbf45f8b379d1476c43450bf2` |
+| Committed X02 baseline `b78e18d` | 47,894 | 47,924 | 2,106 | `556985054b35a57166f7e0d1b77ca9085d808e9cbf45f8b379d1476c43450bf2` |
+| Working-tree diagnostic on 2026-11-28, including pre-existing uncommitted changes | 49,457 | 49,487 | 543 | `b3fe4943afb5931101012e45573a7b9fc664a0961825157b5a1d542e0bbde697` |
+
+All three survived `PlanExtractionRequest` input validation. A boundary probe accepted 50,000 characters and rejected 50,001. The working-tree prompt adds 1,563 characters in the JSON Schema outline. Its instructions, canonical clauses, review contract and source payload matched the committed baseline. Reproduction used Python 3.14.7 and Pydantic 2.13.4 to run `build_plan_extraction_prompt(..., prompt_version="plan-extract-v12")` against the same UTF-8 source in the two clean snapshots and the working tree. [Prompt builder](../../src/trade_plan_monitor/ai/plan_extraction.py#L234) · [Request validator](../../src/trade_plan_monitor/ai/provider.py#L134)
+
+| Output checked using `b78e18d` | Obligations and result | Compact JSON UTF-8 bytes and SHA-256 |
+| --- | --- | --- |
+| Synthetic raw `CurrentPlanExtractionOutput` | All 31 canonical clauses and 91 bindings. The native parser and reread passed with the fixed candidate hash. The legacy raw review retained 6 missing field bindings and 3 unresolved clauses. | 30,393 · `a41bd72527e3e809359d85bae1095f9884e5c7cbdc66a23f573888984de42c6a` |
+| Human-assisted `draft` plus `daily_mapping` | All 97 required semantic paths bound exactly once, including the six approved `HUMAN_SUPPLEMENT` bindings. In-memory current review had zero issues and coverage was `COMPLETE`. | 33,009 · `d6f59f15f704059cab53f060bec8c2b9fba27e83e81c5f51c01865dd4b332eca` |
+
+For the raw result, apply `_x02_all_supported_review_mapping` and `build_daily_review` to the fixed draft, serialize the resulting clauses, bindings and draft with `CurrentPlanExtractionOutput.model_dump_json()`, and validate it with `_parse_untrusted_output`. The assisted check adds the six approved supplements in fixture order using the established X02 supplement IDs and reasons, then verifies the same source and candidate hashes with `build_current_daily_review`. Attempting to put the assisted bindings in `CurrentPlanExtractionOutput` fails its human-authority validator. R06 remains separately recorded as a user confirmation. [Mapping regression](../../tests/unit/test_x02_admission_gap.py#L2455) · [Supplement inputs](../../tests/integration/test_x02_manual_activation.py#L224) · [Raw output validator](../../src/trade_plan_monitor/ai/plan_extraction.py#L31)
+
+The 4,096-token result remains **unverified**. The retained materials and local environment provided neither a matching tokenizer nor an untruncated X02 response with completion usage from the same model and configuration. These measurements establish UTF-8 byte sizes and local protocol validity. The raw output also still lacks the six field bindings, so the assisted object cannot establish an admissible raw output with all 97 bindings. This check preserved all measured output bytes. The clean snapshot passed 368 prompt-budget, X02 truth and source admission tests. It made zero provider calls, issued no receipt and left the 12-case freeze open.
+
 ## Reproduction and limits
 
 Run the same-candidate checks from the repository with `python -m pytest -q tests/unit/test_x02_admission_gap.py`. The independent clean regression passed 274 tests, including the 5 new shared-candidate checks. Two existing Windows async cases were deselected (`current_persistent_review_and_activation` and `current_extraction_keeps_missing_review_and_mixed_conditions_visible`). On the synthetic vectors, BUY executable quantities on D, the next session and a later one were 0/100/0. SELL executable quantities on the confirming session and the next session were 100/0. The risk changed from `WAITING` at the second close's session to `RISK_EXIT` on the next session. [Regression](../../tests/unit/test_x02_admission_gap.py)

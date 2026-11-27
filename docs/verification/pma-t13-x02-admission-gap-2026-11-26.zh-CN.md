@@ -160,6 +160,27 @@ BUY 只读探针使用同一候选、同一天和同一认证序列，独立复�
 
 既有补证入口将六项值登记为第 1 版 `EXPLICIT_HUMAN_OPERATION`。再次预览及数据库重读均为 0 个字段、0 个分句缺项。来源覆盖为 `COMPLETE`，版本仍为 `DRAFT`，回执表为空且未产生激活。保存的两个版本均与原始来源字节、候选内容哈希一致。模拟网格缺失时，历史快照可读，当前覆盖返回 `SOURCE_COVERAGE_STALE`。账户事实保持未知。干净快照通过 430 项定向回归。[隔离回归](../../tests/integration/test_x02_manual_activation.py)
 
+## X02 提示和输出预算离线验收
+
+2026-11-28，离线检查沿用上文固定原文、候选及已提交的 [X02 独立真值夹具](../../tests/fixtures/plan_assurance/pma-x02-truth.json)。检查实际组装的完整单条用户消息，其中保留全部原文。X02 无前序载荷。合成请求使用 50,000 字符输入上限、4,096 token 输出上限、30 秒超时和零重试。检查未加载用户配置。
+
+| 提示快照 | 字符数 | UTF-8 字节数 | 剩余字符 | UTF-8 SHA-256 |
+| --- | ---: | ---: | ---: | --- |
+| 历史 `plan-extract-v12`，由 `81fd9af` 复现 | 47,894 | 47,924 | 2,106 | `556985054b35a57166f7e0d1b77ca9085d808e9cbf45f8b379d1476c43450bf2` |
+| 已提交 X02 基线 `b78e18d` | 47,894 | 47,924 | 2,106 | `556985054b35a57166f7e0d1b77ca9085d808e9cbf45f8b379d1476c43450bf2` |
+| 2026-11-28 工作树诊断，包含既有未提交改动 | 49,457 | 49,487 | 543 | `b3fe4943afb5931101012e45573a7b9fc664a0961825157b5a1d542e0bbde697` |
+
+三个提示均通过 `PlanExtractionRequest` 输入校验。边界探针接受 50,000 字符，拒绝 50,001 字符。工作树提示多出的 1,563 字符均位于 JSON Schema 摘要。指令、规范分句、审核契约和原文载荷均与已提交基线一致。复算使用 Python 3.14.7 和 Pydantic 2.13.4，在两个干净快照和工作树以同一 UTF-8 原文调用 `build_plan_extraction_prompt(..., prompt_version="plan-extract-v12")`。[提示组装](../../src/trade_plan_monitor/ai/plan_extraction.py#L234) · [请求校验](../../src/trade_plan_monitor/ai/provider.py#L134)
+
+| 以 `b78e18d` 检查的输出 | 义务及结果 | 紧凑 JSON 的 UTF-8 字节数及 SHA-256 |
+| --- | --- | --- |
+| 合成原始 `CurrentPlanExtractionOutput` | 保留全部 31 个规范分句和 91 项绑定。现有解析与重读通过，候选哈希一致。旧原始审核仍有 6 个字段绑定缺项及 3 个未解决分句。 | 30,393 · `a41bd72527e3e809359d85bae1095f9884e5c7cbdc66a23f573888984de42c6a` |
+| 人工辅助 `draft` 加 `daily_mapping` | 97 条必需语义路径各绑定一次，含六项获批 `HUMAN_SUPPLEMENT`。内存复算当前审核为零问题，来源覆盖为 `COMPLETE`。 | 33,009 · `d6f59f15f704059cab53f060bec8c2b9fba27e83e81c5f51c01865dd4b332eca` |
+
+复现原始输出时，对固定草稿调用 `_x02_all_supported_review_mapping` 和 `build_daily_review`，使用 `CurrentPlanExtractionOutput.model_dump_json()` 序列化所得分句、绑定和草稿，再以 `_parse_untrusted_output` 校验。人工辅助检查按夹具顺序加入六项已批准的补证，沿用现有 X02 补证 ID 与理由，再用 `build_current_daily_review` 核对原文和候选哈希。把人工辅助绑定放入 `CurrentPlanExtractionOutput` 会被人工权限校验拒绝。R06 仍单列为用户确认。[映射回归](../../tests/unit/test_x02_admission_gap.py#L2455) · [补证输入](../../tests/integration/test_x02_manual_activation.py#L224) · [原始输出校验](../../src/trade_plan_monitor/ai/plan_extraction.py#L31)
+
+**4,096 token 仍待证。** 留存资料和本地环境中均未找到匹配的 tokenizer，也未找到同模型及同配置下未截断且含输出用量的 X02 响应。本轮证明了 UTF-8 字节数及本地协议校验结果。原始输出仍缺六项字段绑定，人工辅助对象无法证明原始协议可接纳全部 97 项绑定。测量保留全部输出字节。干净快照通过 368 项提示预算、X02 真值和来源准入测试。供应商调用为零，未签发回执，12 例清单仍待冻结。
+
 ## 复现与边界
 
 在仓库根目录执行 `python -m pytest -q tests/unit/test_x02_admission_gap.py` 可重跑同候选检查。独立干净副本通过 274 项回归，含 5 项新增的同候选检查。排除 2 项既有 Windows 异步用例（`current_persistent_review_and_activation` 和 `current_extraction_keeps_missing_review_and_mixed_conditions_visible`）。合成向量中，BUY 在 D、下一时段、更晚时段的可执行股数为 0/100/0。SELL 在确认时段和下一时段的可执行股数为 100/0。风险从第二次收盘确认当日的 `WAITING` 转为随后交易时段的 `RISK_EXIT`。 [回归测试](../../tests/unit/test_x02_admission_gap.py)
