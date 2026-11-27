@@ -114,6 +114,31 @@ def _matches_buy_volume(volume, declared, offset):
             and volume.window == int(declared["prior_count"]) and volume.ratio == 1)
 
 
+def _match_buy_trigger(buy, declared, formula, offset):
+    root = buy.condition
+    if not isinstance(root, UnifiedAll) or len(root.conditions) != 2:
+        raise ValueError("the retained X02 BUY requires a price range and an inner ANY under ALL")
+    outer = {type(child): (i, child) for i, child in enumerate(root.conditions)}
+    if set(outer) != {DailyPriceInRange, UnifiedAny}:
+        raise ValueError("the retained X02 BUY requires a price range and an inner ANY under ALL")
+    range_index, price = outer[DailyPriceInRange]
+    alternatives_index, alternatives = outer[UnifiedAny]
+    if not _matches_buy_range(price, declared, offset):
+        raise ValueError("candidate differs from the retained X02 BUY inclusive close range")
+
+    branches = {type(child): (i, child) for i, child in enumerate(alternatives.conditions)}
+    if (len(alternatives.conditions) != 2
+            or set(branches) != {UnifiedPriceCompare, DailyVolumeRatio}):
+        raise ValueError("the retained X02 BUY requires exactly the MA and volume alternatives")
+    ma_index, ma = branches[UnifiedPriceCompare]
+    volume_index, volume = branches[DailyVolumeRatio]
+    if not _matches_buy_ma(ma, declared, formula, offset):
+        raise ValueError("candidate differs from the retained X02 BUY same-day MA20 comparison")
+    if not _matches_buy_volume(volume, declared, offset):
+        raise ValueError("candidate differs from the retained X02 BUY prior-volume declaration")
+    return range_index, alternatives_index, ma_index, volume_index
+
+
 def analyze_x02_buy_source_offline(
     plan: UnifiedTradePlan, source_bytes: bytes, *, source_sha256: str,
 ) -> X02BuyOfflineSourceEvidence:
@@ -136,27 +161,9 @@ def analyze_x02_buy_source_offline(
             or buy.invalidation != "RISK_OR_REVIEWED_INVALIDATION"):
         raise ValueError("candidate does not match the retained X02 BUY declaration and window")
 
-    root = buy.condition
-    if not isinstance(root, UnifiedAll) or len(root.conditions) != 2:
-        raise ValueError("the retained X02 BUY requires a price range and an inner ANY under ALL")
-    outer = {type(child): (i, child) for i, child in enumerate(root.conditions)}
-    if set(outer) != {DailyPriceInRange, UnifiedAny}:
-        raise ValueError("the retained X02 BUY requires a price range and an inner ANY under ALL")
-    range_index, price = outer[DailyPriceInRange]
-    alternatives_index, alternatives = outer[UnifiedAny]
-    if not _matches_buy_range(price, declared, offset):
-        raise ValueError("candidate differs from the retained X02 BUY inclusive close range")
-
-    branches = {type(child): (i, child) for i, child in enumerate(alternatives.conditions)}
-    if (len(alternatives.conditions) != 2
-            or set(branches) != {UnifiedPriceCompare, DailyVolumeRatio}):
-        raise ValueError("the retained X02 BUY requires exactly the MA and volume alternatives")
-    ma_index, ma = branches[UnifiedPriceCompare]
-    volume_index, volume = branches[DailyVolumeRatio]
-    if not _matches_buy_ma(ma, declared, formula, offset):
-        raise ValueError("candidate differs from the retained X02 BUY same-day MA20 comparison")
-    if not _matches_buy_volume(volume, declared, offset):
-        raise ValueError("candidate differs from the retained X02 BUY prior-volume declaration")
+    range_index, alternatives_index, ma_index, volume_index = _match_buy_trigger(
+        buy, declared, formula, offset,
+    )
 
     start, end = _BUY_SPAN
 
@@ -288,8 +295,41 @@ def _buy_volume_sentence(index, buy, declared, source_hash) -> tuple[LiteralSent
                             tuple((path, left, right) for path, _ in expected)),)
 
 
+def _buy_trigger_sentences(index, buy, declared, source, source_hash) -> tuple[LiteralSentence, ...]:
+    formula = _FORMULA.fullmatch(source[slice(*_FORMULA_SPAN)])
+    if formula is None:
+        return ()
+    try:
+        _, alternatives_index, _, _ = _match_buy_trigger(buy, declared, formula, offset=0)
+    except ValueError:
+        return ()
+
+    root = f"ordinary_rules[{index}].condition"
+    alternatives = f"{root}.conditions[{alternatives_index}]"
+    expected = ((f"{root}.type", "ALL"), (f"{alternatives}.type", "ANY"))
+    sizes = ((f"{root}.conditions", 2), (f"{alternatives}.conditions", 2))
+    fragments = (
+        ("outer_connector", (root, f"{root}.type")),
+        ("inner_connector", (alternatives, f"{alternatives}.type")),
+        ("relationship", ()),
+    )
+    base = _BUY_SPAN[0]
+    # Keep the separator spaces with the relationship fragments, ending before confirmation.
+    spans = tuple((base + declared.start(name) - 1, base + declared.end(name) + 1)
+                  for name, _ in fragments)
+    workflow = "RETAINED_X02_BUY_TRIGGER"
+    group_id = daily_hash("source-literal-sentence-v1", dict(
+        source_hash=source_hash, spans=spans, expected=expected, context=None,
+        collection_sizes=sizes, workflow=workflow,
+    ))
+    return tuple(LiteralSentence(
+        left, right, group_id, "BUY", expected, tuple((path, left, right) for path in paths),
+        collection_sizes=sizes, workflow=workflow,
+    ) for (left, right), (_, paths) in zip(spans, fragments, strict=True))
+
+
 def x02_buy_declaration_sentence(draft, source, source_hash) -> tuple[LiteralSentence, ...]:
-    """Prove the retained BUY declaration and the individual comparisons."""
+    """Prove the retained BUY declaration, comparisons, and trigger relationship."""
     if type(draft) is not UnifiedPlanDraft or source_hash != _SOURCE_SHA256:
         return ()
     plan = draft.to_executable()
@@ -319,7 +359,8 @@ def x02_buy_declaration_sentence(draft, source, source_hash) -> tuple[LiteralSen
                                   tuple((path, left, right) for path, _ in expected))
     return (declaration, *_buy_close_range_sentence(index, buy, declared, source_hash),
             *_buy_ma_comparison_sentence(index, buy, declared, source, source_hash),
-            *_buy_volume_sentence(index, buy, declared, source_hash))
+            *_buy_volume_sentence(index, buy, declared, source_hash),
+            *_buy_trigger_sentences(index, buy, declared, source, source_hash))
 
 
 def x02_buy_execution_sentence(draft, source, source_hash) -> tuple[LiteralSentence, ...]:
