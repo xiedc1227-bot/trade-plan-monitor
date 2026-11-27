@@ -29,6 +29,7 @@ _MA20_SPAN = (394, 409)
 _OFFSET_SPAN = (473, 520)
 _D_DECLARATION_SPAN = (472, 521)
 _BUY_GRID_SPAN = (2132, 2243)
+_BUY_MISSING_GRID_SPAN = (2244, 2284)
 _FORMULA = re.compile(r"Use (?P<formula>daily-ta-v2), MA20 period (?P<period>[1-9][0-9]*)")
 _OFFSET = re.compile(r"D means the latest completed session, offset (?P<offset>[0-9]+)\.")
 _YUAN = r"[0-9]+(?:\.[0-9]{1,2})?"
@@ -382,7 +383,7 @@ def x02_buy_declaration_sentence(draft, source, source_hash) -> tuple[LiteralSen
 
 
 def x02_buy_execution_sentence(draft, source, source_hash) -> tuple[LiteralSentence, ...]:
-    """Prove the retained BUY execution, grid, MA20 period and D clauses."""
+    """Prove the retained BUY execution, grid policies, MA20 period and D clauses."""
     if type(draft) is not UnifiedPlanDraft or source_hash != _SOURCE_SHA256:
         return ()
     plan = draft.to_executable()
@@ -450,6 +451,24 @@ def x02_buy_execution_sentence(draft, source, source_hash) -> tuple[LiteralSente
     if (activation.mode != "DATE_RANGE"
             or activation.start_date < market_quantity_rules.BUY_GRID_EFFECTIVE_FROM):
         return sentences
+
+    # The retained neighboring text identifies the missing data as grid inputs.
+    # This execution policy applies even when the registry cannot supply a grid.
+    start, end = _BUY_MISSING_GRID_SPAN
+    workflow = "RETAINED_X02_BUY_BLOCKS_MISSING_GRID_WITHOUT_RESIZING"
+    expected = (
+        (f"{prefix}.side", "BUY"),
+        (f"{prefix}.confirmation.kind", "OFFICIAL_DAILY_CLOSE"),
+        (window, "NEXT_EXCHANGE_SESSION_ONLY"),
+        ("execution_policy.same_signal", "ONE_PLANNED_QUANTITY"),
+    )
+    group_id = daily_hash("source-literal-sentence-v1", dict(
+        source_hash=source_hash, start=start, end=end, expected=expected,
+        context=None, collection_sizes=(), workflow=workflow,
+    ))
+    sentences = (*sentences, LiteralSentence(start, end, group_id, "BUY", expected, (),
+                                            workflow=workflow))
+
     # The local record proves the intersection for the retained plan. Eligibility
     # still checks the grid for the actual execution day.
     grid = market_quantity_rules.official_buy_grid(plan.symbol, activation.start_date)

@@ -48,6 +48,8 @@ _CONTENT_SHA = "b6dba5654607d2e08e13888003d935308809bdbe760e7b90133c6201b64e803d
 _X02_GRID_SESSION = date(2026, 11, 6)
 _X02_BUY_GRID_SPAN = (2132, 2243)
 _X02_BUY_GRID_TREATMENT = "RETAINED_X02_BUY_REQUIRES_VERIFIED_GRID_INTERSECTION"
+_X02_BUY_MISSING_GRID_SPAN = (2244, 2284)
+_X02_BUY_MISSING_GRID_TREATMENT = "RETAINED_X02_BUY_BLOCKS_MISSING_GRID_WITHOUT_RESIZING"
 _KNOWN_LOTS = {"known": True, "total_qty": 200, "core_qty": 100, "tactical_qty": 100,
                "sellable_core": 100, "sellable_tactical": 100}
 
@@ -306,7 +308,7 @@ def test_ordinary_buy_unavailable_grid_at_effective_date(
 @pytest.mark.parametrize("missing", ["minimum", "increment"])
 def test_x02_buy_grid_missing_input_blocks_without_resizing(pinned, missing):
     source, plan, _ = pinned
-    assert source[2244:2284] == b"missing data blocks instead of resizing."
+    assert source[slice(*_X02_BUY_MISSING_GRID_SPAN)] == b"missing data blocks instead of resizing."
     buy = next(rule for rule in plan.ordinary_rules if rule.side == "BUY")
     grid = official_buy_grid(plan.symbol, _X02_GRID_SESSION)
     assert grid is not None
@@ -536,10 +538,7 @@ def test_same_candidate_proves_plan_and_sell_declarations_and_stays_blocked(pinn
     assert rules[426, 446] == ((), "MAPPED")
     assert rules[572, 595] == ((), "MAPPED")
     assert Counter(row.state for row in analysis.obligations) == {
-        "UNRESOLVED": 1, "MAPPED": 40, "CONTEXT_VERIFIED": 5,
-    }
-    assert {(row.start, row.end) for row in analysis.obligations if row.state == "UNRESOLVED"} == {
-        (2244, 2284),
+        "MAPPED": 41, "CONTEXT_VERIFIED": 5,
     }
 
     result = assess_source_coverage(draft, mapping, source)
@@ -548,7 +547,7 @@ def test_same_candidate_proves_plan_and_sell_declarations_and_stays_blocked(pinn
     assert not result.coverage_complete
     assert "SOURCE_RELATION_MISMATCH" not in {issue.code for issue in result.issues}
     issues = Counter(issue.code for issue in result.issues)
-    assert issues["SOURCE_CONTEXT_UNVERIFIED"] == 1
+    assert issues["SOURCE_CONTEXT_UNVERIFIED"] == 0
     assert issues["DAILY_SOURCE_BINDING_REQUIRED"] == (94 if claimed_span is None else 93)
     assert issues["DAILY_SOURCE_CLAUSE_REQUIRED"] == (31 if claimed_span is None else 30)
 
@@ -2337,9 +2336,9 @@ def test_x02_undeclared_account_facts_are_context_without_policy_paths(pinned):
     assert result.status == "BLOCKED" and not result.authority_granted
 
 
-@pytest.mark.parametrize("wrong_span", [(2103, 2243), (2244, 2284)],
+@pytest.mark.parametrize("wrong_span", [(2103, 2243), _X02_BUY_MISSING_GRID_SPAN],
                          ids=["account-and-grid", "missing-data"])
-def test_x02_buy_grid_relation_does_not_lend_quantity_to_adjacent_clauses(pinned, wrong_span):
+def test_x02_buy_grid_relations_keep_separate_spans_and_do_not_own_quantity(pinned, wrong_span):
     raw_source, _, draft = pinned
     source = raw_source.decode("utf-8")
     mapping = _position_mapping(draft, source)
@@ -2355,9 +2354,15 @@ def test_x02_buy_grid_relation_does_not_lend_quantity_to_adjacent_clauses(pinned
     })
     result = assess_source_coverage(draft, trial, source)
     grid, = (row for row in result.obligations if (row.start, row.end) == _X02_BUY_GRID_SPAN)
-    missing, = (row for row in result.obligations if (row.start, row.end) == (2244, 2284))
+    missing, = (row for row in result.obligations
+                if (row.start, row.end) == _X02_BUY_MISSING_GRID_SPAN)
     assert grid.state == "MAPPED" and not grid.paths
-    assert missing.state == "UNRESOLVED" and not missing.relation_ids and not missing.paths
+    assert (missing.state, missing.kind, missing.scope, missing.paths) == (
+        "MAPPED", "RELATION", "BUY", (),
+    )
+    assert missing.excerpt == "missing data blocks instead of resizing."
+    assert missing.group_id != grid.group_id and missing.relation_ids == (missing.group_id,)
+    assert json.loads(missing.semantics_json)["treatment"] == _X02_BUY_MISSING_GRID_TREATMENT
     assert any(issue.code == "SOURCE_RELATION_MISMATCH" and issue.path == quantity
                for issue in result.issues)
 
@@ -2383,6 +2388,33 @@ def test_x02_buy_grid_rejects_changed_evidence(pinned, monkeypatch, change):
     start, end = _X02_BUY_GRID_SPAN
     grid_row, = (row for row in analysis.obligations if row.start <= start < end <= row.end)
     assert grid_row.state == "UNRESOLVED" and not grid_row.paths and not grid_row.relation_ids
+
+
+@pytest.mark.parametrize("change", ["wording", "pre-effective-window"])
+def test_x02_buy_missing_grid_rejects_changed_evidence(pinned, change):
+    raw_source, plan, draft = pinned
+    source = raw_source.decode("utf-8")
+    if change == "wording":
+        start, end = _X02_BUY_MISSING_GRID_SPAN
+        source = source[:start] + "missing data permits a partial buy." + source[end:]
+    else:
+        payload = json.loads(dump_plan_json(plan))
+        payload["activation"]["start_date"] = "2026-07-03"
+        draft = load_daily_draft_json(json.dumps(payload))
+
+    result = analyze_source(draft, _position_mapping(draft, source), source)
+    row, = (row for row in result.obligations if row.start == _X02_BUY_MISSING_GRID_SPAN[0])
+    assert row.state == "UNRESOLVED" and not row.relation_ids and not row.paths
+
+
+def test_x02_buy_missing_grid_relation_survives_unavailable_rule(pinned, monkeypatch):
+    raw_source, _, draft = pinned
+    source = raw_source.decode("utf-8")
+    monkeypatch.setattr(market_quantity_rules, "official_buy_grid", lambda *_: None)
+    result = analyze_source(draft, _position_mapping(draft, source), source)
+    states = {(row.start, row.end): row.state for row in result.obligations}
+    assert states[_X02_BUY_GRID_SPAN] == "UNRESOLVED"
+    assert states[_X02_BUY_MISSING_GRID_SPAN] == "MAPPED"
 
 
 @pytest.mark.parametrize("field", ["inventory_quantity", "cash_fen"])
