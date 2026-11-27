@@ -30,6 +30,7 @@ from trade_plan_monitor.decision.daily_risk import advance_daily_risks, risk_exe
 from trade_plan_monitor.decision.quantity_policy import calculate_quantity
 from trade_plan_monitor.decision.unified_conditions import evaluate_unified_condition
 from trade_plan_monitor.decision.unified_lifecycle import check_execution, confirm_signal
+from trade_plan_monitor.domain import market_quantity_rules
 from trade_plan_monitor.domain.daily_plan_validation import (
     daily_draft_content_sha256,
     load_daily_draft_json,
@@ -222,6 +223,51 @@ def test_x02_fixed_buy_quantity_matches_dated_local_grid(pinned):
     assert (grid.minimum, grid.increment) == (100, 100)
     assert legal_quantity_floor(buy.quantity, minimum=grid.minimum,
                                 increment=grid.increment) == buy.quantity
+
+
+def test_x02_ordinary_buy_execution_probe_exposes_grid_gap(pinned, monkeypatch):
+    _, plan, _ = pinned
+    buy = next(rule for rule in plan.ordinary_rules if rule.side == "BUY")
+    history = (_X02_GRID_SESSION - timedelta(days=offset) for offset in range(29, 0, -1))
+    sessions = tuple(day for day in history if day.weekday() < 5)[-21:]
+    series = _daily_prices(sessions, dict.fromkeys(sessions, 100),
+                           prior_close=1100, current_close=1000)
+    signal = confirm_signal(
+        plan, buy, series=series, facts=(), previous=(),
+        session_dates=(*sessions, _X02_GRID_SESSION),
+        plan_version_id="x02-synthetic", review_id="x02-synthetic",
+    )
+    assert signal is not None and signal["state"] == "CONFIRMED"
+    assert signal["confirmation_kind"] == "OFFICIAL_DAILY_CLOSE"
+    assert signal["confirmed_trade_date"] == "2026-11-05"
+    assert signal["execution_date"] == _X02_GRID_SESSION.isoformat()
+    assert signal["planned_qty"] == buy.quantity == 100
+
+    grid = official_buy_grid(plan.symbol, _X02_GRID_SESSION)
+    assert grid is not None and (grid.minimum, grid.increment) == (100, 100)
+    assert legal_quantity_floor(100, minimum=grid.minimum, increment=grid.increment) == 100
+    execution_inputs = dict(
+        inventory=_KNOWN_LOTS, quote_fen=1000,
+        evaluated_at=datetime.combine(_X02_GRID_SESSION, time(10), _SHANGHAI),
+        tradable=True, risk_blocked=False, risk_known=True,
+    )
+    valid_grid = check_execution(plan, signal, **execution_inputs)
+
+    # Change only the minimum returned by the local table, including through imported getters.
+    monkeypatch.setattr(market_quantity_rules, "MarketQuantityRules",
+                        lambda **values: type(grid)(**dict(values, minimum=200)))
+    stricter = official_buy_grid(plan.symbol, _X02_GRID_SESSION)
+    assert stricter == grid.model_copy(update={"minimum": 200})
+    assert stricter.content_hash != grid.content_hash
+    assert legal_quantity_floor(100, minimum=stricter.minimum, increment=stricter.increment) is None
+
+    # This records the current gap for the fixed candidate, with no execution or state write.
+    incompatible_grid = check_execution(plan, signal, **execution_inputs)
+    for result in (valid_grid, incompatible_grid):
+        assert (result["state"], result["planned_qty"], result["executable_qty"]) == (
+            "READY", 100, 100,
+        )
+        assert not result["blockers"]
 
 
 @pytest.mark.parametrize("missing", ["minimum", "increment"])
