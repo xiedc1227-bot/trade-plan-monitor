@@ -238,6 +238,7 @@ def test_same_candidate_proves_plan_and_sell_declarations_and_stays_blocked(pinn
     assert analysis.proven_paths == (
         expected | _sell_source_owners(mapping.clauses) | _buy_execution_owners(mapping.clauses)
         | _buy_ma20_owner(mapping.clauses)
+        | _buy_d_offset_owners(mapping.clauses)
         | _risk_pair_owners(mapping.clauses)
         | _risk_zone_owners(mapping.clauses)
         | _risk_resumption_owner(mapping.clauses)
@@ -245,7 +246,7 @@ def test_same_candidate_proves_plan_and_sell_declarations_and_stays_blocked(pinn
         | _risk_exclusions_owner(mapping.clauses)
         | _risk_exit_owner(mapping.clauses)
     )
-    assert len(analysis.proven_paths) == 54
+    assert len(analysis.proven_paths) == 58
     prefix, cap = sorted(
         (row for row in analysis.obligations if row.clause_id == cap_clause.clause_id),
         key=lambda row: row.start,
@@ -267,11 +268,13 @@ def test_same_candidate_proves_plan_and_sell_declarations_and_stays_blocked(pinn
     assert rules[228, 267] == (("trading_rules.tick_size_fen",), "MAPPED")
     assert rules[_DAILY_SOURCE_SPAN] == (tuple(path for path, _ in _DAILY_SOURCE_FIELDS), "MAPPED")
     assert rules[_MACD_SPAN] == ((_MACD_PATH,), "MAPPED")
+    assert rules[_D_DEFINITION_SPAN] == ((), "MAPPED")
+    assert rules[_D_OFFSET_SPAN] == (_D_OFFSET_PATHS, "MAPPED")
     assert rules[521, 557] == (("trading_rules.special_state_restrictions",), "MAPPED")
     assert rules[558, 572] == (("trading_rules.settlement",), "MAPPED")
     assert all(rules[span] == ((), "UNRESOLVED")
-               for span in ((410, 425), (426, 446), (472, 510), (511, 521), (572, 595)))
-    assert Counter(row.state for row in analysis.obligations) == {"UNRESOLVED": 13, "MAPPED": 25}
+               for span in ((410, 425), (426, 446), (572, 595)))
+    assert Counter(row.state for row in analysis.obligations) == {"UNRESOLVED": 11, "MAPPED": 27}
 
     result = assess_source_coverage(draft, mapping, source)
     assert result.source_hash == _SOURCE_SHA and result.content_hash == _CONTENT_SHA
@@ -279,7 +282,7 @@ def test_same_candidate_proves_plan_and_sell_declarations_and_stays_blocked(pinn
     assert not result.coverage_complete
     assert "SOURCE_RELATION_MISMATCH" not in {issue.code for issue in result.issues}
     issues = Counter(issue.code for issue in result.issues)
-    assert issues["SOURCE_CONTEXT_UNVERIFIED"] == 13
+    assert issues["SOURCE_CONTEXT_UNVERIFIED"] == 11
     assert issues["DAILY_SOURCE_BINDING_REQUIRED"] == (94 if claimed_span is None else 93)
     assert issues["DAILY_SOURCE_CLAUSE_REQUIRED"] == (31 if claimed_span is None else 30)
 
@@ -512,7 +515,7 @@ def test_x02_macd_observations_require_the_owning_clause(pinned, claimed_span):
     assert [(row.start, row.end, row.excerpt, row.state, row.paths) for row in rows] == [
         (426, 446, "RSI14 period 14 and ", "UNRESOLVED", ()),
         (*_MACD_SPAN, "500 observations for MACD.", "MAPPED", (_MACD_PATH,)),
-        (472, 510, " D means the latest completed session,", "UNRESOLVED", ()),
+        (*_D_DEFINITION_SPAN, " D means the latest completed session,", "MAPPED", ()),
     ]
     assert any(issue.path == _MACD_PATH and issue.code == "SOURCE_RELATION_MISMATCH"
                for issue in result.issues) is (claimed != owner)
@@ -687,6 +690,15 @@ def test_x02_formal_sell_rejects_mutated_candidates_or_replaced_source(pinned, m
 _BUY_EXECUTION_SPAN = (871, 1023)
 _MA20_DECLARATION = (394, 409)
 _MA20_PATH = "ordinary_rules[0].condition.conditions[1].conditions[0].reference.parameters.period"
+_D_DEFINITION_SPAN = (472, 510)
+_D_OFFSET_SPAN = (511, 521)
+_D_OFFSET_CLAUSE = (511, 557)
+_D_OFFSET_PATHS = (
+    "ordinary_rules[0].condition.conditions[0].offset",
+    "ordinary_rules[0].condition.conditions[1].conditions[0].offset",
+    "ordinary_rules[0].condition.conditions[1].conditions[0].reference.offset",
+    "ordinary_rules[0].condition.conditions[1].conditions[1].offset",
+)
 _BUY_EXECUTION_PATHS = (
     "ordinary_rules[0].execution_window",
     "ordinary_rules[0].independent_signal.mode",
@@ -704,6 +716,11 @@ def _buy_ma20_owner(clauses):
     return {_MA20_PATH: frozenset({owner})}
 
 
+def _buy_d_offset_owners(clauses):
+    owner, = (row.clause_id for row in clauses if (row.start, row.end) == _D_OFFSET_CLAUSE)
+    return dict.fromkeys(_D_OFFSET_PATHS, frozenset({owner}))
+
+
 def test_x02_formal_buy_execution_is_independent_of_unresolved_volume(pinned):
     source, _, draft = pinned
     source = source.decode()
@@ -718,6 +735,7 @@ def test_x02_formal_buy_execution_is_independent_of_unresolved_volume(pinned):
     assert {path: owners for path, owners in analysis.proven_paths.items()
             if path.startswith("ordinary_rules[0].")} == (
         _buy_execution_owners(mapping.clauses) | _buy_ma20_owner(mapping.clauses)
+        | _buy_d_offset_owners(mapping.clauses)
     )
     assert not analysis.authority_granted
 
@@ -807,6 +825,63 @@ def test_x02_ma20_period_rejects_changed_period(pinned, rewrite):
         assert draft.to_executable() is not None
     result = analyze_source(draft, _position_mapping(draft, source), source)
     assert _MA20_PATH not in result.proven_paths
+    assert not result.authority_granted
+
+
+@pytest.mark.parametrize("span", [
+    _D_OFFSET_CLAUSE, _MACD_CLAUSE, _MA20_DECLARATION,
+], ids=["offset", "d-definition-only", "ma20-period"])
+def test_x02_d_offset_requires_the_owning_clause(pinned, span):
+    raw_source, _, draft = pinned
+    source = raw_source.decode("utf-8")
+    mapping = _position_mapping(draft, source)
+    claimed, = (row for row in mapping.clauses if (row.start, row.end) == span)
+    trial = mapping.model_copy(update={
+        "bindings": tuple(DailyFieldBinding(
+            path=path, value=0, origin="SOURCE", unit="JSON",
+            clause_ids=(claimed.clause_id,), supplement_id=None,
+        ) for path in _D_OFFSET_PATHS),
+        "clauses": tuple(
+            row.model_copy(update={"disposition": "POLICY", "paths": _D_OFFSET_PATHS})
+            if row == claimed else row for row in mapping.clauses
+        ),
+    })
+    result = assess_source_coverage(draft, trial, source)
+    definition, = (row for row in result.obligations if (row.start, row.end) == _D_DEFINITION_SPAN)
+    offset, = (row for row in result.obligations if (row.start, row.end) == _D_OFFSET_SPAN)
+    assert (definition.state, definition.scope, definition.paths) == ("MAPPED", "BUY", ())
+    assert (offset.state, offset.scope, offset.paths) == ("MAPPED", "BUY", _D_OFFSET_PATHS)
+    assert definition.group_id == offset.group_id and offset.group_id
+    assert dict(json.loads(offset.semantics_json)["expected"]) == dict.fromkeys(_D_OFFSET_PATHS, 0)
+    mismatched = {issue.path for issue in result.issues
+                  if issue.code == "SOURCE_RELATION_MISMATCH" and issue.path in _D_OFFSET_PATHS}
+    assert mismatched == (set() if span == _D_OFFSET_CLAUSE else set(_D_OFFSET_PATHS))
+    if span == _D_OFFSET_CLAUSE:
+        assert not any(issue.code == "SOURCE_COVERAGE_REQUIRED" for issue in result.issues)
+    assert result.status == "BLOCKED" and not result.authority_granted
+
+
+@pytest.mark.parametrize("change", ["range", "ma-close", "ma-reference", "volume", "offset-text", "D-text"])
+def test_x02_d_offset_rejects_a_different_session_or_offset(pinned, change):
+    raw_source, _, draft = pinned
+    source = raw_source.decode("utf-8")
+    if change.endswith("-text"):
+        old, new = {
+            "offset-text": ("offset 0.", "offset 1."),
+            "D-text": ("latest completed session", "earliest completed session"),
+        }[change]
+        source = source.replace(old, new, 1)
+        assert source.encode("utf-8") != raw_source
+    else:
+        raw = draft.model_dump(mode="json")
+        price, alternatives = raw["ordinary_rules"][0]["condition"]["conditions"]
+        ma, volume = alternatives["conditions"]
+        candidates = {"range": price, "ma-close": ma, "ma-reference": ma["reference"], "volume": volume}
+        candidates[change]["offset"] = 1
+        draft = type(draft).model_validate(raw)
+        assert draft.to_executable() is not None
+    result = analyze_source(draft, _position_mapping(draft, source), source)
+    assert not set(_D_OFFSET_PATHS) & result.proven_paths.keys()
     assert not result.authority_granted
 
 

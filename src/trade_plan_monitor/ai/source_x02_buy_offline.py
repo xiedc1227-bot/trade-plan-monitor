@@ -25,6 +25,7 @@ _BUY_SPAN = (596, 1023)
 _FORMULA_SPAN = (377, 408)
 _MA20_SPAN = (394, 409)
 _OFFSET_SPAN = (473, 520)
+_D_DECLARATION_SPAN = (472, 521)
 _FORMULA = re.compile(r"Use (?P<formula>daily-ta-v2), MA20 period (?P<period>[1-9][0-9]*)")
 _OFFSET = re.compile(r"D means the latest completed session, offset (?P<offset>[0-9]+)\.")
 _YUAN = r"[0-9]+(?:\.[0-9]{1,2})?"
@@ -177,7 +178,7 @@ def analyze_x02_buy_source_offline(
 
 
 def x02_buy_execution_sentence(draft, source, source_hash) -> tuple[LiteralSentence, ...]:
-    """Prove the retained execution clause and the BUY's explicit MA20 period."""
+    """Prove the retained execution clause and the BUY's explicit MA20 period and D."""
     if type(draft) is not UnifiedPlanDraft or source_hash != _SOURCE_SHA256:
         return ()
     plan = draft.to_executable()
@@ -222,4 +223,21 @@ def x02_buy_execution_sentence(draft, source, source_hash) -> tuple[LiteralSente
         context=None, collection_sizes=[],
     ))
     ma20 = LiteralSentence(start, end, group_id, "BUY", expected, ((period, start, end),))
-    return execution, ma20
+
+    start, end = _D_DECLARATION_SPAN
+    offset_start = source.index("offset ", *proof.offset_context_span)
+    expected = (
+        (f"{proof.range_path}.offset", 0),
+        (f"{proof.ma_path}.offset", 0),
+        (f"{proof.ma_path}.reference.offset", 0),
+        (f"{proof.volume_path}.offset", 0),
+    )
+    group_id = daily_hash("source-literal-sentence-v1", dict(
+        source_hash=source_hash, start=start, end=end, expected=expected,
+        context=None, collection_sizes=[],
+    ))
+    # Both fragments attest the declaration. Only the explicit offset owns fields.
+    day = LiteralSentence(start, end, group_id, "BUY", expected, tuple(
+        (path, offset_start, proof.offset_context_span[1]) for path, _ in expected
+    ))
+    return execution, ma20, day
