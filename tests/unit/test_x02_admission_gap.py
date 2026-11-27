@@ -239,6 +239,7 @@ def test_same_candidate_proves_plan_and_sell_declarations_and_stays_blocked(pinn
         expected | _sell_source_owners(mapping.clauses) | _buy_execution_owners(mapping.clauses)
         | _buy_ma20_owner(mapping.clauses)
         | _buy_d_offset_owners(mapping.clauses)
+        | _buy_declaration_owners(mapping.clauses)
         | _risk_pair_owners(mapping.clauses)
         | _risk_zone_owners(mapping.clauses)
         | _risk_resumption_owner(mapping.clauses)
@@ -246,7 +247,7 @@ def test_same_candidate_proves_plan_and_sell_declarations_and_stays_blocked(pinn
         | _risk_exclusions_owner(mapping.clauses)
         | _risk_exit_owner(mapping.clauses)
     )
-    assert len(analysis.proven_paths) == 58
+    assert len(analysis.proven_paths) == 61
     prefix, cap = sorted(
         (row for row in analysis.obligations if row.clause_id == cap_clause.clause_id),
         key=lambda row: row.start,
@@ -274,7 +275,7 @@ def test_same_candidate_proves_plan_and_sell_declarations_and_stays_blocked(pinn
     assert rules[558, 572] == (("trading_rules.settlement",), "MAPPED")
     assert all(rules[span] == ((), "UNRESOLVED")
                for span in ((410, 425), (426, 446), (572, 595)))
-    assert Counter(row.state for row in analysis.obligations) == {"UNRESOLVED": 11, "MAPPED": 27}
+    assert Counter(row.state for row in analysis.obligations) == {"UNRESOLVED": 11, "MAPPED": 28}
 
     result = assess_source_coverage(draft, mapping, source)
     assert result.source_hash == _SOURCE_SHA and result.content_hash == _CONTENT_SHA
@@ -688,6 +689,13 @@ def test_x02_formal_sell_rejects_mutated_candidates_or_replaced_source(pinned, m
 
 
 _BUY_EXECUTION_SPAN = (871, 1023)
+_BUY_DECLARATION_CLAUSE = (596, 688)
+_BUY_DECLARATION_SPAN = (596, 653)
+_BUY_DECLARATION_FIELDS = (
+    ("ordinary_rules[0].side", "BUY"),
+    ("ordinary_rules[0].quantity", 100),
+    ("ordinary_rules[0].bucket", "TACTICAL"),
+)
 _MA20_DECLARATION = (394, 409)
 _MA20_PATH = "ordinary_rules[0].condition.conditions[1].conditions[0].reference.parameters.period"
 _D_DEFINITION_SPAN = (472, 510)
@@ -711,6 +719,11 @@ def _buy_execution_owners(clauses):
     return dict.fromkeys(_BUY_EXECUTION_PATHS, frozenset({identity}))
 
 
+def _buy_declaration_owners(clauses):
+    owner, = (row.clause_id for row in clauses if (row.start, row.end) == _BUY_DECLARATION_CLAUSE)
+    return {path: frozenset({owner}) for path, _ in _BUY_DECLARATION_FIELDS}
+
+
 def _buy_ma20_owner(clauses):
     owner, = (row.clause_id for row in clauses if (row.start, row.end) == _MA20_DECLARATION)
     return {_MA20_PATH: frozenset({owner})}
@@ -728,7 +741,8 @@ def test_x02_formal_buy_execution_is_independent_of_unresolved_volume(pinned):
     analysis = analyze_source(draft, mapping, source)
     buy = [row for row in analysis.obligations if 596 <= row.start < row.end <= 1023]
     assert [(row.start, row.end, row.state) for row in buy] == [
-        (596, 688, "UNRESOLVED"), (688, 870, "UNRESOLVED"), (871, 1023, "MAPPED"),
+        (*_BUY_DECLARATION_SPAN, "MAPPED"), (653, 688, "UNRESOLVED"),
+        (688, 870, "UNRESOLVED"), (871, 1023, "MAPPED"),
     ]
     assert buy[-1].kind == "RELATION" and buy[-1].scope == "BUY"
     assert set(buy[-1].paths) == set(_BUY_EXECUTION_PATHS)
@@ -736,8 +750,100 @@ def test_x02_formal_buy_execution_is_independent_of_unresolved_volume(pinned):
             if path.startswith("ordinary_rules[0].")} == (
         _buy_execution_owners(mapping.clauses) | _buy_ma20_owner(mapping.clauses)
         | _buy_d_offset_owners(mapping.clauses)
+        | _buy_declaration_owners(mapping.clauses)
     )
     assert not analysis.authority_granted
+
+
+@pytest.mark.parametrize("span", [
+    _BUY_DECLARATION_CLAUSE, (688, 870), _BUY_EXECUTION_SPAN,
+], ids=["declaration", "trigger", "execution"])
+def test_x02_buy_declaration_requires_the_owning_clause(pinned, span):
+    raw_source, _, draft = pinned
+    source = raw_source.decode("utf-8")
+    mapping = _position_mapping(draft, source)
+    owner, = (c for c in mapping.clauses if (c.start, c.end) == _BUY_DECLARATION_CLAUSE)
+    claimed, = (c for c in mapping.clauses if (c.start, c.end) == span)
+    paths = tuple(path for path, _ in _BUY_DECLARATION_FIELDS)
+    trial = mapping.model_copy(update={
+        "bindings": tuple(DailyFieldBinding(
+            path=path, value=value, origin="SOURCE", unit="JSON",
+            clause_ids=(claimed.clause_id,), supplement_id=None,
+        ) for path, value in _BUY_DECLARATION_FIELDS),
+        "clauses": tuple(
+            row.model_copy(update={"disposition": "POLICY", "paths": paths})
+            if row == claimed else row for row in mapping.clauses
+        ),
+    })
+    result = assess_source_coverage(draft, trial, source)
+    parts = sorted((row for row in result.obligations if row.clause_id == owner.clause_id),
+                   key=lambda row: row.start)
+    assert [(row.start, row.end, row.state, row.paths) for row in parts] == [
+        (*_BUY_DECLARATION_SPAN, "MAPPED", paths), (653, 688, "UNRESOLVED", ()),
+    ]
+    assert parts[0].excerpt == "There is exactly one ordinary BUY of 100 TACTICAL shares."
+    assert parts[0].scope == "BUY"
+    mismatched = {i.path for i in result.issues
+                  if i.code == "SOURCE_RELATION_MISMATCH" and i.path in paths}
+    assert mismatched == (set() if claimed == owner else set(paths))
+    if claimed == owner:
+        assert not any(i.code == "SOURCE_COVERAGE_REQUIRED" for i in result.issues)
+    assert result.status == "BLOCKED" and not result.authority_granted
+
+
+@pytest.mark.parametrize("change", ["quantity", "second-buy", "missing-buy"])
+def test_x02_buy_declaration_rejects_changed_candidate(pinned, change):
+    raw_source, _, draft = pinned
+    source = raw_source.decode("utf-8")
+    raw = draft.model_dump(mode="json")
+    rules = raw["ordinary_rules"]
+    if change == "quantity":
+        rules[0]["quantity"] = 200
+    elif change == "second-buy":
+        rules[1] = dict(rules[0], rule_id="extra-buy", independent_signal={
+            "mode": "AFTER_RULE_COMPLETED", "prior_rule_id": rules[0]["rule_id"],
+        })
+    else:
+        rules.pop(0)
+    changed = type(draft).model_validate(raw)
+    assert changed.to_executable() is not None
+    mapping = _position_mapping(changed, source)
+    result = analyze_source(changed, mapping, source)
+    assert all(not owners & result.proven_paths.get(path, frozenset())
+               for path, owners in _buy_declaration_owners(mapping.clauses).items())
+    assert not result.authority_granted
+
+
+@pytest.mark.parametrize(("old", "new"), [
+    ("100 TACTICAL shares.", "200 TACTICAL shares."),
+    ("100 TACTICAL shares.", "100 CORE shares."),
+    ("exactly one ordinary BUY", "at least one ordinary BUY"),
+], ids=["quantity", "bucket", "count"])
+def test_x02_buy_declaration_rejects_rewritten_source(pinned, old, new):
+    raw_source, _, draft = pinned
+    source = raw_source.decode("utf-8").replace(old, new, 1)
+    assert source.encode("utf-8") != raw_source
+    result = analyze_source(draft, _position_mapping(draft, source), source)
+    assert not dict(_BUY_DECLARATION_FIELDS).keys() & result.proven_paths.keys()
+    assert not result.authority_granted
+
+
+def test_x02_buy_declaration_survives_reordered_rules_and_an_unproven_trigger(pinned):
+    raw_source, _, draft = pinned
+    source = raw_source.decode("utf-8")
+    raw = draft.model_dump(mode="json")
+    raw["ordinary_rules"][0]["condition"]["conditions"][0]["range"]["low_fen"] = 1001
+    raw["ordinary_rules"].reverse()
+    changed = type(draft).model_validate(raw)
+    mapping = _position_mapping(changed, source)
+    result = analyze_source(changed, mapping, source)
+    paths = _buy_declaration_owners(mapping.clauses)
+    assert all(result.proven_paths[path.replace("[0]", "[1]", 1)] == owner
+               for path, owner in paths.items())
+    assert all(not owners & result.proven_paths.get(path, frozenset())
+               for path, owners in paths.items())
+    assert {(row.start, row.end) for row in result.obligations
+            if 653 <= row.start < 870 and row.state == "UNRESOLVED"} == {(653, 688), (688, 870)}
 
 
 @pytest.mark.parametrize("changed", ["window", "extra-date-limit", "source-bytes"])

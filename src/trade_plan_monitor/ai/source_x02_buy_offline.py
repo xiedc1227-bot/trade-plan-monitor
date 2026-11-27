@@ -82,6 +82,16 @@ def _fen(value: str) -> int:
     return int(yuan) * 100 + int(cents.ljust(2, "0"))
 
 
+def _match_buy_declaration(candidate, declared):
+    buys = [(i, rule) for i, rule in enumerate(candidate.ordinary_rules) if rule.side == "BUY"]
+    if len(buys) != 1:
+        raise ValueError("the retained X02 BUY requires exactly one ordinary BUY")
+    index, buy = buys[0]
+    if buy.bucket != declared["bucket"] or buy.quantity != int(declared["quantity"]):
+        raise ValueError("candidate does not match the retained X02 BUY declaration")
+    return index, buy
+
+
 def analyze_x02_buy_source_offline(
     plan: UnifiedTradePlan, source_bytes: bytes, *, source_sha256: str,
 ) -> X02BuyOfflineSourceEvidence:
@@ -95,12 +105,8 @@ def analyze_x02_buy_source_offline(
         raise ValueError("the retained X02 BUY formula and offset declarations are invalid")
     offset = int(day["offset"])
 
-    buys = [(i, rule) for i, rule in enumerate(candidate.ordinary_rules) if rule.side == "BUY"]
-    if len(buys) != 1:
-        raise ValueError("the retained X02 BUY requires exactly one ordinary BUY")
-    index, buy = buys[0]
-    if (buy.status != "ENABLED" or buy.bucket != declared["bucket"] or buy.zone is not None
-            or buy.quantity != int(declared["quantity"])
+    index, buy = _match_buy_declaration(candidate, declared)
+    if (buy.status != "ENABLED" or buy.zone is not None
             or buy.independent_signal.mode != declared["mode"]
             or buy.confirmation.kind != "OFFICIAL_DAILY_CLOSE"
             or buy.execution_window != "NEXT_EXCHANGE_SESSION_ONLY"
@@ -175,6 +181,37 @@ def analyze_x02_buy_source_offline(
             (_OFFSET_SPAN[1], start), (end, len(source)),
         ),
     )
+
+
+def x02_buy_declaration_sentence(draft, source, source_hash) -> tuple[LiteralSentence, ...]:
+    """Prove the unique ordinary BUY, quantity, and bucket in the retained declaration."""
+    if type(draft) is not UnifiedPlanDraft or source_hash != _SOURCE_SHA256:
+        return ()
+    plan = draft.to_executable()
+    if plan is None:
+        return ()
+    try:
+        candidate, _, declared = _read_x02_rule_source(
+            plan, source.encode("utf-8"), source_sha256=source_hash,
+            side="BUY", span=_BUY_SPAN, pattern=_BUY,
+        )
+        index, _ = _match_buy_declaration(candidate, declared)
+    except (TypeError, ValueError):
+        return ()
+
+    left, right = (point + _BUY_SPAN[0] for point in declared.span("declaration"))
+    prefix = f"ordinary_rules[{index}]"
+    expected = (
+        (f"{prefix}.side", "BUY"),
+        (f"{prefix}.quantity", int(declared["quantity"])),
+        (f"{prefix}.bucket", declared["bucket"]),
+    )
+    group_id = daily_hash("source-literal-sentence-v1", dict(
+        source_hash=source_hash, start=left, end=right, expected=expected,
+        context=None, collection_sizes=[],
+    ))
+    return (LiteralSentence(left, right, group_id, "BUY", expected,
+                            tuple((path, left, right) for path, _ in expected)),)
 
 
 def x02_buy_execution_sentence(draft, source, source_hash) -> tuple[LiteralSentence, ...]:
