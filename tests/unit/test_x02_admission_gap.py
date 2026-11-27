@@ -137,7 +137,7 @@ def test_x02_ma60_source_proves_only_the_registered_formula_declaration(pinned):
         "daily-ta-v2"
     )
     rsi, = (row for row in analysis.obligations if (row.start, row.end) == (426, 446))
-    assert rsi.state == "UNRESOLVED" and not rsi.paths
+    assert rsi.group_id != row.group_id and not rsi.paths
     assert not analysis.authority_granted
 
 
@@ -169,6 +169,41 @@ def test_x02_rsi14_first_value_requires_fifteen_certified_daily_observations(pin
     assert len(calculated) == 15
     assert all(row["RSI14"] is None for row in calculated[:14])
     assert calculated[14]["RSI14"] == Decimal("100")
+
+
+def test_x02_rsi14_source_proves_only_the_registered_formula_declaration(pinned):
+    raw_source, _, draft = pinned
+    source = raw_source.decode("utf-8")
+    analysis = analyze_source(draft, _position_mapping(draft, source), source)
+    row, = (row for row in analysis.obligations if (row.start, row.end) == (426, 446))
+    assert (row.excerpt, row.state, row.kind, row.scope, row.paths) == (
+        "RSI14 period 14 and ", "MAPPED", "RELATION", "PLAN", (),
+    )
+    assert dict(json.loads(row.semantics_json)["expected"])["monitoring.indicator_formula_version"] == (
+        "daily-ta-v2"
+    )
+    macd, = (row for row in analysis.obligations if (row.start, row.end) == (446, 472))
+    assert macd.group_id != row.group_id and macd.paths == ("monitoring.macd_min_observations",)
+    assert not analysis.authority_granted
+
+
+@pytest.mark.parametrize("change", ["source", "registry"])
+def test_x02_rsi14_source_rejects_period_13(pinned, monkeypatch, change):
+    raw_source, _, draft = pinned
+    source = raw_source.decode("utf-8")
+    if change == "source":
+        source = source.replace("RSI14 period 14 and ", "RSI14 period 13 and ", 1)
+        assert source.encode("utf-8") != raw_source
+    else:
+        monkeypatch.setitem(PARAMETERS, "RSI14", {"period": 13})
+
+    analysis = analyze_source(draft, _position_mapping(draft, source), source)
+    row, = (row for row in analysis.obligations if row.start <= 426 < 441 <= row.end)
+    assert row.state == "UNRESOLVED" and not row.paths
+    if change == "registry":
+        ma60, = (row for row in analysis.obligations if (row.start, row.end) == (410, 425))
+        assert ma60.state == "MAPPED"
+    assert not analysis.authority_granted
 
 
 def test_x02_fixed_buy_quantity_matches_dated_local_grid(pinned):
@@ -419,10 +454,10 @@ def test_same_candidate_proves_plan_and_sell_declarations_and_stays_blocked(pinn
     assert rules[521, 557] == (("trading_rules.special_state_restrictions",), "MAPPED")
     assert rules[558, 572] == (("trading_rules.settlement",), "MAPPED")
     assert rules[410, 425] == ((), "MAPPED")
-    assert all(rules[span] == ((), "UNRESOLVED")
-               for span in ((426, 446), (572, 595)))
+    assert rules[426, 446] == ((), "MAPPED")
+    assert rules[572, 595] == ((), "UNRESOLVED")
     assert Counter(row.state for row in analysis.obligations) == {
-        "UNRESOLVED": 4, "MAPPED": 37, "CONTEXT_VERIFIED": 5,
+        "UNRESOLVED": 3, "MAPPED": 38, "CONTEXT_VERIFIED": 5,
     }
 
     result = assess_source_coverage(draft, mapping, source)
@@ -431,7 +466,7 @@ def test_same_candidate_proves_plan_and_sell_declarations_and_stays_blocked(pinn
     assert not result.coverage_complete
     assert "SOURCE_RELATION_MISMATCH" not in {issue.code for issue in result.issues}
     issues = Counter(issue.code for issue in result.issues)
-    assert issues["SOURCE_CONTEXT_UNVERIFIED"] == 4
+    assert issues["SOURCE_CONTEXT_UNVERIFIED"] == 3
     assert issues["DAILY_SOURCE_BINDING_REQUIRED"] == (94 if claimed_span is None else 93)
     assert issues["DAILY_SOURCE_CLAUSE_REQUIRED"] == (31 if claimed_span is None else 30)
 
@@ -714,7 +749,7 @@ def test_x02_macd_observations_require_the_owning_clause(pinned, claimed_span):
     rows = sorted((row for row in result.obligations if row.clause_id == owner.clause_id),
                   key=lambda row: row.start)
     assert [(row.start, row.end, row.excerpt, row.state, row.paths) for row in rows] == [
-        (426, 446, "RSI14 period 14 and ", "UNRESOLVED", ()),
+        (426, 446, "RSI14 period 14 and ", "MAPPED", ()),
         (*_MACD_SPAN, "500 observations for MACD.", "MAPPED", (_MACD_PATH,)),
         (*_D_DEFINITION_SPAN, " D means the latest completed session,", "MAPPED", ()),
     ]
