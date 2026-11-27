@@ -176,6 +176,9 @@ _MONITORING_FIELDS = (
     ("monitoring.comparability_requirement", "CURRENT_QUOTE_BASIS"),
     ("monitoring.indicator_formula_version", "daily-ta-v2"),
 )
+_MACD_CLAUSE = (426, 510)
+_MACD_SPAN = (446, 472)
+_MACD_PATH = "monitoring.macd_min_observations"
 _PLAN_DECLARATION_PATHS = {
     (0, 67): ("symbol", "market"),
     (68, 119): ("activation.mode", "activation.start_date", "activation.end_date"),
@@ -230,6 +233,8 @@ def test_same_candidate_proves_plan_and_sell_declarations_and_stays_blocked(pinn
     daily_source, = (row for row in mapping.clauses
                       if (row.start, row.end) == _DAILY_SOURCE_CLAUSE)
     expected.update((path, frozenset({daily_source.clause_id})) for path, _ in _DAILY_SOURCE_FIELDS)
+    macd, = (row for row in mapping.clauses if (row.start, row.end) == _MACD_CLAUSE)
+    expected[_MACD_PATH] = frozenset({macd.clause_id})
     assert analysis.proven_paths == (
         expected | _sell_source_owners(mapping.clauses) | _buy_execution_owners(mapping.clauses)
         | _buy_ma20_owner(mapping.clauses)
@@ -240,7 +245,7 @@ def test_same_candidate_proves_plan_and_sell_declarations_and_stays_blocked(pinn
         | _risk_exclusions_owner(mapping.clauses)
         | _risk_exit_owner(mapping.clauses)
     )
-    assert len(analysis.proven_paths) == 53
+    assert len(analysis.proven_paths) == 54
     prefix, cap = sorted(
         (row for row in analysis.obligations if row.clause_id == cap_clause.clause_id),
         key=lambda row: row.start,
@@ -261,11 +266,12 @@ def test_same_candidate_proves_plan_and_sell_declarations_and_stays_blocked(pinn
     }
     assert rules[228, 267] == (("trading_rules.tick_size_fen",), "MAPPED")
     assert rules[_DAILY_SOURCE_SPAN] == (tuple(path for path, _ in _DAILY_SOURCE_FIELDS), "MAPPED")
+    assert rules[_MACD_SPAN] == ((_MACD_PATH,), "MAPPED")
     assert rules[521, 557] == (("trading_rules.special_state_restrictions",), "MAPPED")
     assert rules[558, 572] == (("trading_rules.settlement",), "MAPPED")
     assert all(rules[span] == ((), "UNRESOLVED")
-               for span in ((410, 425), (426, 510), (511, 521), (572, 595)))
-    assert Counter(row.state for row in analysis.obligations) == {"UNRESOLVED": 12, "MAPPED": 24}
+               for span in ((410, 425), (426, 446), (472, 510), (511, 521), (572, 595)))
+    assert Counter(row.state for row in analysis.obligations) == {"UNRESOLVED": 13, "MAPPED": 25}
 
     result = assess_source_coverage(draft, mapping, source)
     assert result.source_hash == _SOURCE_SHA and result.content_hash == _CONTENT_SHA
@@ -273,7 +279,7 @@ def test_same_candidate_proves_plan_and_sell_declarations_and_stays_blocked(pinn
     assert not result.coverage_complete
     assert "SOURCE_RELATION_MISMATCH" not in {issue.code for issue in result.issues}
     issues = Counter(issue.code for issue in result.issues)
-    assert issues["SOURCE_CONTEXT_UNVERIFIED"] == 12
+    assert issues["SOURCE_CONTEXT_UNVERIFIED"] == 13
     assert issues["DAILY_SOURCE_BINDING_REQUIRED"] == (94 if claimed_span is None else 93)
     assert issues["DAILY_SOURCE_CLAUSE_REQUIRED"] == (31 if claimed_span is None else 30)
 
@@ -477,6 +483,58 @@ def test_x02_monitoring_declarations_reject_rewritten_source(pinned, original, r
     assert source.encode("utf-8") != raw_source
     result = analyze_source(draft, _position_mapping(draft, source), source)
     assert not dict(_MONITORING_FIELDS).keys() & result.proven_paths.keys()
+    assert not result.authority_granted
+
+
+@pytest.mark.parametrize("claimed_span", [
+    _MACD_CLAUSE, (410, 425), (511, 557),
+], ids=["macd", "ma60", "d-offset"])
+def test_x02_macd_observations_require_the_owning_clause(pinned, claimed_span):
+    raw_source, _, draft = pinned
+    source = raw_source.decode("utf-8")
+    mapping = _position_mapping(draft, source)
+    owner, = (row for row in mapping.clauses if (row.start, row.end) == _MACD_CLAUSE)
+    claimed, = (row for row in mapping.clauses if (row.start, row.end) == claimed_span)
+    binding = DailyFieldBinding(
+        path=_MACD_PATH, value=500, origin="SOURCE", unit="JSON",
+        clause_ids=(claimed.clause_id,), supplement_id=None,
+    )
+    trial = mapping.model_copy(update={
+        "bindings": (binding,),
+        "clauses": tuple(
+            row.model_copy(update={"disposition": "POLICY", "paths": (_MACD_PATH,)})
+            if row == claimed else row for row in mapping.clauses
+        ),
+    })
+    result = assess_source_coverage(draft, trial, source)
+    rows = sorted((row for row in result.obligations if row.clause_id == owner.clause_id),
+                  key=lambda row: row.start)
+    assert [(row.start, row.end, row.excerpt, row.state, row.paths) for row in rows] == [
+        (426, 446, "RSI14 period 14 and ", "UNRESOLVED", ()),
+        (*_MACD_SPAN, "500 observations for MACD.", "MAPPED", (_MACD_PATH,)),
+        (472, 510, " D means the latest completed session,", "UNRESOLVED", ()),
+    ]
+    assert any(issue.path == _MACD_PATH and issue.code == "SOURCE_RELATION_MISMATCH"
+               for issue in result.issues) is (claimed != owner)
+    if claimed == owner:
+        assert not any(issue.code == "SOURCE_COVERAGE_REQUIRED" for issue in result.issues)
+    assert result.status == "BLOCKED" and not result.authority_granted
+
+
+@pytest.mark.parametrize("rewrite", [False, True], ids=["candidate", "source"])
+def test_x02_macd_observations_reject_changed_value(pinned, rewrite):
+    raw_source, _, draft = pinned
+    source = raw_source.decode("utf-8")
+    if rewrite:
+        source = source.replace("500 observations for MACD.", "499 observations for MACD.", 1)
+        assert source.encode("utf-8") != raw_source
+    else:
+        raw = draft.model_dump(mode="json")
+        raw["monitoring"]["macd_min_observations"] = 499
+        draft = type(draft).model_validate(raw)
+        assert draft.to_executable() is not None
+    result = analyze_source(draft, _position_mapping(draft, source), source)
+    assert _MACD_PATH not in result.proven_paths
     assert not result.authority_granted
 
 

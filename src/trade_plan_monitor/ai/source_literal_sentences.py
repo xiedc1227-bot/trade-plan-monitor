@@ -37,7 +37,8 @@ _SIMULATED_TRADING_RULES = re.compile(
     r"(?P<daily_source> Daily conditions use complete official QFQ bars from one verified provider,) "
     r"(?P<monitoring>comparable to the current quote\. Use daily-ta-v2,) "
     r"MA20 period 20, MA60 period 60, "
-    r"RSI14 period 14 and 500 observations for MACD\. D means the latest completed session, "
+    r"RSI14 period 14 and (?P<macd>500 observations for MACD\.) "
+    r"D means the latest completed session, "
     r"offset 0\. (?P<special>Unknown special market states block;) "
     r"(?P<settlement>sales obey T\+1) and sellableinventory\.(?=\r?\n|\Z)"
 )
@@ -258,6 +259,7 @@ def simulated_plan_preamble(source: str) -> tuple[LiteralSentence, ...]:
             ("monitoring.comparability_requirement", "CURRENT_QUOTE_BASIS"),
             ("monitoring.indicator_formula_version", "daily-ta-v2"),
         )),
+        ("macd", (("monitoring.macd_min_observations", 500),)),
     )
     return (*proven, *(fragment(trading, part, (*identity, *fields),
                                tuple((path, *trading.span(part)) for path, _ in fields))
