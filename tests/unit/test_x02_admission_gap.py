@@ -208,6 +208,9 @@ def test_same_candidate_proves_plan_and_sell_declarations_and_stays_blocked(pinn
         for path in _PLAN_DECLARATION_PATHS.get((row.start, row.end), ())
     }
     expected[_CAP_PATH] = frozenset({cap_clause.clause_id})
+    priority_clause, = (row for row in mapping.clauses
+                        if (row.start, row.end) == _RISK_PRIORITY_CLAUSE)
+    expected[_RISK_PRIORITY_PATH] = frozenset({priority_clause.clause_id})
     assert analysis.proven_paths == (
         expected | _sell_source_owners(mapping.clauses) | _buy_execution_owners(mapping.clauses)
         | _risk_pair_owners(mapping.clauses)
@@ -217,7 +220,7 @@ def test_same_candidate_proves_plan_and_sell_declarations_and_stays_blocked(pinn
         | _risk_exclusions_owner(mapping.clauses)
         | _risk_exit_owner(mapping.clauses)
     )
-    assert len(analysis.proven_paths) == 46
+    assert len(analysis.proven_paths) == 47
     prefix, cap = sorted(
         (row for row in analysis.obligations if row.clause_id == cap_clause.clause_id),
         key=lambda row: row.start,
@@ -241,7 +244,7 @@ def test_same_candidate_proves_plan_and_sell_declarations_and_stays_blocked(pinn
     assert rules[558, 572] == (("trading_rules.settlement",), "MAPPED")
     assert all(rules[span] == ((), "UNRESOLVED")
                for span in ((267, 343), (511, 521), (572, 595)))
-    assert Counter(row.state for row in analysis.obligations) == {"UNRESOLVED": 16, "MAPPED": 19}
+    assert Counter(row.state for row in analysis.obligations) == {"UNRESOLVED": 15, "MAPPED": 20}
 
     result = assess_source_coverage(draft, mapping, source)
     assert result.source_hash == _SOURCE_SHA and result.content_hash == _CONTENT_SHA
@@ -249,7 +252,7 @@ def test_same_candidate_proves_plan_and_sell_declarations_and_stays_blocked(pinn
     assert not result.coverage_complete
     assert "SOURCE_RELATION_MISMATCH" not in {issue.code for issue in result.issues}
     issues = Counter(issue.code for issue in result.issues)
-    assert issues["SOURCE_CONTEXT_UNVERIFIED"] == 16
+    assert issues["SOURCE_CONTEXT_UNVERIFIED"] == 15
     assert issues["DAILY_SOURCE_BINDING_REQUIRED"] == (94 if claimed_span is None else 93)
     assert issues["DAILY_SOURCE_CLAUSE_REQUIRED"] == (31 if claimed_span is None else 30)
 
@@ -571,6 +574,8 @@ _RISK_RESUMPTION_CLAUSE = (1828, 1884)
 _RISK_RESUMPTION_PATH = "risk_branches[0].suspension_confirmation_policy"
 _RISK_EXCLUSIONS_CLAUSE = (1885, 1977)
 _RISK_EXCLUSIONS_PATH = "alert_rules"
+_RISK_PRIORITY_CLAUSE = (1978, 2031)
+_RISK_PRIORITY_PATH = "execution_policy.risk_priority"
 _RISK_ZONE_CLAUSES = {(1432, 1471): "levels.low_buy", (1472, 1507): "levels.pressure"}
 _ZONE_FIELDS = ("low_fen", "high_fen", "include_low", "include_high")
 _RISK_PAIR_PATHS = (
@@ -858,6 +863,51 @@ def test_x02_risk_exclusions_reject_changed_source(pinned, original, replacement
     assert source.encode("utf-8") != raw_source
     analysis = analyze_source(draft, _position_mapping(draft, source), source)
     assert _RISK_EXCLUSIONS_PATH not in analysis.proven_paths
+    assert not analysis.authority_granted
+
+
+@pytest.mark.parametrize("wrong_owner", [False, True], ids=["priority", "buy-sell-conflict"])
+def test_x02_risk_priority_requires_the_owning_clause(pinned, wrong_owner):
+    raw_source, plan, draft = pinned
+    source = raw_source.decode("utf-8")
+    mapping = _position_mapping(draft, source)
+    span = (2032, 2089) if wrong_owner else _RISK_PRIORITY_CLAUSE
+    claimed, = (row for row in mapping.clauses if (row.start, row.end) == span)
+    field = _RISK_PRIORITY_PATH
+    binding = DailyFieldBinding(
+        path=field, value="SEVERE_THEN_ORDINARY", origin="SOURCE_SEMANTIC", unit="JSON",
+        clause_ids=(claimed.clause_id,), supplement_id=None,
+    )
+    trial = mapping.model_copy(update={
+        "bindings": (binding,),
+        "clauses": tuple(
+            row.model_copy(update={"disposition": "POLICY", "paths": (field,)})
+            if row == claimed else row for row in mapping.clauses
+        ),
+    })
+    assessment = assess_source_coverage(draft, trial, source)
+    row, = (row for row in assessment.obligations if (row.start, row.end) == _RISK_PRIORITY_CLAUSE)
+    assert (row.state, row.scope, row.paths) == ("MAPPED", "PLAN", (field,))
+    assert json.loads(row.semantics_json)["expected"] == [[field, "SEVERE_THEN_ORDINARY"]]
+    assert tuple(branch.kind for branch in plan.risk_branches) == ("ORDINARY_TECHNICAL",)
+    conflict, = (row for row in assessment.obligations if (row.start, row.end) == (2032, 2089))
+    assert conflict.state == "UNRESOLVED" and not conflict.paths
+    assert any(issue.path == field and issue.code == "SOURCE_RELATION_MISMATCH"
+               for issue in assessment.issues) is wrong_owner
+    assert not any(issue.code == "SOURCE_COVERAGE_REQUIRED" for issue in assessment.issues)
+    assert assessment.status == "BLOCKED" and not assessment.authority_granted
+
+
+def test_x02_risk_priority_rejects_reversed_source(pinned):
+    raw_source, _, draft = pinned
+    source = raw_source.decode("utf-8").replace(
+        "A severe risk would have priority over ordinary risk;",
+        "An ordinary risk would have priority over severe risk;",
+        1,
+    )
+    assert source.encode("utf-8") != raw_source
+    analysis = analyze_source(draft, _position_mapping(draft, source), source)
+    assert _RISK_PRIORITY_PATH not in analysis.proven_paths
     assert not analysis.authority_granted
 
 

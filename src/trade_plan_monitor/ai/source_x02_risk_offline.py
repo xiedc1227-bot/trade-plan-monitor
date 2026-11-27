@@ -13,6 +13,7 @@ from trade_plan_monitor.domain.unified_plan_models import UnifiedTradePlan
 from trade_plan_monitor.domain.unified_plan_validation import UnifiedPlanDraft
 
 _RISK_SPAN = (1432, 1977)
+_RISK_PRIORITY_SPAN = (1978, 2031)
 _YUAN = r"[0-9]+(?:\.[0-9]{1,2})?"
 _RISK = re.compile(
     rf"(?P<levels>(?P<low_buy_clause>Low-buy zone is(?P<buy_low>{_YUAN}) "
@@ -143,7 +144,7 @@ def analyze_x02_risk_source_offline(
 
 
 def x02_risk_confirmation_sentence(draft, source, source_hash) -> tuple[LiteralSentence, ...]:
-    """Prove the retained levels, double-close policy, exit scope and timing, and exclusions."""
+    """Prove the retained X02 levels, double-close risk, and plan risk priority."""
     if type(draft) is not UnifiedPlanDraft or source_hash != _SOURCE_SHA256:
         return ()
     plan = draft.to_executable()
@@ -244,4 +245,16 @@ def x02_risk_confirmation_sentence(draft, source, source_hash) -> tuple[LiteralS
         left, right, group_id, "RISK", expected, (("alert_rules", exclusions_start, right),),
         collection_sizes=sizes,
     )
-    return (*zones, confirmation, exit_session, retained_targets, resumption, exclusions)
+    sentences = (*zones, confirmation, exit_session, retained_targets, resumption, exclusions)
+
+    left, right = _RISK_PRIORITY_SPAN
+    if source[left:right] != "A severe risk would have priority over ordinary risk;":
+        return sentences
+    field = "execution_policy.risk_priority"
+    expected = ((field, "SEVERE_THEN_ORDINARY"),)
+    group_id = daily_hash("source-literal-sentence-v1", dict(
+        source_hash=source_hash, start=left, end=right, expected=expected,
+        context=None, collection_sizes=[],
+    ))
+    priority = LiteralSentence(left, right, group_id, "PLAN", expected, ((field, left, right),))
+    return (*sentences, priority)
