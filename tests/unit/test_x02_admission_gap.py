@@ -173,6 +173,33 @@ def test_same_candidate_sell_keeps_both_leaves_on_the_current_bar(pinned):
     ) == (100, 0)
 
 
+@pytest.mark.parametrize(("sellable", "executable", "blockers"), [
+    (None, 0, ["SELLABLE_QUANTITY_UNKNOWN"]),
+    (0, 0, ["TACTICAL_SELLABLE_INSUFFICIENT"]),
+    (100, 100, []),
+], ids=["unknown", "verified-zero", "verified-100"])
+def test_x02_sell_requires_verified_sellable_holdings(pinned, sellable, executable, blockers):
+    source, plan, _ = pinned
+    assert source[572:595] == b" and sellableinventory."
+    sell = next(rule for rule in plan.ordinary_rules if rule.side == "SELL")
+    target = datetime(2026, 11, 5, 9, 50, tzinfo=_SHANGHAI)
+    history = tuple(_bar(target - timedelta(minutes=i), 100, symbol=plan.symbol)
+                    for i in (15, 10, 5))
+    bars = (*history, _bar(target, 150, close=949, symbol=plan.symbol))
+    signal = confirm_signal(
+        plan, sell, series=None, facts=(), previous=(), session_dates=(target.date(),),
+        plan_version_id="x02-synthetic", review_id="x02-synthetic", bars=bars, target=target,
+    )
+    assert signal is not None and signal["state"] == "CONFIRMED"
+
+    result = check_execution(
+        plan, signal, inventory=dict(_KNOWN_LOTS, sellable_tactical=sellable),
+        quote_fen=949, evaluated_at=target, tradable=True, risk_blocked=False, risk_known=True,
+    )
+    assert result["planned_qty"] == signal["planned_qty"] == 100
+    assert (result["executable_qty"], result["blockers"]) == (executable, blockers)
+
+
 def test_same_candidate_risk_requires_two_verified_strict_closes(pinned):
     _, plan, _ = pinned
     dates = tuple(date(2026, 11, day) for day in (5, 6, 9, 10))
