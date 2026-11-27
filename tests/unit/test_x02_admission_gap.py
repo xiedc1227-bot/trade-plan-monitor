@@ -18,6 +18,7 @@ from trade_plan_monitor.ai.source_x02_buy_condition_offline import (
     evaluate_x02_buy_condition_offline,
 )
 from trade_plan_monitor.ai.source_x02_buy_offline import analyze_x02_buy_source_offline
+from trade_plan_monitor.ai.source_x02_buy_volume_offline import evaluate_x02_buy_volume_offline
 from trade_plan_monitor.ai.source_x02_risk_offline import analyze_x02_risk_source_offline
 from trade_plan_monitor.ai.source_x02_sell_offline import analyze_x02_sell_source_offline
 from trade_plan_monitor.decision.daily_risk import advance_daily_risks, risk_execution
@@ -242,6 +243,7 @@ def test_same_candidate_proves_plan_and_sell_declarations_and_stays_blocked(pinn
         | _buy_declaration_owners(mapping.clauses)
         | _buy_range_owners(mapping.clauses)
         | _buy_ma_owners(mapping.clauses)
+        | _buy_volume_owners(mapping.clauses)
         | _risk_pair_owners(mapping.clauses)
         | _risk_zone_owners(mapping.clauses)
         | _risk_resumption_owner(mapping.clauses)
@@ -249,7 +251,7 @@ def test_same_candidate_proves_plan_and_sell_declarations_and_stays_blocked(pinn
         | _risk_exclusions_owner(mapping.clauses)
         | _risk_exit_owner(mapping.clauses)
     )
-    assert len(analysis.proven_paths) == 68
+    assert len(analysis.proven_paths) == 72
     prefix, cap = sorted(
         (row for row in analysis.obligations if row.clause_id == cap_clause.clause_id),
         key=lambda row: row.start,
@@ -277,7 +279,7 @@ def test_same_candidate_proves_plan_and_sell_declarations_and_stays_blocked(pinn
     assert rules[558, 572] == (("trading_rules.settlement",), "MAPPED")
     assert all(rules[span] == ((), "UNRESOLVED")
                for span in ((410, 425), (426, 446), (572, 595)))
-    assert Counter(row.state for row in analysis.obligations) == {"UNRESOLVED": 11, "MAPPED": 31}
+    assert Counter(row.state for row in analysis.obligations) == {"UNRESOLVED": 12, "MAPPED": 32}
 
     result = assess_source_coverage(draft, mapping, source)
     assert result.source_hash == _SOURCE_SHA and result.content_hash == _CONTENT_SHA
@@ -285,7 +287,7 @@ def test_same_candidate_proves_plan_and_sell_declarations_and_stays_blocked(pinn
     assert not result.coverage_complete
     assert "SOURCE_RELATION_MISMATCH" not in {issue.code for issue in result.issues}
     issues = Counter(issue.code for issue in result.issues)
-    assert issues["SOURCE_CONTEXT_UNVERIFIED"] == 11
+    assert issues["SOURCE_CONTEXT_UNVERIFIED"] == 12
     assert issues["DAILY_SOURCE_BINDING_REQUIRED"] == (94 if claimed_span is None else 93)
     assert issues["DAILY_SOURCE_CLAUSE_REQUIRED"] == (31 if claimed_span is None else 30)
 
@@ -715,6 +717,14 @@ _BUY_MA_FIELDS = (
     (f"{_BUY_MA_PREFIX}.comparator", "GTE"),
     (f"{_BUY_MA_PREFIX}.reference.indicator", "MA20"),
 )
+_BUY_VOLUME_SPAN = (743, 800)
+_BUY_VOLUME_PREFIX = "ordinary_rules[0].condition.conditions[1].conditions[1]"
+_BUY_VOLUME_FIELDS = (
+    (f"{_BUY_VOLUME_PREFIX}.baseline", "MEAN"),
+    (f"{_BUY_VOLUME_PREFIX}.window", 20),
+    (f"{_BUY_VOLUME_PREFIX}.comparator", "LTE"),
+    (f"{_BUY_VOLUME_PREFIX}.ratio", "1"),
+)
 _MA20_DECLARATION = (394, 409)
 _MA20_PATH = "ordinary_rules[0].condition.conditions[1].conditions[0].reference.parameters.period"
 _D_DEFINITION_SPAN = (472, 510)
@@ -753,6 +763,11 @@ def _buy_ma_owners(clauses):
     return {path: frozenset({owner}) for path, _ in _BUY_MA_FIELDS}
 
 
+def _buy_volume_owners(clauses):
+    owner, = (row.clause_id for row in clauses if (row.start, row.end) == _BUY_TRIGGER_CLAUSE)
+    return {path: frozenset({owner}) for path, _ in _BUY_VOLUME_FIELDS}
+
+
 def _buy_ma20_owner(clauses):
     owner, = (row.clause_id for row in clauses if (row.start, row.end) == _MA20_DECLARATION)
     return {_MA20_PATH: frozenset({owner})}
@@ -772,7 +787,8 @@ def test_x02_formal_buy_execution_is_independent_of_unresolved_volume(pinned):
     assert [(row.start, row.end, row.state) for row in buy] == [
         (*_BUY_DECLARATION_SPAN, "MAPPED"), (*_BUY_RANGE_LEFT, "MAPPED"),
         (*_BUY_RANGE_RIGHT, "MAPPED"), (704, 716, "UNRESOLVED"),
-        (*_BUY_MA_SPAN, "MAPPED"), (739, 870, "UNRESOLVED"), (871, 1023, "MAPPED"),
+        (*_BUY_MA_SPAN, "MAPPED"), (739, 743, "UNRESOLVED"), (*_BUY_VOLUME_SPAN, "MAPPED"),
+        (800, 870, "UNRESOLVED"), (871, 1023, "MAPPED"),
     ]
     assert buy[-1].kind == "RELATION" and buy[-1].scope == "BUY"
     assert set(buy[-1].paths) == set(_BUY_EXECUTION_PATHS)
@@ -783,6 +799,7 @@ def test_x02_formal_buy_execution_is_independent_of_unresolved_volume(pinned):
         | _buy_declaration_owners(mapping.clauses)
         | _buy_range_owners(mapping.clauses)
         | _buy_ma_owners(mapping.clauses)
+        | _buy_volume_owners(mapping.clauses)
     )
     assert not analysis.authority_granted
 
@@ -877,7 +894,7 @@ def test_x02_buy_declaration_survives_reordered_rules_and_an_unproven_trigger(pi
                for path, owners in paths.items())
     assert {(row.start, row.end) for row in result.obligations
             if 653 <= row.start < 870 and row.state == "UNRESOLVED"} == {
-        (653, 688), (688, 716), (739, 870),
+        (653, 688), (688, 716), (739, 743), (800, 870),
     }
 
 
@@ -911,7 +928,7 @@ def test_x02_buy_close_range_requires_the_owning_fragments(pinned, swap):
     fields = tuple(path for path, _, _ in _BUY_RANGE_FIELDS)
     assert left.paths == fields[:1] and right.paths == fields[1:]
     assert all(rows[span].state == "UNRESOLVED" and not rows[span].paths
-               for span in ((704, 716), (739, 870)))
+               for span in ((704, 716), (739, 743), (800, 870)))
     mismatched = {issue.path for issue in result.issues
                   if issue.code == "SOURCE_RELATION_MISMATCH" and issue.path in fields}
     assert mismatched == (set(fields) if swap else set())
@@ -965,7 +982,7 @@ def test_x02_buy_close_range_follows_the_leaf_without_proving_alternatives(pinne
     assert all(result.proven_paths[path.replace("conditions[0]", "conditions[1]", 1)] == owner
                for path, owner in expected.items())
     assert not expected.keys() & result.proven_paths.keys()
-    tail, = (row for row in result.obligations if (row.start, row.end) == (704, 870))
+    tail, = (row for row in result.obligations if (row.start, row.end) == (800, 870))
     assert tail.state == "UNRESOLVED" and not tail.paths
 
 
@@ -996,7 +1013,7 @@ def test_x02_buy_ma_comparison_requires_the_owning_clause(pinned, claimed_span):
     )
     assert dict(json.loads(ma.semantics_json)["expected"]) == dict(_BUY_MA_FIELDS)
     assert all(rows[span].state == "UNRESOLVED" and not rows[span].paths
-               for span in ((704, 716), (739, 870)))
+               for span in ((704, 716), (739, 743), (800, 870)))
     mismatch = {issue.path for issue in result.issues
                 if issue.code == "SOURCE_RELATION_MISMATCH" and issue.path in fields}
     assert mismatch == (set() if claimed_span == _BUY_TRIGGER_CLAUSE else set(fields))
@@ -1055,6 +1072,109 @@ def test_x02_buy_ma_comparison_follows_the_leaf_without_proving_volume(pinned):
     assert not expected.keys() & result.proven_paths.keys()
     tail, = (row for row in result.obligations if (row.start, row.end) == (739, 870))
     assert tail.state == "UNRESOLVED" and not tail.paths
+
+
+@pytest.mark.parametrize("claimed_span", [
+    _BUY_TRIGGER_CLAUSE, _BUY_DECLARATION_CLAUSE, _MA20_DECLARATION,
+], ids=["volume", "buy-declaration", "ma20-period"])
+def test_x02_buy_volume_comparison_requires_the_owning_clause(pinned, claimed_span):
+    raw_source, _, draft = pinned
+    source = raw_source.decode("utf-8")
+    mapping = _position_mapping(draft, source)
+    claimed, = (row for row in mapping.clauses if (row.start, row.end) == claimed_span)
+    fields = tuple(path for path, _ in _BUY_VOLUME_FIELDS)
+    bindings = tuple(DailyFieldBinding(
+        path=path, value=value,
+        origin="SOURCE_INTERPRETATION" if path.endswith(".ratio") else "SOURCE_SEMANTIC",
+        unit="RATIO" if path.endswith(".ratio") else "JSON",
+        clause_ids=(claimed.clause_id,), supplement_id=None,
+    ) for path, value in _BUY_VOLUME_FIELDS)
+    trial = mapping.model_copy(update={
+        "bindings": bindings,
+        "clauses": tuple(
+            row.model_copy(update={"disposition": "POLICY", "paths": fields})
+            if row == claimed else row for row in mapping.clauses
+        ),
+    })
+    result = assess_source_coverage(draft, trial, source)
+    rows = {(row.start, row.end): row for row in result.obligations}
+    row = rows[_BUY_VOLUME_SPAN]
+    assert (row.excerpt, row.state, row.scope, row.paths) == (
+        "volume<=the mean of the previous 20 sessions excluding D.", "MAPPED", "BUY", fields,
+    )
+    assert dict(json.loads(row.semantics_json)["expected"]) == dict(_BUY_VOLUME_FIELDS)
+    assert all(rows[span].state == "UNRESOLVED" and not rows[span].paths
+               for span in ((704, 716), (739, 743), (800, 870)))
+    mismatched = {issue.path for issue in result.issues
+                  if issue.code == "SOURCE_RELATION_MISMATCH" and issue.path in fields}
+    assert mismatched == (set() if claimed_span == _BUY_TRIGGER_CLAUSE else set(fields))
+    if claimed_span == _BUY_TRIGGER_CLAUSE:
+        assert not any(issue.code == "SOURCE_COVERAGE_REQUIRED" for issue in result.issues)
+    assert result.status == "BLOCKED" and not result.authority_granted
+
+
+def test_x02_buy_volume_comparison_accepts_equality_without_using_d_in_the_mean(pinned):
+    raw_source, plan, _ = pinned
+    sessions = _SESSIONS[:22]
+    # Including D by replacing the oldest of the 20 prior sessions gives a mean below 100.
+    volumes = dict(zip(sessions, [1000, 119, *([99] * 19), 100], strict=True))
+    series = _daily_prices(sessions, volumes, prior_close=1000, current_close=1000)
+    result = evaluate_x02_buy_volume_offline(plan, raw_source, series, source_sha256=_SOURCE_SHA)
+    assert result.outcome == "SATISFIED" and result.prior_sum_shares == 2000
+    assert result.target_session == sessions[-1] and result.prior_sessions == sessions[1:-1]
+    assert result.target_observation.volume_shares == 100
+    assert tuple(row.trade_date for row in result.prior_observations) == sessions[1:-1]
+
+
+@pytest.mark.parametrize(("field", "value"), [("comparator", "LT"), ("window", 19), ("ratio", "0.9")])
+def test_x02_buy_volume_comparison_rejects_changed_candidate(pinned, field, value):
+    raw_source, _, draft = pinned
+    raw = draft.model_dump(mode="json")
+    volume = raw["ordinary_rules"][0]["condition"]["conditions"][1]["conditions"][1]
+    volume[field] = value
+    changed = type(draft).model_validate(raw)
+    changed_plan = changed.to_executable()
+    assert changed_plan is not None
+    with pytest.raises(ValueError, match="X02 BUY prior-volume"):
+        analyze_x02_buy_source_offline(changed_plan, raw_source, source_sha256=_SOURCE_SHA)
+    source = raw_source.decode("utf-8")
+    result = analyze_source(changed, _position_mapping(changed, source), source)
+    assert not dict(_BUY_VOLUME_FIELDS).keys() & result.proven_paths.keys()
+    assert not result.authority_granted
+
+
+@pytest.mark.parametrize(("old", "new"), [
+    ("volume<=the mean", "volume<the mean"),
+    ("previous 20 sessions", "previous 19 sessions"),
+    ("excluding D", "including D"),
+], ids=["strict-lt", "window", "include-d"])
+def test_x02_buy_volume_comparison_rejects_rewritten_source(pinned, old, new):
+    raw_source, _, draft = pinned
+    source = raw_source.decode("utf-8").replace(old, new, 1)
+    assert source.encode("utf-8") != raw_source
+    result = analyze_source(draft, _position_mapping(draft, source), source)
+    assert not dict(_BUY_VOLUME_FIELDS).keys() & result.proven_paths.keys()
+    assert not result.authority_granted
+
+
+def test_x02_buy_volume_comparison_follows_the_leaf_without_proving_ma(pinned):
+    raw_source, _, draft = pinned
+    source = raw_source.decode("utf-8")
+    raw = draft.model_dump(mode="json")
+    branches = raw["ordinary_rules"][0]["condition"]["conditions"][1]["conditions"]
+    branches[0]["comparator"] = "GT"
+    branches[1]["ratio"] = "1.00"
+    branches.reverse()
+    changed = type(draft).model_validate(raw)
+    mapping = _position_mapping(changed, source)
+    result = analyze_source(changed, mapping, source)
+    expected = _buy_volume_owners(mapping.clauses)
+    actual = "ordinary_rules[0].condition.conditions[1].conditions[0]"
+    assert all(result.proven_paths[path.replace(_BUY_VOLUME_PREFIX, actual, 1)] == owner
+               for path, owner in expected.items())
+    assert not expected.keys() & result.proven_paths.keys()
+    ma, = (row for row in result.obligations if (row.start, row.end) == (704, 743))
+    assert ma.state == "UNRESOLVED" and not ma.paths
 
 
 @pytest.mark.parametrize("changed", ["window", "extra-date-limit", "source-bytes"])
