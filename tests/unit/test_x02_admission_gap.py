@@ -2016,6 +2016,71 @@ def test_x02_buy_remaining_trigger_review_mapping(pinned, step, before_bindings,
     assert diagnostics["DAILY_SOURCE_CLAUSE_REQUIRED"] == 25
 
 
+_BUY_EXECUTION_REVIEW_FIELDS = (
+    ("ordinary_rules[0].execution_window", "NEXT_EXCHANGE_SESSION_ONLY", "SOURCE_SEMANTIC", "JSON"),
+    ("ordinary_rules[0].independent_signal.mode", "ONCE_PER_RULE", "SOURCE", "JSON"),
+    ("ordinary_rules[0].invalidation", "RISK_OR_REVIEWED_INVALIDATION", "SOURCE_SEMANTIC", "JSON"),
+)
+
+
+def _x02_buy_confirmed_review_mapping(draft, source):
+    mapping, _, owner = _x02_buy_trigger_review_mapping(draft, source)
+    owner_ids = (owner.clause_id,)
+    mapping = _with_buy_semantic_review_bindings(
+        mapping, (*_BUY_MA_COMPARATOR_REVIEW_FIELDS, *_BUY_MA_CLOSE_REVIEW_FIELDS), owner_ids,
+    )
+    for _, _, _, fields in _BUY_TRIGGER_REVIEW_GROUPS:
+        mapping = _with_buy_review_bindings(mapping, fields, owner_ids)
+    return mapping
+
+
+@pytest.mark.parametrize("window_only", [True, False], ids=["next-session", "once-and-invalidation"])
+@pytest.mark.parametrize("extra_owner", [False, True], ids=["buy-only", "also-sell"])
+def test_x02_buy_execution_review_mapping_requires_its_own_clause(pinned, window_only, extra_owner):
+    raw_source, _, draft = pinned
+    source = raw_source.decode("utf-8")
+    mapping = _x02_buy_confirmed_review_mapping(draft, source)
+    owners = {(row.start, row.end): row for row in mapping.clauses}
+    buy, sell = owners[_BUY_EXECUTION_SPAN], owners[1182, 1391]
+    assert buy.excerpt == (
+        "execute the whole quantity only in the next exchange session. "
+        "This source rule is ONCE_PER_RULE and risk/review invalidation cancels its pending signal."
+    )
+    buy_ids = (buy.clause_id,)
+    window_fields = _BUY_EXECUTION_REVIEW_FIELDS[:1]
+    if window_only:
+        fields = window_fields
+        resolved_clause = {("DAILY_SOURCE_CLAUSE_REQUIRED", f"source.{buy.clause_id}")}
+    else:
+        mapping = _with_buy_review_bindings(mapping, window_fields, buy_ids)
+        fields = _BUY_EXECUTION_REVIEW_FIELDS[1:]
+        resolved_clause = set()
+    assert len(mapping.bindings) == (36 if window_only else 37)
+    baseline = assess_source_coverage(draft, mapping, source)
+    before = {(issue.code, issue.path) for issue in baseline.issues}
+    assert Counter(code for code, _ in before) == {
+        "DAILY_SOURCE_BINDING_REQUIRED": 58 if window_only else 57,
+        "DAILY_SOURCE_CLAUSE_REQUIRED": 25 if window_only else 24,
+    }
+
+    ids = (*buy_ids, sell.clause_id) if extra_owner else buy_ids
+    trial = _with_buy_review_bindings(mapping, fields, ids)
+    result = assess_source_coverage(draft, trial, source)
+    assert (result.source_hash, result.content_hash) == (_SOURCE_SHA, _CONTENT_SHA)
+    assert result.status == "BLOCKED" and not result.authority_granted
+    assert result.obligations == baseline.obligations
+
+    paths = {path for path, _, _, _ in fields}
+    expected = before - resolved_clause - {("DAILY_SOURCE_BINDING_REQUIRED", path) for path in paths}
+    if extra_owner:
+        expected.update(("SOURCE_RELATION_MISMATCH", path) for path in paths)
+    after = {(issue.code, issue.path) for issue in result.issues}
+    assert after == expected
+    diagnostics = Counter(code for code, _ in after)
+    assert diagnostics["DAILY_SOURCE_BINDING_REQUIRED"] == (57 if window_only else 55)
+    assert diagnostics["DAILY_SOURCE_CLAUSE_REQUIRED"] == 24
+
+
 @pytest.mark.parametrize("change", ["quantity", "second-buy", "missing-buy"])
 def test_x02_buy_declaration_rejects_changed_candidate(pinned, change):
     raw_source, _, draft = pinned
