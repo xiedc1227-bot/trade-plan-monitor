@@ -35,6 +35,8 @@ The explicit `preamble_spans=((31,55),(85,167))` option verifies the plan's `DAT
 
 The explicit `trading_rule_spans=((219,226),(232,240),(241,252))` option matches the T+1 declaration, the 1-fen tick, and blocking when special trading status is unverified. It compares those source phrases with the normalized candidate’s `trading_rules` and binds the result to the same source bytes and v8 candidate hash. The trailing sellable-inventory clause at `[226,231)`, the actual exchange grid, realized settlement, and operational blocking still require independent evidence. The result remains `PARTIAL_OFFLINE`.
 
+An explicit `signal_policy_spans=((277,290),(291,301),(302,317))` at `1de27e5` verifies ordinary BUY/SELL conflict blocking, severe-risk priority, and risk or review invalidation of the unique pending BUY. The offline result binds the clauses to `BLOCK_BOTH`, `SEVERE_THEN_ORDINARY`, and `RISK_OR_REVIEWED_INVALIDATION` on the same source and v8 candidate hashes. Shifted spans, rewritten source and changed candidate values are rejected. The result remains `PARTIAL_OFFLINE`. Actual cancellation, observable conflict handling and the alert purpose remain separate evidence. Clean targeted checks passed 192 tests. [Source boundary regression](../../../tests/unit/test_source_coverage_boundaries.py)
+
 ## X09-FT03 — Acceptance cases
 
 | ID | Required evidence |

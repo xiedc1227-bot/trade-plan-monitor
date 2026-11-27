@@ -35,6 +35,8 @@
 
 显式选项 `trading_rule_spans=((219,226),(232,240),(241,252))` 核对 T+1 声明、1 分价格步长与特殊交易状态未核实则阻断。它将这些原文片段与规范化候选的 `trading_rules` 对照，仍绑定同一原文字节及 v8 候选哈希。后接的可卖库存片段 `[226,231)`、实际交易网格、实际结算和运行阻断仍需独立证据。结果保持 `PARTIAL_OFFLINE`。
 
+在 `1de27e5` 显式传入 `signal_policy_spans=((277,290),(291,301),(302,317))` 时，核对普通买卖冲突双边阻断、严重风险优先，以及风险或复核失效取消唯一待执行 BUY。离线结果将三条原文绑定至同一原文和 v8 候选哈希下的 `BLOCK_BOTH`、`SEVERE_THEN_ORDINARY` 和 `RISK_OR_REVIEWED_INVALIDATION`。区间偏移、原文改写或候选改值均被拒绝。结果仍为 `PARTIAL_OFFLINE`。实际取消、可观察的冲突处理和提醒用途仍需单独证据。干净快照通过 192 项定向测试。[来源边界回归](../../../tests/unit/test_source_coverage_boundaries.py)
+
 ## X09-FT03 — 验收用例
 
 | ID | 必需证据 |

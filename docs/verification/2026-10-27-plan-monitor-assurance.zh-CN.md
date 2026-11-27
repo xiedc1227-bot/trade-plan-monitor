@@ -1260,6 +1260,10 @@ F058/F062 定向验收问题已解决。下一步冻结干净的已提交源码�
 
 ## F083 原用例复测
 
-2026-11-27，在 `a7c0678` 上以临时 SQLite 库、留存响应和原断言复跑 F083。原始 03 的 `review_and_freeze` 返回 `REVIEW_SEMANTIC_CONFLICT`。只读诊断返回 `unresolved initial extraction`。库内仅有一条提取状态为 `UNRESOLVED` 的 `CANDIDATE`，没有审核记录。未进入原始 04。供应商调用为零。[原测试](../../tests/integration/test_unified_actual_successor.py)
+2026-11-27，在 `a7c0678` 的工作树上以临时 SQLite 库、留存响应和原断言复跑 F083。原始 03 的 `review_and_freeze` 返回 `REVIEW_SEMANTIC_CONFLICT`。只读诊断返回 `unresolved initial extraction`。库内仅有一条提取状态为 `UNRESOLVED` 的 `CANDIDATE`，没有审核记录。未进入原始 04。供应商调用为零。[原测试](../../tests/integration/test_unified_actual_successor.py)
 
 原始 03 提取有 131 项问题，其中 78 项为 `SOURCE_CONTEXT_UNVERIFIED`，50 项为 `SOURCE_RELATION_MISMATCH`，2 项为 `SOURCE_NORMALIZATION_LOSS`，1 项为 `SOURCE_BUY_SUSPENSION_REQUIRED`。相较 R140 记录的 147 项，17 项上下文问题消失，新增一项持续禁买问题。留存响应仍缺该义务要求的确切禁买规则、明确期间和起点，以及绑定原文的澄清。F083 和 T22 仍待完成。
+
+## N03 和 N04 人工事实工程验收
+
+2026-11-27，N03 `d97585a` 的 Schema10 普通 `OFFICIAL_DAILY_CLOSE` 和 `TRADE_DATE` 人工事实通过 25 项干净快照检查。用例覆盖两套 HTTP profile、确切观测和版本、持续禁买的 clear/unknown/latched、隔离库中 100 股 SELL 模拟成交，以及既有自动分钟回归。公共人工分钟和 SIGNAL 范围用例均被拒绝。N04 `9b9101d` 的干净快照通过 75 项前端测试和类型检查。既有面板在 Schema5 和 Schema10 中均将第二个叶子与 `satisfied=false` 一起准确提交，Schema10 混合范围规则未显示选择项。这些为隔离工程结果。原始 03/04、H04、T13、T21 和 C07 仍待完成。[N03 集成回归](../../tests/integration/test_buy_suspension_reviewed_fact_selection.py) · [N04 面板回归](../../web/tests/unit/ReviewedFactSelection.spec.ts)
