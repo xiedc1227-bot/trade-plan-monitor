@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, Depends, Path, Query, Request, status
 from pydantic import Field, field_validator, model_validator
 
-from trade_plan_monitor.ai.daily_review import DailyMapping, DailyReviewIssue, build_daily_review
+from trade_plan_monitor.ai.daily_review import DailyMapping, DailyReviewIssue
 from trade_plan_monitor.ai.models import (
     AIUsageSnapshot,
     BindingKind,
@@ -34,6 +34,7 @@ from trade_plan_monitor.ai.review import (
     explicit_draft_sha256,
     load_explicit_plan_draft_json,
 )
+from trade_plan_monitor.ai.source_coverage import build_current_daily_review
 from trade_plan_monitor.domain.daily_plan_validation import (
     DailyPlanDraft,
     daily_draft_content_sha256,
@@ -291,7 +292,10 @@ class PlanVersionView(PlanVersionSummary):
         if isinstance(plan, DailyPlanDraft):
             if self.daily_mapping is None:
                 raise ValueError("daily candidate requires current source mapping")
-            snapshot = build_daily_review(plan, self.daily_mapping, self.source_text)
+            snapshot = build_current_daily_review(
+                plan, self.daily_mapping, self.source_text, evidence_hash=self.review_evidence_hash,
+                stored_issues=self.daily_issues,
+            )
             source = self.source_coverage
             if source is not None and (
                 source.source_hash, source.content_hash, source.original_review_evidence_hash,

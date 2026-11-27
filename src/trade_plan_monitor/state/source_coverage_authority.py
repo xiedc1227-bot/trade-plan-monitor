@@ -47,9 +47,12 @@ def save_extraction_inputs(work, result, *, replay=False):
     return store.save_input(identity, extraction_inputs(result))
 
 
-def _assessment(draft, mapping, source, *, inputs, origin):
+def _assessment(draft, mapping, source, *, inputs, origin, review_evidence_hash=None):
     trace = None if inputs is None or origin != "AI_NEW" else inputs.normalization
-    assessment = assess_source_coverage(draft, mapping, source, normalization=trace, origin=origin)
+    assessment = assess_source_coverage(
+        draft, mapping, source, normalization=trace, origin=origin,
+        review_evidence_hash=review_evidence_hash,
+    )
     if inputs is not None and origin == "AI_NEW" and inputs.derivation_issues:
         values = assessment.model_dump(mode="python", exclude={"evidence_hash", "status"})
         values["obligations"] = assessment.obligations
@@ -58,7 +61,8 @@ def _assessment(draft, mapping, source, *, inputs, origin):
     return assessment
 
 
-def save_version_coverage(work, version_id, draft, mapping, source, *, extraction_id, clock):
+def save_version_coverage(work, version_id, draft, mapping, source, *, extraction_id, clock,
+                          review_evidence_hash=None):
     store = SourceCoverageStore(work.daily.session)
     inputs, origin = None, "HUMAN"
     if extraction_id is not None:
@@ -87,7 +91,10 @@ def save_version_coverage(work, version_id, draft, mapping, source, *, extractio
                     initial_coverage=inputs.initial_coverage,
                     normalization=trace, derivation=inputs.derivation,
                     derivation_issues=inputs.derivation_issues)
-    assessment = _assessment(draft, mapping, source, inputs=inputs, origin=origin)
+    assessment = _assessment(
+        draft, mapping, source, inputs=inputs, origin=origin,
+        review_evidence_hash=review_evidence_hash,
+    )
     return store.append(version_id, assessment, inputs=inputs, expected_revision=0,
                         command_id="coverage-save-" + version_id, now=clock())
 
@@ -108,8 +115,10 @@ def _read_version_coverage(session, details, *, clock):
     _verify_buy_suspension_replacement_intent(session, details, draft, clock=clock)
     if stored.assessment.source_hash != scope_hash(details.source_text):
         raise SourceCoverageAuthorityError("SOURCE_COVERAGE_STALE")
-    current = _assessment(draft, details.daily_mapping, details.source_text,
-                          inputs=stored.inputs, origin=stored.assessment.origin)
+    current = _assessment(
+        draft, details.daily_mapping, details.source_text, inputs=stored.inputs,
+        origin=stored.assessment.origin, review_evidence_hash=details.review_evidence_hash,
+    )
     if current.evidence_hash != stored.assessment.evidence_hash:
         raise SourceCoverageAuthorityError("SOURCE_COVERAGE_STALE")
     return stored

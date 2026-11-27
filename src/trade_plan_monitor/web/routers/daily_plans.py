@@ -13,12 +13,12 @@ from trade_plan_monitor.ai.daily_review import (
     DailyReviewSnapshot,
     DailySourceExclusion,
     DailySupplement,
-    build_daily_review,
     daily_contract_bindings,
     daily_source_clauses,
     normalize_daily_exclusions,
     semantic_values,
 )
+from trade_plan_monitor.ai.source_coverage import build_current_daily_review
 from trade_plan_monitor.decision.daily_risk import DailyRiskBirth
 from trade_plan_monitor.domain.daily_plan_models import FactKind, Identifier
 from trade_plan_monitor.domain.daily_plan_validation import (
@@ -249,7 +249,7 @@ async def _preview(command: DailyReviewPreviewCommand, context: MutationContextD
         )
     return DailyReviewPreview(
         candidate_json=daily_draft_json(draft),
-        review=build_daily_review(draft, mapping, command.source_text),
+        review=build_current_daily_review(draft, mapping, command.source_text),
         supplement_revision=registered["revision"],
         buy_suspension_replacement_intent=intent,
     )

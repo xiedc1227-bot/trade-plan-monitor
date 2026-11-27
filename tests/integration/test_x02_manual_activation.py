@@ -1,5 +1,6 @@
-"""The pinned X02 date window cannot supply a current activation receipt."""
+"""Isolated review admission and activation boundaries for the pinned X02 candidate."""
 
+from collections import Counter
 from datetime import date, datetime
 from uuid import UUID
 from zoneinfo import ZoneInfo
@@ -7,11 +8,26 @@ from zoneinfo import ZoneInfo
 import pytest
 from pydantic import ValidationError
 from sqlalchemy import func, select
-from tests.unit.test_x02_admission_gap import _CAP_CLAUSE, _position_mapping, pinned
+from tests.integration.test_current_plan_api import post
+from tests.integration.test_source_coverage_review_api import workspace
+from tests.unit.test_x02_admission_gap import (
+    _CAP_CLAUSE,
+    _position_mapping,
+    _x02_all_supported_review_mapping,
+    pinned,
+)
 
-from trade_plan_monitor.ai.daily_review import DailyFieldBinding
+from trade_plan_monitor.ai.daily_review import (
+    DailyFieldBinding,
+    DailySupplement,
+    build_daily_review,
+)
 from trade_plan_monitor.ai.source_coverage import assess_source_coverage
-from trade_plan_monitor.domain.daily_plan_validation import daily_draft_content_sha256
+from trade_plan_monitor.domain import market_quantity_rules
+from trade_plan_monitor.domain.daily_plan_validation import (
+    daily_draft_content_sha256,
+    daily_draft_json,
+)
 from trade_plan_monitor.domain.plan_validation import PlanValidationResult
 from trade_plan_monitor.runtime.daily_service import _eligible
 from trade_plan_monitor.state.daily_review_store import save_daily_draft
@@ -27,7 +43,7 @@ from trade_plan_monitor.web.routers.plans import (
 )
 from trade_plan_monitor.web.schemas import MutationContext
 
-__all__ = ["pinned"]
+__all__ = ["pinned", "workspace"]
 
 _NOW = datetime(2026, 11, 3, 10, tzinfo=ZoneInfo("Asia/Shanghai"))
 
@@ -140,3 +156,129 @@ def test_x02_date_eligible_draft_leaves_no_review_receipt_or_activation(pinned, 
         assert work.daily.session.scalar(select(func.count()).select_from(CoverageReviewRow)) == 0
         assert work.plans.get_active(plan.symbol) is None
         assert work.plans.get_activation_state(plan.symbol) is None
+
+
+def test_x02_pathless_review_persists_only_the_six_unbound_fields(pinned, lifecycle):
+    raw, plan, draft = pinned
+    source = raw.decode("utf-8")
+    mapping = _x02_all_supported_review_mapping(draft, source)
+    legacy = build_daily_review(draft, mapping, source)
+    assert Counter(i.code for i in legacy.issues) == {
+        "DAILY_SOURCE_BINDING_REQUIRED": 6, "DAILY_SOURCE_CLAUSE_REQUIRED": 3,
+    }
+    with lifecycle._unit_of_work() as work:
+        identity = save_daily_draft(work, draft, mapping=mapping, source_text=source,
+                                    clock=lambda: _NOW)
+        work.commit()
+
+    view = lifecycle._get_plan_version_sync(version_id=identity)
+    assert Counter(i.code for i in view.daily_issues) == {"DAILY_SOURCE_BINDING_REQUIRED": 6}
+    assert view.source_coverage.status == "BLOCKED"
+    assert not view.source_coverage.can_confirm_review and not view.can_activate
+    with lifecycle._unit_of_work() as work:
+        details = work.plans.get_version_details(identity)
+        coverage = SourceCoverageStore(work.daily.session).latest(identity).assessment
+        assert details.source_hash == legacy.source_hash
+        assert details.content_hash == legacy.content_hash
+        assert details.review_evidence_hash != legacy.evidence_hash
+        assert Counter(i.code for i in coverage.issues) == {"DAILY_SOURCE_BINDING_REQUIRED": 6}
+        assert (details.status, details.review_id, details.review_revision) == ("DRAFT", None, 0)
+        assert work.daily.session.scalar(select(func.count()).select_from(CoverageReviewRow)) == 0
+        assert work.plans.get_activation_state(plan.symbol) is None
+
+
+def test_x02_approved_supplements_complete_isolated_draft_review(pinned, workspace, monkeypatch):
+    raw, plan, draft = pinned
+    source = raw.decode("utf-8")
+    client, service = workspace
+    document = daily_draft_json(draft)
+    mapping = _x02_all_supported_review_mapping(draft, source)
+    content_hash = daily_draft_content_sha256(draft)
+    values = {
+        "ordinary_rules[0].rule_id": "x02-buy",
+        "ordinary_rules[1].rule_id": "x02-sell",
+        "risk_branches[0].rule_id": "x02-risk",
+        "ordinary_rules[0].status": "ENABLED",
+        "ordinary_rules[1].status": "ENABLED",
+        "ordinary_rules[1].invalidation": "RISK_OR_REVIEWED_INVALIDATION",
+    }
+    preview_input = {
+        "candidateJson": document, "sourceText": source, "mapping": mapping.model_dump(mode="json"),
+    }
+    before = post(client, "plan-review-previews", preview_input)
+    assert before["supplementRevision"] == 0
+    assert {(i["code"], i["path"]) for i in before["review"]["issues"]} == {
+        ("DAILY_SOURCE_BINDING_REQUIRED", path) for path in values
+    }
+    save_input = {"planJson": document, "sourceText": source, "expectedRevision": 0}
+    initial = post(client, "plan-drafts", {
+        **save_input, "dailyMapping": before["review"]["mapping"],
+    })
+    assert initial["sourceCoverage"]["status"] == "BLOCKED"
+    assert not initial["sourceCoverage"]["canConfirmReview"]
+
+    supplements = [
+        DailySupplement(
+            supplement_id=f"x02-confirmed-{index}",
+            candidate_content_hash=content_hash,
+            path=path,
+            value=value,
+            reason=("User confirmed that risk invalidation or reviewed cancellation "
+                    "cancels pending SELL signals and preserves completed fills."
+                    if path == "ordinary_rules[1].invalidation"
+                    else "User confirmed this field for the fixed X02 candidate."),
+        ).model_dump(mode="json")
+        for index, (path, value) in enumerate(values.items(), 1)
+    ]
+    registration = post(client, "plan-review-supplements", {
+        "candidateJson": document, "sourceText": source, "contentHash": content_hash,
+        "expectedRevision": 0, "supplements": supplements,
+    })
+    assert registration["revision"] == 1
+    after = post(client, "plan-review-previews", preview_input)
+    assert after["supplementRevision"] == 1
+    assert after["review"]["source_hash"] == before["review"]["source_hash"]
+    assert after["review"]["content_hash"] == content_hash
+    assert after["review"]["issues"] == []
+    assert after["review"]["mapping"]["supplements"] == supplements
+    actual = [
+        b for b in after["review"]["mapping"]["bindings"] if b["origin"] == "HUMAN_SUPPLEMENT"
+    ]
+    assert {b["path"]: b["value"] for b in actual} == values
+    assert all(b["unit"] == "JSON" and not b["clause_ids"] for b in actual)
+
+    updated = post(client, "plan-drafts", {
+        **save_input,
+        "basePlanVersionId": initial["id"],
+        "dailyMapping": after["review"]["mapping"],
+    })
+    response = client.get(f"/api/v1/plan-versions/{updated['id']}")
+    assert response.status_code == 200, response.text
+    saved = response.json()
+    assert (saved["contentHash"], saved["sourceHash"]) == (content_hash, initial["sourceHash"])
+    assert saved["dailyIssues"] == []
+    assert saved["status"] == "DRAFT" and saved["reviewId"] is None and not saved["canActivate"]
+    coverage = saved["sourceCoverage"]
+    assert coverage["status"] == "COMPLETE" and coverage["canConfirmReview"]
+    assert not coverage["currentReviewBound"] and coverage["coverageReviewReceiptHash"] is None
+
+    with service._unit_of_work() as work:
+        record = work.daily.get(registration["id"])
+        assert record["payload"]["source"] == "EXPLICIT_HUMAN_OPERATION"
+        assert record["payload"]["supplements"] == supplements
+        for version, issue_count in ((initial, 6), (saved, 0)):
+            details = work.plans.get_version_details(version["id"])
+            proof = SourceCoverageStore(work.daily.session).latest(version["id"]).assessment
+            assert details.source_text.encode() == raw
+            assert len(details.daily_issues) == len(proof.issues) == issue_count
+            assert (details.status, details.review_id, details.review_revision,
+                    details.review_confirmed_at) == ("DRAFT", None, 0, None)
+        assert work.daily.session.scalar(select(func.count()).select_from(CoverageReviewRow)) == 0
+        assert work.plans.get_activation_state(plan.symbol) is None
+
+    monkeypatch.setattr(market_quantity_rules, "official_buy_grid", lambda *_: None)
+    drift = client.get(f"/api/v1/plan-versions/{updated['id']}")
+    assert drift.status_code == 200, drift.text
+    stale = drift.json()
+    assert stale["dailyIssues"] == [] and not stale["canActivate"]
+    assert stale["sourceCoverage"]["reason"] == "SOURCE_COVERAGE_STALE"

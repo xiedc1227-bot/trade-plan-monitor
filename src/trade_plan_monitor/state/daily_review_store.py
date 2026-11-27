@@ -1,10 +1,12 @@
 """Daily candidates reuse immutable plan versions, source provenance and activation fencing."""
 
 from datetime import datetime
+from json import loads
 
 from sqlalchemy import select
 
 from trade_plan_monitor.ai.daily_review import DailyMapping, DailyReviewIssue, build_daily_review
+from trade_plan_monitor.ai.source_coverage import build_current_daily_review
 from trade_plan_monitor.domain.daily_hash import canonical
 from trade_plan_monitor.domain.daily_plan_validation import (
     daily_draft_json,
@@ -45,7 +47,8 @@ def save_daily_draft(work, draft, *, mapping, source_text, clock, extraction_id=
     )
 
     validate_buy_suspension_clarifications(draft, mapping.supplements, source_text)
-    snapshot = build_daily_review(draft, mapping, source_text)
+    build_review = build_current_daily_review if extraction_id is None else build_daily_review
+    snapshot = build_review(draft, mapping, source_text)
     if extraction_id is not None:
         extracted = work.daily.get("extraction-" + extraction_id)
         if (
@@ -151,7 +154,8 @@ def save_daily_draft(work, draft, *, mapping, source_text, clock, extraction_id=
     from trade_plan_monitor.state.source_coverage_authority import save_version_coverage
 
     save_version_coverage(work, version.id, draft, mapping, source_text,
-                          extraction_id=extraction_id, clock=clock)
+                          extraction_id=extraction_id, clock=clock,
+                          review_evidence_hash=snapshot.evidence_hash)
     return version.id
 
 
@@ -236,7 +240,11 @@ def daily_version_details(version, source, review, provenance):
             )
         draft = load_daily_draft_json(version.payload_json)
         mapping = DailyMapping.model_validate_json(provenance.mapping_json)
-        snapshot = build_daily_review(draft, mapping, source.source_text)
+        snapshot = build_current_daily_review(
+            draft, mapping, source.source_text, evidence_hash=provenance.review_evidence_hash,
+            stored_issues=tuple(DailyReviewIssue.model_validate(row)
+                                for row in loads(provenance.required_issues_json)),
+        )
         issues = canonical([i.model_dump(mode="json") for i in snapshot.issues])
         confirmed = provenance.confirmed_at is not None
         if not all(
