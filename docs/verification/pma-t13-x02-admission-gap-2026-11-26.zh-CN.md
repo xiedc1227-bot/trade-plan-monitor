@@ -196,6 +196,25 @@ BUY 只读探针使用同一候选、同一天和同一认证序列，独立复�
 
 逐项在内存复算已批准的 `HUMAN_SUPPLEMENT`，每次只将当前审核的 6 个字段缺项降到 5 个。合并全部 6 项后为 0。原始 v12 协议逐项拒绝人工来源。91 项绑定的原始输出仍不完整，保留原始 6 个字段和 3 个分句缺项。干净源码快照通过 397 项 X02 真值、日线审核和来源覆盖测试。4,096 token 继续待证。本轮没有新增补证登记、签发回执、调用供应商、修改契约或执行流程，也未冻结全表。[独立真值](../../tests/fixtures/plan_assurance/pma-x02-truth.json#L316) · [来源归属校验](../../src/trade_plan_monitor/ai/source_coverage.py#L124)
 
+## PMA-X02 的 T13 单例待冻结记录
+
+本记录仅涉及 `PMA-X02)，状态为待冻结。来源是英文 `CONSTRUCTED_NATURAL_LANGUAGE`，对应 Schema5 / `condition-plan-v1`。本地完整原文覆盖码点 `[0,2285)`，无 A/B 分区或前序。原始正例预期保留 `PASS_FOR_HUMAN_REVIEW`，独立真值夹具仍为 `UNFROZEN_INDEPENDENT_OFFLINE_ORACLE`。
+
+| 固定输入 | 以 `b78e18d` 为基准复核的标识 |
+| --- | --- |
+| [留存原文](../../tests/fixtures/plan_assurance/pma-x02-source.txt) | 2,285 个 UTF-8 字节和码点。SHA-256 `de189ccc330601cdb9349f295497f388483dc847f6ee2ee9c18794b63ed11b28`。 |
+| [Schema5 候选](../../tests/fixtures/plan_assurance/pma-x02-candidate.json) | 2,998 字节。JSON SHA-256 `217a70f627e1250b00b45277e68a191aad904deb21cde5136eae74132ce4bbb8`。语义内容 SHA-256 `b6dba5654607d2e08e13888003d935308809bdbe760e7b90133c6201b64e803d`。 |
+| [独立真值](../../tests/fixtures/plan_assurance/pma-x02-truth.json) | 已提交 UTF-8 字节的 SHA-256 为 `9ed40705f7009280080a55f934696d8e8ebc89c5164b7ca6bb3029f99b106961`。25 条义务与 31 个原文跨度均已对留存原文复核。 |
+
+| 证据路径 | 字段／分句缺项 | 复核结果 |
+| --- | --- | --- |
+| 合成原始 v12 输出 | **6 / 3** | 31 个规范分句、91 项绑定。解析和重读通过，候选哈希一致。保留原始审核缺项，无实际供应商运行结果。输出 SHA-256 `a41bd72527e3e809359d85bae1095f9884e5c7cbdc66a23f573888984de42c6a`。 |
+| 人工辅助隔离审核 | **0 / 0** | 97 项绑定，来源覆盖 `COMPLETE`。只读重查隔离 SQLite，版本为 `DRAFT`、无审核 ID、0 个回执、0 次激活。人工辅助对象 SHA-256 为 `d6f59f15f704059cab53f060bec8c2b9fba27e83e81c5f51c01865dd4b332eca`。 |
+
+当前审核接纳三个无字段路径分句后、补证前为 **6 / 0**。由人工证据消除缺项的 6 个字段为三个规则 ID、两个普通规则状态和 SELL 失效。均保留 `HUMAN_SUPPLEMENT` 归属。已登记产品默认值单列，`X02-R06` 保留为延后退出的用户确认。BUY 失效原句仍归属 BUY。记录保留原始正例预期，以及分别观测到的原始与人工辅助结果。[证据分类](../specifications/monitoring/SPEC-extraction-v12-acceptance.zh-CN.md#L50)
+
+已提交的完整 v12 提示为 47,894 字符，低于 50,000 字符上限。其 UTF-8 SHA-256 为 `556985054b35a57166f7e0d1b77ca9085d808e9cbf45f8b379d1476c43450bf2`。上文工作树测量仍为单独诊断。**4,096 token 可行性继续待证。** 当前缺匹配的 tokenizer，或同模型、同配置下包含输出用量的完整 X02 响应。12 例清单仍待冻结。本轮复核通过 13 项定向离线测试，供应商调用为 0，未签发回执。
+
 ## 复现与边界
 
 在仓库根目录执行 `python -m pytest -q tests/unit/test_x02_admission_gap.py` 可重跑同候选检查。独立干净副本通过 274 项回归，含 5 项新增的同候选检查。排除 2 项既有 Windows 异步用例（`current_persistent_review_and_activation` 和 `current_extraction_keeps_missing_review_and_mixed_conditions_visible`）。合成向量中，BUY 在 D、下一时段、更晚时段的可执行股数为 0/100/0。SELL 在确认时段和下一时段的可执行股数为 100/0。风险从第二次收盘确认当日的 `WAITING` 转为随后交易时段的 `RISK_EXIT`。 [回归测试](../../tests/unit/test_x02_admission_gap.py)

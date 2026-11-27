@@ -196,6 +196,25 @@ On 2026-11-28, the committed source and code snapshot `b78e18d` and the working 
 
 Replaying each approved `HUMAN_SUPPLEMENT` separately in memory reduced the current review's 6 field gaps to 5. All 6 together reached 0. The raw v12 envelope refused the human origin on every path. The original 91-binding wire remains incomplete and its historical 6 field and 3 clause gaps were preserved. The clean source snapshot passed 397 X02 truth, daily review and source coverage tests. The 4,096-token result remains unverified. This check did not register any new supplement or issue a receipt. No provider call, contract change, execution change or corpus freeze occurred. [Independent truth](../../tests/fixtures/plan_assurance/pma-x02-truth.json#L316) · [Source ownership check](../../src/trade_plan_monitor/ai/source_coverage.py#L124)
 
+## T13 pending freeze record for PMA-X02
+
+This record is limited to `PMA-X02` and remains pending freeze. Its source is `CONSTRUCTED_NATURAL_LANGUAGE` in English for Schema5 / `condition-plan-v1`. The full local source covers `[0,2285)` in code points. It has no A/B partition or predecessor. Its original positive expectation remains `PASS_FOR_HUMAN_REVIEW`. The independent fixture still records `UNFROZEN_INDEPENDENT_OFFLINE_ORACLE`.
+
+| Fixed input | Rechecked identity at `b78e18d` |
+| --- | --- |
+| [Retained source](../../tests/fixtures/plan_assurance/pma-x02-source.txt) | 2,285 UTF-8 bytes and code points. SHA-256 `de189ccc330601cdb9349f295497f388483dc847f6ee2ee9c18794b63ed11b28`. |
+| [Schema5 candidate](../../tests/fixtures/plan_assurance/pma-x02-candidate.json) | 2,998 bytes. JSON SHA-256 `217a70f627e1250b00b45277e68a191aad904deb21cde5136eae74132ce4bbb8`. Semantic content SHA-256 `b6dba5654607d2e08e13888003d935308809bdbe760e7b90133c6201b64e803d`. |
+| [Independent truth](../../tests/fixtures/plan_assurance/pma-x02-truth.json) | Committed UTF-8 bytes SHA-256 `9ed40705f7009280080a55f934696d8e8ebc89c5164b7ca6bb3029f99b106961`. The 25 obligations and 31 source spans were checked against the retained source. |
+
+| Evidence path | Field / clause gaps | Rechecked outcome |
+| --- | --- | --- |
+| Synthetic raw v12 output | **6 / 3** | 31 canonical clauses and 91 bindings. Parsed and reread with the fixed candidate hash. Raw review gaps remain visible and no actual provider outcome is recorded. Output SHA-256 `a41bd72527e3e809359d85bae1095f9884e5c7cbdc66a23f573888984de42c6a`. |
+| Human-assisted isolated review | **0 / 0** | 97 bindings and coverage `COMPLETE`. The isolated SQLite reread found `DRAFT`, no review ID, 0 receipts and 0 activations. The assisted object SHA-256 is `d6f59f15f704059cab53f060bec8c2b9fba27e83e81c5f51c01865dd4b332eca`. |
+
+The current review's three pathless clause acceptances yielded **6 / 0** before supplementation. The 6 bindings closed by human evidence are the three rule IDs, the two ordinary rule status values, and SELL invalidation. All remain `HUMAN_SUPPLEMENT`. Registered product defaults are separate, and `X02-R06` remains a user confirmation for deferred exits. The BUY invalidation clause belongs to BUY. These records preserve the expected raw positive and the separate observed raw and assisted results. [Evidence definitions](../specifications/monitoring/SPEC-extraction-v12-acceptance.md#L50)
+
+The committed full v12 prompt has 47,894 characters under the 50,000-character cap. Its UTF-8 SHA-256 is `556985054b35a57166f7e0d1b77ca9085d808e9cbf45f8b379d1476c43450bf2`. The working-tree measurement above remains a separate diagnostic. **4,096-token feasibility remains unverified.** A matching tokenizer or a complete X02 response with usage for the same model and configuration is missing. This record leaves the 12-case freeze open. The recheck passed 13 focused offline tests, made 0 provider calls and issued no receipt.
+
 ## Reproduction and limits
 
 Run the same-candidate checks from the repository with `python -m pytest -q tests/unit/test_x02_admission_gap.py`. The independent clean regression passed 274 tests, including the 5 new shared-candidate checks. Two existing Windows async cases were deselected (`current_persistent_review_and_activation` and `current_extraction_keeps_missing_review_and_mixed_conditions_visible`). On the synthetic vectors, BUY executable quantities on D, the next session and a later one were 0/100/0. SELL executable quantities on the confirming session and the next session were 100/0. The risk changed from `WAITING` at the second close's session to `RISK_EXIT` on the next session. [Regression](../../tests/unit/test_x02_admission_gap.py)
