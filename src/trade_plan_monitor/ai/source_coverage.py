@@ -28,7 +28,6 @@ from trade_plan_monitor.domain.daily_scope import scope_hash
 from trade_plan_monitor.domain.plan_hash import schema11_plan_content_sha256
 from trade_plan_monitor.domain.unified_plan_validation import Schema11PlanDraft
 
-
 _X02_SOURCE = "de189ccc330601cdb9349f295497f388483dc847f6ee2ee9c18794b63ed11b28"
 _X02_CONTENT = "b6dba5654607d2e08e13888003d935308809bdbe760e7b90133c6201b64e803d"
 # These identities include the exact spans, scope, and meaning but exclude state and paths.
@@ -37,7 +36,8 @@ _X02_PATHLESS_CLAUSES = {
         "ddcfe181e7ee61db63447368c40f649583d34cd748e34226ffcd40b04ce33edb", "MAPPED", (),
     ),),
     "clause-609f253647fe30e8": (
-        ("1eca99d6b5e743ab7723c300d11984b2b7bce0cf663f59fc4261ea0d5f7b3af6", "CONTEXT_VERIFIED", ()),
+        ("1eca99d6b5e743ab7723c300d11984b2b7bce0cf663f59fc4261ea0d5f7b3af6",
+         "CONTEXT_VERIFIED", ()),
         ("5792b850d1cf00bde0c3e8c7ff2da33c3e7116e1507aa37939a0846b0a82f8f6", "MAPPED", ()),
     ),
     "clause-604d653205f6bd7e": ((
@@ -74,8 +74,10 @@ def _accept_x02_pathless_clauses(snapshot, obligations=(), *, stored_issues=None
     if not accepted:
         return snapshot
     return snapshot.model_copy(update={
-        "issues": tuple(issue for issue in snapshot.issues
-                        if issue.code != "DAILY_SOURCE_CLAUSE_REQUIRED" or issue.path not in accepted),
+        "issues": tuple(
+            issue for issue in snapshot.issues
+            if issue.code != "DAILY_SOURCE_CLAUSE_REQUIRED" or issue.path not in accepted
+        ),
         "evidence_hash": daily_hash("daily-plan-review-evidence-x02-pathless-v1", {
             "legacy_evidence_hash": snapshot.evidence_hash,
             "obligations": accepted,

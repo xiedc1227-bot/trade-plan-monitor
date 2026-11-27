@@ -2454,7 +2454,8 @@ def test_x02_buy_reference_formula_requires_a_matching_buy(pinned):
 
 def _x02_all_supported_review_mapping(draft, source):
     return _apply_x02_review_groups(
-        _x02_scope_review_mapping(draft, source), (*_X02_BUY_MODEL_REVIEW_GROUPS, _BUY_REFERENCE_FORMULA_BINDING),
+        _x02_scope_review_mapping(draft, source),
+        (*_X02_BUY_MODEL_REVIEW_GROUPS, _BUY_REFERENCE_FORMULA_BINDING),
     )
 
 
@@ -2490,15 +2491,24 @@ def test_x02_current_review_accepts_only_the_three_proven_pathless_clauses(pinne
     assert current.evidence_hash != old.evidence_hash
     assert current.mapping == old.mapping
     assert (current.content_hash, current.source_hash) == (_CONTENT_SHA, _SOURCE_SHA)
-    assert current.issues == tuple(i for i in old.issues if i.code == "DAILY_SOURCE_BINDING_REQUIRED")
+    assert current.issues == tuple(
+        i for i in old.issues if i.code == "DAILY_SOURCE_BINDING_REQUIRED"
+    )
     assert len(current.issues) == 6
-    assert build_current_daily_review(draft, mapping, source, evidence_hash=old.evidence_hash) == old
-    assert build_current_daily_review(draft, mapping, source, evidence_hash=current.evidence_hash) == current
+    assert build_current_daily_review(
+        draft, mapping, source, evidence_hash=old.evidence_hash,
+    ) == old
+    assert build_current_daily_review(
+        draft, mapping, source, evidence_hash=current.evidence_hash,
+    ) == current
 
-    coverage = assess_source_coverage(draft, mapping, source, review_evidence_hash=current.evidence_hash)
+    coverage = assess_source_coverage(
+        draft, mapping, source, review_evidence_hash=current.evidence_hash,
+    )
     assert {issue.code for issue in coverage.issues} == {"DAILY_SOURCE_BINDING_REQUIRED"}
     assert len(coverage.issues) == 6 and coverage.status == "BLOCKED"
-    assert coverage.obligations == assess_source_coverage(draft, mapping, source).obligations
+    legacy_coverage = assess_source_coverage(draft, mapping, source)
+    assert coverage.obligations == legacy_coverage.obligations
     assert not coverage.authority_granted
 
 
@@ -2506,7 +2516,7 @@ def test_x02_current_review_accepts_only_the_three_proven_pathless_clauses(pinne
     ("ma60", (410, 425)),
     ("grid", (2103, 2243)),
 ])
-def test_x02_current_review_requires_live_correspondence_to_the_existing_proof(pinned, monkeypatch, missing, span):
+def test_x02_current_review_requires_live_correspondence(pinned, monkeypatch, missing, span):
     from trade_plan_monitor.ai.source_coverage import build_current_daily_review
 
     source, _, draft = pinned
