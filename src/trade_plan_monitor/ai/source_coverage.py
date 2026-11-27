@@ -29,8 +29,82 @@ from trade_plan_monitor.domain.plan_hash import schema11_plan_content_sha256
 from trade_plan_monitor.domain.unified_plan_validation import Schema11PlanDraft
 
 
+_X02_SOURCE = "de189ccc330601cdb9349f295497f388483dc847f6ee2ee9c18794b63ed11b28"
+_X02_CONTENT = "b6dba5654607d2e08e13888003d935308809bdbe760e7b90133c6201b64e803d"
+# These identities include the exact spans, scope, and meaning but exclude state and paths.
+_X02_PATHLESS_CLAUSES = {
+    "clause-a9e8e5dbc3a078d6": ((
+        "ddcfe181e7ee61db63447368c40f649583d34cd748e34226ffcd40b04ce33edb", "MAPPED", (),
+    ),),
+    "clause-609f253647fe30e8": (
+        ("1eca99d6b5e743ab7723c300d11984b2b7bce0cf663f59fc4261ea0d5f7b3af6", "CONTEXT_VERIFIED", ()),
+        ("5792b850d1cf00bde0c3e8c7ff2da33c3e7116e1507aa37939a0846b0a82f8f6", "MAPPED", ()),
+    ),
+    "clause-604d653205f6bd7e": ((
+        "26ecca53b9067aa70b6b7e123e3b92275d9b6687df85ddcebaad7d41b0a3194b", "MAPPED", (),
+    ),),
+}
+
+
+def _x02_pathless_acceptances(snapshot, obligations, stored_issues):
+    accepted = {}
+    for clause in snapshot.mapping.clauses:
+        expected = _X02_PATHLESS_CLAUSES.get(clause.clause_id)
+        if expected is None:
+            continue
+        if (clause.disposition != "UNRESOLVED" or clause.paths or clause.exclusions
+                or clause.remainders or clause.semantic_role is not None):
+            raise ValueError("X02 pathless clauses require their original unresolved mapping")
+        path = f"source.{clause.clause_id}"
+        if stored_issues is None:
+            proven = tuple((row.obligation_id, row.state, row.paths) for row in obligations
+                           if row.clause_id == clause.clause_id) == expected
+        else:
+            proven = not any(issue.code == "DAILY_SOURCE_CLAUSE_REQUIRED" and issue.path == path
+                             for issue in stored_issues)
+        if proven:
+            accepted[path] = tuple(identity for identity, _, _ in expected)
+    return accepted
+
+
+def _accept_x02_pathless_clauses(snapshot, obligations=(), *, stored_issues=None):
+    if (snapshot.source_hash, snapshot.content_hash) != (_X02_SOURCE, _X02_CONTENT):
+        return snapshot
+    accepted = _x02_pathless_acceptances(snapshot, obligations, stored_issues)
+    if not accepted:
+        return snapshot
+    return snapshot.model_copy(update={
+        "issues": tuple(issue for issue in snapshot.issues
+                        if issue.code != "DAILY_SOURCE_CLAUSE_REQUIRED" or issue.path not in accepted),
+        "evidence_hash": daily_hash("daily-plan-review-evidence-x02-pathless-v1", {
+            "legacy_evidence_hash": snapshot.evidence_hash,
+            "obligations": accepted,
+        }),
+    })
+
+
+def build_current_daily_review(draft, mapping, source, *, evidence_hash=None, stored_issues=None):
+    """Use server-proved X02 relations for a new review or reconstruct a stored review."""
+    if stored_issues is not None and evidence_hash is None:
+        raise ValueError("stored daily review issues require their evidence hash")
+    snapshot = build_daily_review(draft, mapping, source)
+    if (evidence_hash != snapshot.evidence_hash
+            and (snapshot.source_hash, snapshot.content_hash) == (_X02_SOURCE, _X02_CONTENT)):
+        if stored_issues is None:
+            analysis = analyze_source(draft, mapping, source)
+            snapshot = _accept_x02_pathless_clauses(snapshot, analysis.obligations)
+        else:
+            # Verify the immutable snapshot independently of today's market and formula proof.
+            snapshot = _accept_x02_pathless_clauses(snapshot, stored_issues=stored_issues)
+    if evidence_hash is not None and snapshot.evidence_hash != evidence_hash:
+        raise ValueError("current daily review evidence differs")
+    if stored_issues is not None and snapshot.issues != stored_issues:
+        raise ValueError("stored daily review issues differ")
+    return snapshot
+
+
 def assess_source_coverage(draft, mapping, source, *, normalization=None, origin="AI_HISTORICAL",
-                           allow_buy_suspension_clarifications=True):
+                           allow_buy_suspension_clarifications=True, review_evidence_hash=None):
     """Prove the entire source and complete candidate; partial changes use another owner."""
     if isinstance(source, str) and len(source) > MAX_SOURCE_CODEPOINTS:
         return _source_work_limit(draft, mapping, source, origin=origin)
@@ -59,6 +133,8 @@ def assess_source_coverage(draft, mapping, source, *, normalization=None, origin
         issues.append(CoverageIssue(code="SOURCE_COVERAGE_REQUIRED",
             message=str(error)[:512] or "Existing source evidence is invalid."))
     else:
+        if review_evidence_hash is not None and old.evidence_hash != review_evidence_hash:
+            old = _accept_x02_pathless_clauses(old, obligations)
         issues.extend(CoverageIssue(code=i.code, path=i.path[:512] or "draft",
             message=i.reason[:512]) for i in old.issues)
     return CoverageAssessment.build(source_hash=source_hash,

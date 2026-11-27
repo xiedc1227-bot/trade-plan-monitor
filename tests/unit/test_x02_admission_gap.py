@@ -2452,11 +2452,16 @@ def test_x02_buy_reference_formula_requires_a_matching_buy(pinned):
     assert not analysis.authority_granted
 
 
+def _x02_all_supported_review_mapping(draft, source):
+    return _apply_x02_review_groups(
+        _x02_scope_review_mapping(draft, source), (*_X02_BUY_MODEL_REVIEW_GROUPS, _BUY_REFERENCE_FORMULA_BINDING),
+    )
+
+
 def test_x02_remaining_review_gaps_after_all_supported_bindings(pinned):
     raw_source, _, draft = pinned
     source = raw_source.decode("utf-8")
-    mapping = _x02_scope_review_mapping(draft, source)
-    mapping = _apply_x02_review_groups(mapping, (*_X02_BUY_MODEL_REVIEW_GROUPS, _BUY_REFERENCE_FORMULA_BINDING))
+    mapping = _x02_all_supported_review_mapping(draft, source)
     result = assess_source_coverage(draft, mapping, source)
     assert len(mapping.bindings) == 90
     assert (result.source_hash, result.content_hash) == (_SOURCE_SHA, _CONTENT_SHA)
@@ -2471,6 +2476,86 @@ def test_x02_remaining_review_gaps_after_all_supported_bindings(pinned):
         *(("DAILY_SOURCE_CLAUSE_REQUIRED", f"source.{row.clause_id}") for row in mapping.clauses
           if (row.start, row.end) in _X02_UNBOUND_CLAUSE_SPANS),
     }
+
+
+def test_x02_current_review_accepts_only_the_three_proven_pathless_clauses(pinned):
+    from trade_plan_monitor.ai.daily_review import build_daily_review
+    from trade_plan_monitor.ai.source_coverage import build_current_daily_review
+
+    source, _, draft = pinned
+    source = source.decode("utf-8")
+    mapping = _x02_all_supported_review_mapping(draft, source)
+    old = build_daily_review(draft, mapping, source)
+    current = build_current_daily_review(draft, mapping, source)
+    assert current.evidence_hash != old.evidence_hash
+    assert current.mapping == old.mapping
+    assert (current.content_hash, current.source_hash) == (_CONTENT_SHA, _SOURCE_SHA)
+    assert current.issues == tuple(i for i in old.issues if i.code == "DAILY_SOURCE_BINDING_REQUIRED")
+    assert len(current.issues) == 6
+    assert build_current_daily_review(draft, mapping, source, evidence_hash=old.evidence_hash) == old
+    assert build_current_daily_review(draft, mapping, source, evidence_hash=current.evidence_hash) == current
+
+    coverage = assess_source_coverage(draft, mapping, source, review_evidence_hash=current.evidence_hash)
+    assert {issue.code for issue in coverage.issues} == {"DAILY_SOURCE_BINDING_REQUIRED"}
+    assert len(coverage.issues) == 6 and coverage.status == "BLOCKED"
+    assert coverage.obligations == assess_source_coverage(draft, mapping, source).obligations
+    assert not coverage.authority_granted
+
+
+@pytest.mark.parametrize(("missing", "span"), [
+    ("ma60", (410, 425)),
+    ("grid", (2103, 2243)),
+])
+def test_x02_current_review_requires_live_correspondence_to_the_existing_proof(pinned, monkeypatch, missing, span):
+    from trade_plan_monitor.ai.source_coverage import build_current_daily_review
+
+    source, _, draft = pinned
+    source = source.decode("utf-8")
+    mapping = _x02_all_supported_review_mapping(draft, source)
+    accepted = build_current_daily_review(draft, mapping, source)
+    if missing == "ma60":
+        monkeypatch.setitem(PARAMETERS, "MA60", {"period": 59})
+    else:
+        monkeypatch.setattr(market_quantity_rules, "official_buy_grid", lambda *_: None)
+    current = build_current_daily_review(draft, mapping, source)
+    clause, = (row for row in mapping.clauses if (row.start, row.end) == span)
+    assert {i.path for i in current.issues if i.code == "DAILY_SOURCE_CLAUSE_REQUIRED"} == {
+        f"source.{clause.clause_id}",
+    }
+    with pytest.raises(ValueError, match="current daily review evidence differs"):
+        build_current_daily_review(draft, mapping, source, evidence_hash=accepted.evidence_hash)
+    assert build_current_daily_review(
+        draft, mapping, source, evidence_hash=accepted.evidence_hash, stored_issues=accepted.issues,
+    ) == accepted
+    with pytest.raises(ValueError, match="current daily review evidence differs"):
+        build_current_daily_review(
+            draft, mapping, source, evidence_hash=accepted.evidence_hash,
+            stored_issues=current.issues,
+        )
+
+
+@pytest.mark.parametrize("override", [
+    {"disposition": "CONTEXT"},
+    {"disposition": "POLICY", "paths": ("position.max_qty",)},
+])
+def test_x02_current_review_rejects_substitute_labels_for_pathless_proof(pinned, override):
+    from trade_plan_monitor.ai.daily_review import build_daily_review
+    from trade_plan_monitor.ai.source_coverage import build_current_daily_review
+
+    source, _, draft = pinned
+    source = source.decode("utf-8")
+    mapping = _x02_all_supported_review_mapping(draft, source)
+    substituted = mapping.model_copy(update={"clauses": tuple(
+        row.model_copy(update=override) if (row.start, row.end) == (2103, 2243) else row
+        for row in mapping.clauses
+    )})
+    historical = build_daily_review(draft, substituted, source)
+    with pytest.raises(ValueError, match="original unresolved mapping"):
+        build_current_daily_review(draft, substituted, source)
+    assert build_current_daily_review(
+        draft, substituted, source, evidence_hash=historical.evidence_hash,
+        stored_issues=historical.issues,
+    ) == historical
 
 
 @pytest.mark.parametrize("change", ["quantity", "second-buy", "missing-buy"])
