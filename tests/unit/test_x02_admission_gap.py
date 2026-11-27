@@ -1442,6 +1442,7 @@ _BUY_MA_FIELDS = (
     (f"{_BUY_MA_PREFIX}.reference.indicator", "MA20"),
 )
 _BUY_MA_COMPARATOR_REVIEW_FIELDS = ((f"{_BUY_MA_PREFIX}.comparator", "GTE", "JSON"),)
+_BUY_MA_CLOSE_REVIEW_FIELDS = ((f"{_BUY_MA_PREFIX}.field", "close", "JSON"),)
 _BUY_VOLUME_SPAN = (743, 800)
 _BUY_VOLUME_PREFIX = "ordinary_rules[0].condition.conditions[1].conditions[1]"
 _BUY_VOLUME_FIELDS = (
@@ -1745,19 +1746,26 @@ def _x02_buy_price_bounds_review_mapping(draft, source):
     return mapping, declaration, owner
 
 
-def _with_buy_semantic_review_bindings(mapping, fields, clause_ids):
+def _with_buy_review_bindings(mapping, fields, clause_ids):
     bindings = tuple(DailyFieldBinding(
-        path=path, value=value, origin="SOURCE_SEMANTIC", unit=unit,
+        path=path, value=value, origin=origin, unit=unit,
         clause_ids=clause_ids, supplement_id=None,
-    ) for path, value, unit in fields)
+    ) for path, value, origin, unit in fields)
     paths = tuple(binding.path for binding in bindings)
     return mapping.model_copy(update={
         "clauses": tuple(
-            row.model_copy(update={"paths": (*row.paths, *paths)}) if row.clause_id in clause_ids
+            row.model_copy(update={"disposition": "POLICY", "paths": (*row.paths, *paths)})
+            if row.clause_id in clause_ids
             else row for row in mapping.clauses
         ),
         "bindings": (*mapping.bindings, *bindings),
     })
+
+
+def _with_buy_semantic_review_bindings(mapping, fields, clause_ids):
+    return _with_buy_review_bindings(
+        mapping, ((path, value, "SOURCE_SEMANTIC", unit) for path, value, unit in fields), clause_ids,
+    )
 
 
 @pytest.mark.parametrize("extra_owner", [False, True], ids=["upper-only", "also-lower"])
@@ -1927,7 +1935,7 @@ def test_x02_buy_ma_close_review_mapping_checks_every_claimed_clause(pinned, ext
 
     path = f"{_BUY_MA_PREFIX}.field"
     clause_ids = (*owner_ids, declaration.clause_id) if extra_owner else owner_ids
-    trial = _with_buy_semantic_review_bindings(mapping, ((path, "close", "JSON"),), clause_ids)
+    trial = _with_buy_semantic_review_bindings(mapping, _BUY_MA_CLOSE_REVIEW_FIELDS, clause_ids)
     result = assess_source_coverage(draft, trial, source)
     assert (result.source_hash, result.content_hash) == (_SOURCE_SHA, _CONTENT_SHA)
     assert result.status == "BLOCKED" and not result.authority_granted
@@ -1942,6 +1950,70 @@ def test_x02_buy_ma_close_review_mapping_checks_every_claimed_clause(pinned, ext
     assert diagnostics["DAILY_SOURCE_BINDING_REQUIRED"] == 64
     assert diagnostics["DAILY_SOURCE_CLAUSE_REQUIRED"] == 25
     assert ("DAILY_SOURCE_BINDING_REQUIRED", f"{_BUY_MA_PREFIX}.reference.indicator") in after
+
+
+_BUY_TRIGGER_REVIEW_GROUPS = (
+    (
+        _BUY_MA_SPAN, "close>=its own day MA20", _BUY_DECLARATION_CLAUSE,
+        ((f"{_BUY_MA_PREFIX}.reference.indicator", "MA20", "SOURCE_SEMANTIC", "JSON"),),
+    ),
+    (
+        _BUY_VOLUME_SPAN, "volume<=the mean of the previous 20 sessions excluding D.",
+        _BUY_DECLARATION_CLAUSE,
+        tuple((path, value, "SOURCE_INTERPRETATION", "RATIO") if path.endswith(".ratio")
+              else (path, value, "SOURCE_SEMANTIC", "JSON") for path, value in _BUY_VOLUME_FIELDS),
+    ),
+    (
+        _BUY_CONFIRMATION_SPAN, "Confirm at official daily close;", (1392, 1431),
+        ((_BUY_CONFIRMATION_PATH, "OFFICIAL_DAILY_CLOSE", "SOURCE_SEMANTIC", "JSON"),),
+    ),
+)
+
+
+@pytest.mark.parametrize(("step", "before_bindings", "remaining_fields"), [
+    pytest.param(0, 30, 63, id="ma20-reference"),
+    pytest.param(1, 31, 59, id="volume"),
+    pytest.param(2, 35, 58, id="official-close"),
+])
+@pytest.mark.parametrize("extra_owner", [False, True], ids=["trigger-only", "also-wrong-clause"])
+def test_x02_buy_remaining_trigger_review_mapping(pinned, step, before_bindings, remaining_fields,
+                                                 extra_owner):
+    raw_source, _, draft = pinned
+    source = raw_source.decode("utf-8")
+    mapping, _, owner = _x02_buy_trigger_review_mapping(draft, source)
+    owner_ids = (owner.clause_id,)
+    mapping = _with_buy_semantic_review_bindings(
+        mapping, (*_BUY_MA_COMPARATOR_REVIEW_FIELDS, *_BUY_MA_CLOSE_REVIEW_FIELDS), owner_ids,
+    )
+    for _, _, _, accepted in _BUY_TRIGGER_REVIEW_GROUPS[:step]:
+        mapping = _with_buy_review_bindings(mapping, accepted, owner_ids)
+    assert len(mapping.bindings) == before_bindings
+    span, excerpt, wrong_span, fields = _BUY_TRIGGER_REVIEW_GROUPS[step]
+    assert source[slice(*span)] == excerpt and excerpt in owner.excerpt
+    baseline = assess_source_coverage(draft, mapping, source)
+    before = {(issue.code, issue.path) for issue in baseline.issues}
+    assert Counter(code for code, _ in before) == {
+        "DAILY_SOURCE_BINDING_REQUIRED": remaining_fields + len(fields),
+        "DAILY_SOURCE_CLAUSE_REQUIRED": 25,
+    }
+
+    wrong, = (row for row in mapping.clauses if (row.start, row.end) == wrong_span)
+    clause_ids = (*owner_ids, wrong.clause_id) if extra_owner else owner_ids
+    trial = _with_buy_review_bindings(mapping, fields, clause_ids)
+    result = assess_source_coverage(draft, trial, source)
+    assert (result.source_hash, result.content_hash) == (_SOURCE_SHA, _CONTENT_SHA)
+    assert result.status == "BLOCKED" and not result.authority_granted
+    assert result.obligations == baseline.obligations
+
+    paths = {path for path, _, _, _ in fields}
+    expected = before - {("DAILY_SOURCE_BINDING_REQUIRED", path) for path in paths}
+    if extra_owner:
+        expected.update(("SOURCE_RELATION_MISMATCH", path) for path in paths)
+    after = {(issue.code, issue.path) for issue in result.issues}
+    assert after == expected
+    diagnostics = Counter(code for code, _ in after)
+    assert diagnostics["DAILY_SOURCE_BINDING_REQUIRED"] == remaining_fields
+    assert diagnostics["DAILY_SOURCE_CLAUSE_REQUIRED"] == 25
 
 
 @pytest.mark.parametrize("change", ["quantity", "second-buy", "missing-buy"])
