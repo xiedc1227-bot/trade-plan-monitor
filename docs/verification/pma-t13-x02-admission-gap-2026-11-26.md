@@ -93,6 +93,14 @@ The retained source says `RSI14 period 14` at `[426,441)`, within the server cla
 
 The read-only recheck verified the pinned source, candidate bytes and semantic content hashes. Coverage remains **24 `MAPPED`, 12 `UNRESOLVED`, and 53 proven paths**. Overall admission stays `BLOCKED` with `authority_granted=False`. MACD and the D offset remain separate checks. [Coverage regression](../../tests/unit/test_x02_admission_gap.py)
 
+## X02 sellable inventory field gap
+
+The retained source says ` and sellableinventory.` at `[572,595)`. The fixed Schema5 candidate has no policy field for this requirement. The adjacent T+1 declaration at `[558,572)` already maps to `trading_rules.settlement`. The sellable inventory fragment remains `UNRESOLVED` with no proven path. [Pinned candidate](../../tests/fixtures/plan_assurance/pma-x02-candidate.json)
+
+An isolated recheck of the existing SELL execution guard used one confirmed 100-share TACTICAL signal. Unknown holdings returned `POSITION_UNKNOWN`. Known holdings with a missing or null sellable quantity returned `SELLABLE_QUANTITY_UNKNOWN`. A verified sellable quantity of zero returned `TACTICAL_SELLABLE_INSUFFICIENT`. Each case blocked execution and preserved the input values. A verified sellable quantity of 100 allowed the planned 100 shares in the same fixture. [SELL execution guard](../../src/trade_plan_monitor/decision/unified_lifecycle.py)
+
+Coverage remains **27 `MAPPED`, 11 `UNRESOLVED`, and 58 proven paths**. Overall admission stays `BLOCKED` with `authority_granted=False`. [Coverage regression](../../tests/unit/test_x02_admission_gap.py)
+
 ## X02-R06
 
 On 2026-11-26, the user confirmed the deferred exit rule. Once both official closes have confirmed the exit, any outstanding quantity carries forward if a suspension, trading restriction, or partial fill prevents completion on the next exchange session. Continue in later tradable sessions, limited to the outstanding quantity and the verified sellable quantity. Count executed fills toward completion and exclude those shares from subsequent exits.

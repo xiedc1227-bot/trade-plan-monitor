@@ -93,6 +93,14 @@ BUY 只读探针使用同一候选、同一天和同一认证序列，独立复�
 
 只读复核验证了固定原文、候选字节和语义内容哈希。覆盖仍为 **24 项 `MAPPED`、12 项 `UNRESOLVED`、53 条已证明路径**。整案准入仍为 `BLOCKED`，且 `authority_granted=False`。MACD 和 D 偏移留待单独核对。 [覆盖回归](../../tests/unit/test_x02_admission_gap.py)
 
+## X02 可卖持仓字段缺口
+
+留存原文 `[572,595)` 写作 ` and sellableinventory.`。固定 Schema5 候选没有对应的策略字段。相邻的 T+1 声明 `[558,572)` 已绑定至 `trading_rules.settlement`。可卖持仓片段保持 `UNRESOLVED`，无已证明路径。 [固定候选](../../tests/fixtures/plan_assurance/pma-x02-candidate.json)
+
+隔离复核使用同一个已确认的 100 股 TACTICAL 卖出信号。持仓未知时返回 `POSITION_UNKNOWN`。持仓已知且可卖量缺失或为 `null` 时返回 `SELLABLE_QUANTITY_UNKNOWN`。核实可卖量为零时返回 `TACTICAL_SELLABLE_INSUFFICIENT`。这几种情况均阻止执行，并保留输入原值。同一测试中，核实可卖量为 100 时可执行计划的 100 股。 [卖出执行校验](../../src/trade_plan_monitor/decision/unified_lifecycle.py)
+
+覆盖仍为 **27 项 `MAPPED`、11 项 `UNRESOLVED`、58 条已证明路径**。整案准入仍为 `BLOCKED`，且 `authority_granted=False`。 [覆盖回归](../../tests/unit/test_x02_admission_gap.py)
+
 ## X02-R06
 
 2026-11-26，用户确认延后退出口径。两次正式收盘已确认退出后，如果下一交易日因停牌、交易受限或部分成交而未退出完，保留剩余退出义务。后续可交易时段继续退出，数量同时受剩余待退出量和核实的可卖量限制。已成交数量计入已完成退出量，后续退出时予以扣除。
