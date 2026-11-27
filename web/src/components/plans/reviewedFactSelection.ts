@@ -18,29 +18,38 @@ export function reviewedFactChoices(version: PlanVersionView): readonly Reviewed
       !version.planJson || version.planJson.length > 262_144) return [];
   try {
     const plan: unknown = JSON.parse(version.planJson);
-    if (!object(plan) || plan.schema_version !== 5 || plan.execution_mode !== "CONDITION_PLAN" ||
+    if (!object(plan) || (plan.schema_version !== 5 && plan.schema_version !== 10) ||
+        plan.execution_mode !== "CONDITION_PLAN" ||
         !Array.isArray(plan.ordinary_rules) || plan.ordinary_rules.length > 2) return [];
+    const schema10 = plan.schema_version === 10;
     const choices: ReviewedFactChoice[] = [], owners = new Set<string>();
     let leaves = 0;
-    function walk(node: unknown, ownerId: string, path: string, depth: number) {
+    function walk(node: unknown, ownerId: string, path: string, depth: number,
+                  selected: ReviewedFactChoice[]): boolean {
       if (!object(node) || depth > 4) throw new Error("Invalid native condition tree");
       if (node.type === "ALL" || node.type === "ANY") {
         if (!Array.isArray(node.conditions) || !node.conditions.length) throw new Error("Invalid native group");
-        node.conditions.forEach((child, index) => walk(child, ownerId, `${path}.conditions[${index}]`, depth + 1));
-        return;
+        return node.conditions.map((child, index) =>
+          walk(child, ownerId, `${path}.conditions[${index}]`, depth + 1, selected)).every(Boolean);
       }
       if (++leaves > 50) throw new Error("Native condition limit exceeded");
+      if (node.type !== "REVIEWED_FACT") return true;
       const kind = kinds.find(value => value === node.fact_kind);
-      if (node.type !== "REVIEWED_FACT" || node.validity_scope !== "TRADE_DATE" || !kind ||
-          typeof node.evidence_requirement !== "string" || !node.evidence_requirement.trim()) return;
-      choices.push(Object.freeze({ key: JSON.stringify([version.id, version.contentHash, ownerId, path]),
+      if (node.validity_scope !== "TRADE_DATE" || !kind ||
+          typeof node.evidence_requirement !== "string" || !node.evidence_requirement.trim()) return false;
+      selected.push(Object.freeze({ key: JSON.stringify([version.id, version.contentHash, ownerId, path]),
         requirement: node.evidence_requirement, kind,
         selection: Object.freeze({ ownerKind: "ORDINARY_RULE", ownerId, conditionPath: path }) }));
+      return true;
     }
     for (const rule of plan.ordinary_rules) {
       if (!object(rule) || rule.status !== "ENABLED") continue;
       if (typeof rule.rule_id !== "string" || !rule.rule_id || owners.has(rule.rule_id)) return [];
-      owners.add(rule.rule_id); walk(rule.condition, rule.rule_id, "condition", 1);
+      owners.add(rule.rule_id);
+      const selected: ReviewedFactChoice[] = [];
+      const scopesSupported = walk(rule.condition, rule.rule_id, "condition", 1, selected);
+      const officialClose = object(rule.confirmation) && rule.confirmation.kind === "OFFICIAL_DAILY_CLOSE";
+      if (!schema10 || officialClose && scopesSupported) choices.push(...selected);
     }
     return Object.freeze(choices);
   } catch { return []; }

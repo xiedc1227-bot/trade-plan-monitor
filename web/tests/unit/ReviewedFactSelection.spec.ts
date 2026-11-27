@@ -8,11 +8,12 @@ import { reviewedFactChoices } from "../../src/components/plans/reviewedFactSele
 
 const ID = "00000000-0000-4000-8000-000000000001", OTHER = "00000000-0000-4000-8000-000000000002";
 const CONTENT = "a".repeat(64);
-function version(schema = 5): PlanVersionView {
+function version(schema = 5, confirmationKind = "OFFICIAL_DAILY_CLOSE"): PlanVersionView {
   const leaf = (requirement: string) => ({ type: "REVIEWED_FACT", fact_kind: "VOLUME_OR_CANDLE",
     validity_scope: "TRADE_DATE", evidence_requirement: requirement });
   return { id: ID, symbol: "600000.SH", contentHash: CONTENT, planJson: JSON.stringify({ schema_version: schema,
-    execution_mode: "CONDITION_PLAN", ordinary_rules: [{ rule_id: "entry", status: "ENABLED", condition: {
+    execution_mode: "CONDITION_PLAN", ordinary_rules: [{ rule_id: "entry", status: "ENABLED",
+      confirmation: { kind: confirmationKind }, condition: {
       type: "ALL", conditions: [leaf("成交量未异常放大"), { type: "ANY", conditions: [leaf("存在明显下影线")] }] },
       independent_signal: { reset_condition: leaf("重置信号条件不得列入本片选择") } }],
     alert_rules: [{ condition: leaf("提醒不得列入本片选择") }], risk_branches: [],
@@ -77,11 +78,33 @@ describe("bounded reviewed fact leaf choices", () => {
     raw.ordinary_rules.push(raw.ordinary_rules[0]); saved.planJson = JSON.stringify(raw);
     expect(reviewedFactChoices(saved)).toEqual([]);
   });
+  it("selects only ordinary official-close TRADE_DATE leaves in Schema10", () => {
+    const saved = version(10);
+    const raw = JSON.parse(saved.planJson);
+    raw.ordinary_rules[0].condition.conditions.push({
+      type: "DAILY_PRICE_IN_RANGE", field: "close", offset: 0,
+      range: { low_fen: 1000, high_fen: 1100, include_low: true, include_high: true },
+    });
+    saved.planJson = JSON.stringify(raw);
+    expect(reviewedFactChoices(saved).map(choice => choice.selection)).toEqual([
+      { ownerKind: "ORDINARY_RULE", ownerId: "entry", conditionPath: "condition.conditions[0]" },
+      { ownerKind: "ORDINARY_RULE", ownerId: "entry", conditionPath: "condition.conditions[1].conditions[0]" },
+    ]);
+    expect(reviewedFactChoices(version(10, "COMPLETED_BAR_CLOSE"))).toEqual([]);
+    const second = structuredClone(raw.ordinary_rules[0]);
+    second.rule_id = "other";
+    raw.ordinary_rules[0].condition.conditions[1].conditions[0].validity_scope = "SIGNAL";
+    saved.planJson = JSON.stringify(raw);
+    expect(reviewedFactChoices(saved)).toEqual([]);
+    raw.ordinary_rules.push(second);
+    saved.planJson = JSON.stringify(raw);
+    expect(reviewedFactChoices(saved).map(choice => choice.selection.ownerId)).toEqual(["other", "other"]);
+  });
 });
 
 describe("actual fact panel and form payload", () => {
-  it("submits the exact second leaf and false evidence without copying the requirement", async () => {
-    const { wrapper, request } = harness(); await flushPromises();
+  it.each([5, 10])("submits the exact second leaf and false evidence in Schema%s", async (schemaVersion) => {
+    const { wrapper, request } = harness(version(schemaVersion)); await flushPromises();
     await selectLeaf(wrapper, 1);
     expect((form(wrapper).get('[id="operation-FACT-.evidence"]').element as HTMLInputElement).value).toBe("");
     expect(form(wrapper).get("button[type=submit]").attributes("disabled")).toBeDefined();
