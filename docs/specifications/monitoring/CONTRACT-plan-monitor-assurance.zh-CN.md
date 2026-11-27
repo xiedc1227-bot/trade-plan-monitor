@@ -412,3 +412,9 @@ T13-H04c1新增可选`DailyFactCommand.conditionSelection`，接入既有`POST /
 ## PMA-K46 — 普通公开后端配套已验收
 
 [PMA-R62](../../verification/2026-10-27-plan-monitor-assurance.zh-CN.md)整体验收C1 `71e69ca`、B `3c55545`及C `39f4093`，仅对应K45准确范围的普通公开后端。K45中组件待办说明记录其早期阶段，现仅在该后端范围解决。两套生成profile、准确旧U-PMA/U-MLP3 hash及未变旧断言均通过。不据此新增owner/schema/scope或动作权限。既有计划版本详情已提供T18展示所需标签/路径，不需独立目录接口。选择界面及联合验收仍归T18/T19，H04/T13及全部已记录语料/安装边界保持未完成。P07允许独立就绪工程，C05及最终验收仍保留。
+
+## N03 — Schema10 普通正式收盘 FACT 兼容
+
+N03 有界实现将既有准确叶选择和普通确认扩展到 Schema10 `OFFICIAL_DAILY_CLOSE` 规则的 `TRADE_DATE` 范围 `REVIEWED_FACT` 叶。含其他范围审核 FACT 的规则不在本次扩展内。登记要求确切的原始已审核计划版本和内容、原生叶、匹配的事实类型，以及原版本完整的正式日线观测头。只有适用的普通条件可消费这些事实。既有运行时来源与持续禁买检查仍约束信号产生，既有原始归属证据校验仍约束模拟。
+
+验收使用隔离 SQLite 和两套当前 HTTP profile。核对独立叶、否定事实、版本和观测隔离、持续禁买的 clear/unknown/latched，以及合格信号的消费。保留对 Schema10 人工分钟和 SIGNAL 范围选择的拒绝、自动分钟求值和 Schema5 行为，以及当前冻结／回放边界和生成请求格式。本次工程检查保留 N04 界面、原 03/04 准入及 T13/H04 验收待办。[N03 来源范围](../../verification/pma-t13-obligation-matrix-2026-11-16.zh-CN.md#tom-08--顺序后续决定与关闭条件)
