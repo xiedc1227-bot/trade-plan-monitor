@@ -1426,6 +1426,10 @@ _BUY_INCLUSIVE_REVIEW_FIELDS = (
     (f"{_BUY_RANGE_PATH}.include_low", True, "JSON"),
     (f"{_BUY_RANGE_PATH}.include_high", True, "JSON"),
 )
+_BUY_OUTER_AND_REVIEW_FIELDS = (
+    (_BUY_ROOT, "ALL", "STRUCTURE"),
+    (f"{_BUY_ROOT}.type", "ALL", "JSON"),
+)
 _BUY_MA_SPAN = (716, 739)
 _BUY_MA_PREFIX = "ordinary_rules[0].condition.conditions[1].conditions[0]"
 _BUY_MA_FIELDS = (
@@ -1800,7 +1804,7 @@ def test_x02_buy_outer_and_review_mapping_checks_every_claimed_clause(pinned, ex
         "DAILY_SOURCE_BINDING_REQUIRED": 70, "DAILY_SOURCE_CLAUSE_REQUIRED": 25,
     }
 
-    fields = ((_BUY_ROOT, "ALL", "STRUCTURE"), (f"{_BUY_ROOT}.type", "ALL", "JSON"))
+    fields = _BUY_OUTER_AND_REVIEW_FIELDS
     clause_ids = (owner.clause_id, declaration.clause_id) if extra_owner else (owner.clause_id,)
     trial = _with_buy_semantic_review_bindings(mapping, fields, clause_ids)
     result = assess_source_coverage(draft, trial, source)
@@ -1818,6 +1822,44 @@ def test_x02_buy_outer_and_review_mapping_checks_every_claimed_clause(pinned, ex
     assert diagnostics["DAILY_SOURCE_CLAUSE_REQUIRED"] == 25
     assert ("DAILY_SOURCE_BINDING_REQUIRED", _BUY_ALTERNATIVES) in after
     assert ("DAILY_SOURCE_BINDING_REQUIRED", f"{_BUY_ALTERNATIVES}.type") in after
+
+
+@pytest.mark.parametrize("extra_owner", [False, True], ids=["trigger-only", "also-declaration"])
+def test_x02_buy_inner_or_review_mapping_checks_every_claimed_clause(pinned, extra_owner):
+    raw_source, _, draft = pinned
+    source = raw_source.decode("utf-8")
+    mapping, declaration, owner = _x02_buy_price_bounds_review_mapping(draft, source)
+    inner_text = source[slice(*_BUY_INNER_CONNECTOR_SPAN)]
+    assert inner_text == " OR " and inner_text in owner.excerpt
+    owner_ids = (owner.clause_id,)
+    mapping = _with_buy_semantic_review_bindings(mapping, _BUY_INCLUSIVE_REVIEW_FIELDS, owner_ids)
+    mapping = _with_buy_semantic_review_bindings(mapping, _BUY_OUTER_AND_REVIEW_FIELDS, owner_ids)
+    assert len(mapping.bindings) == 26
+    baseline = assess_source_coverage(draft, mapping, source)
+    before = {(issue.code, issue.path) for issue in baseline.issues}
+    assert Counter(code for code, _ in before) == {
+        "DAILY_SOURCE_BINDING_REQUIRED": 68, "DAILY_SOURCE_CLAUSE_REQUIRED": 25,
+    }
+
+    fields = (
+        (_BUY_ALTERNATIVES, "ANY", "STRUCTURE"),
+        (f"{_BUY_ALTERNATIVES}.type", "ANY", "JSON"),
+    )
+    clause_ids = (*owner_ids, declaration.clause_id) if extra_owner else owner_ids
+    trial = _with_buy_semantic_review_bindings(mapping, fields, clause_ids)
+    result = assess_source_coverage(draft, trial, source)
+    assert (result.source_hash, result.content_hash) == (_SOURCE_SHA, _CONTENT_SHA)
+    assert result.status == "BLOCKED" and not result.authority_granted
+    assert result.obligations == baseline.obligations
+
+    expected = before - {("DAILY_SOURCE_BINDING_REQUIRED", path) for path, _, _ in fields}
+    if extra_owner:
+        expected.update(("SOURCE_RELATION_MISMATCH", path) for path, _, _ in fields)
+    after = {(issue.code, issue.path) for issue in result.issues}
+    assert after == expected
+    diagnostics = Counter(code for code, _ in after)
+    assert diagnostics["DAILY_SOURCE_BINDING_REQUIRED"] == 66
+    assert diagnostics["DAILY_SOURCE_CLAUSE_REQUIRED"] == 25
 
 
 @pytest.mark.parametrize("change", ["quantity", "second-buy", "missing-buy"])
