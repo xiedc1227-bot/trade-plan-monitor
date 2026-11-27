@@ -81,6 +81,12 @@ BUY 只读探针使用同一候选、同一天和同一认证序列，独立复�
 
 两份检出复核了原文、候选字节和语义内容哈希。当前覆盖为 **13 项 `MAPPED`、22 项 `UNRESOLVED`、33 条已证明路径**。三个规则范围依次为 SELL 4 项已映射、BUY 1 项已映射且 2 项待证、风险 1 项已映射且 6 项待证。整案仍为 `BLOCKED`，且 `authority_granted=False`。独立定向回归在干净检出通过 305 项，在工作树通过 322 项，均含 R06 隔离用例。 [固定来源回归](../../tests/unit/test_x02_admission_gap.py) · [R06 隔离回归](../../tests/integration/test_x02_deferred_risk.py)
 
+## X02 MA60 候选字段缺口
+
+留存原文 `[410,425)` 声明 `MA60 period 60,`。核对固定 Schema5 候选及其可执行策略，只有一处动态指标引用，即 BUY 使用周期 `20` 的 `MA20`。候选中没有 MA60 观测字段或条件参数。`[410,425)` 保持 `UNRESOLVED`，无已证明路径。 [固定候选](../../tests/fixtures/plan_assurance/pma-x02-candidate.json) · [监测和引用模型](../../src/trade_plan_monitor/domain/daily_plan_models.py)
+
+基于 `a5f81b8` 的只读复核验证了固定原文、候选字节和语义内容哈希。覆盖仍为 **24 项 `MAPPED`、12 项 `UNRESOLVED`、53 条已证明路径**。整案准入仍为 `BLOCKED`，且 `authority_granted=False`。RSI14 和 MACD 留待单独核对。 [覆盖回归](../../tests/unit/test_x02_admission_gap.py)
+
 ## X02-R06
 
 2026-11-26，用户确认延后退出口径。两次正式收盘已确认退出后，如果下一交易日因停牌、交易受限或部分成交而未退出完，保留剩余退出义务。后续可交易时段继续退出，数量同时受剩余待退出量和核实的可卖量限制。已成交数量计入已完成退出量，后续退出时予以扣除。
