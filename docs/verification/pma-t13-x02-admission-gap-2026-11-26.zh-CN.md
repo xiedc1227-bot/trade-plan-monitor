@@ -181,6 +181,21 @@ BUY 只读探针使用同一候选、同一天和同一认证序列，独立复�
 
 **4,096 token 仍待证。** 留存资料和本地环境中均未找到匹配的 tokenizer，也未找到同模型及同配置下未截断且含输出用量的 X02 响应。本轮证明了 UTF-8 字节数及本地协议校验结果。原始输出仍缺六项字段绑定，人工辅助对象无法证明原始协议可接纳全部 97 项绑定。测量保留全部输出字节。干净快照通过 368 项提示预算、X02 真值和来源准入测试。供应商调用为零，未签发回执，12 例清单仍待冻结。
 
+## X02 原始 v12 六项绑定归属
+
+2026-11-28，使用固定候选和独立真值，在 `b78e18d` 已提交源码快照与工作树复算，结果一致。原始 v12 输出有 91 项绑定，6 个缺项均未出现在 `daily_contract_bindings` 或独立来源证明中。逐项用候选原值和空分句列表试填 `PRODUCT_CONTRACT`，传输对象可解析，审核均以 `trading policy cannot be inferred from product contract` 拒绝。提取结果为 `INVALID_OUTPUT`，诊断为 `AI_FIELD_EVIDENCE_INVALID`。两条普通规则的 `PLAN_ACTIVE` 有效期和普通风险优先级 `3` 均通过产品契约对照。[产品白名单](../../src/trade_plan_monitor/ai/daily_review.py#L306) · [原始审核适配](../../src/trade_plan_monitor/ai/extraction.py#L273)
+
+| 缺项路径 | 固定值 | 独立证据和结论 |
+| --- | --- | --- |
+| `ordinary_rules[0].rule_id` | `x02-buy` | 原文声明一条 BUY。确切规则标识参与信号归属，无已登记产品值。仍须使用现有人工补证。 |
+| `ordinary_rules[1].rule_id` | `x02-sell` | 原文声明一条独立 SELL。确切规则标识无已登记产品值。仍须使用现有人工补证。 |
+| `risk_branches[0].rule_id` | `x02-risk` | 普通风险类型和数值优先级有证。省略 ID 后原生回退至 `ORDINARY_TECHNICAL`，会改变固定候选哈希。确切的 `x02-risk` 仍须使用现有人工补证。 |
+| `ordinary_rules[0].status` | `ENABLED` | 规则模型接受该字面值。已登记的 `PLAN_ACTIVE` 属于有效期，计划激活另行操作。BUY 状态仍须使用现有人工补证。 |
+| `ordinary_rules[1].status` | `ENABLED` | SELL 同样区分状态、有效期和激活。SELL 状态仍须使用现有人工补证。 |
+| `ordinary_rules[1].invalidation` | `RISK_OR_REVIEWED_INVALIDATION` | 原文 `[933,1023)` 的待执行取消归属 BUY。借给 SELL 时返回 `SOURCE_RELATION_MISMATCH`。SELL 仍须使用现有人工补证，按确认口径取消待执行信号并保留已成交记录。 |
+
+逐项在内存复算已批准的 `HUMAN_SUPPLEMENT`，每次只将当前审核的 6 个字段缺项降到 5 个。合并全部 6 项后为 0。原始 v12 协议逐项拒绝人工来源。91 项绑定的原始输出仍不完整，保留原始 6 个字段和 3 个分句缺项。干净源码快照通过 397 项 X02 真值、日线审核和来源覆盖测试。4,096 token 继续待证。本轮没有新增补证登记、签发回执、调用供应商、修改契约或执行流程，也未冻结全表。[独立真值](../../tests/fixtures/plan_assurance/pma-x02-truth.json#L316) · [来源归属校验](../../src/trade_plan_monitor/ai/source_coverage.py#L124)
+
 ## 复现与边界
 
 在仓库根目录执行 `python -m pytest -q tests/unit/test_x02_admission_gap.py` 可重跑同候选检查。独立干净副本通过 274 项回归，含 5 项新增的同候选检查。排除 2 项既有 Windows 异步用例（`current_persistent_review_and_activation` 和 `current_extraction_keeps_missing_review_and_mixed_conditions_visible`）。合成向量中，BUY 在 D、下一时段、更晚时段的可执行股数为 0/100/0。SELL 在确认时段和下一时段的可执行股数为 100/0。风险从第二次收盘确认当日的 `WAITING` 转为随后交易时段的 `RISK_EXIT`。 [回归测试](../../tests/unit/test_x02_admission_gap.py)
