@@ -1,6 +1,6 @@
 """Public simulation commands succeed atomically and never touch actual holdings."""
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from uuid import uuid4
 
 import pytest
@@ -13,6 +13,7 @@ from tests.integration.test_daily_plan_chain import (
 )
 from tests.integration.test_daily_plan_chain import chain as chain
 
+from trade_plan_monitor.domain import market_quantity_rules
 from trade_plan_monitor.state.daily_models import DailyRecord
 from trade_plan_monitor.state.models import (
     PositionInventoryConfirmation,
@@ -162,6 +163,37 @@ def test_new_fact_cannot_reuse_a_stale_ready_head(chain):
     response = chain.post("simulated-trades", command(chain, signal), status=409)
     assert response["error"]["details"][0]["code"] == "DAILY_SIMULATION_CURRENT_FACTS_REQUIRED"
     assert inventory(chain)["totalQty"] == 100
+
+
+def test_daily_buy_grid_is_rechecked_before_simulation(chain, monkeypatch):
+    series, ready = ready_chain(chain)
+    signal = ready.snapshot["signals"][0]
+    assert signal["state"] == "READY" and signal["executable_qty"] == 100
+    assert chain.plan.schema_version == 5 and signal["confirmed_trade_date"] != str(TUESDAY)
+    before = inventory(chain)
+    grid = market_quantity_rules.official_buy_grid(SYMBOL, TUESDAY)
+    assert grid is not None and (grid.minimum, grid.increment) == (100, 100)
+
+    def grid_for_execution_day(symbol, session):
+        assert (symbol, session) == (SYMBOL, TUESDAY)
+        return grid.model_copy(update={"minimum": 200})
+
+    monkeypatch.setattr(market_quantity_rules, "official_buy_grid", grid_for_execution_day)
+    response = chain.post("simulated-trades", command(chain, signal), status=409)
+    assert response["error"]["details"][0]["code"] == "DAILY_SIMULATION_SIGNAL_NOT_EXECUTABLE"
+    assert inventory(chain) == before
+    with chain.plans._unit_of_work() as work:
+        assert work.daily.list(symbol=SYMBOL, kind="SIMULATION") == ()
+        persisted = work.daily.get(signal["signal_id"])
+        assert persisted["revision"] == signal["revision"]
+        assert persisted["payload"]["state"] == "READY"
+        assert persisted["payload"]["simulated_qty"] == 0
+
+    chain.now += timedelta(seconds=1)
+    checked = chain.evaluate(series=series, price=3970).snapshot["signals"][0]
+    assert checked["signal_id"] == signal["signal_id"]
+    assert (checked["planned_qty"], checked["executable_qty"]) == (100, 0)
+    assert checked["blockers"] == ["MARKET_QUANTITY_BELOW_MINIMUM"]
 
 
 def test_atomic_rollback_includes_inventory_consumption_and_receipt(chain, monkeypatch):

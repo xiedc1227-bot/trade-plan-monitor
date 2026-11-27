@@ -225,7 +225,11 @@ def test_x02_fixed_buy_quantity_matches_dated_local_grid(pinned):
                                 increment=grid.increment) == buy.quantity
 
 
-def test_x02_ordinary_buy_execution_probe_exposes_grid_gap(pinned, monkeypatch):
+@pytest.mark.parametrize(("minimum", "blocker"), [
+    (200, "MARKET_QUANTITY_BELOW_MINIMUM"),
+    (50, "MARKET_QUANTITY_INCOMPATIBLE"),
+])
+def test_x02_ordinary_buy_execution_checks_the_whole_grid(pinned, monkeypatch, minimum, blocker):
     _, plan, _ = pinned
     buy = next(rule for rule in plan.ordinary_rules if rule.side == "BUY")
     history = (_X02_GRID_SESSION - timedelta(days=offset) for offset in range(29, 0, -1))
@@ -252,22 +256,38 @@ def test_x02_ordinary_buy_execution_probe_exposes_grid_gap(pinned, monkeypatch):
         tradable=True, risk_blocked=False, risk_known=True,
     )
     valid_grid = check_execution(plan, signal, **execution_inputs)
+    assert (valid_grid["state"], valid_grid["planned_qty"], valid_grid["executable_qty"]) == (
+        "READY", 100, 100,
+    )
+    assert not valid_grid["blockers"]
 
     # Change only the minimum returned by the local table, including through imported getters.
     monkeypatch.setattr(market_quantity_rules, "MarketQuantityRules",
-                        lambda **values: type(grid)(**dict(values, minimum=200)))
-    stricter = official_buy_grid(plan.symbol, _X02_GRID_SESSION)
-    assert stricter == grid.model_copy(update={"minimum": 200})
-    assert stricter.content_hash != grid.content_hash
-    assert legal_quantity_floor(100, minimum=stricter.minimum, increment=stricter.increment) is None
+                        lambda **values: type(grid)(**dict(values, minimum=minimum)))
+    changed_grid = official_buy_grid(plan.symbol, _X02_GRID_SESSION)
+    assert changed_grid == grid.model_copy(update={"minimum": minimum})
+    assert changed_grid.content_hash != grid.content_hash
+    assert legal_quantity_floor(100, minimum=minimum, increment=changed_grid.increment) is None
 
-    # This records the current gap for the fixed candidate, with no execution or state write.
-    incompatible_grid = check_execution(plan, signal, **execution_inputs)
-    for result in (valid_grid, incompatible_grid):
-        assert (result["state"], result["planned_qty"], result["executable_qty"]) == (
-            "READY", 100, 100,
-        )
-        assert not result["blockers"]
+    blocked = check_execution(plan, signal, **execution_inputs)
+    assert (blocked["state"], blocked["planned_qty"], blocked["executable_qty"]) == (
+        "CONFIRMED", 100, 0,
+    )
+    assert blocked["blockers"] == [blocker]
+
+
+def test_ordinary_buy_before_grid_effective_date_keeps_existing_behavior(pinned):
+    _, plan, _ = pinned
+    dates = tuple(day - timedelta(weeks=22) for day in _SESSIONS[:22])
+    history, execution_day = dates[:-1], dates[-1]
+    plan = plan.model_copy(update={
+        "activation": plan.activation.model_copy(update={"start_date": dates[0]}),
+    })
+    series = _daily_prices(history, dict.fromkeys(history, 100),
+                           prior_close=1100, current_close=1000)
+    assert official_buy_grid(plan.symbol, execution_day) is None
+    assert _execution_quantities(plan, plan.ordinary_rules[0], dates[-2:], _KNOWN_LOTS,
+                                 series=series) == (0, 100)
 
 
 @pytest.mark.parametrize("missing", ["minimum", "increment"])

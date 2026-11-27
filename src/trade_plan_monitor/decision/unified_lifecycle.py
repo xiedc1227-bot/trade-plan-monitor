@@ -341,6 +341,21 @@ def check_execution(
             quantity=signal["planned_qty"], entry_fen=quote_fen, symbol=plan.symbol,
             session=evaluated_at.date())
         blockers.extend(economics.blockers)
+    if (
+        not blockers and remaining > 0 and plan.schema_version == 5
+        and signal["side"] == "BUY" and rule is not None and rule.side == "BUY"
+        and rule.confirmation.kind == "OFFICIAL_DAILY_CLOSE"
+        and rule.execution_window == "NEXT_EXCHANGE_SESSION_ONLY"
+    ):
+        from trade_plan_monitor.domain import market_quantity_rules
+        from trade_plan_monitor.domain.market_linkage_models import legal_quantity_floor
+
+        grid = market_quantity_rules.official_buy_grid(plan.symbol, evaluated_at.date())
+        if grid is not None and legal_quantity_floor(
+            remaining, minimum=grid.minimum, increment=grid.increment
+        ) != remaining:
+            blockers.append("MARKET_QUANTITY_BELOW_MINIMUM" if remaining < grid.minimum
+                            else "MARKET_QUANTITY_INCOMPATIBLE")
     if not blockers:
         state = "READY"
     elif state == "READY":
