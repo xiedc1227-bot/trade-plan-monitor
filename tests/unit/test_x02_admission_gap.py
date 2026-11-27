@@ -882,6 +882,10 @@ _SELL_VOLUME_REVIEW_FIELDS = (
     ("condition.conditions[1].minimum_ratio", "1.5", "SOURCE", "RATIO"),
     ("condition.conditions[1].history_scope", "CONTIGUOUS_TRADING_BARS", "SOURCE_SEMANTIC", "JSON"),
 )
+_SELL_SAME_BAR_REVIEW_FIELDS = (
+    ("condition", "ALL", "SOURCE_SEMANTIC", "STRUCTURE"),
+    ("condition.type", "ALL", "SOURCE_SEMANTIC", "JSON"),
+)
 _SELL_CLAUSE_PATHS = {
     _SELL_DECLARATION_CLAUSE: ("side", "quantity", "bucket"),
     _SELL_CONFIRMATION_CLAUSE: (
@@ -1109,14 +1113,10 @@ def test_x02_sell_same_bar_and_review_mapping_requires_its_own_clause(pinned, wr
         "DAILY_SOURCE_BINDING_REQUIRED": 81, "DAILY_SOURCE_CLAUSE_REQUIRED": 28,
     }
 
-    fields = (
-        ("condition", "ALL", "SOURCE_SEMANTIC", "STRUCTURE"),
-        ("condition.type", "ALL", "SOURCE_SEMANTIC", "JSON"),
-    )
     span = (1392, 1431) if wrong_owner else (1182, 1391)
-    trial, claimed = _with_sell_review_bindings(mapping, span, fields)
+    trial, claimed = _with_sell_review_bindings(mapping, span, _SELL_SAME_BAR_REVIEW_FIELDS)
     assert trial.bindings[:len(mapping.bindings)] == mapping.bindings
-    paths = {f"{_SELL_RULE}.{suffix}" for suffix, _, _, _ in fields}
+    paths = {f"{_SELL_RULE}.{suffix}" for suffix, _, _, _ in _SELL_SAME_BAR_REVIEW_FIELDS}
     result = assess_source_coverage(draft, trial, source)
     assert (result.source_hash, result.content_hash) == (_SOURCE_SHA, _CONTENT_SHA)
     assert result.status == "BLOCKED" and not result.authority_granted
@@ -1132,6 +1132,54 @@ def test_x02_sell_same_bar_and_review_mapping_requires_its_own_clause(pinned, wr
         after = {(issue.code, issue.path) for issue in result.issues}
         assert Counter(code for code, _ in after) == {
             "DAILY_SOURCE_BINDING_REQUIRED": 79, "DAILY_SOURCE_CLAUSE_REQUIRED": 28,
+        }
+        assert after == before - {("DAILY_SOURCE_BINDING_REQUIRED", path) for path in paths}
+
+
+@pytest.mark.parametrize("wrong_owner", [False, True], ids=["execution-clause", "daily-fallback"])
+def test_x02_sell_execution_review_mapping_requires_its_own_clause(pinned, wrong_owner):
+    raw_source, _, draft = pinned
+    source = raw_source.decode("utf-8")
+    mapping, _ = _with_sell_review_bindings(
+        _position_mapping(draft, source), _SELL_DECLARATION_CLAUSE, _SELL_DECLARATION_REVIEW_FIELDS,
+    )
+    mapping, _ = _with_sell_review_bindings(
+        mapping, _SELL_CONFIRMATION_CLAUSE, _SELL_CONFIRMATION_REVIEW_FIELDS,
+    )
+    mapping, _ = _with_sell_review_bindings(mapping, (1182, 1391), (
+        *_SELL_PRICE_REVIEW_FIELDS, *_SELL_VOLUME_REVIEW_FIELDS, *_SELL_SAME_BAR_REVIEW_FIELDS,
+    ))
+    baseline = assess_source_coverage(draft, mapping, source)
+    before = {(issue.code, issue.path) for issue in baseline.issues}
+    assert Counter(code for code, _ in before) == {
+        "DAILY_SOURCE_BINDING_REQUIRED": 79, "DAILY_SOURCE_CLAUSE_REQUIRED": 28,
+    }
+
+    fields = (
+        ("execution_window", "CURRENT_SESSION", "SOURCE", "JSON"),
+        ("independent_signal.mode", "ONCE_PER_RULE", "SOURCE", "JSON"),
+    )
+    span = (1392, 1431) if wrong_owner else (1182, 1391)
+    trial, claimed = _with_sell_review_bindings(mapping, span, fields)
+    assert trial.bindings[:len(mapping.bindings)] == mapping.bindings
+    paths = {f"{_SELL_RULE}.{suffix}" for suffix, _, _, _ in fields}
+    result = assess_source_coverage(draft, trial, source)
+    assert (result.source_hash, result.content_hash) == (_SOURCE_SHA, _CONTENT_SHA)
+    assert result.status == "BLOCKED" and not result.authority_granted
+    assert result.obligations == baseline.obligations
+
+    if wrong_owner:
+        assert {issue.path for issue in result.issues
+                if issue.code == "SOURCE_RELATION_MISMATCH"} == paths
+    else:
+        assert claimed.excerpt.endswith(
+            "Its execution window is CURRENT_SESSION and it is ONCE_PER_RULE;"
+        )
+        bound, = (row for row in trial.clauses if row.clause_id == claimed.clause_id)
+        assert set(bound.paths) == set(claimed.paths) | paths
+        after = {(issue.code, issue.path) for issue in result.issues}
+        assert Counter(code for code, _ in after) == {
+            "DAILY_SOURCE_BINDING_REQUIRED": 77, "DAILY_SOURCE_CLAUSE_REQUIRED": 28,
         }
         assert after == before - {("DAILY_SOURCE_BINDING_REQUIRED", path) for path in paths}
 
