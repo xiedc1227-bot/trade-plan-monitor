@@ -125,6 +125,20 @@ def test_x02_ma60_first_value_requires_sixty_certified_daily_observations(pinned
     assert calculated[59]["MA60"] == Decimal("10.01")
 
 
+def test_x02_rsi14_first_value_requires_fifteen_certified_daily_observations(pinned):
+    source, plan, _ = pinned
+    assert source[426:441] == b"RSI14 period 14"
+    assert plan.monitoring.indicator_formula_version == "daily-ta-v2"
+    assert PARAMETERS["RSI14"] == {"period": 14}
+
+    series = _x09_series(list(range(1000, 1015)), 100)
+    assert series.symbol == plan.symbol
+    calculated = calculate_daily_ta_v2(series)
+    assert len(calculated) == 15
+    assert all(row["RSI14"] is None for row in calculated[:14])
+    assert calculated[14]["RSI14"] == Decimal("100")
+
+
 def test_x02_fixed_buy_quantity_matches_dated_local_grid(pinned):
     source, plan, _ = pinned
     assert source[2133:2243] == (
