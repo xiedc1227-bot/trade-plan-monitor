@@ -31,6 +31,8 @@ from trade_plan_monitor.domain.daily_plan_validation import (
     daily_draft_content_sha256,
     load_daily_draft_json,
 )
+from trade_plan_monitor.domain.market_linkage_models import legal_quantity_floor
+from trade_plan_monitor.domain.market_quantity_rules import official_buy_grid
 from trade_plan_monitor.domain.plan_codec import dump_plan_json, load_plan_json
 from trade_plan_monitor.domain.plan_hash import unified_plan_content_sha256
 
@@ -102,6 +104,25 @@ def test_same_candidate_buy_keeps_one_D_and_next_session_only(pinned):
         plan, plan.ordinary_rules[0], execution_dates, {"known": True, "total_qty": 0},
         series=series,
     ) == (0, 100, 0)
+
+
+def test_x02_fixed_buy_quantity_matches_dated_local_grid(pinned):
+    source, plan, _ = pinned
+    assert source[2133:2243] == (
+        b"Apply only verified official buying minimum/increment "
+        b"intersected with the positive 100-share simulation grid;"
+    )
+    buy = next(rule for rule in plan.ordinary_rules if rule.side == "BUY")
+    assert plan.symbol == "600000.SH" and buy.quantity == 100
+
+    execution_session = date(2026, 11, 6)
+    grid = official_buy_grid(plan.symbol, execution_session)
+    assert grid is not None
+    assert grid.version == "cn-equity-buy-grid-2026-07-06"
+    assert grid.content_hash == "1d876e3d60ce25581263c35e9a5037933eff827943b553942aa14dfa3327daf4"
+    assert (grid.minimum, grid.increment) == (100, 100)
+    assert legal_quantity_floor(buy.quantity, minimum=grid.minimum,
+                                increment=grid.increment) == buy.quantity
 
 
 def test_same_candidate_sell_keeps_both_leaves_on_the_current_bar(pinned):
