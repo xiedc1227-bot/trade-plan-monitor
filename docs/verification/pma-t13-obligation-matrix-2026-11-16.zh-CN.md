@@ -114,6 +114,14 @@ B 区四个跨度均无可执行绑定。未解决项返回 `SOURCE_CONTEXT_UNVE
 
 已提交源码通过 139 项 X09 定向测试，工作树通过 147 项。本轮未调用供应商或签发审核回执，12 例清单仍待冻结。X02 的 4,096 token 输出可行性继续待证。[X02 单例待冻结记录](pma-t13-x02-admission-gap-2026-11-26.zh-CN.md#L199)
 
+#### X09 B 区尾句复核
+
+留存原文 `[771,794)`「历史100股不是本次库存，也不产生第二条买入。」对应独立真值的否定义务 `B-NO-NEW-BUY`。该句排除将历史 100 股作为本次库存证据，并且不授予第二条 BUY。在已提交源码 `3fa4450` 和含既有未提交改动的工作树中分别运行隔离 Schema5 探针，`[771,784)` 和 `[784,794)` 均为 `UNRESOLVED`，诊断为 `SOURCE_CONTEXT_UNVERIFIED`。两段均无路径，也无独立证明的可执行绑定。尾句本身的背景认定仍待证。[独立真值](../../tests/fixtures/plan_assurance/pma-x09-truth.json#L644) · [背景分类测试](../../tests/unit/test_source_coverage_boundaries.py#L82)
+
+在内存中仅将 `[771,794)` 等长替换为「本次必须再买入100股，另生成第二条买入规则。」原文长度、A/B 边界及前接的 `[737,771)` 复述均保持一致。两套快照均返回 `BLOCKED`，无授权。即使提交为 `CONTEXT` / `COMMENTARY`，改写后的 `[771,783)` 和 `[783,794)` 也均为 `UNRESOLVED`，诊断为 `SOURCE_CONTEXT_UNVERIFIED`，无可执行路径。现有范围排除校验拒绝确切改写内容。工作树对前接复述的 `CONTEXT_VERIFIED` 仍止于该复述自身的终点 771。[覆盖诊断](../../src/trade_plan_monitor/ai/source_coverage_core.py#L478) · [范围排除校验](../../src/trade_plan_monitor/domain/daily_scope.py#L44)
+
+Schema11 离线分析对原尾句仍未验证，并在来源哈希校验处拒绝等长改写。确切的 `PARTITION_CONFLICT` 与 X02 的 4,096 token 输出可行性继续待证。本轮在已提交源码通过 2 项定向测试，在工作树通过 3 项。未调用供应商或签发回执，12 例清单仍待冻结。
+
 ## TOM-06 — 12例准备与活动预算核对
 
 `tests/fixtures/plan_assurance/`及`scripts/run_extraction_acceptance.py`不存在。旧任务中拟定命令/文件不是交付。保留提案为`manifest_frozen=false`、`semantic_completeness_certified=false`、authority false；结构/witness仅准备，不是冻结清单或grader。

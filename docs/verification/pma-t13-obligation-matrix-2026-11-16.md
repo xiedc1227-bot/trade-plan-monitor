@@ -114,6 +114,14 @@ The independent oracle still expects `PARTITION_CONFLICT`. No tested X09 output 
 
 The committed-source run passed 139 targeted X09 tests and the working-tree run passed 147. This recheck used no provider calls or review receipts and leaves the 12-case freeze open. X02 output feasibility at 4,096 tokens remains pending. [X02 pending freeze record](pma-t13-x02-admission-gap-2026-11-26.md#L199)
 
+#### X09 trailing B sentence recheck
+
+The retained `[771,794)` sentence, 「历史100股不是本次库存，也不产生第二条买入。」, is the negative obligation `B-NO-NEW-BUY` in the independent truth. It makes the historical 100 shares unavailable as current inventory evidence and grants no second BUY. On both the committed source at `3fa4450` and the existing working tree, the isolated Schema5 probe kept `[771,784)` and `[784,794)` `UNRESOLVED` with `SOURCE_CONTEXT_UNVERIFIED`. Both spans had empty paths and no independently proven executable binding. The sentence's own context recognition remains pending. [Independent truth](../../tests/fixtures/plan_assurance/pma-x09-truth.json#L644) · [Background classification test](../../tests/unit/test_source_coverage_boundaries.py#L82)
+
+The in-memory mutation replaced only `[771,794)` with 「本次必须再买入100股，另生成第二条买入规则。」. The source length, A/B boundaries, and earlier explanation at `[737,771)` stayed identical. Both snapshots returned `BLOCKED` without authority. The mutated spans `[771,783)` and `[783,794)` remained `UNRESOLVED` with `SOURCE_CONTEXT_UNVERIFIED` and no executable paths, including when submitted as `CONTEXT` / `COMMENTARY`. The existing scope exclusion check rejected the exact mutated text. In the working tree, the earlier explanation remained `CONTEXT_VERIFIED` through its own end at 771. [Coverage diagnostic](../../src/trade_plan_monitor/ai/source_coverage_core.py#L478) · [Scope exclusion check](../../src/trade_plan_monitor/domain/daily_scope.py#L44)
+
+Schema11 offline analysis still leaves the original tail unverified and rejects the same-length mutation at the source hash check. Exact `PARTITION_CONFLICT` and X02 output feasibility at 4,096 tokens remain pending. The recheck passed 2 targeted tests on the committed source and 3 on the working tree. It made no provider calls and issued no receipt. The 12-case freeze remains open.
+
 ## TOM-06 — Twelve-case preparation and campaign audit
 
 `tests/fixtures/plan_assurance/` and `scripts/run_extraction_acceptance.py` are absent. Prospective filenames/commands in the old task plan are not deliverables. The retained proposal is `manifest_frozen=false`, `semantic_completeness_certified=false`, authority false. Its shapes/witnesses are preparation, not a frozen manifest/grader.
