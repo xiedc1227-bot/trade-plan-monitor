@@ -512,8 +512,12 @@ def test_same_candidate_proves_plan_and_sell_declarations_and_stays_blocked(pinn
         | _risk_retained_target_owners(mapping.clauses)
         | _risk_exclusions_owner(mapping.clauses)
         | _risk_exit_owner(mapping.clauses)
+        | {_RISK_SCOPE_EVIDENCE_PATH: frozenset(
+            row.clause_id for row in mapping.clauses
+            if (row.start, row.end) in _RISK_SCOPE_EVIDENCE_CLAUSES
+        )}
     )
-    assert len(analysis.proven_paths) == 77
+    assert len(analysis.proven_paths) == 78
     prefix, cap = sorted(
         (row for row in analysis.obligations if row.clause_id == cap_clause.clause_id),
         key=lambda row: row.start,
@@ -3048,9 +3052,77 @@ _RISK_PAIR_CLAUSE = (1508, 1694)
 _RISK_EXIT_CLAUSE = (1695, 1756)
 _RISK_EXIT_PATH = "risk_branches[0].involves_core"
 _RISK_RETAINED_TARGET_CLAUSE = (1757, 1827)
+_RISK_SCOPE_EVIDENCE_PATH = "risk_branches[0].scope_evidence"
+_RISK_SCOPE_EVIDENCE_SPAN = (1678, 1778)
+_RISK_SCOPE_EVIDENCE_CLAUSES = (_RISK_PAIR_CLAUSE, _RISK_EXIT_CLAUSE, _RISK_RETAINED_TARGET_CLAUSE)
 _RISK_RETAINED_TARGET_PATHS = (
     "risk_branches[0].target_core_qty", "risk_branches[0].target_tactical_qty",
 )
+
+
+@pytest.mark.parametrize("extra_owner", [False, True], ids=["exit-text", "also-resumption"])
+def test_x02_risk_scope_evidence_review_mapping(pinned, extra_owner):
+    raw_source, _, draft = pinned
+    source = raw_source.decode("utf-8")
+    mapping = _x02_risk_review_mapping(draft, source)
+    mapping = _with_x02_account_context(_with_x02_contract_bindings(draft, mapping))
+    owners = {(row.start, row.end): row.clause_id for row in mapping.clauses}
+    exit_ids = tuple(owners[span] for span in _RISK_SCOPE_EVIDENCE_CLAUSES)
+    value = source[slice(*_RISK_SCOPE_EVIDENCE_SPAN)]
+    assert value == draft.risk_branches[0].scope_evidence
+    baseline = assess_source_coverage(draft, mapping, source)
+    assert analyze_source(draft, mapping, source).proven_paths[_RISK_SCOPE_EVIDENCE_PATH] == set(exit_ids)
+    before = {(issue.code, issue.path) for issue in baseline.issues}
+    ids = (*exit_ids, owners[_RISK_RESUMPTION_CLAUSE]) if extra_owner else exit_ids
+    fields = ((_RISK_SCOPE_EVIDENCE_PATH, value, "SOURCE", "TEXT"),)
+    result = assess_source_coverage(draft, _with_buy_review_bindings(mapping, fields, ids), source)
+    assert (result.source_hash, result.content_hash) == (_SOURCE_SHA, _CONTENT_SHA)
+    assert result.status == "BLOCKED" and not result.authority_granted
+    assert result.obligations == baseline.obligations
+    expected = before - {("DAILY_SOURCE_BINDING_REQUIRED", _RISK_SCOPE_EVIDENCE_PATH)}
+    if extra_owner:
+        expected.add(("SOURCE_RELATION_MISMATCH", _RISK_SCOPE_EVIDENCE_PATH))
+    after = {(issue.code, issue.path) for issue in result.issues}
+    assert after == expected
+    diagnostics = Counter(code for code, _ in after)
+    assert (diagnostics["DAILY_SOURCE_BINDING_REQUIRED"], diagnostics["DAILY_SOURCE_CLAUSE_REQUIRED"]) == (12, 3)
+
+
+def test_x02_risk_scope_evidence_rejects_changed_text(pinned):
+    raw_source, _, draft = pinned
+    source = raw_source.decode("utf-8")
+    payload = draft.model_dump(mode="json")
+    payload["risk_branches"][0]["scope_evidence"] = "Exit all CORE and TACTICAL immediately."
+    changed = type(draft).model_validate(payload)
+    analysis = analyze_source(changed, _position_mapping(changed, source), source)
+    assert _RISK_SCOPE_EVIDENCE_PATH not in analysis.proven_paths
+    assert _RISK_EXIT_PATH in analysis.proven_paths
+    assert not analysis.authority_granted
+
+
+@pytest.mark.parametrize(("origin", "order"), [
+    pytest.param("SOURCE_SEMANTIC", (1,), id="partial-semantic"),
+    pytest.param("SOURCE_INTERPRETATION", (1, 2), id="partial-interpretation"),
+    pytest.param("SOURCE", (2, 1, 0), id="reversed"),
+    pytest.param("SOURCE", (0, 1, 1, 2), id="duplicate"),
+    pytest.param("SOURCE_SEMANTIC", (0, 1, 2), id="unquoted-origin"),
+])
+def test_x02_risk_scope_evidence_requires_full_ordered_quote(pinned, origin, order):
+    raw_source, _, draft = pinned
+    source = raw_source.decode("utf-8")
+    mapping = _position_mapping(draft, source)
+    owners = {(row.start, row.end): row.clause_id for row in mapping.clauses}
+    exit_ids = tuple(owners[span] for span in _RISK_SCOPE_EVIDENCE_CLAUSES)
+    ids = tuple(exit_ids[index] for index in order)
+    value = source[slice(*_RISK_SCOPE_EVIDENCE_SPAN)]
+    fields = ((_RISK_SCOPE_EVIDENCE_PATH, value, origin, "TEXT"),)
+    result = assess_source_coverage(draft, _with_buy_review_bindings(mapping, fields, ids), source)
+    assert ("SOURCE_RELATION_MISMATCH", _RISK_SCOPE_EVIDENCE_PATH) in {
+        (issue.code, issue.path) for issue in result.issues
+    }
+    assert result.status == "BLOCKED" and not result.authority_granted
+
+
 _RISK_RESUMPTION_CLAUSE = (1828, 1884)
 _RISK_RESUMPTION_PATH = "risk_branches[0].suspension_confirmation_policy"
 _RISK_EXCLUSIONS_CLAUSE = (1885, 1977)
@@ -3112,7 +3184,7 @@ def test_x02_formal_risk_source_covers_the_seven_exact_clauses(pinned):
     pair, = (row for row in risks if (row.start, row.end) == _RISK_PAIR_CLAUSE)
     assert pair.state == "MAPPED"
     assert (pair.start, pair.end, pair.kind, pair.scope) == (*_RISK_PAIR_CLAUSE, "RELATION", "RISK")
-    assert set(pair.paths) == set(_RISK_PAIR_PATHS)
+    assert set(pair.paths) == {*_RISK_PAIR_PATHS, _RISK_SCOPE_EVIDENCE_PATH}
     assert len(risks) == 7
     assert all(row.state == "MAPPED" for row in risks)
     assert not analysis.authority_granted
@@ -3139,13 +3211,16 @@ def test_x02_risk_exit_requires_the_owning_clause(pinned, claimed_span):
     })
     assessment = assess_source_coverage(draft, trial, source)
     row, = (row for row in assessment.obligations if (row.start, row.end) == _RISK_EXIT_CLAUSE)
-    assert (row.state, row.kind, row.scope, row.paths) == ("MAPPED", "RELATION", "RISK", (field,))
+    assert (row.state, row.kind, row.scope, row.paths) == (
+        "MAPPED", "RELATION", "RISK", (field, _RISK_SCOPE_EVIDENCE_PATH),
+    )
     semantics = json.loads(row.semantics_json)
     assert semantics["treatment"] == "EARLIEST_FOLLOWING_EXCHANGE_SESSION"
     assert dict(semantics["expected"]) == {
         "risk_branches[0].evidence_mode": "TWO_OFFICIAL_CLOSES",
         field: True,
         **dict.fromkeys(_RISK_RETAINED_TARGET_PATHS, 0),
+        _RISK_SCOPE_EVIDENCE_PATH: source[slice(*_RISK_SCOPE_EVIDENCE_SPAN)],
     }
     assert any(issue.path == field and issue.code == "SOURCE_RELATION_MISMATCH"
                for issue in assessment.issues) is (claimed_span != _RISK_EXIT_CLAUSE)
@@ -3206,7 +3281,8 @@ def test_x02_risk_retained_targets_require_the_owning_clause(pinned, claimed_spa
     assessment = assess_source_coverage(draft, trial, source)
     row, = (row for row in assessment.obligations
             if (row.start, row.end) == _RISK_RETAINED_TARGET_CLAUSE)
-    assert row.state == "MAPPED" and row.scope == "RISK" and set(row.paths) == set(fields)
+    assert row.state == "MAPPED" and row.scope == "RISK"
+    assert set(row.paths) == {*fields, _RISK_SCOPE_EVIDENCE_PATH}
     mismatched = {issue.path for issue in assessment.issues
                   if issue.code == "SOURCE_RELATION_MISMATCH" and issue.path in fields}
     assert mismatched == (set() if claimed_span == _RISK_RETAINED_TARGET_CLAUSE else set(fields))

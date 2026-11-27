@@ -17,6 +17,7 @@ from trade_plan_monitor.ai.source_literal_sentences import (
     x09_trading_rules,
 )
 from trade_plan_monitor.ai.source_obligations import MAX_SOURCE_CODEPOINTS
+from trade_plan_monitor.ai.source_x02_risk_offline import x02_risk_scope_binding_matches
 from trade_plan_monitor.domain.daily_hash import daily_hash
 from trade_plan_monitor.domain.daily_plan_validation import (
     daily_draft_content_sha256,
@@ -42,9 +43,11 @@ def assess_source_coverage(draft, mapping, source, *, normalization=None, origin
     source_hash = analysis.source_hash
     normalization_hash = analysis.normalization_hash
     for binding in mapping.bindings:
-        if (binding.origin in {"SOURCE", "SOURCE_INTERPRETATION", "SOURCE_SEMANTIC"}
-                and (binding.path not in proven_paths or not set(binding.clause_ids)
-                     <= proven_paths[binding.path])):
+        if binding.origin not in {"SOURCE", "SOURCE_INTERPRETATION", "SOURCE_SEMANTIC"}:
+            continue
+        owners = proven_paths.get(binding.path, frozenset())
+        if (not owners or not set(binding.clause_ids) <= owners
+                or not x02_risk_scope_binding_matches(source_hash, binding, owners, mapping.clauses)):
             issues.append(CoverageIssue(code="SOURCE_RELATION_MISMATCH", path=binding.path,
                 message="Candidate policy lacks an independent complete source derivation."))
 

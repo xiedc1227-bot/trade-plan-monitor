@@ -77,6 +77,15 @@ def _matches_zone(zone: DailyZone | None, low: str, high: str) -> bool:
             and zone.low_fen == _fen(low) and zone.high_fen == _fen(high))
 
 
+def x02_risk_scope_binding_matches(source_hash, binding, owners, clauses) -> bool:
+    if source_hash != _SOURCE_SHA256 or binding.path != "risk_branches[0].scope_evidence":
+        return True
+    ordered = tuple(row.clause_id for row in sorted(clauses, key=lambda row: row.start)
+                    if row.clause_id in owners)
+    return (len(ordered) == 3 and binding.origin == "SOURCE" and binding.unit == "TEXT"
+            and binding.clause_ids == ordered)
+
+
 def analyze_x02_risk_source_offline(
     plan: UnifiedTradePlan, source_bytes: bytes, *, source_sha256: str,
 ) -> X02RiskOfflineSourceEvidence:
@@ -178,14 +187,22 @@ def x02_risk_confirmation_sentence(draft, source, source_hash) -> tuple[LiteralS
     start = source.index("and the risk line is", *proof.levels_span)
     end = proof.exit_span[0] + len("Only after both,")
     evidence_mode = (f"{proof.branch_path}.evidence_mode", "TWO_OFFICIAL_CLOSES")
-    expected = (
-        (proof.declared_risk_line_path, plan.levels.risk_line_fen),
+    scope_text = source[slice(*proof.exit_span)]
+    scope_path = f"{proof.branch_path}.scope_evidence"
+    scope_fields = ()
+    scope_atoms = ()
+    if plan.risk_branches[0].scope_evidence == scope_text:
+        scope_fields = ((scope_path, scope_text),)
+        # The exact exit text crosses the confirmation, session, and retained-target fragments.
+        scope_atoms = ((scope_path, *proof.exit_span),)
+    pair_fields = (
         (proof.effective_risk_comparison_path, "LT"),
         (f"{proof.branch_path}.kind", "ORDINARY_TECHNICAL"),
         evidence_mode,
     )
+    expected = ((proof.declared_risk_line_path, plan.levels.risk_line_fen), *pair_fields, *scope_fields)
     atoms = ((proof.declared_risk_line_path, start, proof.levels_span[1]),
-             *((path, *proof.close_pair_span) for path, _ in expected[1:]))
+             *((path, *proof.close_pair_span) for path, _ in pair_fields), *scope_atoms)
     workflow = "RETAINED_X02_RISK_DOUBLE_CLOSE"
     group_id = daily_hash("source-literal-sentence-v1", dict(
         source_hash=source_hash, start=start, end=end, expected=expected,
@@ -199,26 +216,27 @@ def x02_risk_confirmation_sentence(draft, source, source_hash) -> tuple[LiteralS
     )
     left, right = declared.span("exit_session")
     core_scope = f"{proof.branch_path}.involves_core"
-    expected = (evidence_mode, (core_scope, True), *targets)
+    expected = (evidence_mode, (core_scope, True), *targets, *scope_fields)
     workflow = proof.execution_timing
     group_id = daily_hash("source-literal-sentence-v1", dict(
         source_hash=source_hash, start=left, end=right, expected=expected,
         context=None, collection_sizes=[], workflow=workflow,
     ))
     exit_session = LiteralSentence(
-        left, right, group_id, "RISK", expected, ((core_scope, left, right),), workflow=workflow,
+        left, right, group_id, "RISK", expected, ((core_scope, left, right), *scope_atoms), workflow=workflow,
     )
 
     left, targets_end = declared.span("retained_targets")
     right = declared.end("suspension_antecedent")
     # The partition joins the targets with the verified suspension antecedent.
+    expected = (*targets, *scope_fields)
     group_id = daily_hash("source-literal-sentence-v1", dict(
-        source_hash=source_hash, start=left, end=right, expected=targets,
+        source_hash=source_hash, start=left, end=right, expected=expected,
         context=None, collection_sizes=[],
     ))
     retained_targets = LiteralSentence(
-        left, right, group_id, "RISK", targets,
-        tuple((path, left, targets_end) for path, _ in targets),
+        left, right, group_id, "RISK", expected,
+        (*((path, left, targets_end) for path, _ in targets), *scope_atoms),
     )
 
     left, right = declared.span("resumption_clause")
