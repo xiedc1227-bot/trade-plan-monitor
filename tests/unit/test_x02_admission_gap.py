@@ -211,6 +211,9 @@ def test_same_candidate_proves_plan_and_sell_declarations_and_stays_blocked(pinn
     priority_clause, = (row for row in mapping.clauses
                         if (row.start, row.end) == _RISK_PRIORITY_CLAUSE)
     expected[_RISK_PRIORITY_PATH] = frozenset({priority_clause.clause_id})
+    conflict_clause, = (row for row in mapping.clauses
+                        if (row.start, row.end) == _ORDINARY_CONFLICT_CLAUSE)
+    expected[_ORDINARY_CONFLICT_PATH] = frozenset({conflict_clause.clause_id})
     assert analysis.proven_paths == (
         expected | _sell_source_owners(mapping.clauses) | _buy_execution_owners(mapping.clauses)
         | _risk_pair_owners(mapping.clauses)
@@ -220,7 +223,7 @@ def test_same_candidate_proves_plan_and_sell_declarations_and_stays_blocked(pinn
         | _risk_exclusions_owner(mapping.clauses)
         | _risk_exit_owner(mapping.clauses)
     )
-    assert len(analysis.proven_paths) == 47
+    assert len(analysis.proven_paths) == 48
     prefix, cap = sorted(
         (row for row in analysis.obligations if row.clause_id == cap_clause.clause_id),
         key=lambda row: row.start,
@@ -244,7 +247,7 @@ def test_same_candidate_proves_plan_and_sell_declarations_and_stays_blocked(pinn
     assert rules[558, 572] == (("trading_rules.settlement",), "MAPPED")
     assert all(rules[span] == ((), "UNRESOLVED")
                for span in ((267, 343), (511, 521), (572, 595)))
-    assert Counter(row.state for row in analysis.obligations) == {"UNRESOLVED": 15, "MAPPED": 20}
+    assert Counter(row.state for row in analysis.obligations) == {"UNRESOLVED": 15, "MAPPED": 21}
 
     result = assess_source_coverage(draft, mapping, source)
     assert result.source_hash == _SOURCE_SHA and result.content_hash == _CONTENT_SHA
@@ -576,6 +579,9 @@ _RISK_EXCLUSIONS_CLAUSE = (1885, 1977)
 _RISK_EXCLUSIONS_PATH = "alert_rules"
 _RISK_PRIORITY_CLAUSE = (1978, 2031)
 _RISK_PRIORITY_PATH = "execution_policy.risk_priority"
+_ORDINARY_CONFLICT_CLAUSE = (2032, 2089)
+_ORDINARY_CONFLICT_SPAN = (2032, 2071)
+_ORDINARY_CONFLICT_PATH = "execution_policy.ordinary_conflict"
 _RISK_ZONE_CLAUSES = {(1432, 1471): "levels.low_buy", (1472, 1507): "levels.pressure"}
 _ZONE_FIELDS = ("low_fen", "high_fen", "include_low", "include_high")
 _RISK_PAIR_PATHS = (
@@ -871,7 +877,7 @@ def test_x02_risk_priority_requires_the_owning_clause(pinned, wrong_owner):
     raw_source, plan, draft = pinned
     source = raw_source.decode("utf-8")
     mapping = _position_mapping(draft, source)
-    span = (2032, 2089) if wrong_owner else _RISK_PRIORITY_CLAUSE
+    span = _ORDINARY_CONFLICT_CLAUSE if wrong_owner else _RISK_PRIORITY_CLAUSE
     claimed, = (row for row in mapping.clauses if (row.start, row.end) == span)
     field = _RISK_PRIORITY_PATH
     binding = DailyFieldBinding(
@@ -890,8 +896,6 @@ def test_x02_risk_priority_requires_the_owning_clause(pinned, wrong_owner):
     assert (row.state, row.scope, row.paths) == ("MAPPED", "PLAN", (field,))
     assert json.loads(row.semantics_json)["expected"] == [[field, "SEVERE_THEN_ORDINARY"]]
     assert tuple(branch.kind for branch in plan.risk_branches) == ("ORDINARY_TECHNICAL",)
-    conflict, = (row for row in assessment.obligations if (row.start, row.end) == (2032, 2089))
-    assert conflict.state == "UNRESOLVED" and not conflict.paths
     assert any(issue.path == field and issue.code == "SOURCE_RELATION_MISMATCH"
                for issue in assessment.issues) is wrong_owner
     assert not any(issue.code == "SOURCE_COVERAGE_REQUIRED" for issue in assessment.issues)
@@ -909,6 +913,57 @@ def test_x02_risk_priority_rejects_reversed_source(pinned):
     analysis = analyze_source(draft, _position_mapping(draft, source), source)
     assert _RISK_PRIORITY_PATH not in analysis.proven_paths
     assert not analysis.authority_granted
+
+
+@pytest.mark.parametrize("span", [
+    _ORDINARY_CONFLICT_CLAUSE, _RISK_PRIORITY_CLAUSE, (2090, 2095),
+], ids=["ordinary-conflict", "risk-priority", "account-context"])
+def test_x02_ordinary_conflict_requires_the_owning_clause(pinned, span):
+    raw_source, _, draft = pinned
+    source = raw_source.decode("utf-8")
+    mapping = _position_mapping(draft, source)
+    owner, = (row for row in mapping.clauses if (row.start, row.end) == _ORDINARY_CONFLICT_CLAUSE)
+    claimed, = (row for row in mapping.clauses if (row.start, row.end) == span)
+    field = _ORDINARY_CONFLICT_PATH
+    trial = mapping.model_copy(update={
+        "bindings": (DailyFieldBinding(
+            path=field, value="BLOCK_BOTH", origin="SOURCE_SEMANTIC", unit="JSON",
+            clause_ids=(claimed.clause_id,), supplement_id=None,
+        ),),
+        "clauses": tuple(
+            row.model_copy(update={"disposition": "POLICY", "paths": (field,)})
+            if row == claimed else row for row in mapping.clauses
+        ),
+    })
+    assessment = assess_source_coverage(draft, trial, source)
+    rule, remainder = sorted(
+        (row for row in assessment.obligations if row.clause_id == owner.clause_id),
+        key=lambda row: row.start,
+    )
+    assert (rule.start, rule.end, rule.excerpt, rule.state, rule.scope, rule.paths) == (
+        *_ORDINARY_CONFLICT_SPAN, "ordinary BUY/SELL conflict blocks both.",
+        "MAPPED", "PLAN", (field,),
+    )
+    assert json.loads(rule.semantics_json)["expected"] == [[field, "BLOCK_BOTH"]]
+    assert (remainder.start, remainder.end, remainder.excerpt, remainder.state, remainder.paths) == (
+        2071, 2089, " No real holdings,", "UNRESOLVED", (),
+    )
+    assert any(issue.path == field and issue.code == "SOURCE_RELATION_MISMATCH"
+               for issue in assessment.issues) is (claimed != owner)
+    assert not any(issue.code == "SOURCE_COVERAGE_REQUIRED" for issue in assessment.issues)
+    assert assessment.status == "BLOCKED" and not assessment.authority_granted
+
+
+def test_x02_ordinary_conflict_rejects_changed_source(pinned):
+    raw_source, _, draft = pinned
+    source = raw_source.decode("utf-8").replace(
+        "ordinary BUY/SELL conflict blocks both.", "ordinary BUY/SELL conflict allows BUY.", 1,
+    )
+    assert source.encode("utf-8") != raw_source
+    result = analyze_source(draft, _position_mapping(draft, source), source)
+    assert _ORDINARY_CONFLICT_PATH not in result.proven_paths
+    assert not any((row.start, row.end) == _ORDINARY_CONFLICT_SPAN for row in result.obligations)
+    assert not result.authority_granted
 
 
 @pytest.mark.parametrize(("span", "zone"), _RISK_ZONE_CLAUSES.items())

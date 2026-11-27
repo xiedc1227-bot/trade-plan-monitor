@@ -52,7 +52,10 @@ from trade_plan_monitor.ai.source_treatments import (
     source_parts,
 )
 from trade_plan_monitor.ai.source_x02_buy_offline import x02_buy_execution_sentence
-from trade_plan_monitor.ai.source_x02_risk_offline import x02_risk_confirmation_sentence
+from trade_plan_monitor.ai.source_x02_risk_offline import (
+    x02_ordinary_conflict_sentence,
+    x02_risk_confirmation_sentence,
+)
 from trade_plan_monitor.ai.source_x02_sell_offline import x02_sell_sentence
 from trade_plan_monitor.domain.daily_hash import canonical
 from trade_plan_monitor.domain.daily_plan_validation import daily_draft_content_sha256
@@ -162,10 +165,11 @@ def analyze_source(draft, mapping, source, *, normalization=None, controls=None,
     payload = draft.executable_payload()
     metadata = draft.model_dump(mode="json")
     preamble = simulated_plan_preamble(source) if draft.schema_version == 5 else ()
+    ordinary_conflict = x02_ordinary_conflict_sentence(draft, source, source_hash)
     sentences = (*literal_sentences(source), *preamble,
                  *x02_sell_sentence(draft, source, source_hash),
                  *x02_buy_execution_sentence(draft, source, source_hash),
-                 *x02_risk_confirmation_sentence(draft, source, source_hash))
+                 *x02_risk_confirmation_sentence(draft, source, source_hash), *ordinary_conflict)
     parsed = declarations(source)
     human_sides = {}
     for declaration in parsed:
@@ -177,8 +181,8 @@ def analyze_source(draft, mapping, source, *, normalization=None, controls=None,
     groups = relation_groups(parsed, source_hash)
     proven_paths = {}
     obligations, issues = [], []
-    parts = _risk_parts(source,
-        buy_suspension_parts(source, source_parts(source, clauses)), (*all_risks, *preamble))
+    parts = _risk_parts(source, buy_suspension_parts(source, source_parts(source, clauses)),
+                        (*all_risks, *preamble, *ordinary_conflict))
     base_counts = Counter(row.clause_id for row in parts)
     expanded_counts = Counter()
     atom_cache, total_expanded = {}, 0

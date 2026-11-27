@@ -14,6 +14,8 @@ from trade_plan_monitor.domain.unified_plan_validation import UnifiedPlanDraft
 
 _RISK_SPAN = (1432, 1977)
 _RISK_PRIORITY_SPAN = (1978, 2031)
+_ORDINARY_CONFLICT_SPAN = (2032, 2071)
+_ORDINARY_CONFLICT = re.compile(r"ordinary BUY/SELL conflict blocks both\.")
 _YUAN = r"[0-9]+(?:\.[0-9]{1,2})?"
 _RISK = re.compile(
     rf"(?P<levels>(?P<low_buy_clause>Low-buy zone is(?P<buy_low>{_YUAN}) "
@@ -258,3 +260,28 @@ def x02_risk_confirmation_sentence(draft, source, source_hash) -> tuple[LiteralS
     ))
     priority = LiteralSentence(left, right, group_id, "PLAN", expected, ((field, left, right),))
     return (*sentences, priority)
+
+
+def x02_ordinary_conflict_sentence(draft, source, source_hash) -> tuple[LiteralSentence, ...]:
+    """Prove the conflict rule before the unresolved account context."""
+    if type(draft) is not UnifiedPlanDraft or source_hash != _SOURCE_SHA256:
+        return ()
+    plan = draft.to_executable()
+    if plan is None:
+        return ()
+    try:
+        _read_x02_rule_source(
+            plan, source.encode("utf-8"), source_sha256=source_hash, side="RISK",
+            span=_ORDINARY_CONFLICT_SPAN, pattern=_ORDINARY_CONFLICT,
+        )
+    except (TypeError, ValueError):
+        return ()
+
+    left, right = _ORDINARY_CONFLICT_SPAN
+    field = "execution_policy.ordinary_conflict"
+    expected = ((field, "BLOCK_BOTH"),)
+    group_id = daily_hash("source-literal-sentence-v1", dict(
+        source_hash=source_hash, start=left, end=right, expected=expected,
+        context=None, collection_sizes=[],
+    ))
+    return (LiteralSentence(left, right, group_id, "PLAN", expected, ((field, left, right),)),)
