@@ -13,8 +13,10 @@ from tests.unit.test_x02_buy_condition_offline import _daily_prices
 from tests.unit.test_x02_buy_volume_offline import _SESSIONS, _SHANGHAI
 
 from trade_plan_monitor.ai.daily_review import DailyFieldBinding, DailyMapping, daily_source_clauses
+from trade_plan_monitor.ai.loop_plan_extraction import OpeningAccountFacts, validate_opening_evidence
 from trade_plan_monitor.ai.source_coverage import assess_source_coverage
 from trade_plan_monitor.ai.source_coverage_core import analyze_source
+from trade_plan_monitor.ai.source_resolution import recover_zero_inventory
 from trade_plan_monitor.ai.source_x02_buy_condition_offline import (
     evaluate_x02_buy_condition_offline,
 )
@@ -282,7 +284,9 @@ def test_same_candidate_proves_plan_and_sell_declarations_and_stays_blocked(pinn
     assert rules[558, 572] == (("trading_rules.settlement",), "MAPPED")
     assert all(rules[span] == ((), "UNRESOLVED")
                for span in ((410, 425), (426, 446), (572, 595)))
-    assert Counter(row.state for row in analysis.obligations) == {"UNRESOLVED": 9, "MAPPED": 36}
+    assert Counter(row.state for row in analysis.obligations) == {
+        "UNRESOLVED": 6, "MAPPED": 36, "CONTEXT_VERIFIED": 4,
+    }
 
     result = assess_source_coverage(draft, mapping, source)
     assert result.source_hash == _SOURCE_SHA and result.content_hash == _CONTENT_SHA
@@ -290,7 +294,7 @@ def test_same_candidate_proves_plan_and_sell_declarations_and_stays_blocked(pinn
     assert not result.coverage_complete
     assert "SOURCE_RELATION_MISMATCH" not in {issue.code for issue in result.issues}
     issues = Counter(issue.code for issue in result.issues)
-    assert issues["SOURCE_CONTEXT_UNVERIFIED"] == 9
+    assert issues["SOURCE_CONTEXT_UNVERIFIED"] == 6
     assert issues["DAILY_SOURCE_BINDING_REQUIRED"] == (94 if claimed_span is None else 93)
     assert issues["DAILY_SOURCE_CLAUSE_REQUIRED"] == (31 if claimed_span is None else 30)
 
@@ -1928,7 +1932,7 @@ def test_x02_ordinary_conflict_requires_the_owning_clause(pinned, span):
     )
     assert json.loads(rule.semantics_json)["expected"] == [[field, "BLOCK_BOTH"]]
     assert (remainder.start, remainder.end, remainder.excerpt, remainder.state, remainder.paths) == (
-        2071, 2089, " No real holdings,", "UNRESOLVED", (),
+        2071, 2089, " No real holdings,", "CONTEXT_VERIFIED", (),
     )
     assert any(issue.path == field and issue.code == "SOURCE_RELATION_MISMATCH"
                for issue in assessment.issues) is (claimed != owner)
@@ -1945,6 +1949,57 @@ def test_x02_ordinary_conflict_rejects_changed_source(pinned):
     result = analyze_source(draft, _position_mapping(draft, source), source)
     assert _ORDINARY_CONFLICT_PATH not in result.proven_paths
     assert not any((row.start, row.end) == _ORDINARY_CONFLICT_SPAN for row in result.obligations)
+    assert not result.authority_granted
+
+
+def test_x02_undeclared_account_facts_are_context_without_policy_paths(pinned):
+    raw_source, _, draft = pinned
+    source = raw_source.decode("utf-8")
+    mapping = _position_mapping(draft, source)
+    result = assess_source_coverage(draft, mapping, source)
+    rows = sorted((row for row in result.obligations if 2071 <= row.start < 2243),
+                  key=lambda row: row.start)
+    assert [(row.start, row.end, row.state) for row in rows] == [
+        (2071, 2089, "CONTEXT_VERIFIED"), (2090, 2095, "CONTEXT_VERIFIED"),
+        (2096, 2102, "CONTEXT_VERIFIED"), (2103, 2132, "CONTEXT_VERIFIED"),
+        (2132, 2243, "UNRESOLVED"),
+    ]
+    context = rows[:-1]
+    assert tuple(row.excerpt.strip() for row in context) == (
+        "No real holdings,", "cash,", "costs,", "approval or fill is declared.",
+    )
+    assert context[0].group_id and {row.group_id for row in context} == {context[0].group_id}
+    assert all(row.kind == "CONTEXT" and not row.relation_ids and not row.paths for row in context)
+    assert all(json.loads(row.semantics_json)["expected"] == [] for row in context)
+    assert rows[-1].excerpt.lstrip().startswith("Apply only verified official buying minimum")
+    assert not rows[-1].paths and result.status == "BLOCKED" and not result.authority_granted
+
+
+@pytest.mark.parametrize("field", ["inventory_quantity", "cash_fen"])
+def test_x02_undeclared_account_facts_cannot_certify_zero(pinned, field):
+    raw_source, _, _ = pinned
+    source = raw_source.decode("utf-8")
+    account = OpeningAccountFacts(inventory_quantity=None, lots=(), cash_fen=None, snapshot_at=None)
+    recovered = recover_zero_inventory(account, source)
+    assert recovered == account
+    assert recovered.inventory_quantity is recovered.cash_fen is recovered.cost_basis_fen is None
+    start, end = ((2072, 2089) if field == "inventory_quantity" else (2090, 2095))
+    invented = OpeningAccountFacts.model_validate({
+        **account.model_dump(), field: {
+            "value": 0, "start": start, "end": end, "excerpt": source[start:end],
+        },
+    })
+    with pytest.raises(ValueError, match="explicitly labelled source amount"):
+        validate_opening_evidence(invented, source)
+
+
+def test_x02_rewritten_account_statement_cannot_inherit_the_context_proof(pinned):
+    raw_source, _, draft = pinned
+    source = raw_source.decode("utf-8").replace("No real holdings,", "Zero real holdings,", 1)
+    assert source.encode("utf-8") != raw_source
+    result = analyze_source(draft, _position_mapping(draft, source), source)
+    assert not any(row.state == "CONTEXT_VERIFIED" and "holdings" in row.excerpt
+                   for row in result.obligations)
     assert not result.authority_granted
 
 

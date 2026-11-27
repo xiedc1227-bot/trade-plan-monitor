@@ -261,9 +261,18 @@ def simulated_plan_preamble(source: str) -> tuple[LiteralSentence, ...]:
         )),
         ("macd", (("monitoring.macd_min_observations", 500),)),
     )
-    return (*proven, *(fragment(trading, part, (*identity, *fields),
-                               tuple((path, *trading.span(part)) for path, _ in fields))
-                       for part, fields in x02_declarations))
+    proven = (*proven, *(fragment(trading, part, (*identity, *fields),
+                                 tuple((path, *trading.span(part)) for path, _ in fields))
+                         for part, fields in x02_declarations))
+
+    start, end = 2071, 2132
+    if source[start:end] != " No real holdings, cash, costs, approval or fill is declared.":
+        return proven
+    context = "ACCOUNT_FACTS_NOT_DECLARED"
+    group = daily_hash("source-literal-sentence-v1", dict(
+        source_hash=digest, start=start, end=end, expected=(), context=context, collection_sizes=[],
+    ))
+    return (*proven, LiteralSentence(start, end, group, "PLAN", (), (), context=context))
 
 
 def literal_sentences(source):
