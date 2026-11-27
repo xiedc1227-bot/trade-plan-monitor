@@ -14,7 +14,7 @@ The fixture has `schema_version=5`, `execution_version=condition-plan-v1`, and o
 
 ## Admission gap
 
-The table below records the original unbound baseline. The current cap proof is recorded separately. [Position cap proof](#position-cap-proof)
+The table below records the original unbound baseline. Later results are recorded separately. [Position cap proof](#position-cap-proof) · [Cumulative review mapping](#cumulative-review-mapping)
 
 The half-open ranges use offsets in the retained ASCII source. Counts are existing server clauses, each returned as one `UNRESOLVED` obligation. The ranges include the separator newline after each paragraph. The three offline bindings end immediately before their paragraph separator.
 
@@ -132,6 +132,18 @@ The fixed Schema5 candidate, its retained source and both candidate hashes staye
 | The session offered 200/100 and recorded a synthetic partial fill of 100/0. | Offered 100/100. Another 100 CORE shares remained unsellable and the exit obligation stayed confirmed. Replaying the prior fill with its stale inventory revision was rejected. |
 
 Run `python -m pytest -q tests/integration/test_x02_deferred_risk.py`. All 3 scenarios passed within 260 focused regressions on the working tree and on a clean `193b7f5` checkout with the new test. Partial-fill evidence uses whole-lot synthetic debits through native isolated accounting. The public simulation contract still requires the full offered quantity, and formal source admission remains `BLOCKED`. [R06 regression](../../tests/integration/test_x02_deferred_risk.py)
+
+## Cumulative review mapping
+
+On 2026-11-27, the fixed source and candidate at `a7c0678` passed the cumulative offline review check with 90 explicit bindings. The audit gaps fell from 65 required field bindings and 25 required clauses to 6 and 3. Independent coverage counts 41 `MAPPED` obligations, 5 `CONTEXT_VERIFIED` obligations and 84 proven source paths. The risk scope quote requires all three source clauses in order. The clean snapshot passed 507 X02, daily review and source coverage tests. The original candidate and source hashes remain as listed above. [Cumulative regression](../../tests/unit/test_x02_admission_gap.py)
+
+| Remaining requirement | Evidence needed |
+| --- | --- |
+| Three rule IDs and two ordinary-rule status values | A reviewed basis for the candidate's internal values. The retained source supplies no matching declarations. |
+| Ordinary SELL invalidation | An explicit reviewed basis for the SELL policy. The retained BUY invalidation clause owns the BUY field. |
+| Legacy clauses `[410,425)`, `[2103,2243)` and `[2244,2284)` | An accepted legacy-review treatment for the proven MA60 declaration, verified quantity grid and missing-grid blocking. Independent source coverage verifies their relations without candidate field paths. |
+
+Formal review remains `BLOCKED` with `authority_granted=False`. This check generated no review receipt or activation, and account facts remain unknown.
 
 ## Reproduction and limits
 
