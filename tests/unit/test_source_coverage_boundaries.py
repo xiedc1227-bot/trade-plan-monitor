@@ -1021,3 +1021,68 @@ def test_schema11_offline_source_x09_trading_rules_result_has_no_review_or_stora
             "evidence_hash": "0" * 64,
         })
     assert {row["loc"][0] for row in error.value.errors()} == {"assessment"}
+
+
+_X09_SIGNAL_POLICY_SPANS = ((277, 290), (291, 301), (302, 317))
+
+
+def test_schema11_offline_source_x09_signal_policy_binds_exact_paths(x09_schema11_source_witness):
+    raw, source_bytes = x09_schema11_source_witness
+    options = dict(alert_span=(588, 629), buy_policy_spans=_X09_BUY_POLICY_SPANS,
+                   preamble_spans=_X09_PREAMBLE_SPANS, trading_rule_spans=_X09_TRADING_RULE_SPANS)
+    baseline = _analyze_x09_schema11(raw, source_bytes, **options)
+    result = _analyze_x09_schema11(raw, source_bytes, signal_policy_spans=_X09_SIGNAL_POLICY_SPANS, **options)
+    assert not hasattr(baseline, "signal_policy")
+    assert result.signal_policy.spans == _X09_SIGNAL_POLICY_SPANS
+    assert result.signal_policy.fields == (
+        ("execution_policy.ordinary_conflict", "BLOCK_BOTH"),
+        ("execution_policy.risk_priority", "SEVERE_THEN_ORDINARY"),
+        ("ordinary_rules[0].invalidation", "RISK_OR_REVIEWED_INVALIDATION"),
+    )
+    assert (result.source_sha256, result.candidate_content_hash) == (
+        baseline.source_sha256, baseline.candidate_content_hash,
+    )
+    before = {offset for start, end in baseline.unverified_source_spans for offset in range(start, end)}
+    after = {offset for start, end in result.unverified_source_spans for offset in range(start, end)}
+    assert after == before - {offset for start, end in _X09_SIGNAL_POLICY_SPANS for offset in range(start, end)}
+    assert set(range(602, 608)) <= after
+    assert result.status == "PARTIAL_OFFLINE" and result.authority_granted is False
+
+
+@pytest.mark.parametrize("spans", [
+    ((277, 289), (291, 301), (302, 317)),
+    ((291, 301), (277, 290), (302, 317)),
+    ((277, 290), (291, 301), (602, 608)),
+])
+def test_schema11_offline_source_x09_signal_policy_rejects_wrong_spans(x09_schema11_source_witness, spans):
+    raw, source_bytes = x09_schema11_source_witness
+    with pytest.raises(ValueError, match="exact retained X09 signal policy spans"):
+        _analyze_x09_schema11(raw, source_bytes, signal_policy_spans=spans)
+
+
+def test_schema11_offline_source_x09_signal_policy_rejects_changed_order(x09_schema11_source_witness):
+    from hashlib import sha256
+
+    raw, source_bytes = x09_schema11_source_witness
+    altered = source_bytes.decode("utf-8").replace("严重风险先于普通风险", "普通风险先于严重风险").encode("utf-8")
+    assert altered != source_bytes and len(altered) == len(source_bytes)
+    with pytest.raises(ValueError, match="retained X09 UTF-8 source"):
+        _analyze_x09_schema11(raw, altered, signal_policy_spans=_X09_SIGNAL_POLICY_SPANS,
+                              source_sha256=sha256(altered).hexdigest())
+
+
+@pytest.mark.parametrize("field", ["ordinary_conflict", "risk_priority", "invalidation"])
+def test_schema11_offline_source_x09_signal_policy_rejects_changed_candidate(
+    x09_schema11_source_witness, field,
+):
+    from copy import deepcopy
+
+    from trade_plan_monitor.domain.plan_codec import PlanDocumentError
+
+    raw, source_bytes = x09_schema11_source_witness
+    changed = deepcopy(raw)
+    owner = changed["ordinary_rules"][0] if field == "invalidation" else changed["execution_policy"]
+    owner[field] = "NONE"
+    with pytest.raises(PlanDocumentError) as error:
+        _analyze_x09_schema11(changed, source_bytes, signal_policy_spans=_X09_SIGNAL_POLICY_SPANS)
+    assert error.value.code == "INVALID_PLAN"

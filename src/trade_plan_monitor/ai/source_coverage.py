@@ -96,6 +96,7 @@ _X09_ALERT = (588, 629)
 _X09_BUY_POLICY_SPANS = ((318, 330), (339, 432))
 _X09_PREAMBLE_SPANS = ((31, 55), (85, 167))
 _X09_TRADING_RULE_SPANS = ((219, 226), (232, 240), (241, 252))
+_X09_SIGNAL_POLICY_SPANS = ((277, 290), (291, 301), (302, 317))
 
 
 @dataclass(frozen=True, slots=True)
@@ -189,6 +190,21 @@ class Schema11OfflineSourceWithTradingRules(Schema11OfflineSourceAnalysis):
     buy_policy: Schema11OfflineBuyPolicyAnalysis | None
 
 
+@dataclass(frozen=True, slots=True)
+class Schema11OfflineSignalPolicyAnalysis:
+    spans: tuple[tuple[int, int], ...]
+    fields: tuple[tuple[str, str], ...]
+
+
+@dataclass(frozen=True, slots=True)
+class Schema11OfflineSourceWithSignalPolicy(Schema11OfflineSourceAnalysis):
+    signal_policy: Schema11OfflineSignalPolicyAnalysis
+    trading_rules: Schema11OfflineTradingRulesAnalysis | None
+    preamble: Schema11OfflinePreambleAnalysis | None
+    alert: Schema11OfflineAlertAnalysis | None
+    buy_policy: Schema11OfflineBuyPolicyAnalysis | None
+
+
 def analyze_schema11_source_offline(
     draft: Schema11PlanDraft,
     source_bytes: bytes,
@@ -200,6 +216,7 @@ def analyze_schema11_source_offline(
     buy_policy_spans: tuple[tuple[int, int], tuple[int, int]] | None = None,
     preamble_spans: tuple[tuple[int, int], tuple[int, int]] | None = None,
     trading_rule_spans: tuple[tuple[int, int], tuple[int, int], tuple[int, int]] | None = None,
+    signal_policy_spans: tuple[tuple[int, int], tuple[int, int], tuple[int, int]] | None = None,
 ) -> Schema11OfflineSourceAnalysis:
     """Verify the retained X09 buy relationship and optionally adjacent source obligations."""
     if type(source_bytes) is not bytes:
@@ -237,6 +254,9 @@ def analyze_schema11_source_offline(
     trading_rules = None
     if trading_rule_spans is not None:
         trading_rules = _analyze_x09_trading_rules(plan, source, trading_rule_spans)
+    signal_policy = None
+    if signal_policy_spans is not None:
+        signal_policy = _analyze_x09_signal_policy(plan, buy, index, source, signal_policy_spans)
     evidence = dict(
         source_sha256=_X09_SOURCE_SHA256,
         candidate_content_hash=schema11_plan_content_sha256(plan),
@@ -247,9 +267,14 @@ def analyze_schema11_source_offline(
         rsi_excerpt=source[slice(*rsi_span)],
         condition_path=f"ordinary_rules[{index}].condition",
         unverified_source_spans=_unverified_x09_spans(
-            len(source), relationship_span, alert, buy_policy, preamble, trading_rules,
+            len(source), relationship_span, alert, buy_policy, preamble, trading_rules, signal_policy,
         ),
     )
+    if signal_policy is not None:
+        return Schema11OfflineSourceWithSignalPolicy(
+            **evidence, signal_policy=signal_policy, trading_rules=trading_rules, preamble=preamble,
+            alert=alert, buy_policy=buy_policy,
+        )
     if trading_rules is not None:
         return Schema11OfflineSourceWithTradingRules(
             **evidence, trading_rules=trading_rules, preamble=preamble, alert=alert,
@@ -365,8 +390,26 @@ def _analyze_x09_trading_rules(plan, source, spans):
     return Schema11OfflineTradingRulesAnalysis(spans=spans, **expected)
 
 
+def _analyze_x09_signal_policy(plan, buy, index, source, spans):
+    if spans != _X09_SIGNAL_POLICY_SPANS or any(type(value) is not int for span in spans for value in span):
+        raise ValueError("offline source analysis needs the exact retained X09 signal policy spans")
+    if tuple(source[start:end] for start, end in spans) != (
+        "普通买卖同时满足则双边阻断", "严重风险先于普通风险", "风险或复核失效取消待执行信号。",
+    ):
+        raise ValueError("retained X09 signal policy text differs")
+    if (plan.execution_policy.ordinary_conflict, plan.execution_policy.risk_priority, buy.invalidation) != (
+        "BLOCK_BOTH", "SEVERE_THEN_ORDINARY", "RISK_OR_REVIEWED_INVALIDATION",
+    ):
+        raise ValueError("candidate does not match the retained X09 signal policies")
+    return Schema11OfflineSignalPolicyAnalysis(spans, (
+        ("execution_policy.ordinary_conflict", "BLOCK_BOTH"),
+        ("execution_policy.risk_priority", "SEVERE_THEN_ORDINARY"),
+        (f"ordinary_rules[{index}].invalidation", "RISK_OR_REVIEWED_INVALIDATION"),
+    ))
+
+
 def _unverified_x09_spans(
-    source_length, relationship_span, alert, buy_policy, preamble, trading_rules,
+    source_length, relationship_span, alert, buy_policy, preamble, trading_rules, signal_policy,
 ):
     verified = [relationship_span]
     if alert is not None:
@@ -379,6 +422,8 @@ def _unverified_x09_spans(
         verified.extend((preamble.activation_span, preamble.monitoring_span))
     if trading_rules is not None:
         verified.extend(trading_rules.spans)
+    if signal_policy is not None:
+        verified.extend(signal_policy.spans)
     cursor = 0
     unresolved = []
     for start, end in sorted(verified):
