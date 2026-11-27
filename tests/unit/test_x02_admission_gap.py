@@ -2081,6 +2081,79 @@ def test_x02_buy_execution_review_mapping_requires_its_own_clause(pinned, window
     assert diagnostics["DAILY_SOURCE_CLAUSE_REQUIRED"] == 24
 
 
+def _x02_buy_and_sell_review_mapping(draft, source):
+    mapping = _x02_buy_confirmed_review_mapping(draft, source)
+    owner, = (row for row in mapping.clauses if (row.start, row.end) == _BUY_EXECUTION_SPAN)
+    return _with_buy_review_bindings(mapping, _BUY_EXECUTION_REVIEW_FIELDS, (owner.clause_id,))
+
+
+_X02_PLAN_DECLARATION_REVIEW_GROUPS = (
+    ((0, 67), (
+        ("symbol", "600000.SH", "SOURCE", "JSON"),
+        ("market", "SSE", "SOURCE", "JSON"),
+    )),
+    ((68, 119), (
+        ("activation.mode", "DATE_RANGE", "SOURCE_SEMANTIC", "JSON"),
+        ("activation.start_date", "2026-11-02", "SOURCE", "JSON"),
+        ("activation.end_date", "2026-12-31", "SOURCE", "JSON"),
+    )),
+    ((120, 186), (
+        ("position.max_qty", 3000, "SOURCE", "SHARES"),
+    )),
+)
+
+
+def _apply_x02_review_groups(mapping, groups):
+    owners = {(row.start, row.end): row.clause_id for row in mapping.clauses}
+    for span, fields in groups:
+        mapping = _with_buy_review_bindings(mapping, fields, (owners[span],))
+    return mapping
+
+
+def _assert_x02_review_group(draft, source, mapping, group, wrong_span, remaining, extra_owner):
+    span, fields = group
+    owners = {(row.start, row.end): row for row in mapping.clauses}
+    owner, wrong = owners[span], owners[wrong_span]
+    assert owner.excerpt == source[slice(*span)]
+    baseline = assess_source_coverage(draft, mapping, source)
+    before = {(issue.code, issue.path) for issue in baseline.issues}
+
+    ids = (owner.clause_id, wrong.clause_id) if extra_owner else (owner.clause_id,)
+    result = assess_source_coverage(draft, _with_buy_review_bindings(mapping, fields, ids), source)
+    assert (result.source_hash, result.content_hash) == (_SOURCE_SHA, _CONTENT_SHA)
+    assert result.status == "BLOCKED" and not result.authority_granted
+    assert result.obligations == baseline.obligations
+
+    paths = {path for path, _, _, _ in fields}
+    expected = before - {("DAILY_SOURCE_BINDING_REQUIRED", path) for path in paths}
+    expected.discard(("DAILY_SOURCE_CLAUSE_REQUIRED", f"source.{owner.clause_id}"))
+    if extra_owner:
+        expected.update(("SOURCE_RELATION_MISMATCH", path) for path in paths)
+    after = {(issue.code, issue.path) for issue in result.issues}
+    assert after == expected
+    diagnostics = Counter(code for code, _ in after)
+    assert (diagnostics["DAILY_SOURCE_BINDING_REQUIRED"],
+            diagnostics["DAILY_SOURCE_CLAUSE_REQUIRED"]) == remaining
+
+
+@pytest.mark.parametrize(("step", "binding_count", "remaining"), [
+    pytest.param(0, 39, (53, 23), id="security"),
+    pytest.param(1, 41, (50, 22), id="date-range"),
+    pytest.param(2, 44, (49, 21), id="position-cap"),
+])
+@pytest.mark.parametrize("extra_owner", [False, True], ids=["plan-only", "also-buy"])
+def test_x02_plan_declaration_review_mapping(pinned, step, binding_count, remaining, extra_owner):
+    raw_source, _, draft = pinned
+    source = raw_source.decode("utf-8")
+    mapping = _x02_buy_and_sell_review_mapping(draft, source)
+    mapping = _apply_x02_review_groups(mapping, _X02_PLAN_DECLARATION_REVIEW_GROUPS[:step])
+    assert len(mapping.bindings) == binding_count
+    _assert_x02_review_group(
+        draft, source, mapping, _X02_PLAN_DECLARATION_REVIEW_GROUPS[step],
+        _BUY_DECLARATION_CLAUSE, remaining, extra_owner,
+    )
+
+
 @pytest.mark.parametrize("change", ["quantity", "second-buy", "missing-buy"])
 def test_x02_buy_declaration_rejects_changed_candidate(pinned, change):
     raw_source, _, draft = pinned
