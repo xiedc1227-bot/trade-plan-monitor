@@ -101,6 +101,14 @@ An isolated recheck of the existing SELL execution guard used one confirmed 100-
 
 Coverage remains **27 `MAPPED`, 11 `UNRESOLVED`, and 58 proven paths**. Overall admission stays `BLOCKED` with `authority_granted=False`. [Coverage regression](../../tests/unit/test_x02_admission_gap.py)
 
+## X02 buying quantity grid field gap
+
+The retained clause `[2132,2243)` requires the intersection of the verified official minimum and increment with the positive 100-share simulation grid. In the fixed Schema5 candidate, `ordinary_rules[0].quantity=100` is the planned BUY quantity and follows the positive 100-share grid. The candidate has no separate binding field for the verified official minimum, increment, or their intersection. A trial binding of the planned quantity to this clause returned `SOURCE_RELATION_MISMATCH`. The clause remains `UNRESOLVED` with no proven path. [Pinned candidate](../../tests/fixtures/plan_assurance/pma-x02-candidate.json) · [Native quantity and trading policy](../../src/trade_plan_monitor/domain/daily_plan_models.py)
+
+A read-only check of `quantity_preflight` used a planned quantity of 100 and synthetic minimum/increment pairs. `60/20` admitted 100, `60/30` had no valid quantity at or below 100, and `75/50` was incompatible with the simulation grid. These results characterize the existing helper. The official minimum and increment for this case still require evidence tied to the applicable security and session. [Quantity check helper](../../src/trade_plan_monitor/decision/quantity_policy.py)
+
+Coverage remains **36 `MAPPED`, 4 `CONTEXT_VERIFIED`, 6 `UNRESOLVED`, and 77 proven paths**. Overall admission remains `BLOCKED` with `authority_granted=False`. The missing-data clause `[2244,2284)` remains a separate check. [Coverage regression](../../tests/unit/test_x02_admission_gap.py)
+
 ## X02-R06
 
 On 2026-11-26, the user confirmed the deferred exit rule. Once both official closes have confirmed the exit, any outstanding quantity carries forward if a suspension, trading restriction, or partial fill prevents completion on the next exchange session. Continue in later tradable sessions, limited to the outstanding quantity and the verified sellable quantity. Count executed fills toward completion and exclude those shares from subsequent exits.

@@ -101,6 +101,14 @@ BUY 只读探针使用同一候选、同一天和同一认证序列，独立复�
 
 覆盖仍为 **27 项 `MAPPED`、11 项 `UNRESOLVED`、58 条已证明路径**。整案准入仍为 `BLOCKED`，且 `authority_granted=False`。 [覆盖回归](../../tests/unit/test_x02_admission_gap.py)
 
+## X02 买入数量网格字段缺口
+
+留存分句 `[2132,2243)` 要求经核实的官方最低买入量及递增单位与正 100 股模拟网格取交集。固定 Schema5 候选的 `ordinary_rules[0].quantity=100` 是计划买入数量，满足正 100 股网格。候选没有分别绑定经核实的官方最低买入量、递增单位或两套规则交集的字段。试将计划买入数量绑定到此分句时，返回 `SOURCE_RELATION_MISMATCH`。该分句保持 `UNRESOLVED`，无已证明路径。 [固定候选](../../tests/fixtures/plan_assurance/pma-x02-candidate.json) · [原生数量与交易策略](../../src/trade_plan_monitor/domain/daily_plan_models.py)
+
+只读核对 `quantity_preflight` 时，计划数量固定为 100，最低买入量及递增单位均为合成输入。`60/20` 通过 100 股，`60/30` 在 100 股及以下无合规数量，`75/50` 与模拟网格不相容。以上结果仅说明现有助手行为。本案的官方最低买入量和递增单位仍需适用证券与交易时段的证据。 [数量检查助手](../../src/trade_plan_monitor/decision/quantity_policy.py)
+
+覆盖仍为 **36 项 `MAPPED`、4 项 `CONTEXT_VERIFIED`、6 项 `UNRESOLVED`、77 条已证明路径**。整案准入仍为 `BLOCKED`，且 `authority_granted=False`。缺数据分句 `[2244,2284)` 留待单独核对。 [覆盖回归](../../tests/unit/test_x02_admission_gap.py)
+
 ## X02-R06
 
 2026-11-26，用户确认延后退出口径。两次正式收盘已确认退出后，如果下一交易日因停牌、交易受限或部分成交而未退出完，保留剩余退出义务。后续可交易时段继续退出，数量同时受剩余待退出量和核实的可卖量限制。已成交数量计入已完成退出量，后续退出时予以扣除。
