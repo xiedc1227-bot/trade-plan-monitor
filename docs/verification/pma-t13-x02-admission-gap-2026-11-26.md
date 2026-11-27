@@ -143,10 +143,25 @@ On 2026-11-27, the fixed source and candidate at `a7c0678` passed the cumulative
 | Ordinary SELL invalidation | An explicit reviewed basis for the SELL policy. The retained BUY invalidation clause owns the BUY field. |
 | Legacy clauses `[410,425)`, `[2103,2243)` and `[2244,2284)` | An accepted legacy-review treatment for the proven MA60 declaration, verified quantity grid and missing-grid blocking. Independent source coverage verifies their relations without candidate field paths. |
 
-Formal review remains `BLOCKED` with `authority_granted=False`. This check generated no review receipt or activation, and account facts remain unknown.
+At that checkpoint, formal review was `BLOCKED` with `authority_granted=False`. The check generated no review receipt or activation, and account facts remained unknown.
+
+## Isolated current review admission
+
+On 2026-11-27, the user approved three pathless clauses and six candidate values. Isolated SQLite first reproduced the historical 6 field gaps and 3 clause gaps. The current review accepted `[410,425)` using the MA60 registry, `[2103,2243)` using the verified BUY quantity grid, and `[2244,2284)` using the missing-grid block. It left 6 field gaps and 0 clause gaps without adding candidate paths.
+
+| Candidate path | Explicit human supplement |
+| --- | --- |
+| `ordinary_rules[0].rule_id` | `x02-buy` |
+| `ordinary_rules[1].rule_id` | `x02-sell` |
+| `risk_branches[0].rule_id` | `x02-risk` |
+| `ordinary_rules[0].status` | `ENABLED` |
+| `ordinary_rules[1].status` | `ENABLED` |
+| `ordinary_rules[1].invalidation` | `RISK_OR_REVIEWED_INVALIDATION`. Risk invalidation or reviewed cancellation cancels pending SELL signals. Completed fills remain recorded. |
+
+The existing supplement endpoint recorded all six values at revision 1 as `EXPLICIT_HUMAN_OPERATION`. A subsequent preview and database reread found 0 field gaps and 0 clause gaps. Source coverage was `COMPLETE` and the version stayed `DRAFT`. The receipt table remained empty and no activation existed. Original source bytes and the candidate content hash matched on both saved versions. A missing-grid simulation kept the historical snapshot readable and returned `SOURCE_COVERAGE_STALE` for current coverage. Account facts remain unknown. The clean snapshot passed 430 focused regressions. [Isolated regression](../../tests/integration/test_x02_manual_activation.py)
 
 ## Reproduction and limits
 
 Run the same-candidate checks from the repository with `python -m pytest -q tests/unit/test_x02_admission_gap.py`. The independent clean regression passed 274 tests, including the 5 new shared-candidate checks. Two existing Windows async cases were deselected (`current_persistent_review_and_activation` and `current_extraction_keeps_missing_review_and_mixed_conditions_visible`). On the synthetic vectors, BUY executable quantities on D, the next session and a later one were 0/100/0. SELL executable quantities on the confirming session and the next session were 100/0. The risk changed from `WAITING` at the second close's session to `RISK_EXIT` on the next session. [Regression](../../tests/unit/test_x02_admission_gap.py)
 
-Zero provider calls were made (0/48 total), with zero automatic retries. The coverage assessment and trial mapping ran in memory. This evidence leaves formal review and source admission, the 12-case freeze, T14/T15 and actual execution open.
+Zero provider calls were made (0/48 total), with zero automatic retries. The original trial mapping ran in memory. The isolated current review admission above supplies coverage evidence. Issuing a formal review receipt, the 12-case freeze, T14/T15 and actual execution remain open.

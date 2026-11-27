@@ -143,10 +143,25 @@ BUY 只读探针使用同一候选、同一天和同一认证序列，独立复�
 | 普通 SELL 失效 | SELL 口径的明确审核依据。留存 BUY 失效分句归属 BUY 字段。 |
 | 旧审核分句 `[410,425)`、`[2103,2243)`、`[2244,2284)` | 旧审核接纳已证明的 MA60 声明、已核实买入网格及缺网格时阻断的方式。独立来源覆盖已验证这些关系，且它们没有候选字段路径。 |
 
-正式审核仍为 `BLOCKED`，且 `authority_granted=False`。本次校验未生成审核回执或激活状态，账户事实保持未知。
+该阶段的正式审核为 `BLOCKED`，且 `authority_granted=False`。校验未生成审核回执或激活状态，账户事实保持未知。
+
+## 当前审核隔离准入
+
+2026-11-27，用户批准三个无字段路径的分句及六个候选值。隔离 SQLite 先复现历史审核的 6 个字段缺项和 3 个分句缺项。当前审核依照 MA60 注册表接纳 `[410,425)`，依照已核实买入数量网格接纳 `[2103,2243)`，依照网格数据缺失时的阻断接纳 `[2244,2284)`。缺项降为 6 个字段、0 个分句，未新增候选路径。
+
+| 候选路径 | 人工补证 |
+| --- | --- |
+| `ordinary_rules[0].rule_id` | `x02-buy` |
+| `ordinary_rules[1].rule_id` | `x02-sell` |
+| `risk_branches[0].rule_id` | `x02-risk` |
+| `ordinary_rules[0].status` | `ENABLED` |
+| `ordinary_rules[1].status` | `ENABLED` |
+| `ordinary_rules[1].invalidation` | `RISK_OR_REVIEWED_INVALIDATION`。按风险失效或复核作废取消 SELL 待执行信号，保留已成交记录。 |
+
+既有补证入口将六项值登记为第 1 版 `EXPLICIT_HUMAN_OPERATION`。再次预览及数据库重读均为 0 个字段、0 个分句缺项。来源覆盖为 `COMPLETE`，版本仍为 `DRAFT`，回执表为空且未产生激活。保存的两个版本均与原始来源字节、候选内容哈希一致。模拟网格缺失时，历史快照可读，当前覆盖返回 `SOURCE_COVERAGE_STALE`。账户事实保持未知。干净快照通过 430 项定向回归。[隔离回归](../../tests/integration/test_x02_manual_activation.py)
 
 ## 复现与边界
 
 在仓库根目录执行 `python -m pytest -q tests/unit/test_x02_admission_gap.py` 可重跑同候选检查。独立干净副本通过 274 项回归，含 5 项新增的同候选检查。排除 2 项既有 Windows 异步用例（`current_persistent_review_and_activation` 和 `current_extraction_keeps_missing_review_and_mixed_conditions_visible`）。合成向量中，BUY 在 D、下一时段、更晚时段的可执行股数为 0/100/0。SELL 在确认时段和下一时段的可执行股数为 100/0。风险从第二次收盘确认当日的 `WAITING` 转为随后交易时段的 `RISK_EXIT`。 [回归测试](../../tests/unit/test_x02_admission_gap.py)
 
-本轮供应商调用 0 次（累计 0/48），自动重试 0 次。覆盖评估与试绑均在内存中运行。正式审核及来源准入、12 例语料冻结、T14/T15 和实际执行仍待完成。
+供应商调用 0 次（累计 0/48），自动重试 0 次。原先的试绑在内存中运行。上文的当前审核隔离准入提供覆盖证据。正式审核回执签发、12 例语料冻结、T14/T15 和实际执行仍待完成。
