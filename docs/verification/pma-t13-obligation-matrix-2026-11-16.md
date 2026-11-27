@@ -95,6 +95,25 @@ Exact qualitative requirements may remain future **unsatisfied** reviewed facts 
 | Guard continuation | Ordinary03→04 retains original guard owner/start/latch; explicit recovery requires new source, new BUY and strategy start, independent review and exact activation/receipt. | PBS accepted. Do not call04 replacement/standalone to evade inherited state. No reopening of six PBS choices. |
 | Raw/approved/assisted | Raw03/04 do not specify completed5m break/start/exact recovery. PBS provides source-hash/obligation-bound approved clarification. Exact qualitative manual facts and actual evidence remain distinct from meaning clarification. | Report raw automatic output, approved-clarification output, human changes and final review separately. Initial PBS browser uses actual v13 path with offline double; replacement is `HUMAN_SYNTHETIC`; blocked automatic normalization remains diagnostic, not automatic extraction PASS. |
 
+### X09 source partition recheck
+
+The retained X09 UTF-8 source has 1,749 bytes and 795 Unicode code points. Its SHA-256 is `cfe5cc3acdc640f4f3e11c82caa329fb54bffaf6c84b92616fc36b66b23cfcb5`. The 41 independent truth anchors match the source. Half-open code-point bounds are `PREAMBLE [0,331)`, `A [331,630)` and `B [630,795)`. The preamble retains plan and market policy. The hard closing-price floor is owned by A at `[439,453)`. [Retained source](../../tests/fixtures/plan_assurance/pma-x09-source.txt) · [Independent truth](../../tests/fixtures/plan_assurance/pma-x09-truth.json)
+
+| B span | Independent ownership | Committed source at `8422249` | Existing uncommitted working tree |
+| --- | --- | --- | --- |
+| `[638,689)` | Dated historical BUY of 100 shares. It grants no current fill, inventory or order. | `CONTEXT_VERIFIED` | `CONTEXT_VERIFIED` |
+| `[690,736)` | Reported holdings of 0 shares. Verified holdings and inventory initialization require separate evidence. | `CONTEXT_VERIFIED` | `CONTEXT_VERIFIED` |
+| `[737,771)` | Exact explanatory repetition of A's close ≥ 10.00 yuan. It grants no additional condition. | `UNRESOLVED` | `CONTEXT_VERIFIED`, linked to A `[439,453)` |
+| `[771,794)` | Expressly disclaims treating the historical 100 shares as current inventory or producing a second BUY. | `UNRESOLVED` | `UNRESOLVED` |
+
+All four B spans produced zero executable paths. The unresolved rows report `SOURCE_CONTEXT_UNVERIFIED`. The isolated partition probe uses an incomplete Schema5 draft to exercise source classification, and its overall assessment remains `BLOCKED` with no authority. [Partition tests](../../tests/unit/test_source_coverage_boundaries.py) · [Background classification](../../src/trade_plan_monitor/ai/source_boundaries.py)
+
+Two in-memory mutations put the mandatory close floor in B. One removes it from A and inserts a standalone mandatory sentence at `[722,741)`. The other moves the whole A line `[433,489)` with its exact wording and unchanged source length, placing the floor at `[687,701)`. Both snapshots block the mutations with no executable path. The committed snapshot marks the moved requirement `UNRESOLVED` with `SOURCE_CONTEXT_UNVERIFIED`. The existing working tree marks it `CONFLICT` and emits `SOURCE_RELATION_MISMATCH`. The old explanatory repetition becomes `UNRESOLVED` in both mutations once its A owner is gone. [Coverage diagnostic](../../src/trade_plan_monitor/ai/source_coverage_core.py#L464)
+
+The independent oracle still expects `PARTITION_CONFLICT`. No tested X09 output or matching retained execution evidence emits that exact code. The Schema11 offline analyzer rejects the same-length move at the source SHA-256 check. The original source still gives `PARTIAL_OFFLINE` with all of B unverified, even with all existing analysis options selected. X09 retains the original `PASS_FOR_HUMAN_REVIEW` expectation. The exact conflict code and full X09 partition proof remain pending. [Schema11 source guard](../../src/trade_plan_monitor/ai/source_coverage.py#L286)
+
+The committed-source run passed 139 targeted X09 tests and the working-tree run passed 147. This recheck used no provider calls or review receipts and leaves the 12-case freeze open. X02 output feasibility at 4,096 tokens remains pending. [X02 pending freeze record](pma-t13-x02-admission-gap-2026-11-26.md#L199)
+
 ## TOM-06 — Twelve-case preparation and campaign audit
 
 `tests/fixtures/plan_assurance/` and `scripts/run_extraction_acceptance.py` are absent. Prospective filenames/commands in the old task plan are not deliverables. The retained proposal is `manifest_frozen=false`, `semantic_completeness_certified=false`, authority false. Its shapes/witnesses are preparation, not a frozen manifest/grader.

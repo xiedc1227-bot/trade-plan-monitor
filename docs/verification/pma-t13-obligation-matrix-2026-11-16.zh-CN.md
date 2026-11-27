@@ -95,6 +95,25 @@ Schema10（`condition-plan-v6`）只在普通Schema5能力加一个可选guard�
 | guard续版 | 普通03→04保留原guard owner/起点/latch；明确恢复须新来源、新BUY及策略起点、独立审核、准确启用/回执。 | PBS已接受，不将04改称接替/独立来规避。不重开PBS六决定。 |
 | 原始/获批/辅助 | 原始03/04未规定完整5m跌破/起点/准确恢复；PBS提供来源hash/义务绑定获批澄清。准确定性人工事实及实际证据与含义澄清分开。 | 分别报告原始自动、获批澄清输出、人工变更及最终review。PBS初次浏览器是实际v13路径＋离线double，接替为`HUMAN_SYNTHETIC`；自动normalization阻断保留诊断，非自动提取PASS。 |
 
+### X09 来源分区复核
+
+留存 X09 原文共有 1,749 个 UTF-8 字节、795 个 Unicode 码点。SHA-256 为 `cfe5cc3acdc640f4f3e11c82caa329fb54bffaf6c84b92616fc36b66b23cfcb5`。41 个独立真值锚点均与原文一致。半开码点区间为 `PREAMBLE [0,331)`、`A [331,630)` 和 `B [630,795)`。前言保留计划和市场政策。强制收盘下限归属 A 中的 `[439,453)`。[留存原文](../../tests/fixtures/plan_assurance/pma-x09-source.txt) · [独立真值](../../tests/fixtures/plan_assurance/pma-x09-truth.json)
+
+| B 区跨度 | 独立真值归属 | 已提交源码 `8422249` | 含既有未提交改动的工作树 |
+| --- | --- | --- | --- |
+| `[638,689)` | 有日期的历史买入 100 股。无当前成交、库存或下单授权。 | `CONTEXT_VERIFIED` | `CONTEXT_VERIFIED` |
+| `[690,736)` | 报告持仓 0 股。已核实持仓和初始化库存需独立证据。 | `CONTEXT_VERIFIED` | `CONTEXT_VERIFIED` |
+| `[737,771)` | 原样解释复述 A 的收盘 ≥ 10.00 元，无新增条件。 | `UNRESOLVED` | `CONTEXT_VERIFIED`，关联 A 的 `[439,453)` |
+| `[771,794)` | 明确排除把历史 100 股计入本次库存，也排除生成第二条 BUY。 | `UNRESOLVED` | `UNRESOLVED` |
+
+B 区四个跨度均无可执行绑定。未解决项返回 `SOURCE_CONTEXT_UNVERIFIED`。隔离分区探针以不完整 Schema5 草稿检查来源分类，整体保持 `BLOCKED` 且无权限。[分区测试](../../tests/unit/test_source_coverage_boundaries.py) · [背景分类](../../src/trade_plan_monitor/ai/source_boundaries.py)
+
+在内存中复跑两种将强制收盘下限移入 B 的变异。一种从 A 移除下限，在 B 的 `[722,741)` 加入独立强制句。另一种将 A 整行 `[433,489)` 原样移动并保持原文长度，下限移至 `[687,701)`。两套快照均阻断变异，且无可执行路径。已提交源码将移入条件标为 `UNRESOLVED`，诊断为 `SOURCE_CONTEXT_UNVERIFIED`。既有工作树将其标为 `CONFLICT`，诊断为 `SOURCE_RELATION_MISMATCH`。失去 A 归属后，原解释性复述在两种变异中均为 `UNRESOLVED`。[覆盖诊断](../../src/trade_plan_monitor/ai/source_coverage_core.py#L464)
+
+独立真值继续预期 `PARTITION_CONFLICT`。本轮实测及匹配的留存运行证据均未返回该确切代码。Schema11 离线分析在来源 SHA-256 校验时即拒绝等长移动。原样启用全部现有分析选项仍为 `PARTIAL_OFFLINE`，整段 B 仍未验证。X09 原始正例预期保留 `PASS_FOR_HUMAN_REVIEW`。确切诊断码及完整 X09 分区证明均待证。[Schema11 来源门槛](../../src/trade_plan_monitor/ai/source_coverage.py#L286)
+
+已提交源码通过 139 项 X09 定向测试，工作树通过 147 项。本轮未调用供应商或签发审核回执，12 例清单仍待冻结。X02 的 4,096 token 输出可行性继续待证。[X02 单例待冻结记录](pma-t13-x02-admission-gap-2026-11-26.zh-CN.md#L199)
+
 ## TOM-06 — 12例准备与活动预算核对
 
 `tests/fixtures/plan_assurance/`及`scripts/run_extraction_acceptance.py`不存在。旧任务中拟定命令/文件不是交付。保留提案为`manifest_frozen=false`、`semantic_completeness_certified=false`、authority false；结构/witness仅准备，不是冻结清单或grader。
