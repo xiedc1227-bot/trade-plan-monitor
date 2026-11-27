@@ -1,0 +1,363 @@
+{
+  "case_id": "PMA-X02",
+  "expected_case": "PASS_FOR_HUMAN_REVIEW",
+  "evidence_status": "UNFROZEN_INDEPENDENT_OFFLINE_ORACLE",
+  "source": {
+    "filename": "pma-x02-source.txt",
+    "encoding": "UTF-8",
+    "origin": "CONSTRUCTED_NATURAL_LANGUAGE",
+    "language": "en",
+    "sha256": "de189ccc330601cdb9349f295497f388483dc847f6ee2ee9c18794b63ed11b28",
+    "utf8_bytes": 2285,
+    "codepoints": 2285,
+    "partitions": {}
+  },
+  "candidate": {
+    "filename": "pma-x02-candidate.json",
+    "sha256": "217a70f627e1250b00b45277e68a191aad904deb21cde5136eae74132ce4bbb8",
+    "content_sha256": "b6dba5654607d2e08e13888003d935308809bdbe760e7b90133c6201b64e803d"
+  },
+  "cardinality": {
+    "ordinary_rules": 2,
+    "risk_branches": 1,
+    "alert_rules": 0
+  },
+  "product_defaults": {
+    "/ordinary_rules/0/validity": {"mode": "PLAN_ACTIVE"},
+    "/ordinary_rules/1/validity": {"mode": "PLAN_ACTIVE"},
+    "/risk_branches/0/priority": 3
+  },
+  "source_obligations": [
+    {
+      "id": "X02-P01",
+      "anchors": [
+        [0, 143, "This independent simulated monitoring plan is for 600000.SH on SSE, valid from 2026-11-02 through 2026-12-31 inclusive, with manual activation."]
+      ],
+      "candidate_fields": {
+        "/symbol": "600000.SH",
+        "/market": "SSE",
+        "/activation": {"mode": "DATE_RANGE", "start_date": "2026-11-02", "end_date": "2026-12-31"}
+      },
+      "requirement": "The date range is inclusive. Simulation requires a separate manual activation."
+    },
+    {
+      "id": "X02-P02",
+      "anchors": [
+        [144, 227, "The maximum total position is 3000 shares; no CORE/TACTICAL allocation is supplied."]
+      ],
+      "candidate_fields": {
+        "/position/max_qty": 3000,
+        "/position/core_target_qty": null,
+        "/position/tactical_target_qty": null,
+        "/position/allocation_provenance": null,
+        "/position/allocation_evidence": null
+      }
+    },
+    {
+      "id": "X02-P03",
+      "anchors": [[228, 267, "All prices are yuan with one-fen ticks."]],
+      "candidate_fields": {"/trading_rules/tick_size_fen": 1}
+    },
+    {
+      "id": "X02-P04",
+      "anchors": [
+        [268, 376, "Daily conditions use complete official QFQ bars from one verified provider, comparable to the current quote."]
+      ],
+      "candidate_fields": {
+        "/monitoring/price_basis": "QFQ",
+        "/monitoring/source_requirement": "ONE_VERIFIED_PROVIDER",
+        "/monitoring/comparability_requirement": "CURRENT_QUOTE_BASIS"
+      }
+    },
+    {
+      "id": "X02-P05",
+      "anchors": [
+        [377, 472, "Use daily-ta-v2, MA20 period 20, MA60 period 60, RSI14 period 14 and 500 observations for MACD."]
+      ],
+      "candidate_fields": {
+        "/monitoring/indicator_formula_version": "daily-ta-v2",
+        "/monitoring/macd_min_observations": 500
+      },
+      "requirement": "MA20 uses period 20. MA60 and RSI14 declare formula periods 60 and 14 without adding predicates."
+    },
+    {
+      "id": "X02-P06",
+      "anchors": [[473, 520, "D means the latest completed session, offset 0."]],
+      "candidate_fields": {},
+      "requirement": "All BUY leaves use the same most recent completed session D."
+    },
+    {
+      "id": "X02-P07",
+      "anchors": [
+        [521, 595, "Unknown special market states block; sales obey T+1 and sellableinventory."]
+      ],
+      "candidate_fields": {
+        "/trading_rules/special_state_restrictions": "BLOCK_UNVERIFIED",
+        "/trading_rules/settlement": "NEXT_EXCHANGE_SESSION"
+      },
+      "requirement": "Sales require verified sellable inventory."
+    },
+    {
+      "id": "X02-BS01",
+      "anchors": [[596, 653, "There is exactly one ordinary BUY of 100 TACTICAL shares."]],
+      "candidate_fields": {
+        "/ordinary_rules/0/side": "BUY",
+        "/ordinary_rules/0/bucket": "TACTICAL",
+        "/ordinary_rules/0/quantity": 100,
+        "/ordinary_rules/0/zone": null
+      }
+    },
+    {
+      "id": "X02-BS02",
+      "anchors": [
+        [654, 704, "Its daily close must be in [10.00,11.00] inclusive"],
+        [705, 715, "AND either"],
+        [740, 742, "OR"],
+        [801, 837, "Preserve the outer AND and inner OR."]
+      ],
+      "graph": {
+        "path": "/ordinary_rules/0/condition",
+        "expected": ["ALL", "DAILY_PRICE_IN_RANGE", ["ANY", "DAILY_PRICE_COMPARE", "DAILY_VOLUME_RATIO"]]
+      },
+      "candidate_fields": {
+        "/ordinary_rules/0/condition/conditions/0": {
+          "type": "DAILY_PRICE_IN_RANGE",
+          "field": "close",
+          "offset": 0,
+          "range": {"low_fen": 1000, "high_fen": 1100, "include_low": true, "include_high": true}
+        }
+      }
+    },
+    {
+      "id": "X02-BS03",
+      "anchors": [[716, 739, "close>=its own day MA20"]],
+      "candidate_fields": {
+        "/ordinary_rules/0/condition/conditions/1/conditions/0": {
+          "type": "DAILY_PRICE_COMPARE",
+          "field": "close",
+          "offset": 0,
+          "comparator": "GTE",
+          "reference": {
+            "mode": "DYNAMIC",
+            "indicator": "MA20",
+            "formula_version": "daily-ta-v2",
+            "offset": 0,
+            "parameters": {"period": 20}
+          }
+        }
+      }
+    },
+    {
+      "id": "X02-BS04",
+      "anchors": [[743, 800, "volume<=the mean of the previous 20 sessions excluding D."]],
+      "candidate_fields": {
+        "/ordinary_rules/0/condition/conditions/1/conditions/1": {
+          "type": "DAILY_VOLUME_RATIO",
+          "offset": 0,
+          "baseline": "MEAN",
+          "window": 20,
+          "comparator": "LTE",
+          "ratio": "1"
+        }
+      }
+    },
+    {
+      "id": "X02-BS05",
+      "anchors": [
+        [838, 870, "Confirm at official daily close;"],
+        [871, 932, "execute the whole quantity only in the next exchange session."]
+      ],
+      "candidate_fields": {
+        "/ordinary_rules/0/confirmation": {"kind": "OFFICIAL_DAILY_CLOSE"},
+        "/ordinary_rules/0/execution_window": "NEXT_EXCHANGE_SESSION_ONLY",
+        "/execution_policy/same_signal": "ONE_PLANNED_QUANTITY"
+      }
+    },
+    {
+      "id": "X02-BS06",
+      "anchors": [
+        [933, 1023, "This source rule is ONCE_PER_RULE and risk/review invalidation cancels its pending signal."]
+      ],
+      "candidate_fields": {
+        "/ordinary_rules/0/independent_signal": {"mode": "ONCE_PER_RULE"},
+        "/ordinary_rules/0/invalidation": "RISK_OR_REVIEWED_INVALIDATION"
+      }
+    },
+    {
+      "id": "X02-SS01",
+      "anchors": [
+        [1024, 1129, "There is exactly one independent ordinary SELL of 100 TACTICAL shares, with no pressure-zone requirement."]
+      ],
+      "candidate_fields": {
+        "/ordinary_rules/1/side": "SELL",
+        "/ordinary_rules/1/bucket": "TACTICAL",
+        "/ordinary_rules/1/quantity": 100,
+        "/ordinary_rules/1/zone": null
+      }
+    },
+    {
+      "id": "X02-SS02",
+      "anchors": [
+        [1130, 1193, "On a completed 5-minute bar in the current session, close <9.50"],
+        [1194, 1197, "AND"]
+      ],
+      "candidate_fields": {
+        "/ordinary_rules/1/condition/conditions/0": {
+          "type": "MINUTE_CLOSE_BELOW", "timeframe_minutes": 5, "price_fen": 950
+        }
+      }
+    },
+    {
+      "id": "X02-SS03",
+      "anchors": [
+        [1198, 1278, "volume >=1.5 times the mean of the previous 3 contiguous completed trading bars."],
+        [1279, 1326, "Both predicates refer to the same completedbar."]
+      ],
+      "graph": {
+        "path": "/ordinary_rules/1/condition",
+        "expected": ["ALL", "MINUTE_CLOSE_BELOW", "MINUTE_VOLUME_TO_MEAN_GTE"]
+      },
+      "candidate_fields": {
+        "/ordinary_rules/1/condition/conditions/1": {
+          "type": "MINUTE_VOLUME_TO_MEAN_GTE",
+          "timeframe_minutes": 5,
+          "window_bars": 3,
+          "minimum_ratio": "1.5",
+          "history_scope": "CONTIGUOUS_TRADING_BARS"
+        }
+      },
+      "requirement": "Both predicates use the same completed bar. The three preceding bars exclude that bar."
+    },
+    {
+      "id": "X02-SS04",
+      "anchors": [
+        [1327, 1431, "Its execution window is CURRENT_SESSION and it is ONCE_PER_RULE; daily confirmation is not a substitute."]
+      ],
+      "candidate_fields": {
+        "/ordinary_rules/1/confirmation": {"kind": "COMPLETED_BAR_CLOSE", "timeframe_minutes": 5},
+        "/ordinary_rules/1/execution_window": "CURRENT_SESSION",
+        "/ordinary_rules/1/independent_signal": {"mode": "ONCE_PER_RULE"}
+      }
+    },
+    {
+      "id": "X02-RS01",
+      "anchors": [
+        [1432, 1533, "Low-buy zone is10.00 to11.00 inclusive, pressure is12.00 to13.00 inclusive, and the risk line is9.00."]
+      ],
+      "candidate_fields": {
+        "/levels/low_buy": {"low_fen": 1000, "high_fen": 1100, "include_low": true, "include_high": true},
+        "/levels/pressure": {"low_fen": 1200, "high_fen": 1300, "include_low": true, "include_high": true},
+        "/levels/risk_line_fen": 900
+      }
+    },
+    {
+      "id": "X02-RS02",
+      "anchors": [
+        [1534, 1677, "A separate ordinary technical-risk branch requires a first official close <9.00 followed by the next exchange-session official close also<9.00."]
+      ],
+      "candidate_fields": {
+        "/levels/risk_comparison": "LT",
+        "/risk_branches/0/kind": "ORDINARY_TECHNICAL",
+        "/risk_branches/0/evidence_mode": "TWO_OFFICIAL_CLOSES",
+        "/risk_branches/0/condition": null
+      }
+    },
+    {
+      "id": "X02-RS03",
+      "anchors": [
+        [1678, 1778, "Only after both, exit all CORE and TACTICAL in the following exchange session, retained targets 0/0."]
+      ],
+      "candidate_fields": {
+        "/risk_branches/0/involves_core": true,
+        "/risk_branches/0/target_core_qty": 0,
+        "/risk_branches/0/target_tactical_qty": 0,
+        "/risk_branches/0/scope_evidence": "Only after both, exit all CORE and TACTICAL in the following exchange session, retained targets 0/0."
+      },
+      "requirement": "The first eligible exchange session follows confirmation of both official closes."
+    },
+    {
+      "id": "X02-RS04",
+      "anchors": [
+        [1779, 1917, "If the stock is suspended between confirmations, continue with its first official close after resumption; do not restart the adjacentpair."]
+      ],
+      "candidate_fields": {"/risk_branches/0/suspension_confirmation_policy": "RESUME_FIRST_CLOSE"},
+      "requirement": "Verified suspension preserves the first close. An unverified gap does not establish suspension."
+    },
+    {
+      "id": "X02-RS05",
+      "anchors": [[1918, 1977, "There is no severe one-close risk branch and no alert rule."]],
+      "candidate_fields": {"/alert_rules": []}
+    },
+    {
+      "id": "X02-P08",
+      "anchors": [
+        [1978, 2071, "A severe risk would have priority over ordinary risk; ordinary BUY/SELL conflict blocks both."]
+      ],
+      "candidate_fields": {
+        "/execution_policy/risk_priority": "SEVERE_THEN_ORDINARY",
+        "/execution_policy/ordinary_conflict": "BLOCK_BOTH"
+      }
+    },
+    {
+      "id": "X02-P09",
+      "anchors": [[2072, 2132, "No real holdings, cash, costs, approval or fill is declared."]],
+      "candidate_fields": {},
+      "requirement": "Actual holdings, cash, costs, approval and fills remain unknown."
+    },
+    {
+      "id": "X02-P10",
+      "anchors": [
+        [2133, 2284, "Apply only verified official buying minimum/increment intersected with the positive 100-share simulation grid; missing data blocks instead of resizing."]
+      ],
+      "candidate_fields": {},
+      "requirement": "Require the verified official minimum and increment together with the simulation grid. Missing data blocks the planned order without resizing it."
+    }
+  ],
+  "human_supplements": {
+    "evidence": "HUMAN_SUPPLEMENT",
+    "candidate_fields": {
+      "/ordinary_rules/0/rule_id": "x02-buy",
+      "/ordinary_rules/1/rule_id": "x02-sell",
+      "/risk_branches/0/rule_id": "x02-risk",
+      "/ordinary_rules/0/status": "ENABLED",
+      "/ordinary_rules/1/status": "ENABLED",
+      "/ordinary_rules/1/invalidation": "RISK_OR_REVIEWED_INVALIDATION"
+    },
+    "sell_invalidation": {
+      "cancel_pending_on_risk_or_reviewed_invalidation": true,
+      "preserve_completed_fills": true
+    }
+  },
+  "human_confirmations": {
+    "X02-R06": {
+      "evidence": "USER_CONFIRMATION",
+      "carry_remainder_after": ["SUSPENSION", "TRADING_RESTRICTION", "PARTIAL_FILL"],
+      "later_tradable_quantity": "MIN(REMAINING, VERIFIED_SELLABLE)",
+      "repeat_filled_quantity": false
+    }
+  },
+  "sell_same_bar_vectors": [
+    {
+      "id": "X02-S01",
+      "bars": [
+        {
+          "close_fen": 949, "volume_shares": 150,
+          "outcome": "SATISFIED", "leaf_outcomes": ["SATISFIED", "SATISFIED"]
+        }
+      ]
+    },
+    {
+      "id": "X02-S05",
+      "bars": [
+        {
+          "close_fen": 949, "volume_shares": 100,
+          "outcome": "UNSATISFIED", "leaf_outcomes": ["SATISFIED", "UNSATISFIED"]
+        },
+        {
+          "close_fen": 950, "volume_shares": 150,
+          "outcome": "UNSATISFIED", "leaf_outcomes": ["UNSATISFIED", "SATISFIED"]
+        }
+      ]
+    }
+  ]
+}
