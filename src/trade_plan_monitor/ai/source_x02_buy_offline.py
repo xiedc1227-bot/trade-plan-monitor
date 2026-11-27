@@ -100,6 +100,15 @@ def _matches_buy_range(price, declared, offset):
             and price.range.high_fen == _fen(declared["high"]))
 
 
+def _matches_buy_ma(ma, declared, formula, offset):
+    reference = ma.reference
+    return (ma.field == "close" and ma.offset == offset and ma.comparator == "GTE"
+            and isinstance(reference, DynamicDailyReference)
+            and reference.indicator == declared["indicator"] and reference.offset == offset
+            and reference.formula_version == formula["formula"]
+            and reference.parameters == {"period": int(formula["period"])})
+
+
 def analyze_x02_buy_source_offline(
     plan: UnifiedTradePlan, source_bytes: bytes, *, source_sha256: str,
 ) -> X02BuyOfflineSourceEvidence:
@@ -139,12 +148,7 @@ def analyze_x02_buy_source_offline(
         raise ValueError("the retained X02 BUY requires exactly the MA and volume alternatives")
     ma_index, ma = branches[UnifiedPriceCompare]
     volume_index, volume = branches[DailyVolumeRatio]
-    reference = ma.reference
-    if (ma.field != "close" or ma.offset != offset or ma.comparator != "GTE"
-            or not isinstance(reference, DynamicDailyReference)
-            or reference.indicator != declared["indicator"]
-            or reference.offset != offset or reference.formula_version != formula["formula"]
-            or reference.parameters != {"period": int(formula["period"])}):
+    if not _matches_buy_ma(ma, declared, formula, offset):
         raise ValueError("candidate differs from the retained X02 BUY same-day MA20 comparison")
     if (volume.offset != offset or volume.comparator != "LTE" or volume.baseline != "MEAN"
             or volume.window != int(declared["prior_count"]) or volume.ratio != 1):
@@ -219,8 +223,40 @@ def _buy_close_range_sentence(index, buy, declared, source_hash) -> tuple[Litera
     return (LiteralSentence(left, right, group_id, "BUY", expected, atoms),)
 
 
+def _buy_ma_comparison_sentence(index, buy, declared, source, source_hash) -> tuple[LiteralSentence, ...]:
+    if not isinstance(buy.condition, UnifiedAll):
+        return ()
+    comparisons = [
+        (outer, inner, child)
+        for outer, alternatives in enumerate(buy.condition.conditions)
+        if isinstance(alternatives, UnifiedAny)
+        for inner, child in enumerate(alternatives.conditions)
+        if isinstance(child, UnifiedPriceCompare)
+    ]
+    if len(comparisons) != 1:
+        return ()
+    outer, inner, ma = comparisons[0]
+    formula = _FORMULA.fullmatch(source[slice(*_FORMULA_SPAN)])
+    if formula is None or not _matches_buy_ma(ma, declared, formula, offset=0):
+        return ()
+
+    left, right = (point + _BUY_SPAN[0] for point in declared.span("ma"))
+    prefix = f"ordinary_rules[{index}].condition.conditions[{outer}].conditions[{inner}]"
+    expected = (
+        (f"{prefix}.field", "close"),
+        (f"{prefix}.comparator", "GTE"),
+        (f"{prefix}.reference.indicator", declared["indicator"]),
+    )
+    group_id = daily_hash("source-literal-sentence-v1", dict(
+        source_hash=source_hash, start=left, end=right, expected=expected,
+        context=None, collection_sizes=[],
+    ))
+    return (LiteralSentence(left, right, group_id, "BUY", expected,
+                            tuple((path, left, right) for path, _ in expected)),)
+
+
 def x02_buy_declaration_sentence(draft, source, source_hash) -> tuple[LiteralSentence, ...]:
-    """Prove the retained BUY declaration and its explicit close range."""
+    """Prove the retained BUY declaration and its price comparisons."""
     if type(draft) is not UnifiedPlanDraft or source_hash != _SOURCE_SHA256:
         return ()
     plan = draft.to_executable()
@@ -248,7 +284,8 @@ def x02_buy_declaration_sentence(draft, source, source_hash) -> tuple[LiteralSen
     ))
     declaration = LiteralSentence(left, right, group_id, "BUY", expected,
                                   tuple((path, left, right) for path, _ in expected))
-    return (declaration, *_buy_close_range_sentence(index, buy, declared, source_hash))
+    return (declaration, *_buy_close_range_sentence(index, buy, declared, source_hash),
+            *_buy_ma_comparison_sentence(index, buy, declared, source, source_hash))
 
 
 def x02_buy_execution_sentence(draft, source, source_hash) -> tuple[LiteralSentence, ...]:
