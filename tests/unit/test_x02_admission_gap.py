@@ -165,6 +165,11 @@ def test_same_candidate_risk_requires_two_verified_strict_closes(pinned):
 _CAP_PATH = "position.max_qty"
 _CAP_CLAUSE = (120, 186)
 _CAP_SENTENCE = "The maximum total position is 3000 shares;"
+_MONITORING_CLAUSE = (344, 393)
+_MONITORING_FIELDS = (
+    ("monitoring.comparability_requirement", "CURRENT_QUOTE_BASIS"),
+    ("monitoring.indicator_formula_version", "daily-ta-v2"),
+)
 _PLAN_DECLARATION_PATHS = {
     (0, 67): ("symbol", "market"),
     (68, 119): ("activation.mode", "activation.start_date", "activation.end_date"),
@@ -214,6 +219,8 @@ def test_same_candidate_proves_plan_and_sell_declarations_and_stays_blocked(pinn
     conflict_clause, = (row for row in mapping.clauses
                         if (row.start, row.end) == _ORDINARY_CONFLICT_CLAUSE)
     expected[_ORDINARY_CONFLICT_PATH] = frozenset({conflict_clause.clause_id})
+    monitoring, = (row for row in mapping.clauses if (row.start, row.end) == _MONITORING_CLAUSE)
+    expected.update((path, frozenset({monitoring.clause_id})) for path, _ in _MONITORING_FIELDS)
     assert analysis.proven_paths == (
         expected | _sell_source_owners(mapping.clauses) | _buy_execution_owners(mapping.clauses)
         | _risk_pair_owners(mapping.clauses)
@@ -223,7 +230,7 @@ def test_same_candidate_proves_plan_and_sell_declarations_and_stays_blocked(pinn
         | _risk_exclusions_owner(mapping.clauses)
         | _risk_exit_owner(mapping.clauses)
     )
-    assert len(analysis.proven_paths) == 48
+    assert len(analysis.proven_paths) == 50
     prefix, cap = sorted(
         (row for row in analysis.obligations if row.clause_id == cap_clause.clause_id),
         key=lambda row: row.start,
@@ -247,7 +254,7 @@ def test_same_candidate_proves_plan_and_sell_declarations_and_stays_blocked(pinn
     assert rules[558, 572] == (("trading_rules.settlement",), "MAPPED")
     assert all(rules[span] == ((), "UNRESOLVED")
                for span in ((267, 343), (511, 521), (572, 595)))
-    assert Counter(row.state for row in analysis.obligations) == {"UNRESOLVED": 15, "MAPPED": 21}
+    assert Counter(row.state for row in analysis.obligations) == {"UNRESOLVED": 14, "MAPPED": 22}
 
     result = assess_source_coverage(draft, mapping, source)
     assert result.source_hash == _SOURCE_SHA and result.content_hash == _CONTENT_SHA
@@ -255,7 +262,7 @@ def test_same_candidate_proves_plan_and_sell_declarations_and_stays_blocked(pinn
     assert not result.coverage_complete
     assert "SOURCE_RELATION_MISMATCH" not in {issue.code for issue in result.issues}
     issues = Counter(issue.code for issue in result.issues)
-    assert issues["SOURCE_CONTEXT_UNVERIFIED"] == 15
+    assert issues["SOURCE_CONTEXT_UNVERIFIED"] == 14
     assert issues["DAILY_SOURCE_BINDING_REQUIRED"] == (94 if claimed_span is None else 93)
     assert issues["DAILY_SOURCE_CLAUSE_REQUIRED"] == (31 if claimed_span is None else 30)
 
@@ -366,6 +373,51 @@ def test_plan_trading_declarations_reject_unsupported_alternatives(pinned, origi
     source = raw_source.decode("utf-8").replace(original, replacement, 1)
     result = analyze_source(draft, _position_mapping(draft, source), source)
     assert not any(path.startswith("trading_rules.") for path in result.proven_paths)
+    assert not result.authority_granted
+
+
+@pytest.mark.parametrize("claimed_span", [
+    _MONITORING_CLAUSE, (228, 343), (394, 409),
+], ids=["quote-and-formula", "provider", "ma20"])
+def test_x02_monitoring_declarations_require_their_own_clause(pinned, claimed_span):
+    raw_source, _, draft = pinned
+    source = raw_source.decode("utf-8")
+    mapping = _position_mapping(draft, source)
+    owner, = (row for row in mapping.clauses if (row.start, row.end) == claimed_span)
+    fields = tuple(path for path, _ in _MONITORING_FIELDS)
+    trial = mapping.model_copy(update={
+        "bindings": tuple(DailyFieldBinding(
+            path=path, value=value, origin="SOURCE_SEMANTIC", unit="JSON",
+            clause_ids=(owner.clause_id,), supplement_id=None,
+        ) for path, value in _MONITORING_FIELDS),
+        "clauses": tuple(
+            row.model_copy(update={"disposition": "POLICY", "paths": fields})
+            if row == owner else row for row in mapping.clauses
+        ),
+    })
+    result = assess_source_coverage(draft, trial, source)
+    row, = (row for row in result.obligations if (row.start, row.end) == _MONITORING_CLAUSE)
+    assert (row.excerpt, row.state, row.scope, row.paths) == (
+        "comparable to the current quote. Use daily-ta-v2,", "MAPPED", "PLAN", fields,
+    )
+    mismatched = {issue.path for issue in result.issues
+                  if issue.code == "SOURCE_RELATION_MISMATCH" and issue.path in fields}
+    assert mismatched == (set() if claimed_span == _MONITORING_CLAUSE else set(fields))
+    assert not any(issue.code == "SOURCE_COVERAGE_REQUIRED" for issue in result.issues)
+    assert result.status == "BLOCKED" and not result.authority_granted
+
+
+@pytest.mark.parametrize(("original", "replacement"), [
+    ("comparable to the current quote", "comparable to the prior quote"),
+    ("Use daily-ta-v2", "Use daily-ta-v3"),
+    ("missing data blocks instead of resizing.", "missing data prevents resizing."),
+], ids=["prior-quote", "other-formula", "different-retained-source"])
+def test_x02_monitoring_declarations_reject_rewritten_source(pinned, original, replacement):
+    raw_source, _, draft = pinned
+    source = raw_source.decode("utf-8").replace(original, replacement, 1)
+    assert source.encode("utf-8") != raw_source
+    result = analyze_source(draft, _position_mapping(draft, source), source)
+    assert not dict(_MONITORING_FIELDS).keys() & result.proven_paths.keys()
     assert not result.authority_granted
 
 

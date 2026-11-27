@@ -35,7 +35,8 @@ _SIMULATED_PLAN_PREAMBLE = re.compile(
 _SIMULATED_TRADING_RULES = re.compile(
     r"(?P<tick>All prices are yuan with one-fen ticks\.) "
     r"Daily conditions use complete official QFQ bars from one verified provider, "
-    r"comparable to the current quote\. Use daily-ta-v2, MA20 period 20, MA60 period 60, "
+    r"(?P<monitoring>comparable to the current quote\. Use daily-ta-v2,) "
+    r"MA20 period 20, MA60 period 60, "
     r"RSI14 period 14 and 500 observations for MACD\. D means the latest completed session, "
     r"offset 0\. (?P<special>Unknown special market states block;) "
     r"(?P<settlement>sales obey T\+1) and sellableinventory\.(?=\r?\n|\Z)"
@@ -240,9 +241,20 @@ def simulated_plan_preamble(source: str) -> tuple[LiteralSentence, ...]:
         ("special", "trading_rules.special_state_restrictions", "BLOCK_UNVERIFIED"),
         ("settlement", "trading_rules.settlement", "NEXT_EXCHANGE_SESSION"),
     )
-    return (*preamble, *(fragment(trading, part, (*identity, (path, value)), (
+    proven = (*preamble, *(fragment(trading, part, (*identity, (path, value)), (
         (path, *trading.span(part)),
     )) for part, path, value in declarations))
+
+    from trade_plan_monitor.ai.source_x02_sell_offline import _SOURCE_SHA256
+
+    if digest != _SOURCE_SHA256:
+        return proven
+    monitoring = (
+        ("monitoring.comparability_requirement", "CURRENT_QUOTE_BASIS"),
+        ("monitoring.indicator_formula_version", "daily-ta-v2"),
+    )
+    return (*proven, fragment(trading, "monitoring", (*identity, *monitoring),
+                             tuple((path, *trading.span("monitoring")) for path, _ in monitoring)))
 
 
 def literal_sentences(source):
