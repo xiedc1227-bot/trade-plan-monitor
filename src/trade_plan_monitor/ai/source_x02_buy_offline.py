@@ -32,7 +32,8 @@ _YUAN = r"[0-9]+(?:\.[0-9]{1,2})?"
 _BUY = re.compile(
     r"(?P<declaration>There is exactly one ordinary BUY of (?P<quantity>[1-9][0-9]*) "
     r"(?P<bucket>TACTICAL) shares\.) "
-    rf"(?P<range>Its daily close must be in \[(?P<low>{_YUAN}),(?P<high>{_YUAN})\] inclusive) "
+    rf"(?P<range>Its daily close must be in \[(?P<low>{_YUAN}),(?P<high>{_YUAN})\] "
+    r"(?P<inclusive>inclusive)) "
     r"(?P<outer_connector>AND either) (?P<ma>close>=its own day (?P<indicator>MA20)) "
     r"(?P<inner_connector>OR) (?P<volume>volume<=the mean of the previous "
     r"(?P<prior_count>[1-9][0-9]*) sessions excluding D\.) "
@@ -92,6 +93,13 @@ def _match_buy_declaration(candidate, declared):
     return index, buy
 
 
+def _matches_buy_range(price, declared, offset):
+    return (price.field == "close" and price.offset == offset
+            and price.range.include_low and price.range.include_high
+            and price.range.low_fen == _fen(declared["low"])
+            and price.range.high_fen == _fen(declared["high"]))
+
+
 def analyze_x02_buy_source_offline(
     plan: UnifiedTradePlan, source_bytes: bytes, *, source_sha256: str,
 ) -> X02BuyOfflineSourceEvidence:
@@ -122,10 +130,7 @@ def analyze_x02_buy_source_offline(
         raise ValueError("the retained X02 BUY requires a price range and an inner ANY under ALL")
     range_index, price = outer[DailyPriceInRange]
     alternatives_index, alternatives = outer[UnifiedAny]
-    if (price.field != "close" or price.offset != offset
-            or not price.range.include_low or not price.range.include_high
-            or price.range.low_fen != _fen(declared["low"])
-            or price.range.high_fen != _fen(declared["high"])):
+    if not _matches_buy_range(price, declared, offset):
         raise ValueError("candidate differs from the retained X02 BUY inclusive close range")
 
     branches = {type(child): (i, child) for i, child in enumerate(alternatives.conditions)}
@@ -183,8 +188,39 @@ def analyze_x02_buy_source_offline(
     )
 
 
+def _buy_close_range_sentence(index, buy, declared, source_hash) -> tuple[LiteralSentence, ...]:
+    if not isinstance(buy.condition, UnifiedAll):
+        return ()
+    prices = [(i, child) for i, child in enumerate(buy.condition.conditions)
+              if isinstance(child, DailyPriceInRange)]
+    if len(prices) != 1:
+        return ()
+    price_index, price = prices[0]
+    if not _matches_buy_range(price, declared, offset=0):
+        return ()
+
+    base = _BUY_SPAN[0]
+    # Include the space after the declaration, which the retained partition keeps here.
+    left, right = base + declared.start("range") - 1, base + declared.end("range")
+    prefix = f"ordinary_rules[{index}].condition.conditions[{price_index}].range"
+    fields = (
+        (f"{prefix}.low_fen", _fen(declared["low"]), "low"),
+        (f"{prefix}.high_fen", _fen(declared["high"]), "high"),
+        (f"{prefix}.include_low", True, "inclusive"),
+        (f"{prefix}.include_high", True, "inclusive"),
+    )
+    expected = tuple((path, value) for path, value, _ in fields)
+    atoms = tuple((path, base + declared.start(group), base + declared.end(group))
+                  for path, _, group in fields)
+    group_id = daily_hash("source-literal-sentence-v1", dict(
+        source_hash=source_hash, start=left, end=right, expected=expected,
+        context=None, collection_sizes=[],
+    ))
+    return (LiteralSentence(left, right, group_id, "BUY", expected, atoms),)
+
+
 def x02_buy_declaration_sentence(draft, source, source_hash) -> tuple[LiteralSentence, ...]:
-    """Prove the unique ordinary BUY, quantity, and bucket in the retained declaration."""
+    """Prove the retained BUY declaration and its explicit close range."""
     if type(draft) is not UnifiedPlanDraft or source_hash != _SOURCE_SHA256:
         return ()
     plan = draft.to_executable()
@@ -195,7 +231,7 @@ def x02_buy_declaration_sentence(draft, source, source_hash) -> tuple[LiteralSen
             plan, source.encode("utf-8"), source_sha256=source_hash,
             side="BUY", span=_BUY_SPAN, pattern=_BUY,
         )
-        index, _ = _match_buy_declaration(candidate, declared)
+        index, buy = _match_buy_declaration(candidate, declared)
     except (TypeError, ValueError):
         return ()
 
@@ -210,8 +246,9 @@ def x02_buy_declaration_sentence(draft, source, source_hash) -> tuple[LiteralSen
         source_hash=source_hash, start=left, end=right, expected=expected,
         context=None, collection_sizes=[],
     ))
-    return (LiteralSentence(left, right, group_id, "BUY", expected,
-                            tuple((path, left, right) for path, _ in expected)),)
+    declaration = LiteralSentence(left, right, group_id, "BUY", expected,
+                                  tuple((path, left, right) for path, _ in expected))
+    return (declaration, *_buy_close_range_sentence(index, buy, declared, source_hash))
 
 
 def x02_buy_execution_sentence(draft, source, source_hash) -> tuple[LiteralSentence, ...]:
