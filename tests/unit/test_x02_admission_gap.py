@@ -909,6 +909,50 @@ def test_x02_same_candidate_formally_owns_only_exact_sell_clauses(pinned):
     _assert_sell_source_ownership(draft, source.decode(), _SELL_CLAUSE_PATHS)
 
 
+@pytest.mark.parametrize("wrong_owner", [False, True], ids=["sell-clause", "buy-clause"])
+def test_x02_sell_declaration_review_mapping_requires_its_own_clause(pinned, wrong_owner):
+    raw_source, _, draft = pinned
+    source = raw_source.decode("utf-8")
+    mapping = _position_mapping(draft, source)
+    claimed_span = _BUY_DECLARATION_CLAUSE if wrong_owner else (1024, 1094)
+    claimed, = (row for row in mapping.clauses if (row.start, row.end) == claimed_span)
+    fields = (
+        (f"{_SELL_RULE}.side", "SELL", "JSON"),
+        (f"{_SELL_RULE}.quantity", 100, "SHARES"),
+        (f"{_SELL_RULE}.bucket", "TACTICAL", "JSON"),
+    )
+    paths = tuple(path for path, _, _ in fields)
+    trial = mapping.model_copy(update={
+        "clauses": tuple(row.model_copy(update={"disposition": "POLICY", "paths": paths})
+                         if row == claimed else row for row in mapping.clauses),
+        "bindings": tuple(DailyFieldBinding(
+            path=path, value=value, unit=unit, origin="SOURCE",
+            clause_ids=(claimed.clause_id,), supplement_id=None,
+        ) for path, value, unit in fields),
+    })
+    result = assess_source_coverage(draft, trial, source)
+    assert (result.source_hash, result.content_hash) == (_SOURCE_SHA, _CONTENT_SHA)
+    assert result.status == "BLOCKED" and not result.authority_granted
+
+    if wrong_owner:
+        assert {issue.path for issue in result.issues
+                if issue.code == "SOURCE_RELATION_MISMATCH"} == set(paths)
+    else:
+        baseline = assess_source_coverage(draft, mapping, source)
+        before = {(issue.code, issue.path) for issue in baseline.issues}
+        after = {(issue.code, issue.path) for issue in result.issues}
+        assert Counter(code for code, _ in before) == {
+            "DAILY_SOURCE_BINDING_REQUIRED": 94, "DAILY_SOURCE_CLAUSE_REQUIRED": 31,
+        }
+        assert Counter(code for code, _ in after) == {
+            "DAILY_SOURCE_BINDING_REQUIRED": 91, "DAILY_SOURCE_CLAUSE_REQUIRED": 30,
+        }
+        resolved = {("DAILY_SOURCE_BINDING_REQUIRED", path) for path in paths}
+        resolved.add(("DAILY_SOURCE_CLAUSE_REQUIRED", f"source.{claimed.clause_id}"))
+        assert after == before - resolved
+        assert result.obligations == baseline.obligations
+
+
 def test_x02_sellable_inventory_owns_only_its_exact_source_span(pinned):
     raw_source, _, draft = pinned
     source = raw_source.decode("utf-8")
