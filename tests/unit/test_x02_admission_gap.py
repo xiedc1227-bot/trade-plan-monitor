@@ -14,7 +14,12 @@ from tests.unit.test_explicit_conditions import _bar
 from tests.unit.test_x02_buy_condition_offline import _daily_prices
 from tests.unit.test_x02_buy_volume_offline import _SESSIONS, _SHANGHAI
 
-from trade_plan_monitor.ai.daily_review import DailyFieldBinding, DailyMapping, daily_source_clauses
+from trade_plan_monitor.ai.daily_review import (
+    DailyFieldBinding,
+    DailyMapping,
+    daily_contract_bindings,
+    daily_source_clauses,
+)
 from trade_plan_monitor.ai.loop_plan_extraction import OpeningAccountFacts, validate_opening_evidence
 from trade_plan_monitor.ai.source_coverage import assess_source_coverage
 from trade_plan_monitor.ai.source_coverage_core import analyze_source
@@ -2287,6 +2292,76 @@ def test_x02_risk_review_mapping(pinned, step, remaining, extra_owner):
         draft, source, mapping, _X02_RISK_REVIEW_GROUPS[step],
         _SELL_DECLARATION_CLAUSE, remaining, extra_owner,
     )
+
+
+_X02_ACCOUNT_CONTEXT_SPANS = ((187, 227), (2090, 2095), (2096, 2102))
+_X02_UNBOUND_CLAUSE_SPANS = ((410, 425), (2103, 2243), (2244, 2284))
+
+
+def _x02_risk_review_mapping(draft, source):
+    return _apply_x02_review_groups(_x02_daily_review_mapping(draft, source), _X02_RISK_REVIEW_GROUPS)
+
+
+def _with_x02_contract_bindings(draft, mapping):
+    bound = {binding.path for binding in mapping.bindings}
+    bindings = tuple(binding for binding in daily_contract_bindings(draft)
+                     if binding.path not in bound and not binding.path.startswith("trading_rules."))
+    return mapping.model_copy(update={"bindings": (*mapping.bindings, *bindings)})
+
+
+def _with_x02_account_context(mapping):
+    return mapping.model_copy(update={
+        "clauses": tuple(
+            row.model_copy(update={"disposition": "CONTEXT", "semantic_role": "ACCOUNT"})
+            if (row.start, row.end) in _X02_ACCOUNT_CONTEXT_SPANS else row
+            for row in mapping.clauses
+        ),
+    })
+
+
+def test_x02_contract_and_account_context_review_mapping(pinned):
+    raw_source, _, draft = pinned
+    source = raw_source.decode("utf-8")
+    mapping = _x02_risk_review_mapping(draft, source)
+    assert len(mapping.bindings) == 76
+    baseline = assess_source_coverage(draft, mapping, source)
+    before = {(issue.code, issue.path) for issue in baseline.issues}
+    assert Counter(code for code, _ in before) == {
+        "DAILY_SOURCE_BINDING_REQUIRED": 20, "DAILY_SOURCE_CLAUSE_REQUIRED": 6,
+    }
+
+    contract = _with_x02_contract_bindings(draft, mapping)
+    bindings = contract.bindings[len(mapping.bindings):]
+    assert {binding.path: binding.value for binding in bindings} == {
+        "schema_version": 5, "execution_mode": "CONDITION_PLAN", "execution_version": "condition-plan-v1",
+        "execution_policy.same_signal": "ONE_PLANNED_QUANTITY", "risk_branches[0].priority": 3,
+        "ordinary_rules[0].validity.mode": "PLAN_ACTIVE", "ordinary_rules[1].validity.mode": "PLAN_ACTIVE",
+    }
+    assert all(binding.origin == "PRODUCT_CONTRACT" and not binding.clause_ids for binding in bindings)
+    trial = _with_x02_account_context(contract)
+    context_ids = {row.clause_id for row in trial.clauses
+                   if (row.start, row.end) in _X02_ACCOUNT_CONTEXT_SPANS}
+    assert len(trial.bindings) == 83
+    assert len(context_ids) == 3
+    assert all(row.disposition == "CONTEXT" and row.semantic_role == "ACCOUNT" and not row.paths
+               for row in trial.clauses if row.clause_id in context_ids)
+
+    result = assess_source_coverage(draft, trial, source)
+    assert (result.source_hash, result.content_hash) == (_SOURCE_SHA, _CONTENT_SHA)
+    assert result.status == "BLOCKED" and not result.authority_granted
+    assert result.obligations == baseline.obligations
+    assert Counter(row.state for row in result.obligations) == {"MAPPED": 41, "CONTEXT_VERIFIED": 5}
+    expected = before - {("DAILY_SOURCE_BINDING_REQUIRED", binding.path) for binding in bindings}
+    expected -= {("DAILY_SOURCE_CLAUSE_REQUIRED", f"source.{clause_id}") for clause_id in context_ids}
+    after = {(issue.code, issue.path) for issue in result.issues}
+    assert after == expected
+    assert Counter(code for code, _ in after) == {
+        "DAILY_SOURCE_BINDING_REQUIRED": 13, "DAILY_SOURCE_CLAUSE_REQUIRED": 3,
+    }
+    assert {path for code, path in after if code == "DAILY_SOURCE_CLAUSE_REQUIRED"} == {
+        f"source.{row.clause_id}" for row in trial.clauses
+        if (row.start, row.end) in _X02_UNBOUND_CLAUSE_SPANS
+    }
 
 
 @pytest.mark.parametrize("change", ["quantity", "second-buy", "missing-buy"])
