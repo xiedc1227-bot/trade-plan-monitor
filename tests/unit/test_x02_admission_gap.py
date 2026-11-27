@@ -2226,6 +2226,69 @@ def test_x02_daily_parameter_review_mapping(pinned, step, wrong_span, remaining,
     )
 
 
+def _x02_daily_review_mapping(draft, source):
+    return _apply_x02_review_groups(
+        _x02_market_review_mapping(draft, source), _X02_DAILY_PARAMETER_REVIEW_GROUPS,
+    )
+
+
+def _x02_risk_range_review_fields(path, low, high):
+    return (
+        (f"{path}.low_fen", low, "SOURCE", "FEN_FROM_YUAN"),
+        (f"{path}.high_fen", high, "SOURCE", "FEN_FROM_YUAN"),
+        (f"{path}.include_low", True, "SOURCE_SEMANTIC", "JSON"),
+        (f"{path}.include_high", True, "SOURCE_SEMANTIC", "JSON"),
+    )
+
+
+_X02_RISK_REVIEW_RULE = "risk_branches[0]"
+_X02_RISK_REVIEW_GROUPS = (
+    ((1432, 1471), _x02_risk_range_review_fields("levels.low_buy", 1000, 1100)),
+    ((1472, 1507), _x02_risk_range_review_fields("levels.pressure", 1200, 1300)),
+    ((1508, 1694), (
+        ("levels.risk_line_fen", 900, "SOURCE", "FEN_FROM_YUAN"),
+        ("levels.risk_comparison", "LT", "SOURCE_SEMANTIC", "JSON"),
+        (f"{_X02_RISK_REVIEW_RULE}.kind", "ORDINARY_TECHNICAL", "SOURCE_SEMANTIC", "JSON"),
+        (f"{_X02_RISK_REVIEW_RULE}.evidence_mode", "TWO_OFFICIAL_CLOSES", "SOURCE_SEMANTIC", "JSON"),
+    )),
+    ((1695, 1756), ((f"{_X02_RISK_REVIEW_RULE}.involves_core", True, "SOURCE_SEMANTIC", "JSON"),)),
+    ((1757, 1827), (
+        (f"{_X02_RISK_REVIEW_RULE}.target_core_qty", 0, "SOURCE", "SHARES"),
+        (f"{_X02_RISK_REVIEW_RULE}.target_tactical_qty", 0, "SOURCE", "SHARES"),
+    )),
+    ((1828, 1884), ((
+        f"{_X02_RISK_REVIEW_RULE}.suspension_confirmation_policy", "RESUME_FIRST_CLOSE",
+        "SOURCE_SEMANTIC", "JSON",
+    ),)),
+    ((1885, 1977), (("alert_rules", [], "SOURCE_SEMANTIC", "JSON"),)),
+    ((1978, 2031), (("execution_policy.risk_priority", "SEVERE_THEN_ORDINARY", "SOURCE_SEMANTIC", "JSON"),)),
+    ((2032, 2089), (("execution_policy.ordinary_conflict", "BLOCK_BOTH", "SOURCE_SEMANTIC", "JSON"),)),
+)
+
+
+@pytest.mark.parametrize(("step", "remaining"), [
+    pytest.param(0, (35, 14), id="low-buy-range"),
+    pytest.param(1, (31, 13), id="pressure-range"),
+    pytest.param(2, (27, 12), id="double-close"),
+    pytest.param(3, (26, 11), id="exit-scope"),
+    pytest.param(4, (24, 10), id="retained-targets"),
+    pytest.param(5, (23, 9), id="resume-first-close"),
+    pytest.param(6, (22, 8), id="no-alerts"),
+    pytest.param(7, (21, 7), id="severe-priority"),
+    pytest.param(8, (20, 6), id="ordinary-conflict"),
+])
+@pytest.mark.parametrize("extra_owner", [False, True], ids=["risk-only", "also-sell"])
+def test_x02_risk_review_mapping(pinned, step, remaining, extra_owner):
+    raw_source, _, draft = pinned
+    source = raw_source.decode("utf-8")
+    mapping = _x02_daily_review_mapping(draft, source)
+    mapping = _apply_x02_review_groups(mapping, _X02_RISK_REVIEW_GROUPS[:step])
+    _assert_x02_review_group(
+        draft, source, mapping, _X02_RISK_REVIEW_GROUPS[step],
+        _SELL_DECLARATION_CLAUSE, remaining, extra_owner,
+    )
+
+
 @pytest.mark.parametrize("change", ["quantity", "second-buy", "missing-buy"])
 def test_x02_buy_declaration_rejects_changed_candidate(pinned, change):
     raw_source, _, draft = pinned
