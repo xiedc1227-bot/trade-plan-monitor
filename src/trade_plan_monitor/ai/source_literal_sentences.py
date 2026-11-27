@@ -36,7 +36,7 @@ _SIMULATED_TRADING_RULES = re.compile(
     r"(?P<tick>All prices are yuan with one-fen ticks\.)"
     r"(?P<daily_source> Daily conditions use complete official QFQ bars from one verified provider,) "
     r"(?P<monitoring>comparable to the current quote\. Use daily-ta-v2,) "
-    r"MA20 period 20, MA60 period 60, "
+    r"MA20 period 20, (?P<ma60>MA60 period 60,) "
     r"RSI14 period 14 and (?P<macd>500 observations for MACD\.) "
     r"D means the latest completed session, "
     r"offset 0\. (?P<special>Unknown special market states block;) "
@@ -251,6 +251,14 @@ def simulated_plan_preamble(source: str) -> tuple[LiteralSentence, ...]:
 
     if digest != _SOURCE_SHA256:
         return proven
+
+    from trade_plan_monitor.market_data.daily_indicators import PARAMETERS
+
+    if PARAMETERS.get("MA60") == {"period": 60}:
+        proven = (*proven, fragment(
+            trading, "ma60", (*identity, ("monitoring.indicator_formula_version", "daily-ta-v2")), (),
+            workflow="RETAINED_X02_MA60_FORMULA_DECLARATION",
+        ))
     allocation = (
         *identity,
         ("position.core_target_qty", None), ("position.tactical_target_qty", None),

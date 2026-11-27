@@ -125,6 +125,38 @@ def test_x02_ma60_first_value_requires_sixty_certified_daily_observations(pinned
     assert calculated[59]["MA60"] == Decimal("10.01")
 
 
+def test_x02_ma60_source_proves_only_the_registered_formula_declaration(pinned):
+    raw_source, _, draft = pinned
+    source = raw_source.decode("utf-8")
+    analysis = analyze_source(draft, _position_mapping(draft, source), source)
+    row, = (row for row in analysis.obligations if (row.start, row.end) == (410, 425))
+    assert (row.excerpt, row.state, row.kind, row.scope, row.paths) == (
+        "MA60 period 60,", "MAPPED", "RELATION", "PLAN", (),
+    )
+    assert dict(json.loads(row.semantics_json)["expected"])["monitoring.indicator_formula_version"] == (
+        "daily-ta-v2"
+    )
+    rsi, = (row for row in analysis.obligations if (row.start, row.end) == (426, 446))
+    assert rsi.state == "UNRESOLVED" and not rsi.paths
+    assert not analysis.authority_granted
+
+
+@pytest.mark.parametrize("change", ["source", "registry"])
+def test_x02_ma60_source_rejects_period_59(pinned, monkeypatch, change):
+    raw_source, _, draft = pinned
+    source = raw_source.decode("utf-8")
+    if change == "source":
+        source = source.replace("MA60 period 60,", "MA60 period 59,", 1)
+        assert source.encode("utf-8") != raw_source
+    else:
+        monkeypatch.setitem(PARAMETERS, "MA60", {"period": 59})
+
+    analysis = analyze_source(draft, _position_mapping(draft, source), source)
+    row, = (row for row in analysis.obligations if (row.start, row.end) == (410, 425))
+    assert row.state == "UNRESOLVED" and not row.paths
+    assert not analysis.authority_granted
+
+
 def test_x02_rsi14_first_value_requires_fifteen_certified_daily_observations(pinned):
     source, plan, _ = pinned
     assert source[426:441] == b"RSI14 period 14"
@@ -386,10 +418,11 @@ def test_same_candidate_proves_plan_and_sell_declarations_and_stays_blocked(pinn
     assert rules[_D_OFFSET_SPAN] == (_D_OFFSET_PATHS, "MAPPED")
     assert rules[521, 557] == (("trading_rules.special_state_restrictions",), "MAPPED")
     assert rules[558, 572] == (("trading_rules.settlement",), "MAPPED")
+    assert rules[410, 425] == ((), "MAPPED")
     assert all(rules[span] == ((), "UNRESOLVED")
-               for span in ((410, 425), (426, 446), (572, 595)))
+               for span in ((426, 446), (572, 595)))
     assert Counter(row.state for row in analysis.obligations) == {
-        "UNRESOLVED": 5, "MAPPED": 36, "CONTEXT_VERIFIED": 5,
+        "UNRESOLVED": 4, "MAPPED": 37, "CONTEXT_VERIFIED": 5,
     }
 
     result = assess_source_coverage(draft, mapping, source)
@@ -398,7 +431,7 @@ def test_same_candidate_proves_plan_and_sell_declarations_and_stays_blocked(pinn
     assert not result.coverage_complete
     assert "SOURCE_RELATION_MISMATCH" not in {issue.code for issue in result.issues}
     issues = Counter(issue.code for issue in result.issues)
-    assert issues["SOURCE_CONTEXT_UNVERIFIED"] == 5
+    assert issues["SOURCE_CONTEXT_UNVERIFIED"] == 4
     assert issues["DAILY_SOURCE_BINDING_REQUIRED"] == (94 if claimed_span is None else 93)
     assert issues["DAILY_SOURCE_CLAUSE_REQUIRED"] == (31 if claimed_span is None else 30)
 
