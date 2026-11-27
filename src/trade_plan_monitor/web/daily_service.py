@@ -4,6 +4,7 @@ import json
 from datetime import datetime, timedelta
 
 from trade_plan_monitor.decision.unified_conditions import requires_daily
+from trade_plan_monitor.decision.unified_lifecycle import supports_ordinary_condition_facts
 from trade_plan_monitor.domain.daily_hash import daily_hash
 from trade_plan_monitor.domain.daily_plan_validation import (
     daily_draft_content_sha256,
@@ -489,13 +490,13 @@ def _private_fact_target(work, details, command, now, selection):
         raise ValueError("private fact selection does not identify one native leaf")
     target = matches[0]
     ref = resolve_reviewed_fact_target(plan, target, plan_version_id=actual.id)
+    rule = next(r for r in plan.ordinary_rules if r.rule_id == ref.owner_id)
     if command.condition_selection is not None and (
-            plan.schema_version != 5 or ref.validity_scope != "TRADE_DATE"):
-        raise ValueError("public selection requires schema5 ordinary TRADE_DATE confirmation")
+            not supports_ordinary_condition_facts(plan, rule) or ref.validity_scope != "TRADE_DATE"):
+        raise ValueError("public selection requires a supported ordinary TRADE_DATE confirmation")
     if (ref.fact_kind != command.kind
             or json.loads(ref.observation_context)["purpose"] != "ORDINARY_CONFIRMATION"):
         raise ValueError("private fact kind or observation purpose differs")
-    rule = next(r for r in plan.ordinary_rules if r.rule_id == ref.owner_id)
     if rule.validity.mode == "DATE_RANGE" and not (
             rule.validity.start_date <= command.trade_date <= rule.validity.end_date):
         raise ValueError("private fact lies outside its rule validity")

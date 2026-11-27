@@ -25,7 +25,11 @@ from trade_plan_monitor.decision.unified_conditions import (
     requires_daily,
     requires_minutes,
 )
-from trade_plan_monitor.decision.unified_lifecycle import check_execution, confirm_signal
+from trade_plan_monitor.decision.unified_lifecycle import (
+    check_execution,
+    confirm_signal,
+    supports_ordinary_condition_facts,
+)
 from trade_plan_monitor.domain.daily_plan_models import (
     DailyEnabledRule,
     DailyResetPolicy,
@@ -677,7 +681,7 @@ class DailyRuntimeEvaluationService:
             )
             eligible_ids = {f["id"] for f in facts}
             condition_facts = (facts if self._source_authority_reader is None
-                               and plan.schema_version == 5 else None)
+                               and plan.schema_version in {5, 10} else None)
             # Keep new condition testimony out of every existing flat/control
             # consumer, including the separate frozen/replay observation path.
             facts = tuple(f for f in facts if "reviewed_fact_target" not in f)
@@ -1109,7 +1113,7 @@ class DailyRuntimeEvaluationService:
                             and linkage_by_rule[rule.rule_id].calculation.route is not None)
                         if candidate_only:
                             extra["candidate_only"] = True
-                        if condition_facts is not None:
+                        if condition_facts is not None and supports_ordinary_condition_facts(plan, rule):
                             scoped_facts = (condition_facts if daily_rule else
                                 _minute_condition_facts(plan, rule, active.plan_version_id,
                                                         inputs, condition_facts))

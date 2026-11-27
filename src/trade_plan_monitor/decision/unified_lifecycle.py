@@ -12,8 +12,19 @@ from trade_plan_monitor.domain.unified_plan_models import (
     AfterRuleCompleted,
     OncePerRule,
     UnifiedResetPolicy,
+    condition_leaves,
 )
 from trade_plan_monitor.state.daily_repository import daily_hash
+
+
+def supports_ordinary_condition_facts(plan, rule):
+    if plan.schema_version == 5:
+        return rule.confirmation.kind in {"OFFICIAL_DAILY_CLOSE", "COMPLETED_BAR_CLOSE"}
+    if plan.schema_version != 10 or rule.confirmation.kind != "OFFICIAL_DAILY_CLOSE":
+        return False
+    scopes = {leaf.validity_scope for leaf in condition_leaves(rule.condition)
+              if leaf.type == "REVIEWED_FACT"}
+    return scopes == {"TRADE_DATE"}
 
 
 def confirm_signal(
@@ -145,8 +156,7 @@ def confirm_signal(
         return None
     condition_facts, fact_context = facts, {}
     if _condition_facts is not None or _fact_owner is not None:
-        if (plan.schema_version != 5 or rule.confirmation.kind not in {
-                "OFFICIAL_DAILY_CLOSE", "COMPLETED_BAR_CLOSE"}
+        if (not supports_ordinary_condition_facts(plan, rule)
                 or candidate_only or linkage is not None
                 or not isinstance(_condition_facts, tuple)
                 or _fact_owner != (plan, plan_version_id, "ORDINARY_RULE", rule.rule_id)
