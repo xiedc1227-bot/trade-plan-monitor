@@ -328,8 +328,22 @@ def _buy_trigger_sentences(index, buy, declared, source, source_hash) -> tuple[L
     ) for (left, right), (_, paths) in zip(spans, fragments, strict=True))
 
 
+def _buy_confirmation_sentence(index, buy, declared, source_hash) -> tuple[LiteralSentence, ...]:
+    if buy.confirmation.kind != "OFFICIAL_DAILY_CLOSE":
+        return ()
+
+    left, right = (point + _BUY_SPAN[0] for point in declared.span("confirmation"))
+    path = f"ordinary_rules[{index}].confirmation.kind"
+    expected = ((path, "OFFICIAL_DAILY_CLOSE"),)
+    group_id = daily_hash("source-literal-sentence-v1", dict(
+        source_hash=source_hash, start=left, end=right, expected=expected,
+        context=None, collection_sizes=[],
+    ))
+    return (LiteralSentence(left, right, group_id, "BUY", expected, ((path, left, right),)),)
+
+
 def x02_buy_declaration_sentence(draft, source, source_hash) -> tuple[LiteralSentence, ...]:
-    """Prove the retained BUY declaration, comparisons, and trigger relationship."""
+    """Prove the retained BUY declaration, trigger, and confirmation."""
     if type(draft) is not UnifiedPlanDraft or source_hash != _SOURCE_SHA256:
         return ()
     plan = draft.to_executable()
@@ -360,7 +374,8 @@ def x02_buy_declaration_sentence(draft, source, source_hash) -> tuple[LiteralSen
     return (declaration, *_buy_close_range_sentence(index, buy, declared, source_hash),
             *_buy_ma_comparison_sentence(index, buy, declared, source, source_hash),
             *_buy_volume_sentence(index, buy, declared, source_hash),
-            *_buy_trigger_sentences(index, buy, declared, source, source_hash))
+            *_buy_trigger_sentences(index, buy, declared, source, source_hash),
+            *_buy_confirmation_sentence(index, buy, declared, source_hash))
 
 
 def x02_buy_execution_sentence(draft, source, source_hash) -> tuple[LiteralSentence, ...]:
