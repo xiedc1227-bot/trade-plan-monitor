@@ -1184,30 +1184,25 @@ def test_x02_sell_execution_review_mapping_requires_its_own_clause(pinned, wrong
         assert after == before - {("DAILY_SOURCE_BINDING_REQUIRED", path) for path in paths}
 
 
-@pytest.mark.parametrize("wrong_path", [False, True], ids=["confirmation-kind", "timeframe"])
-def test_x02_sell_no_daily_fallback_review_mapping_supplements_confirmation(pinned, wrong_path):
-    raw_source, _, draft = pinned
-    source = raw_source.decode("utf-8")
+def _x02_sell_review_mapping(draft, source):
     mapping, _ = _with_sell_review_bindings(
         _position_mapping(draft, source), _SELL_DECLARATION_CLAUSE, _SELL_DECLARATION_REVIEW_FIELDS,
     )
-    mapping, confirmation = _with_sell_review_bindings(
+    mapping, _ = _with_sell_review_bindings(
         mapping, _SELL_CONFIRMATION_CLAUSE, _SELL_CONFIRMATION_REVIEW_FIELDS,
     )
     mapping, _ = _with_sell_review_bindings(mapping, (1182, 1391), (
         *_SELL_PRICE_REVIEW_FIELDS, *_SELL_VOLUME_REVIEW_FIELDS,
         *_SELL_SAME_BAR_REVIEW_FIELDS, *_SELL_EXECUTION_REVIEW_FIELDS,
     ))
-    baseline = assess_source_coverage(draft, mapping, source)
-    before = {(issue.code, issue.path) for issue in baseline.issues}
-    assert Counter(code for code, _ in before) == {
-        "DAILY_SOURCE_BINDING_REQUIRED": 77, "DAILY_SOURCE_CLAUSE_REQUIRED": 28,
-    }
+    return mapping
 
+
+def _with_sell_no_daily_fallback_evidence(mapping, path):
+    confirmation, = (row for row in mapping.clauses
+                     if (row.start, row.end) == _SELL_CONFIRMATION_CLAUSE)
     tail, = (row for row in mapping.clauses if (row.start, row.end) == (1392, 1431))
     assert tail.excerpt == "daily confirmation is not a substitute."
-    suffix = "timeframe_minutes" if wrong_path else "kind"
-    path = f"{_SELL_RULE}.confirmation.{suffix}"
     binding, = (row for row in mapping.bindings if row.path == path)
     assert binding.clause_ids == (confirmation.clause_id,)
     supplemented = binding.model_copy(update={
@@ -1219,6 +1214,23 @@ def test_x02_sell_no_daily_fallback_review_mapping_supplements_confirmation(pinn
         "bindings": tuple(supplemented if row.path == path else row for row in mapping.bindings),
     })
     assert len(trial.bindings) == len(mapping.bindings) == 17
+    return trial, tail
+
+
+@pytest.mark.parametrize("wrong_path", [False, True], ids=["confirmation-kind", "timeframe"])
+def test_x02_sell_no_daily_fallback_review_mapping_supplements_confirmation(pinned, wrong_path):
+    raw_source, _, draft = pinned
+    source = raw_source.decode("utf-8")
+    mapping = _x02_sell_review_mapping(draft, source)
+    baseline = assess_source_coverage(draft, mapping, source)
+    before = {(issue.code, issue.path) for issue in baseline.issues}
+    assert Counter(code for code, _ in before) == {
+        "DAILY_SOURCE_BINDING_REQUIRED": 77, "DAILY_SOURCE_CLAUSE_REQUIRED": 28,
+    }
+
+    suffix = "timeframe_minutes" if wrong_path else "kind"
+    path = f"{_SELL_RULE}.confirmation.{suffix}"
+    trial, tail = _with_sell_no_daily_fallback_evidence(mapping, path)
     result = assess_source_coverage(draft, trial, source)
     assert (result.source_hash, result.content_hash) == (_SOURCE_SHA, _CONTENT_SHA)
     assert result.status == "BLOCKED" and not result.authority_granted
@@ -1552,6 +1564,53 @@ def test_x02_buy_declaration_requires_the_owning_clause(pinned, span):
     if claimed == owner:
         assert not any(i.code == "SOURCE_COVERAGE_REQUIRED" for i in result.issues)
     assert result.status == "BLOCKED" and not result.authority_granted
+
+
+@pytest.mark.parametrize("wrong_owner", [False, True], ids=["declaration", "trigger"])
+def test_x02_buy_declaration_review_mapping_builds_on_accepted_sell_mapping(pinned, wrong_owner):
+    raw_source, _, draft = pinned
+    source = raw_source.decode("utf-8")
+    mapping, _ = _with_sell_no_daily_fallback_evidence(
+        _x02_sell_review_mapping(draft, source), f"{_SELL_RULE}.confirmation.kind",
+    )
+    baseline = assess_source_coverage(draft, mapping, source)
+    before = {(issue.code, issue.path) for issue in baseline.issues}
+    assert Counter(code for code, _ in before) == {
+        "DAILY_SOURCE_BINDING_REQUIRED": 77, "DAILY_SOURCE_CLAUSE_REQUIRED": 27,
+    }
+
+    span = _BUY_TRIGGER_CLAUSE if wrong_owner else _BUY_DECLARATION_CLAUSE
+    claimed, = (row for row in mapping.clauses if (row.start, row.end) == span)
+    bindings = tuple(DailyFieldBinding(
+        path=path, value=value, origin="SOURCE",
+        unit="SHARES" if path.endswith(".quantity") else "JSON",
+        clause_ids=(claimed.clause_id,), supplement_id=None,
+    ) for path, value in _BUY_DECLARATION_FIELDS)
+    paths = tuple(binding.path for binding in bindings)
+    trial = mapping.model_copy(update={
+        "clauses": tuple(row.model_copy(update={"disposition": "POLICY", "paths": paths})
+                         if row == claimed else row for row in mapping.clauses),
+        "bindings": (*mapping.bindings, *bindings),
+    })
+    assert trial.bindings[:17] == mapping.bindings
+    result = assess_source_coverage(draft, trial, source)
+    assert (result.source_hash, result.content_hash) == (_SOURCE_SHA, _CONTENT_SHA)
+    assert result.status == "BLOCKED" and not result.authority_granted
+    assert result.obligations == baseline.obligations
+
+    if wrong_owner:
+        assert {issue.path for issue in result.issues
+                if issue.code == "SOURCE_RELATION_MISMATCH"} == set(paths)
+    else:
+        assert claimed.excerpt.startswith(source[slice(*_BUY_DECLARATION_SPAN)])
+        after = {(issue.code, issue.path) for issue in result.issues}
+        assert Counter(code for code, _ in after) == {
+            "DAILY_SOURCE_BINDING_REQUIRED": 74, "DAILY_SOURCE_CLAUSE_REQUIRED": 26,
+        }
+        assert ("DAILY_SOURCE_BINDING_REQUIRED", f"{_BUY_RANGE_PATH}.low_fen") in after
+        resolved = {("DAILY_SOURCE_BINDING_REQUIRED", path) for path in paths}
+        resolved.add(("DAILY_SOURCE_CLAUSE_REQUIRED", f"source.{claimed.clause_id}"))
+        assert after == before - resolved
 
 
 @pytest.mark.parametrize("change", ["quantity", "second-buy", "missing-buy"])
