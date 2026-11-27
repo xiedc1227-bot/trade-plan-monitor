@@ -25,6 +25,7 @@ from trade_plan_monitor.ai.source_x02_buy_volume_offline import evaluate_x02_buy
 from trade_plan_monitor.ai.source_x02_risk_offline import analyze_x02_risk_source_offline
 from trade_plan_monitor.ai.source_x02_sell_offline import analyze_x02_sell_source_offline
 from trade_plan_monitor.decision.daily_risk import advance_daily_risks, risk_execution
+from trade_plan_monitor.decision.quantity_policy import calculate_quantity
 from trade_plan_monitor.decision.unified_conditions import evaluate_unified_condition
 from trade_plan_monitor.decision.unified_lifecycle import check_execution, confirm_signal
 from trade_plan_monitor.domain.daily_plan_validation import (
@@ -40,6 +41,7 @@ _FIXTURES = Path(__file__).parents[1] / "fixtures" / "plan_assurance"
 _SOURCE_SHA = "de189ccc330601cdb9349f295497f388483dc847f6ee2ee9c18794b63ed11b28"
 _CANDIDATE_SHA = "217a70f627e1250b00b45277e68a191aad904deb21cde5136eae74132ce4bbb8"
 _CONTENT_SHA = "b6dba5654607d2e08e13888003d935308809bdbe760e7b90133c6201b64e803d"
+_X02_GRID_SESSION = date(2026, 11, 6)
 _KNOWN_LOTS = {"known": True, "total_qty": 200, "core_qty": 100, "tactical_qty": 100,
                "sellable_core": 100, "sellable_tactical": 100}
 
@@ -115,14 +117,32 @@ def test_x02_fixed_buy_quantity_matches_dated_local_grid(pinned):
     buy = next(rule for rule in plan.ordinary_rules if rule.side == "BUY")
     assert plan.symbol == "600000.SH" and buy.quantity == 100
 
-    execution_session = date(2026, 11, 6)
-    grid = official_buy_grid(plan.symbol, execution_session)
+    grid = official_buy_grid(plan.symbol, _X02_GRID_SESSION)
     assert grid is not None
     assert grid.version == "cn-equity-buy-grid-2026-07-06"
     assert grid.content_hash == "1d876e3d60ce25581263c35e9a5037933eff827943b553942aa14dfa3327daf4"
     assert (grid.minimum, grid.increment) == (100, 100)
     assert legal_quantity_floor(buy.quantity, minimum=grid.minimum,
                                 increment=grid.increment) == buy.quantity
+
+
+@pytest.mark.parametrize("missing", ["minimum", "increment"])
+def test_x02_buy_grid_missing_input_blocks_without_resizing(pinned, missing):
+    source, plan, _ = pinned
+    assert source[2244:2284] == b"missing data blocks instead of resizing."
+    buy = next(rule for rule in plan.ordinary_rules if rule.side == "BUY")
+    grid = official_buy_grid(plan.symbol, _X02_GRID_SESSION)
+    assert grid is not None
+    grid_inputs = {"minimum": grid.minimum, "increment": grid.increment}
+    grid_inputs[missing] = None
+
+    result = calculate_quantity(
+        base_quantity=buy.quantity, regime="NORMAL_TRANSITION", capacity=plan.position.max_qty,
+        condition="SATISFIED", risk="UNSATISFIED", route_blocker=None, **grid_inputs,
+    )
+    assert result.blockers == ("MARKET_RULES_UNKNOWN",)
+    assert result.base_quantity == buy.quantity == 100
+    assert result.candidate_quantity is None and result.authorized_quantity == 0
 
 
 def test_same_candidate_sell_keeps_both_leaves_on_the_current_bar(pinned):
