@@ -350,8 +350,12 @@ def check_execution(
         from trade_plan_monitor.domain import market_quantity_rules
         from trade_plan_monitor.domain.market_linkage_models import legal_quantity_floor
 
-        grid = market_quantity_rules.official_buy_grid(plan.symbol, evaluated_at.date())
-        if grid is not None and legal_quantity_floor(
+        execution_day = evaluated_at.date()
+        grid = market_quantity_rules.official_buy_grid(plan.symbol, execution_day)
+        if grid is None:
+            if execution_day >= market_quantity_rules.BUY_GRID_EFFECTIVE_FROM:
+                blockers.append("MARKET_RULES_UNKNOWN")
+        elif legal_quantity_floor(
             remaining, minimum=grid.minimum, increment=grid.increment
         ) != remaining:
             blockers.append("MARKET_QUANTITY_BELOW_MINIMUM" if remaining < grid.minimum

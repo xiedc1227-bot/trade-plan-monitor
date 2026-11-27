@@ -228,6 +228,7 @@ def test_x02_fixed_buy_quantity_matches_dated_local_grid(pinned):
 @pytest.mark.parametrize(("minimum", "blocker"), [
     (200, "MARKET_QUANTITY_BELOW_MINIMUM"),
     (50, "MARKET_QUANTITY_INCOMPATIBLE"),
+    (None, "MARKET_RULES_UNKNOWN"),
 ])
 def test_x02_ordinary_buy_execution_checks_the_whole_grid(pinned, monkeypatch, minimum, blocker):
     _, plan, _ = pinned
@@ -261,13 +262,16 @@ def test_x02_ordinary_buy_execution_checks_the_whole_grid(pinned, monkeypatch, m
     )
     assert not valid_grid["blockers"]
 
-    # Change only the minimum returned by the local table, including through imported getters.
-    monkeypatch.setattr(market_quantity_rules, "MarketQuantityRules",
-                        lambda **values: type(grid)(**dict(values, minimum=minimum)))
-    changed_grid = official_buy_grid(plan.symbol, _X02_GRID_SESSION)
-    assert changed_grid == grid.model_copy(update={"minimum": minimum})
-    assert changed_grid.content_hash != grid.content_hash
-    assert legal_quantity_floor(100, minimum=minimum, increment=changed_grid.increment) is None
+    if minimum is None:
+        monkeypatch.setattr(market_quantity_rules, "official_buy_grid", lambda *_: None)
+    else:
+        # Change only the minimum returned by the local table, including imported getters.
+        monkeypatch.setattr(market_quantity_rules, "MarketQuantityRules",
+                            lambda **values: type(grid)(**dict(values, minimum=minimum)))
+        changed_grid = official_buy_grid(plan.symbol, _X02_GRID_SESSION)
+        assert changed_grid == grid.model_copy(update={"minimum": minimum})
+        assert changed_grid.content_hash != grid.content_hash
+        assert legal_quantity_floor(100, minimum=minimum, increment=changed_grid.increment) is None
 
     blocked = check_execution(plan, signal, **execution_inputs)
     assert (blocked["state"], blocked["planned_qty"], blocked["executable_qty"]) == (
@@ -276,18 +280,25 @@ def test_x02_ordinary_buy_execution_checks_the_whole_grid(pinned, monkeypatch, m
     assert blocked["blockers"] == [blocker]
 
 
-def test_ordinary_buy_before_grid_effective_date_keeps_existing_behavior(pinned):
+@pytest.mark.parametrize(("execution_day", "expected_quantity"), [
+    (date(2026, 7, 3), 100),
+    (date(2026, 7, 6), 0),
+])
+def test_ordinary_buy_unavailable_grid_at_effective_date(
+    pinned, monkeypatch, execution_day, expected_quantity,
+):
     _, plan, _ = pinned
-    dates = tuple(day - timedelta(weeks=22) for day in _SESSIONS[:22])
-    history, execution_day = dates[:-1], dates[-1]
+    preceding = (execution_day - timedelta(days=offset) for offset in range(35, 0, -1))
+    history = tuple(day for day in preceding if day.weekday() < 5)[-21:]
     plan = plan.model_copy(update={
-        "activation": plan.activation.model_copy(update={"start_date": dates[0]}),
+        "activation": plan.activation.model_copy(update={"start_date": history[0]}),
     })
     series = _daily_prices(history, dict.fromkeys(history, 100),
                            prior_close=1100, current_close=1000)
-    assert official_buy_grid(plan.symbol, execution_day) is None
-    assert _execution_quantities(plan, plan.ordinary_rules[0], dates[-2:], _KNOWN_LOTS,
-                                 series=series) == (0, 100)
+    assert (official_buy_grid(plan.symbol, execution_day) is None) == (expected_quantity == 100)
+    monkeypatch.setattr(market_quantity_rules, "official_buy_grid", lambda *_: None)
+    assert _execution_quantities(plan, plan.ordinary_rules[0], (history[-1], execution_day),
+                                 _KNOWN_LOTS, series=series) == (0, expected_quantity)
 
 
 @pytest.mark.parametrize("missing", ["minimum", "increment"])

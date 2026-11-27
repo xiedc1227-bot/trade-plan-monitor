@@ -165,7 +165,11 @@ def test_new_fact_cannot_reuse_a_stale_ready_head(chain):
     assert inventory(chain)["totalQty"] == 100
 
 
-def test_daily_buy_grid_is_rechecked_before_simulation(chain, monkeypatch):
+@pytest.mark.parametrize(("minimum", "blocker"), [
+    (200, "MARKET_QUANTITY_BELOW_MINIMUM"),
+    (None, "MARKET_RULES_UNKNOWN"),
+])
+def test_daily_buy_grid_is_rechecked_before_simulation(chain, monkeypatch, minimum, blocker):
     series, ready = ready_chain(chain)
     signal = ready.snapshot["signals"][0]
     assert signal["state"] == "READY" and signal["executable_qty"] == 100
@@ -176,7 +180,7 @@ def test_daily_buy_grid_is_rechecked_before_simulation(chain, monkeypatch):
 
     def grid_for_execution_day(symbol, session):
         assert (symbol, session) == (SYMBOL, TUESDAY)
-        return grid.model_copy(update={"minimum": 200})
+        return None if minimum is None else grid.model_copy(update={"minimum": minimum})
 
     monkeypatch.setattr(market_quantity_rules, "official_buy_grid", grid_for_execution_day)
     response = chain.post("simulated-trades", command(chain, signal), status=409)
@@ -193,7 +197,7 @@ def test_daily_buy_grid_is_rechecked_before_simulation(chain, monkeypatch):
     checked = chain.evaluate(series=series, price=3970).snapshot["signals"][0]
     assert checked["signal_id"] == signal["signal_id"]
     assert (checked["planned_qty"], checked["executable_qty"]) == (100, 0)
-    assert checked["blockers"] == ["MARKET_QUANTITY_BELOW_MINIMUM"]
+    assert checked["blockers"] == [blocker]
 
 
 def test_atomic_rollback_includes_inventory_consumption_and_receipt(chain, monkeypatch):

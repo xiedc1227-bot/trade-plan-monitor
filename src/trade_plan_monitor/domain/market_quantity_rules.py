@@ -13,6 +13,7 @@ SSE_RULE_URL = (
 )
 SZSE_RULE_URL = "https://investor.szse.cn/lawrules/rule/trade/t20260424_620190.html"
 BSE_RULE_URL = "https://www.bse.cn/jygl_list/200028217.html"
+BUY_GRID_EFFECTIVE_FROM = date(2026, 7, 6)
 
 
 class MarketQuantityRules(DailyValue):
@@ -36,7 +37,7 @@ def official_buy_grid(symbol: str, decision_session: date) -> MarketQuantityRule
     This is the minimum/increment grid only. Tradability, special states and
     execution eligibility retain their existing independent verification gates.
     """
-    if decision_session < date(2026, 7, 6):
+    if decision_session < BUY_GRID_EFFECTIVE_FROM:
         return None
     code, exchange = symbol.split(".")
     allowed = {
@@ -52,7 +53,7 @@ def official_buy_grid(symbol: str, decision_session: date) -> MarketQuantityRule
     url = SSE_RULE_URL if exchange == "SH" else SZSE_RULE_URL if exchange == "SZ" else BSE_RULE_URL
     return MarketQuantityRules(
         board=board,
-        effective_from=date(2026, 7, 6),
+        effective_from=BUY_GRID_EFFECTIVE_FROM,
         published_on=date(2026, 4, 24),
         minimum=minimum,
         increment=increment,
