@@ -859,9 +859,16 @@ def test_x02_macd_observations_reject_changed_value(pinned, rewrite):
 
 
 _SELL_RULE = "ordinary_rules[1]"
+_SELL_DECLARATION_CLAUSE = (1024, 1094)
+_SELL_CONFIRMATION_CLAUSE = (1095, 1181)
+_SELL_DECLARATION_REVIEW_FIELDS = (
+    ("side", "SELL", "SOURCE", "JSON"),
+    ("quantity", 100, "SOURCE", "SHARES"),
+    ("bucket", "TACTICAL", "SOURCE", "JSON"),
+)
 _SELL_CLAUSE_PATHS = {
-    (1024, 1094): ("side", "quantity", "bucket"),
-    (1095, 1181): (
+    _SELL_DECLARATION_CLAUSE: ("side", "quantity", "bucket"),
+    _SELL_CONFIRMATION_CLAUSE: (
         "confirmation.kind", "confirmation.timeframe_minutes",
         "condition.conditions[0].timeframe_minutes", "condition.conditions[1].timeframe_minutes",
     ),
@@ -909,34 +916,38 @@ def test_x02_same_candidate_formally_owns_only_exact_sell_clauses(pinned):
     _assert_sell_source_ownership(draft, source.decode(), _SELL_CLAUSE_PATHS)
 
 
+def _with_sell_review_bindings(mapping, span, fields):
+    claimed, = (row for row in mapping.clauses if (row.start, row.end) == span)
+    bindings = tuple(DailyFieldBinding(
+        path=f"{_SELL_RULE}.{suffix}", value=value, unit=unit, origin=origin,
+        clause_ids=(claimed.clause_id,), supplement_id=None,
+    ) for suffix, value, origin, unit in fields)
+    paths = tuple(binding.path for binding in bindings)
+    trial = mapping.model_copy(update={
+        "clauses": tuple(row.model_copy(update={"disposition": "POLICY", "paths": paths})
+                         if row == claimed else row for row in mapping.clauses),
+        "bindings": (*mapping.bindings, *bindings),
+    })
+    return trial, claimed
+
+
 @pytest.mark.parametrize("wrong_owner", [False, True], ids=["sell-clause", "buy-clause"])
 def test_x02_sell_declaration_review_mapping_requires_its_own_clause(pinned, wrong_owner):
     raw_source, _, draft = pinned
     source = raw_source.decode("utf-8")
     mapping = _position_mapping(draft, source)
-    claimed_span = _BUY_DECLARATION_CLAUSE if wrong_owner else (1024, 1094)
-    claimed, = (row for row in mapping.clauses if (row.start, row.end) == claimed_span)
-    fields = (
-        (f"{_SELL_RULE}.side", "SELL", "JSON"),
-        (f"{_SELL_RULE}.quantity", 100, "SHARES"),
-        (f"{_SELL_RULE}.bucket", "TACTICAL", "JSON"),
+    claimed_span = _BUY_DECLARATION_CLAUSE if wrong_owner else _SELL_DECLARATION_CLAUSE
+    trial, claimed = _with_sell_review_bindings(
+        mapping, claimed_span, _SELL_DECLARATION_REVIEW_FIELDS,
     )
-    paths = tuple(path for path, _, _ in fields)
-    trial = mapping.model_copy(update={
-        "clauses": tuple(row.model_copy(update={"disposition": "POLICY", "paths": paths})
-                         if row == claimed else row for row in mapping.clauses),
-        "bindings": tuple(DailyFieldBinding(
-            path=path, value=value, unit=unit, origin="SOURCE",
-            clause_ids=(claimed.clause_id,), supplement_id=None,
-        ) for path, value, unit in fields),
-    })
+    paths = {binding.path for binding in trial.bindings}
     result = assess_source_coverage(draft, trial, source)
     assert (result.source_hash, result.content_hash) == (_SOURCE_SHA, _CONTENT_SHA)
     assert result.status == "BLOCKED" and not result.authority_granted
 
     if wrong_owner:
         assert {issue.path for issue in result.issues
-                if issue.code == "SOURCE_RELATION_MISMATCH"} == set(paths)
+                if issue.code == "SOURCE_RELATION_MISMATCH"} == paths
     else:
         baseline = assess_source_coverage(draft, mapping, source)
         before = {(issue.code, issue.path) for issue in baseline.issues}
@@ -951,6 +962,45 @@ def test_x02_sell_declaration_review_mapping_requires_its_own_clause(pinned, wro
         resolved.add(("DAILY_SOURCE_CLAUSE_REQUIRED", f"source.{claimed.clause_id}"))
         assert after == before - resolved
         assert result.obligations == baseline.obligations
+
+
+@pytest.mark.parametrize("wrong_owner", [False, True], ids=["five-minute-clause", "adjacent"])
+def test_x02_sell_five_minute_review_mapping_requires_its_own_clause(pinned, wrong_owner):
+    raw_source, _, draft = pinned
+    source = raw_source.decode("utf-8")
+    mapping, _ = _with_sell_review_bindings(
+        _position_mapping(draft, source), _SELL_DECLARATION_CLAUSE, _SELL_DECLARATION_REVIEW_FIELDS,
+    )
+    baseline = assess_source_coverage(draft, mapping, source)
+    before = {(issue.code, issue.path) for issue in baseline.issues}
+    assert Counter(code for code, _ in before) == {
+        "DAILY_SOURCE_BINDING_REQUIRED": 91, "DAILY_SOURCE_CLAUSE_REQUIRED": 30,
+    }
+    fields = (
+        ("confirmation.kind", "COMPLETED_BAR_CLOSE", "SOURCE_SEMANTIC", "JSON"),
+        ("confirmation.timeframe_minutes", 5, "SOURCE", "JSON"),
+        ("condition.conditions[0].timeframe_minutes", 5, "SOURCE", "JSON"),
+        ("condition.conditions[1].timeframe_minutes", 5, "SOURCE", "JSON"),
+    )
+    span = (1182, 1391) if wrong_owner else _SELL_CONFIRMATION_CLAUSE
+    trial, claimed = _with_sell_review_bindings(mapping, span, fields)
+    paths = {f"{_SELL_RULE}.{suffix}" for suffix, _, _, _ in fields}
+    result = assess_source_coverage(draft, trial, source)
+    assert (result.source_hash, result.content_hash) == (_SOURCE_SHA, _CONTENT_SHA)
+    assert result.status == "BLOCKED" and not result.authority_granted
+    assert result.obligations == baseline.obligations
+
+    if wrong_owner:
+        assert {issue.path for issue in result.issues
+                if issue.code == "SOURCE_RELATION_MISMATCH"} == paths
+    else:
+        after = {(issue.code, issue.path) for issue in result.issues}
+        assert Counter(code for code, _ in after) == {
+            "DAILY_SOURCE_BINDING_REQUIRED": 87, "DAILY_SOURCE_CLAUSE_REQUIRED": 29,
+        }
+        resolved = {("DAILY_SOURCE_BINDING_REQUIRED", path) for path in paths}
+        resolved.add(("DAILY_SOURCE_CLAUSE_REQUIRED", f"source.{claimed.clause_id}"))
+        assert after == before - resolved
 
 
 def test_x02_sellable_inventory_owns_only_its_exact_source_span(pinned):
