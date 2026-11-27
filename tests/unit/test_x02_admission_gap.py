@@ -2154,6 +2154,52 @@ def test_x02_plan_declaration_review_mapping(pinned, step, binding_count, remain
     )
 
 
+def _x02_declared_review_mapping(draft, source):
+    return _apply_x02_review_groups(
+        _x02_buy_and_sell_review_mapping(draft, source), _X02_PLAN_DECLARATION_REVIEW_GROUPS,
+    )
+
+
+_X02_MARKET_REVIEW_GROUPS = (
+    ((228, 343), (
+        ("monitoring.price_basis", "QFQ", "SOURCE", "JSON"),
+        ("monitoring.source_requirement", "ONE_VERIFIED_PROVIDER", "SOURCE_SEMANTIC", "JSON"),
+    )),
+    ((344, 393), (
+        ("monitoring.comparability_requirement", "CURRENT_QUOTE_BASIS", "SOURCE_SEMANTIC", "JSON"),
+        ("monitoring.indicator_formula_version", "daily-ta-v2", "SOURCE", "JSON"),
+    )),
+    ((426, 510), (
+        ("monitoring.macd_min_observations", 500, "SOURCE", "JSON"),
+    )),
+    ((511, 557), (
+        ("trading_rules.special_state_restrictions", "BLOCK_UNVERIFIED", "SOURCE_SEMANTIC", "JSON"),
+    )),
+    ((558, 595), (
+        ("trading_rules.settlement", "NEXT_EXCHANGE_SESSION", "SOURCE_SEMANTIC", "JSON"),
+    )),
+)
+
+
+@pytest.mark.parametrize(("step", "remaining"), [
+    pytest.param(0, (47, 20), id="official-qfq"),
+    pytest.param(1, (45, 19), id="quote-basis"),
+    pytest.param(2, (44, 18), id="macd-history"),
+    pytest.param(3, (44, 17), id="special-states"),
+    pytest.param(4, (44, 16), id="settlement"),
+])
+@pytest.mark.parametrize("extra_owner", [False, True], ids=["policy-only", "also-buy"])
+def test_x02_market_declaration_review_mapping(pinned, step, remaining, extra_owner):
+    raw_source, _, draft = pinned
+    source = raw_source.decode("utf-8")
+    mapping = _x02_declared_review_mapping(draft, source)
+    mapping = _apply_x02_review_groups(mapping, _X02_MARKET_REVIEW_GROUPS[:step])
+    _assert_x02_review_group(
+        draft, source, mapping, _X02_MARKET_REVIEW_GROUPS[step],
+        _BUY_DECLARATION_CLAUSE, remaining, extra_owner,
+    )
+
+
 @pytest.mark.parametrize("change", ["quantity", "second-buy", "missing-buy"])
 def test_x02_buy_declaration_rejects_changed_candidate(pinned, change):
     raw_source, _, draft = pinned
