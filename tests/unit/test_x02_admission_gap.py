@@ -1717,6 +1717,58 @@ def test_x02_buy_price_ceiling_review_mapping_checks_every_claimed_clause(pinned
                for suffix in ("include_low", "include_high"))
 
 
+@pytest.mark.parametrize("extra_owner", [False, True], ids=["upper-only", "also-lower"])
+def test_x02_buy_inclusive_range_review_mapping_checks_every_claimed_clause(pinned, extra_owner):
+    raw_source, _, draft = pinned
+    source = raw_source.decode("utf-8")
+    mapping, _ = _with_sell_no_daily_fallback_evidence(
+        _x02_sell_review_mapping(draft, source), f"{_SELL_RULE}.confirmation.kind",
+    )
+    mapping, declaration = _with_buy_declaration_review_bindings(mapping, _BUY_DECLARATION_CLAUSE)
+    owner, = (row for row in mapping.clauses if (row.start, row.end) == _BUY_TRIGGER_CLAUSE)
+    assert source[slice(*_BUY_RANGE_RIGHT)] == "11.00] inclusive"
+    assert owner.excerpt.startswith(source[slice(*_BUY_RANGE_RIGHT)])
+    mapping = _with_buy_price_review_binding(
+        mapping, f"{_BUY_RANGE_PATH}.low_fen", 1000, (declaration.clause_id,),
+    )
+    mapping = _with_buy_price_review_binding(
+        mapping, f"{_BUY_RANGE_PATH}.high_fen", 1100, (owner.clause_id,),
+    )
+    assert len(mapping.bindings) == 22
+    baseline = assess_source_coverage(draft, mapping, source)
+    before = {(issue.code, issue.path) for issue in baseline.issues}
+    assert Counter(code for code, _ in before) == {
+        "DAILY_SOURCE_BINDING_REQUIRED": 72, "DAILY_SOURCE_CLAUSE_REQUIRED": 25,
+    }
+
+    clause_ids = (owner.clause_id, declaration.clause_id) if extra_owner else (owner.clause_id,)
+    paths = tuple(f"{_BUY_RANGE_PATH}.{suffix}" for suffix in ("include_low", "include_high"))
+    bindings = tuple(DailyFieldBinding(
+        path=path, value=True, origin="SOURCE_SEMANTIC", unit="JSON",
+        clause_ids=clause_ids, supplement_id=None,
+    ) for path in paths)
+    trial = mapping.model_copy(update={
+        "clauses": tuple(
+            row.model_copy(update={"paths": (*row.paths, *paths)}) if row.clause_id in clause_ids
+            else row for row in mapping.clauses
+        ),
+        "bindings": (*mapping.bindings, *bindings),
+    })
+    result = assess_source_coverage(draft, trial, source)
+    assert (result.source_hash, result.content_hash) == (_SOURCE_SHA, _CONTENT_SHA)
+    assert result.status == "BLOCKED" and not result.authority_granted
+    assert result.obligations == baseline.obligations
+
+    expected = before - {("DAILY_SOURCE_BINDING_REQUIRED", path) for path in paths}
+    if extra_owner:
+        expected.update(("SOURCE_RELATION_MISMATCH", path) for path in paths)
+    after = {(issue.code, issue.path) for issue in result.issues}
+    assert after == expected
+    diagnostics = Counter(code for code, _ in after)
+    assert diagnostics["DAILY_SOURCE_BINDING_REQUIRED"] == 70
+    assert diagnostics["DAILY_SOURCE_CLAUSE_REQUIRED"] == 25
+
+
 @pytest.mark.parametrize("change", ["quantity", "second-buy", "missing-buy"])
 def test_x02_buy_declaration_rejects_changed_candidate(pinned, change):
     raw_source, _, draft = pinned
