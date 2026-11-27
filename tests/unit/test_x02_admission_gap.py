@@ -165,6 +165,12 @@ def test_same_candidate_risk_requires_two_verified_strict_closes(pinned):
 _CAP_PATH = "position.max_qty"
 _CAP_CLAUSE = (120, 186)
 _CAP_SENTENCE = "The maximum total position is 3000 shares;"
+_DAILY_SOURCE_CLAUSE = (228, 343)
+_DAILY_SOURCE_SPAN = (267, 343)
+_DAILY_SOURCE_FIELDS = (
+    ("monitoring.price_basis", "QFQ"),
+    ("monitoring.source_requirement", "ONE_VERIFIED_PROVIDER"),
+)
 _MONITORING_CLAUSE = (344, 393)
 _MONITORING_FIELDS = (
     ("monitoring.comparability_requirement", "CURRENT_QUOTE_BASIS"),
@@ -221,6 +227,9 @@ def test_same_candidate_proves_plan_and_sell_declarations_and_stays_blocked(pinn
     expected[_ORDINARY_CONFLICT_PATH] = frozenset({conflict_clause.clause_id})
     monitoring, = (row for row in mapping.clauses if (row.start, row.end) == _MONITORING_CLAUSE)
     expected.update((path, frozenset({monitoring.clause_id})) for path, _ in _MONITORING_FIELDS)
+    daily_source, = (row for row in mapping.clauses
+                      if (row.start, row.end) == _DAILY_SOURCE_CLAUSE)
+    expected.update((path, frozenset({daily_source.clause_id})) for path, _ in _DAILY_SOURCE_FIELDS)
     assert analysis.proven_paths == (
         expected | _sell_source_owners(mapping.clauses) | _buy_execution_owners(mapping.clauses)
         | _risk_pair_owners(mapping.clauses)
@@ -230,7 +239,7 @@ def test_same_candidate_proves_plan_and_sell_declarations_and_stays_blocked(pinn
         | _risk_exclusions_owner(mapping.clauses)
         | _risk_exit_owner(mapping.clauses)
     )
-    assert len(analysis.proven_paths) == 50
+    assert len(analysis.proven_paths) == 52
     prefix, cap = sorted(
         (row for row in analysis.obligations if row.clause_id == cap_clause.clause_id),
         key=lambda row: row.start,
@@ -250,11 +259,12 @@ def test_same_candidate_proves_plan_and_sell_declarations_and_stays_blocked(pinn
         for row in analysis.obligations if 228 <= row.start < 596
     }
     assert rules[228, 267] == (("trading_rules.tick_size_fen",), "MAPPED")
+    assert rules[_DAILY_SOURCE_SPAN] == (tuple(path for path, _ in _DAILY_SOURCE_FIELDS), "MAPPED")
     assert rules[521, 557] == (("trading_rules.special_state_restrictions",), "MAPPED")
     assert rules[558, 572] == (("trading_rules.settlement",), "MAPPED")
     assert all(rules[span] == ((), "UNRESOLVED")
-               for span in ((267, 343), (511, 521), (572, 595)))
-    assert Counter(row.state for row in analysis.obligations) == {"UNRESOLVED": 14, "MAPPED": 22}
+               for span in ((394, 409), (410, 425), (426, 510), (511, 521), (572, 595)))
+    assert Counter(row.state for row in analysis.obligations) == {"UNRESOLVED": 13, "MAPPED": 23}
 
     result = assess_source_coverage(draft, mapping, source)
     assert result.source_hash == _SOURCE_SHA and result.content_hash == _CONTENT_SHA
@@ -262,7 +272,7 @@ def test_same_candidate_proves_plan_and_sell_declarations_and_stays_blocked(pinn
     assert not result.coverage_complete
     assert "SOURCE_RELATION_MISMATCH" not in {issue.code for issue in result.issues}
     issues = Counter(issue.code for issue in result.issues)
-    assert issues["SOURCE_CONTEXT_UNVERIFIED"] == 14
+    assert issues["SOURCE_CONTEXT_UNVERIFIED"] == 13
     assert issues["DAILY_SOURCE_BINDING_REQUIRED"] == (94 if claimed_span is None else 93)
     assert issues["DAILY_SOURCE_CLAUSE_REQUIRED"] == (31 if claimed_span is None else 30)
 
@@ -377,7 +387,55 @@ def test_plan_trading_declarations_reject_unsupported_alternatives(pinned, origi
 
 
 @pytest.mark.parametrize("claimed_span", [
-    _MONITORING_CLAUSE, (228, 343), (394, 409),
+    _DAILY_SOURCE_CLAUSE, _MONITORING_CLAUSE, (394, 409),
+], ids=["daily-source", "quote-and-formula", "ma20"])
+def test_x02_daily_source_declarations_require_their_own_clause(pinned, claimed_span):
+    raw_source, _, draft = pinned
+    source = raw_source.decode("utf-8")
+    mapping = _position_mapping(draft, source)
+    owner, = (row for row in mapping.clauses if (row.start, row.end) == claimed_span)
+    fields = tuple(path for path, _ in _DAILY_SOURCE_FIELDS)
+    trial = mapping.model_copy(update={
+        "bindings": tuple(DailyFieldBinding(
+            path=path, value=value, origin="SOURCE_SEMANTIC", unit="JSON",
+            clause_ids=(owner.clause_id,), supplement_id=None,
+        ) for path, value in _DAILY_SOURCE_FIELDS),
+        "clauses": tuple(
+            row.model_copy(update={"disposition": "POLICY", "paths": fields})
+            if row == owner else row for row in mapping.clauses
+        ),
+    })
+    result = assess_source_coverage(draft, trial, source)
+    row, = (row for row in result.obligations if (row.start, row.end) == _DAILY_SOURCE_SPAN)
+    assert (row.excerpt, row.state, row.scope, row.paths) == (
+        " Daily conditions use complete official QFQ bars from one verified provider,",
+        "MAPPED", "PLAN", fields,
+    )
+    mismatched = {issue.path for issue in result.issues
+                  if issue.code == "SOURCE_RELATION_MISMATCH" and issue.path in fields}
+    assert mismatched == (set() if claimed_span == _DAILY_SOURCE_CLAUSE else set(fields))
+    assert not any(issue.code == "SOURCE_COVERAGE_REQUIRED" for issue in result.issues)
+    assert result.status == "BLOCKED" and not result.authority_granted
+
+
+@pytest.mark.parametrize(("original", "replacement"), [
+    ("complete official QFQ", "partial official QFQ"),
+    ("complete official QFQ", "complete unofficial QFQ"),
+    ("complete official QFQ", "complete official HFQ"),
+    ("one verified provider", "two verified providers"),
+    ("one verified provider", "one unverified provider"),
+], ids=["partial", "unofficial", "other-basis", "multiple-providers", "unverified-provider"])
+def test_x02_daily_source_declarations_reject_rewritten_source(pinned, original, replacement):
+    raw_source, _, draft = pinned
+    source = raw_source.decode("utf-8").replace(original, replacement, 1)
+    assert source.encode("utf-8") != raw_source
+    result = analyze_source(draft, _position_mapping(draft, source), source)
+    assert not dict(_DAILY_SOURCE_FIELDS).keys() & result.proven_paths.keys()
+    assert not result.authority_granted
+
+
+@pytest.mark.parametrize("claimed_span", [
+    _MONITORING_CLAUSE, _DAILY_SOURCE_CLAUSE, (394, 409),
 ], ids=["quote-and-formula", "provider", "ma20"])
 def test_x02_monitoring_declarations_require_their_own_clause(pinned, claimed_span):
     raw_source, _, draft = pinned

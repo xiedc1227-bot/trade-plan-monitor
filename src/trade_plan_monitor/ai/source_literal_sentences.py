@@ -33,8 +33,8 @@ _SIMULATED_PLAN_PREAMBLE = re.compile(
     r"no CORE/TACTICAL allocation is supplied\.(?=\r?\n|\Z)"
 )
 _SIMULATED_TRADING_RULES = re.compile(
-    r"(?P<tick>All prices are yuan with one-fen ticks\.) "
-    r"Daily conditions use complete official QFQ bars from one verified provider, "
+    r"(?P<tick>All prices are yuan with one-fen ticks\.)"
+    r"(?P<daily_source> Daily conditions use complete official QFQ bars from one verified provider,) "
     r"(?P<monitoring>comparable to the current quote\. Use daily-ta-v2,) "
     r"MA20 period 20, MA60 period 60, "
     r"RSI14 period 14 and 500 observations for MACD\. D means the latest completed session, "
@@ -249,12 +249,19 @@ def simulated_plan_preamble(source: str) -> tuple[LiteralSentence, ...]:
 
     if digest != _SOURCE_SHA256:
         return proven
-    monitoring = (
-        ("monitoring.comparability_requirement", "CURRENT_QUOTE_BASIS"),
-        ("monitoring.indicator_formula_version", "daily-ta-v2"),
+    x02_declarations = (
+        ("daily_source", (
+            ("monitoring.price_basis", "QFQ"),
+            ("monitoring.source_requirement", "ONE_VERIFIED_PROVIDER"),
+        )),
+        ("monitoring", (
+            ("monitoring.comparability_requirement", "CURRENT_QUOTE_BASIS"),
+            ("monitoring.indicator_formula_version", "daily-ta-v2"),
+        )),
     )
-    return (*proven, fragment(trading, "monitoring", (*identity, *monitoring),
-                             tuple((path, *trading.span("monitoring")) for path, _ in monitoring)))
+    return (*proven, *(fragment(trading, part, (*identity, *fields),
+                               tuple((path, *trading.span(part)) for path, _ in fields))
+                       for part, fields in x02_declarations))
 
 
 def literal_sentences(source):
