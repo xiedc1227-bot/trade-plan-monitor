@@ -517,7 +517,7 @@ def test_same_candidate_proves_plan_and_sell_declarations_and_stays_blocked(pinn
             if (row.start, row.end) in _RISK_SCOPE_EVIDENCE_CLAUSES
         )}
     )
-    assert len(analysis.proven_paths) == 78
+    assert len(analysis.proven_paths) == 83
     prefix, cap = sorted(
         (row for row in analysis.obligations if row.clause_id == cap_clause.clause_id),
         key=lambda row: row.start,
@@ -1460,6 +1460,15 @@ _BUY_VOLUME_FIELDS = (
     (f"{_BUY_VOLUME_PREFIX}.comparator", "LTE"),
     (f"{_BUY_VOLUME_PREFIX}.ratio", "1"),
 )
+_BUY_RANGE_MODEL_FIELDS = (
+    ("ordinary_rules[0].condition.conditions[0].type", "DAILY_PRICE_IN_RANGE"),
+    ("ordinary_rules[0].condition.conditions[0].field", "close"),
+)
+_BUY_MA_MODEL_FIELDS = (
+    (f"{_BUY_MA_PREFIX}.type", "DAILY_PRICE_COMPARE"),
+    (f"{_BUY_MA_PREFIX}.reference.mode", "DYNAMIC"),
+)
+_BUY_VOLUME_MODEL_FIELDS = ((f"{_BUY_VOLUME_PREFIX}.type", "DAILY_VOLUME_RATIO"),)
 _MA20_DECLARATION = (394, 409)
 _MA20_PATH = "ordinary_rules[0].condition.conditions[1].conditions[0].reference.parameters.period"
 _D_DEFINITION_SPAN = (472, 510)
@@ -1490,17 +1499,20 @@ def _buy_declaration_owners(clauses):
 
 def _buy_range_owners(clauses):
     ids = {(row.start, row.end): row.clause_id for row in clauses}
-    return {path: frozenset({ids[span]}) for path, _, span in _BUY_RANGE_FIELDS}
+    return (
+        {path: frozenset({ids[span]}) for path, _, span in _BUY_RANGE_FIELDS}
+        | dict.fromkeys(dict(_BUY_RANGE_MODEL_FIELDS), frozenset({ids[_BUY_DECLARATION_CLAUSE]}))
+    )
 
 
 def _buy_ma_owners(clauses):
     owner, = (row.clause_id for row in clauses if (row.start, row.end) == _BUY_TRIGGER_CLAUSE)
-    return {path: frozenset({owner}) for path, _ in _BUY_MA_FIELDS}
+    return {path: frozenset({owner}) for path, _ in (*_BUY_MA_FIELDS, *_BUY_MA_MODEL_FIELDS)}
 
 
 def _buy_volume_owners(clauses):
     owner, = (row.clause_id for row in clauses if (row.start, row.end) == _BUY_TRIGGER_CLAUSE)
-    return {path: frozenset({owner}) for path, _ in _BUY_VOLUME_FIELDS}
+    return {path: frozenset({owner}) for path, _ in (*_BUY_VOLUME_FIELDS, *_BUY_VOLUME_MODEL_FIELDS)}
 
 
 def _buy_trigger_owners(clauses):
@@ -1577,7 +1589,7 @@ def test_x02_buy_declaration_requires_the_owning_clause(pinned, span):
                    key=lambda row: row.start)
     assert [(row.start, row.end, row.state, row.paths) for row in parts] == [
         (*_BUY_DECLARATION_SPAN, "MAPPED", paths),
-        (*_BUY_RANGE_LEFT, "MAPPED", (f"{_BUY_RANGE_PATH}.low_fen",)),
+        (*_BUY_RANGE_LEFT, "MAPPED", (f"{_BUY_RANGE_PATH}.low_fen", *dict(_BUY_RANGE_MODEL_FIELDS))),
     ]
     assert parts[0].excerpt == "There is exactly one ordinary BUY of 100 TACTICAL shares."
     assert parts[0].scope == "BUY"
@@ -2368,6 +2380,41 @@ def test_x02_contract_and_account_context_review_mapping(pinned):
     }
 
 
+def _x02_scope_review_mapping(draft, source):
+    mapping = _x02_risk_review_mapping(draft, source)
+    mapping = _with_x02_account_context(_with_x02_contract_bindings(draft, mapping))
+    owners = {(row.start, row.end): row.clause_id for row in mapping.clauses}
+    fields = ((_RISK_SCOPE_EVIDENCE_PATH, source[slice(*_RISK_SCOPE_EVIDENCE_SPAN)], "SOURCE", "TEXT"),)
+    ids = tuple(owners[span] for span in _RISK_SCOPE_EVIDENCE_CLAUSES)
+    return _with_buy_review_bindings(mapping, fields, ids)
+
+
+_X02_BUY_MODEL_REVIEW_GROUPS = tuple(
+    (span, tuple((path, value, "SOURCE_SEMANTIC", "JSON") for path, value in fields))
+    for span, fields in (
+        (_BUY_DECLARATION_CLAUSE, _BUY_RANGE_MODEL_FIELDS),
+        (_BUY_TRIGGER_CLAUSE, _BUY_MA_MODEL_FIELDS),
+        (_BUY_TRIGGER_CLAUSE, _BUY_VOLUME_MODEL_FIELDS),
+    )
+)
+
+
+@pytest.mark.parametrize(("step", "wrong_span", "remaining"), [
+    pytest.param(0, _BUY_TRIGGER_CLAUSE, (10, 3), id="range-model"),
+    pytest.param(1, _BUY_DECLARATION_CLAUSE, (8, 3), id="ma-model"),
+    pytest.param(2, _BUY_DECLARATION_CLAUSE, (7, 3), id="volume-model"),
+])
+@pytest.mark.parametrize("extra_owner", [False, True], ids=["condition-only", "also-neighbor"])
+def test_x02_buy_model_review_mapping(pinned, step, wrong_span, remaining, extra_owner):
+    raw_source, _, draft = pinned
+    source = raw_source.decode("utf-8")
+    mapping = _x02_scope_review_mapping(draft, source)
+    mapping = _apply_x02_review_groups(mapping, _X02_BUY_MODEL_REVIEW_GROUPS[:step])
+    _assert_x02_review_group(
+        draft, source, mapping, _X02_BUY_MODEL_REVIEW_GROUPS[step], wrong_span, remaining, extra_owner,
+    )
+
+
 @pytest.mark.parametrize("change", ["quantity", "second-buy", "missing-buy"])
 def test_x02_buy_declaration_rejects_changed_candidate(pinned, change):
     raw_source, _, draft = pinned
@@ -2453,7 +2500,7 @@ def test_x02_buy_close_range_requires_the_owning_fragments(pinned, swap):
     assert right.excerpt == "11.00] inclusive"
     assert left.scope == right.scope == "BUY" and left.state == right.state == "MAPPED"
     fields = tuple(path for path, _, _ in _BUY_RANGE_FIELDS)
-    assert left.paths == fields[:1] and right.paths == fields[1:]
+    assert left.paths == (*fields[:1], *dict(_BUY_RANGE_MODEL_FIELDS)) and right.paths == fields[1:]
     assert _BUY_CONFIRMATION_PATH not in left.paths + right.paths
     mismatched = {issue.path for issue in result.issues
                   if issue.code == "SOURCE_RELATION_MISMATCH" and issue.path in fields}
@@ -2535,9 +2582,9 @@ def test_x02_buy_ma_comparison_requires_the_owning_clause(pinned, claimed_span):
     rows = {(row.start, row.end): row for row in result.obligations}
     ma = rows[_BUY_MA_SPAN]
     assert (ma.excerpt, ma.state, ma.scope, ma.paths) == (
-        "close>=its own day MA20", "MAPPED", "BUY", fields,
+        "close>=its own day MA20", "MAPPED", "BUY", (*fields, *dict(_BUY_MA_MODEL_FIELDS)),
     )
-    assert dict(json.loads(ma.semantics_json)["expected"]) == dict(_BUY_MA_FIELDS)
+    assert dict(json.loads(ma.semantics_json)["expected"]) == dict((*_BUY_MA_FIELDS, *_BUY_MA_MODEL_FIELDS))
     assert _BUY_CONFIRMATION_PATH not in ma.paths
     mismatch = {issue.path for issue in result.issues
                 if issue.code == "SOURCE_RELATION_MISMATCH" and issue.path in fields}
@@ -2625,9 +2672,10 @@ def test_x02_buy_volume_comparison_requires_the_owning_clause(pinned, claimed_sp
     rows = {(row.start, row.end): row for row in result.obligations}
     row = rows[_BUY_VOLUME_SPAN]
     assert (row.excerpt, row.state, row.scope, row.paths) == (
-        "volume<=the mean of the previous 20 sessions excluding D.", "MAPPED", "BUY", fields,
+        "volume<=the mean of the previous 20 sessions excluding D.", "MAPPED", "BUY",
+        (*fields, *dict(_BUY_VOLUME_MODEL_FIELDS)),
     )
-    assert dict(json.loads(row.semantics_json)["expected"]) == dict(_BUY_VOLUME_FIELDS)
+    assert dict(json.loads(row.semantics_json)["expected"]) == dict((*_BUY_VOLUME_FIELDS, *_BUY_VOLUME_MODEL_FIELDS))
     assert _BUY_CONFIRMATION_PATH not in row.paths
     mismatched = {issue.path for issue in result.issues
                   if issue.code == "SOURCE_RELATION_MISMATCH" and issue.path in fields}

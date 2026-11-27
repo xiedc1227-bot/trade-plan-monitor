@@ -221,16 +221,19 @@ def _buy_close_range_sentence(index, buy, declared, source_hash) -> tuple[Litera
     base = _BUY_SPAN[0]
     # Include the space after the declaration, which the retained partition keeps here.
     left, right = base + declared.start("range") - 1, base + declared.end("range")
-    prefix = f"ordinary_rules[{index}].condition.conditions[{price_index}].range"
+    prefix = f"ordinary_rules[{index}].condition.conditions[{price_index}]"
     fields = (
-        (f"{prefix}.low_fen", _fen(declared["low"]), "low"),
-        (f"{prefix}.high_fen", _fen(declared["high"]), "high"),
-        (f"{prefix}.include_low", True, "inclusive"),
-        (f"{prefix}.include_high", True, "inclusive"),
+        (f"{prefix}.range.low_fen", _fen(declared["low"]), "low"),
+        (f"{prefix}.range.high_fen", _fen(declared["high"]), "high"),
+        (f"{prefix}.range.include_low", True, "inclusive"),
+        (f"{prefix}.range.include_high", True, "inclusive"),
     )
-    expected = tuple((path, value) for path, value, _ in fields)
-    atoms = tuple((path, base + declared.start(group), base + declared.end(group))
-                  for path, _, group in fields)
+    condition_fields = ((f"{prefix}.type", price.type), (f"{prefix}.field", price.field))
+    expected = (*((path, value) for path, value, _ in fields), *condition_fields)
+    atoms = (
+        *((path, base + declared.start(group), base + declared.end(group)) for path, _, group in fields),
+        *((path, left, base + declared.start("low")) for path, _ in condition_fields),
+    )
     group_id = daily_hash("source-literal-sentence-v1", dict(
         source_hash=source_hash, start=left, end=right, expected=expected,
         context=None, collection_sizes=[],
@@ -266,6 +269,8 @@ def _buy_ma_comparison_sentence(index, buy, declared, source, source_hash) -> tu
         (f"{prefix}.field", "close"),
         (f"{prefix}.comparator", "GTE"),
         (f"{prefix}.reference.indicator", declared["indicator"]),
+        (f"{prefix}.type", ma.type),
+        (f"{prefix}.reference.mode", ma.reference.mode),
     )
     group_id = daily_hash("source-literal-sentence-v1", dict(
         source_hash=source_hash, start=left, end=right, expected=expected,
@@ -290,6 +295,7 @@ def _buy_volume_sentence(index, buy, declared, source_hash) -> tuple[LiteralSent
         (f"{prefix}.window", int(declared["prior_count"])),
         (f"{prefix}.comparator", "LTE"),
         (f"{prefix}.ratio", str(volume.ratio)),
+        (f"{prefix}.type", volume.type),
     )
     group_id = daily_hash("source-literal-sentence-v1", dict(
         source_hash=source_hash, start=left, end=right, expected=expected,
