@@ -3,11 +3,13 @@
 import json
 from collections import Counter
 from datetime import date, datetime, time, timedelta
+from decimal import Decimal
 from hashlib import sha256
 from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
+from tests.unit.test_daily_conditions import _x09_series
 from tests.unit.test_explicit_conditions import _bar
 from tests.unit.test_x02_buy_condition_offline import _daily_prices
 from tests.unit.test_x02_buy_volume_offline import _SESSIONS, _SHANGHAI
@@ -36,6 +38,7 @@ from trade_plan_monitor.domain.market_linkage_models import legal_quantity_floor
 from trade_plan_monitor.domain.market_quantity_rules import official_buy_grid
 from trade_plan_monitor.domain.plan_codec import dump_plan_json, load_plan_json
 from trade_plan_monitor.domain.plan_hash import unified_plan_content_sha256
+from trade_plan_monitor.market_data.daily_indicators import PARAMETERS, calculate_daily_ta_v2
 
 _FIXTURES = Path(__file__).parents[1] / "fixtures" / "plan_assurance"
 _SOURCE_SHA = "de189ccc330601cdb9349f295497f388483dc847f6ee2ee9c18794b63ed11b28"
@@ -106,6 +109,20 @@ def test_same_candidate_buy_keeps_one_D_and_next_session_only(pinned):
         plan, plan.ordinary_rules[0], execution_dates, {"known": True, "total_qty": 0},
         series=series,
     ) == (0, 100, 0)
+
+
+def test_x02_ma60_first_value_requires_sixty_certified_daily_observations(pinned):
+    source, plan, _ = pinned
+    assert source[410:425] == b"MA60 period 60,"
+    assert plan.monitoring.indicator_formula_version == "daily-ta-v2"
+    assert PARAMETERS["MA60"] == {"period": 60}
+
+    series = _x09_series([1000] * 59 + [1060], 100)
+    assert series.symbol == plan.symbol
+    calculated = calculate_daily_ta_v2(series)
+    assert len(calculated) == 60
+    assert all(row["MA60"] is None for row in calculated[:59])
+    assert calculated[59]["MA60"] == Decimal("10.01")
 
 
 def test_x02_fixed_buy_quantity_matches_dated_local_grid(pinned):
