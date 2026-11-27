@@ -2200,6 +2200,32 @@ def test_x02_market_declaration_review_mapping(pinned, step, remaining, extra_ow
     )
 
 
+def _x02_market_review_mapping(draft, source):
+    return _apply_x02_review_groups(_x02_declared_review_mapping(draft, source), _X02_MARKET_REVIEW_GROUPS)
+
+
+_X02_DAILY_PARAMETER_REVIEW_GROUPS = (
+    (_MA20_DECLARATION, ((_MA20_PATH, 20, "SOURCE", "JSON"),)),
+    (_D_OFFSET_CLAUSE, tuple((path, 0, "SOURCE", "JSON") for path in _D_OFFSET_PATHS)),
+)
+
+
+@pytest.mark.parametrize(("step", "wrong_span", "remaining"), [
+    pytest.param(0, (344, 393), (43, 15), id="ma20-period"),
+    pytest.param(1, (426, 510), (39, 15), id="d-offset"),
+])
+@pytest.mark.parametrize("extra_owner", [False, True], ids=["parameter-only", "also-definition"])
+def test_x02_daily_parameter_review_mapping(pinned, step, wrong_span, remaining, extra_owner):
+    raw_source, _, draft = pinned
+    source = raw_source.decode("utf-8")
+    mapping = _x02_market_review_mapping(draft, source)
+    mapping = _apply_x02_review_groups(mapping, _X02_DAILY_PARAMETER_REVIEW_GROUPS[:step])
+    _assert_x02_review_group(
+        draft, source, mapping, _X02_DAILY_PARAMETER_REVIEW_GROUPS[step],
+        wrong_span, remaining, extra_owner,
+    )
+
+
 @pytest.mark.parametrize("change", ["quantity", "second-buy", "missing-buy"])
 def test_x02_buy_declaration_rejects_changed_candidate(pinned, change):
     raw_source, _, draft = pinned
