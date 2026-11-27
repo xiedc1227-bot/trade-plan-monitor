@@ -87,6 +87,12 @@ The retained source says `MA60 period 60,` at `[410,425)`. Review of the fixed S
 
 The read-only recheck at `a5f81b8` verified the pinned source, candidate bytes and semantic content hashes. Coverage remains **24 `MAPPED`, 12 `UNRESOLVED`, and 53 proven paths**. Overall admission stays `BLOCKED` with `authority_granted=False`. RSI14 and MACD remain separate checks. [Coverage regression](../../tests/unit/test_x02_admission_gap.py)
 
+## X02 RSI14 candidate field gap
+
+The retained source says `RSI14 period 14` at `[426,441)`, within the server clause `[426,510)`. Review of the fixed Schema5 candidate and its executable policy found no RSI14 observation field or condition parameter. The only dynamic indicator reference is the BUY's `MA20`. The RSI14 fragment has no proven path, and `[426,510)` remains `UNRESOLVED`. [Pinned candidate](../../tests/fixtures/plan_assurance/pma-x02-candidate.json)
+
+The read-only recheck verified the pinned source, candidate bytes and semantic content hashes. Coverage remains **24 `MAPPED`, 12 `UNRESOLVED`, and 53 proven paths**. Overall admission stays `BLOCKED` with `authority_granted=False`. MACD and the D offset remain separate checks. [Coverage regression](../../tests/unit/test_x02_admission_gap.py)
+
 ## X02-R06
 
 On 2026-11-26, the user confirmed the deferred exit rule. Once both official closes have confirmed the exit, any outstanding quantity carries forward if a suspension, trading restriction, or partial fill prevents completion on the next exchange session. Continue in later tradable sessions, limited to the outstanding quantity and the verified sellable quantity. Count executed fills toward completion and exclude those shares from subsequent exits.

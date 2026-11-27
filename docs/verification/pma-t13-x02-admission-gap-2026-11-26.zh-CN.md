@@ -87,6 +87,12 @@ BUY 只读探针使用同一候选、同一天和同一认证序列，独立复�
 
 基于 `a5f81b8` 的只读复核验证了固定原文、候选字节和语义内容哈希。覆盖仍为 **24 项 `MAPPED`、12 项 `UNRESOLVED`、53 条已证明路径**。整案准入仍为 `BLOCKED`，且 `authority_granted=False`。RSI14 和 MACD 留待单独核对。 [覆盖回归](../../tests/unit/test_x02_admission_gap.py)
 
+## X02 RSI14 候选字段缺口
+
+留存原文 `[426,441)` 声明 `RSI14 period 14`，位于服务端分句 `[426,510)` 内。核对固定 Schema5 候选及其可执行策略，候选中没有 RSI14 观测字段或条件参数，唯一的动态指标引用是 BUY 的 `MA20`。RSI14 片段无已证明路径，`[426,510)` 保持 `UNRESOLVED`。 [固定候选](../../tests/fixtures/plan_assurance/pma-x02-candidate.json)
+
+只读复核验证了固定原文、候选字节和语义内容哈希。覆盖仍为 **24 项 `MAPPED`、12 项 `UNRESOLVED`、53 条已证明路径**。整案准入仍为 `BLOCKED`，且 `authority_granted=False`。MACD 和 D 偏移留待单独核对。 [覆盖回归](../../tests/unit/test_x02_admission_gap.py)
+
 ## X02-R06
 
 2026-11-26，用户确认延后退出口径。两次正式收盘已确认退出后，如果下一交易日因停牌、交易受限或部分成交而未退出完，保留剩余退出义务。后续可交易时段继续退出，数量同时受剩余待退出量和核实的可卖量限制。已成交数量计入已完成退出量，后续退出时予以扣除。
