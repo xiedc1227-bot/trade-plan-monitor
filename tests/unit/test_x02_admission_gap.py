@@ -886,6 +886,10 @@ _SELL_SAME_BAR_REVIEW_FIELDS = (
     ("condition", "ALL", "SOURCE_SEMANTIC", "STRUCTURE"),
     ("condition.type", "ALL", "SOURCE_SEMANTIC", "JSON"),
 )
+_SELL_EXECUTION_REVIEW_FIELDS = (
+    ("execution_window", "CURRENT_SESSION", "SOURCE", "JSON"),
+    ("independent_signal.mode", "ONCE_PER_RULE", "SOURCE", "JSON"),
+)
 _SELL_CLAUSE_PATHS = {
     _SELL_DECLARATION_CLAUSE: ("side", "quantity", "bucket"),
     _SELL_CONFIRMATION_CLAUSE: (
@@ -1155,14 +1159,10 @@ def test_x02_sell_execution_review_mapping_requires_its_own_clause(pinned, wrong
         "DAILY_SOURCE_BINDING_REQUIRED": 79, "DAILY_SOURCE_CLAUSE_REQUIRED": 28,
     }
 
-    fields = (
-        ("execution_window", "CURRENT_SESSION", "SOURCE", "JSON"),
-        ("independent_signal.mode", "ONCE_PER_RULE", "SOURCE", "JSON"),
-    )
     span = (1392, 1431) if wrong_owner else (1182, 1391)
-    trial, claimed = _with_sell_review_bindings(mapping, span, fields)
+    trial, claimed = _with_sell_review_bindings(mapping, span, _SELL_EXECUTION_REVIEW_FIELDS)
     assert trial.bindings[:len(mapping.bindings)] == mapping.bindings
-    paths = {f"{_SELL_RULE}.{suffix}" for suffix, _, _, _ in fields}
+    paths = {f"{_SELL_RULE}.{suffix}" for suffix, _, _, _ in _SELL_EXECUTION_REVIEW_FIELDS}
     result = assess_source_coverage(draft, trial, source)
     assert (result.source_hash, result.content_hash) == (_SOURCE_SHA, _CONTENT_SHA)
     assert result.status == "BLOCKED" and not result.authority_granted
@@ -1182,6 +1182,56 @@ def test_x02_sell_execution_review_mapping_requires_its_own_clause(pinned, wrong
             "DAILY_SOURCE_BINDING_REQUIRED": 77, "DAILY_SOURCE_CLAUSE_REQUIRED": 28,
         }
         assert after == before - {("DAILY_SOURCE_BINDING_REQUIRED", path) for path in paths}
+
+
+@pytest.mark.parametrize("wrong_path", [False, True], ids=["confirmation-kind", "timeframe"])
+def test_x02_sell_no_daily_fallback_review_mapping_supplements_confirmation(pinned, wrong_path):
+    raw_source, _, draft = pinned
+    source = raw_source.decode("utf-8")
+    mapping, _ = _with_sell_review_bindings(
+        _position_mapping(draft, source), _SELL_DECLARATION_CLAUSE, _SELL_DECLARATION_REVIEW_FIELDS,
+    )
+    mapping, confirmation = _with_sell_review_bindings(
+        mapping, _SELL_CONFIRMATION_CLAUSE, _SELL_CONFIRMATION_REVIEW_FIELDS,
+    )
+    mapping, _ = _with_sell_review_bindings(mapping, (1182, 1391), (
+        *_SELL_PRICE_REVIEW_FIELDS, *_SELL_VOLUME_REVIEW_FIELDS,
+        *_SELL_SAME_BAR_REVIEW_FIELDS, *_SELL_EXECUTION_REVIEW_FIELDS,
+    ))
+    baseline = assess_source_coverage(draft, mapping, source)
+    before = {(issue.code, issue.path) for issue in baseline.issues}
+    assert Counter(code for code, _ in before) == {
+        "DAILY_SOURCE_BINDING_REQUIRED": 77, "DAILY_SOURCE_CLAUSE_REQUIRED": 28,
+    }
+
+    tail, = (row for row in mapping.clauses if (row.start, row.end) == (1392, 1431))
+    assert tail.excerpt == "daily confirmation is not a substitute."
+    suffix = "timeframe_minutes" if wrong_path else "kind"
+    path = f"{_SELL_RULE}.confirmation.{suffix}"
+    binding, = (row for row in mapping.bindings if row.path == path)
+    assert binding.clause_ids == (confirmation.clause_id,)
+    supplemented = binding.model_copy(update={
+        "clause_ids": (*binding.clause_ids, tail.clause_id),
+    })
+    trial = mapping.model_copy(update={
+        "clauses": tuple(row.model_copy(update={"disposition": "POLICY", "paths": (path,)})
+                         if row == tail else row for row in mapping.clauses),
+        "bindings": tuple(supplemented if row.path == path else row for row in mapping.bindings),
+    })
+    assert len(trial.bindings) == len(mapping.bindings) == 17
+    result = assess_source_coverage(draft, trial, source)
+    assert (result.source_hash, result.content_hash) == (_SOURCE_SHA, _CONTENT_SHA)
+    assert result.status == "BLOCKED" and not result.authority_granted
+    assert result.obligations == baseline.obligations
+
+    after = {(issue.code, issue.path) for issue in result.issues}
+    expected = before - {("DAILY_SOURCE_CLAUSE_REQUIRED", f"source.{tail.clause_id}")}
+    if wrong_path:
+        expected.add(("SOURCE_RELATION_MISMATCH", path))
+    assert after == expected
+    diagnostics = Counter(code for code, _ in after)
+    assert diagnostics["DAILY_SOURCE_BINDING_REQUIRED"] == 77
+    assert diagnostics["DAILY_SOURCE_CLAUSE_REQUIRED"] == 27
 
 
 def test_x02_sellable_inventory_owns_only_its_exact_source_span(pinned):
