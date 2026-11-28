@@ -14,7 +14,11 @@ from trade_plan_monitor.domain.x05_single_floor_plan import Schema12OfflinePlan
 from trade_plan_monitor.market_data.daily_data import CertifiedDailyBar
 from trade_plan_monitor.market_index.formulas import calculate_linked_index_facts
 from trade_plan_monitor.market_index.identity import resolve_board_reference
-from trade_plan_monitor.market_index.models import MarketIndexBar, MarketIndexInterval
+from trade_plan_monitor.market_index.models import (
+    LinkedIndexFacts,
+    MarketIndexBar,
+    MarketIndexInterval,
+)
 
 _SOURCE_SHA256 = "042a9306390fe19da801115f26e14ebf951c94dae77bc9fb2b84cba7e6b9cb29"
 _ACTIVATION_SPAN = (31, 70)
@@ -23,6 +27,7 @@ _BOARD_CLAUSE_SPAN = (331, 413)
 _BOARD_IDENTITY_SPAN = (331, 402)
 _SESSION_ALIGNMENT_SPAN = (403, 413)
 _BROKEN_SPAN = (478, 494)
+_WEAK_SPAN = (495, 520)
 _SIZING_SPANS = ((972, 1009), (1010, 1021), (1025, 1073), (1089, 1118))
 _SIZING_SUPPORT = ((318, 329), (745, 780), (781, 801))
 _PREVIEW_SPANS = ((1163, 1180), (1139, 1162), (1181, 1197), (1212, 1229), (1241, 1257))
@@ -92,6 +97,15 @@ class X05OfflineBrokenAnalysis(X05OfflineSourceAnalysis):
     decision_session: date
     below_low20: Truth
     below_ma60: Truth
+    outcome: Truth
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class X05OfflineWeakAnalysis(X05OfflineSourceAnalysis):
+    decision_session: date
+    not_broken: Truth
+    below_ma20: Truth
+    falling_ma20: Truth
     outcome: Truth
 
 
@@ -213,6 +227,28 @@ def analyze_x05_broken_source_offline(
     if operator != "ALL":
         raise ValueError("source analysis needs the retained X05 broken conjunction")
 
+    broken, _ = _evaluate_x05_broken_on_aligned_daily(
+        plan, source_bytes, decision_session=decision_session, session_dates=session_dates,
+        evidence_cutoff=evidence_cutoff, stock_bar=stock_bar, index_bars=index_bars,
+    )
+    return broken
+
+
+def _all_observed(*comparisons: Truth) -> Truth:
+    # Offline evidence requires all operands even if one comparison is false.
+    return "MISSING_INPUT" if "MISSING_INPUT" in comparisons else all_truth(*comparisons)
+
+
+def _evaluate_x05_broken_on_aligned_daily(
+    plan: Schema12OfflinePlan,
+    source_bytes: bytes,
+    *,
+    decision_session: date,
+    session_dates: tuple[date, ...],
+    evidence_cutoff: datetime,
+    stock_bar: CertifiedDailyBar | None,
+    index_bars: tuple[MarketIndexBar, ...],
+) -> tuple[X05OfflineBrokenAnalysis, LinkedIndexFacts | None]:
     current = tuple(bar for bar in index_bars if bar.bar_at.date() == decision_session)
     if len(current) > 1:
         raise ValueError("DUPLICATE_IDENTITY")
@@ -221,6 +257,7 @@ def analyze_x05_broken_source_offline(
         decision_session=decision_session, session_dates=session_dates,
         evidence_cutoff=evidence_cutoff, stock_bar=stock_bar, index_bar=next(iter(current), None),
     )
+    facts = None
     below_low20: Truth = "MISSING_INPUT"
     below_ma60: Truth = "MISSING_INPUT"
     if alignment.outcome == "SATISFIED":
@@ -230,15 +267,50 @@ def analyze_x05_broken_source_offline(
         )
         below_low20 = predicate(facts.close, facts.low20)
         below_ma60 = predicate(facts.close, facts.ma60)
-    # The offline evidence requires both operands to be available.
-    outcome = (
-        "MISSING_INPUT" if "MISSING_INPUT" in (below_low20, below_ma60)
-        else all_truth(below_low20, below_ma60)
-    )
-    return X05OfflineBrokenAnalysis(
+    broken = X05OfflineBrokenAnalysis(
         alignment.source_sha256, alignment.candidate_content_hash, "X05-R-BROKEN-LEAVES",
         (_BROKEN_SPAN,), decision_session=decision_session,
-        below_low20=below_low20, below_ma60=below_ma60, outcome=outcome,
+        below_low20=below_low20, below_ma60=below_ma60,
+        outcome=_all_observed(below_low20, below_ma60),
+    )
+    return broken, facts
+
+
+def analyze_x05_weak_source_offline(
+    plan: Schema12OfflinePlan,
+    source_bytes: bytes,
+    *,
+    weak_span: tuple[int, int],
+    operator: Literal["ALL"],
+    decision_session: date,
+    session_dates: tuple[date, ...],
+    evidence_cutoff: datetime,
+    stock_bar: CertifiedDailyBar | None,
+    index_bars: tuple[MarketIndexBar, ...],
+) -> X05OfflineWeakAnalysis:
+    """Check the explicit negation of BROKEN and the two strict MA20 comparisons."""
+    if weak_span != _WEAK_SPAN or any(type(bound) is not int for bound in weak_span):
+        raise ValueError("source analysis needs the retained X05 weak span")
+    if operator != "ALL":
+        raise ValueError("source analysis needs the retained X05 weak conjunction")
+
+    broken, facts = _evaluate_x05_broken_on_aligned_daily(
+        plan, source_bytes, decision_session=decision_session, session_dates=session_dates,
+        evidence_cutoff=evidence_cutoff, stock_bar=stock_bar, index_bars=index_bars,
+    )
+    not_broken: Truth = broken.outcome
+    if not_broken != "MISSING_INPUT":
+        not_broken = "SATISFIED" if not_broken == "UNSATISFIED" else "UNSATISFIED"
+    below_ma20: Truth = "MISSING_INPUT"
+    falling_ma20: Truth = "MISSING_INPUT"
+    if facts is not None:
+        below_ma20 = predicate(facts.close, facts.ma20)
+        falling_ma20 = predicate(facts.ma20, facts.ma20_5)
+    return X05OfflineWeakAnalysis(
+        broken.source_sha256, broken.candidate_content_hash, "X05-R-WEAK-LEAVES", (_WEAK_SPAN,),
+        decision_session=broken.decision_session, not_broken=not_broken,
+        below_ma20=below_ma20, falling_ma20=falling_ma20,
+        outcome=_all_observed(not_broken, below_ma20, falling_ma20),
     )
 
 
