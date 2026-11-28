@@ -73,6 +73,13 @@
       {
         "source_ref": "MAIN-X08",
         "source_sha256": "ce9f24c5870c4310b4b28513b3ac269ece2cb1b501811964d7af796eb4633d47",
+        "start": 1200,
+        "end": 1225,
+        "quote": "不要求历史成本，不提供预算费用表、现金或成本初始化"
+      },
+      {
+        "source_ref": "MAIN-X08",
+        "source_sha256": "ce9f24c5870c4310b4b28513b3ac269ece2cb1b501811964d7af796eb4633d47",
         "start": 1236,
         "end": 1247,
         "quote": "未知库存/报价不能当0"

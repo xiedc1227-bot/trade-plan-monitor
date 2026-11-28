@@ -7,6 +7,7 @@ from hashlib import sha256
 from pathlib import Path
 
 import pytest
+from pydantic import ValidationError
 from tests.unit.test_market_regime import index_fixture
 from tests.unit.test_relative_strength import stock_fixture
 
@@ -173,6 +174,46 @@ def test_x08_only_admitted_quote_changes_execution_of_same_frozen_signal():
         assert signal["executable_qty"] == quantity
         assert signal["capital_execution"]["after_fen"] == quote * 1000
         assert ("CAPITAL_LIMIT_EXCEEDED" in signal["blockers"]) == (quote == 1001)
+
+
+def test_x08_market_value_cap_does_not_use_historical_cost_or_fee_schedule():
+    data = json.loads((FIXTURES / "pma-x08-capital-case.json").read_bytes())
+    relation = data["relation"]
+    assert relation["historical_cost_required"] is relation["buy_cost_schedule_required"] is False
+    assert (1200, 1225, "不要求历史成本，不提供预算费用表、现金或成本初始化") in {
+        (row["start"], row["end"], row["quote"]) for row in relation["evidence_spans"]
+    }
+
+    plan = capital_case("x08")
+    rule, = plan.ordinary_rules
+    without_cost, with_cost = (
+        assess_capital(
+            plan.position, quantity=rule.quantity_policy.base_quantity, price_fen=1000,
+            total_qty=900, retained_basis_fen=cost, symbol=plan.symbol,
+            session=date(2026, 11, 13),
+        )
+        for cost in (None, 2_000_000)
+    )
+    assert without_cost == with_cost
+    assert without_cost.outcome == "PASS"
+    assert without_cost.quantity == 100
+    assert without_cost.after_fen == 1_000_000
+    assert without_cost.buy_debit is None
+
+    x07_policy = capital_case("x07").position.limit.capital_policy
+    raw = data["engineering_witness"]
+    cap = raw["position"]["limit"]["capital_policy"]
+    cap["buy_cost_schedule"] = x07_policy.buy_cost_schedule.model_dump(mode="json")
+    with pytest.raises(ValidationError) as rejected:
+        load_daily_draft_json(json.dumps(raw))
+    fee_location = (
+        "position", "limit", "DraftCombinedCapitalLimit", "capital_policy",
+        "DraftMarketValueCap", "buy_cost_schedule",
+    )
+    assert any(
+        issue["type"] == "extra_forbidden" and issue["loc"][-len(fee_location):] == fee_location
+        for issue in rejected.value.errors()
+    )
 
 
 @pytest.mark.parametrize(("total_qty", "price_fen", "expected"), [
