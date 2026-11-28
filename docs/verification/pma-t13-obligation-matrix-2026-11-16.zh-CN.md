@@ -183,6 +183,10 @@ Schema11 离线分析对原尾句仍未验证，并在来源哈希校验处拒�
 
 留存构造原文共 990 个 Unicode 码点、2,346 个 UTF-8 字节，SHA-256 为 `de27c66ccb665a8b240acef05aa7e657c7010f2e943fb17ae838ce463c3fcea7`。夹具保留提案的 53 个原文锚点和两条关系记录。工程见证独立于来源真值固定。其 Schema6 草稿可编解码往返，保留 `600000.SH` → `000001.SH` 的 `AUTO_BOARD`、`Q0=1000`、含两端的 980–1020 分区间及同日 MA20 比较，两项例外均阻断。在合成输入下，正常和偏弱的普通路径分别选择 S0/1,000 股和 S1/500 股，无需相对强势。明显破位和未知均授权 0 股。S0 在等于 MA20 时接受区间两端，超出区间或低于 MA20 时拒绝。完整原文经 v12 组装后仍在 50,000 字符内。来源覆盖、4,096 token 完整输出和全例冻结仍待验收。`PASS_FOR_HUMAN_REVIEW` 保留为正例预期。[留存原文](../../tests/fixtures/plan_assurance/pma-x03-source.txt) · [独立提案](../../tests/fixtures/plan_assurance/pma-x03-truth.json) · [隔离回归](../../tests/unit/test_pma_x03_truth.py)
 
+### X04 逐次许可待冻结
+
+夹具固定 1,252 个 Unicode 码点、2,950 个 UTF-8 字节、58 个原文锚点和四条关系记录。留存 Schema7 工程草稿往返后保留 `Q0=100`，两条例外均为 `PER_OCCURRENCE`。原文许可两条路线，将每次批准与 Qe 留待实际机会。在合成观察中，`WEAK_MINIMUM` 提出合法最低量 100 股，`BROKEN_STRONG` 的候选数量为空。两条均授权 0 股并返回 `EXCEPTION_APPROVAL_REQUIRED`。单独在数量校验阶段输入缺失的 Qe 返回 `EXCEPTION_QUANTITY_REQUIRED`。保留原始正例预期 `PASS_FOR_HUMAN_REVIEW`，计划级缺失参数仍为空。完整来源覆盖、4,096 token 输出和整例冻结仍待验收。[原文](../../tests/fixtures/plan_assurance/pma-x04-source.txt) · [独立提案](../../tests/fixtures/plan_assurance/pma-x04-truth.json) · [隔离回归](../../tests/unit/test_pma_x04_truth.py)
+
 ### X10 与 X11 留存响应复核
 
 - **X10。** 测试以 SHA256 固定原始 CRLF 字节和两份留存 Compact 响应。缺少 `position.max_qty` 时返回 `PLAN_PARAMETER_REQUIRED`。新增仓位须提高确认要求的原文位于 `[1402,1421)`，LF 分析中的 `[1359,1374)` 和 `[1374,1380)` 两个原子均为 `UNRESOLVED` 且无路径。L37 的例子保持非穷举。第一份响应误写为三者任一即可，第二份误将强制的非异常放量要求写成可选。两轮均为 `BLOCKED`，没有人工补证或权限。
