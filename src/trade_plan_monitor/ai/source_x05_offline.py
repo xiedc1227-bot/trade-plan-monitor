@@ -1,14 +1,19 @@
 """Isolated checks of the exact retained X05 source and native candidate."""
 
 from dataclasses import dataclass, field
+from datetime import date
 from decimal import Decimal
 from hashlib import sha256
 from typing import Literal
 
+from trade_plan_monitor.domain.daily_plan_models import DailyRangeActivation
 from trade_plan_monitor.domain.plan_hash import schema12_plan_content_sha256
+from trade_plan_monitor.domain.plan_models import activation_is_eligible_on
 from trade_plan_monitor.domain.x05_single_floor_plan import Schema12OfflinePlan
 
 _SOURCE_SHA256 = "042a9306390fe19da801115f26e14ebf951c94dae77bc9fb2b84cba7e6b9cb29"
+_ACTIVATION_SPAN = (31, 70)
+_ACTIVATION_DATES = (date(2026, 11, 2), date(2026, 12, 31))
 _SIZING_SPANS = ((972, 1009), (1010, 1021), (1025, 1073), (1089, 1118))
 _SIZING_SUPPORT = ((318, 329), (745, 780), (781, 801))
 _PREVIEW_SPANS = ((1163, 1180), (1139, 1162), (1181, 1197), (1212, 1229), (1241, 1257))
@@ -56,6 +61,17 @@ class X05OfflineSourceAnalysis:
     authority_granted: Literal[False] = field(default=False, init=False)
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class X05OfflineActivationAnalysis(X05OfflineSourceAnalysis):
+    date_range: DailyRangeActivation
+
+    def meets_prerequisites_on(self, market_date: date, *, explicitly_enabled: bool) -> bool:
+        """Check both prerequisites for an offline example with supplied enablement."""
+        return explicitly_enabled is True and activation_is_eligible_on(
+            self.date_range, market_date,
+        )
+
+
 def _retained_x05_candidate_hash(plan: Schema12OfflinePlan, source_bytes: bytes) -> str:
     if type(source_bytes) is not bytes:
         raise TypeError("X05 source analysis needs exact UTF-8 bytes")
@@ -65,6 +81,26 @@ def _retained_x05_candidate_hash(plan: Schema12OfflinePlan, source_bytes: bytes)
     if (plan.symbol, plan.market) != ("600000.SH", "SSE"):
         raise ValueError("candidate does not match the retained X05 security and market")
     return content_hash
+
+
+def analyze_x05_activation_source_offline(
+    plan: Schema12OfflinePlan,
+    source_bytes: bytes,
+    *,
+    activation_span: tuple[int, int],
+) -> X05OfflineActivationAnalysis:
+    """Bind the retained plan-level date window and separate explicit enablement."""
+    content_hash = _retained_x05_candidate_hash(plan, source_bytes)
+    if activation_span != _ACTIVATION_SPAN or any(type(v) is not int for v in activation_span):
+        raise ValueError("source analysis needs the retained X05 activation span")
+    date_range = plan.activation
+    if (not isinstance(date_range, DailyRangeActivation)
+            or (date_range.start_date, date_range.end_date) != _ACTIVATION_DATES):
+        raise ValueError("candidate does not match the retained X05 activation dates")
+    return X05OfflineActivationAnalysis(
+        _SOURCE_SHA256, content_hash, "X05-REL-DATE-AND-HUMAN", (_ACTIVATION_SPAN,),
+        date_range=date_range,
+    )
 
 
 def analyze_x05_sizing_source_offline(

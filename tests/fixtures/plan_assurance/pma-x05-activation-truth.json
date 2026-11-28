@@ -1,0 +1,23 @@
+{
+  "relation_id": "X05-REL-DATE-AND-HUMAN",
+  "operator": "ALL_INDEPENDENT_BOUNDARIES",
+  "inputs": ["X05-R-DATE-ELIGIBILITY"],
+  "authority_granted": false,
+  "activation": {
+    "mode": "DATE_RANGE",
+    "start_date": "2026-11-02",
+    "end_date": "2026-12-31"
+  },
+  "human_enable_required": true,
+  "auto_activate": false,
+  "creates_order": false,
+  "evidence_spans": [
+    {
+      "source_ref": "MAIN-X05",
+      "source_sha256": "042a9306390fe19da801115f26e14ebf951c94dae77bc9fb2b84cba7e6b9cb29",
+      "start": 31,
+      "end": 70,
+      "quote": "有效期2026-11-02至2026-12-31，须人工显式启用，不是下单指令"
+    }
+  ]
+}
