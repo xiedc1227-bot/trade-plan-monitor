@@ -1,11 +1,11 @@
 """Isolated checks of the exact retained X05 source and native candidate."""
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from decimal import Decimal
 from fractions import Fraction
 from hashlib import sha256
-from typing import Literal
+from typing import Literal, Self
 
 from trade_plan_monitor.decision.confirmation_selection import select_confirmation
 from trade_plan_monitor.decision.market_regime import Truth, all_truth, predicate
@@ -33,6 +33,7 @@ _ACTIVATION_DATES = (date(2026, 11, 2), date(2026, 12, 31))
 _BUY_GRID_SPAN = (183, 218)
 _POSITION_CAP_SPAN = (318, 329)
 _WHOLE_CAPACITY_SPAN = (781, 801)
+_SIGNAL_QUANTITY_FREEZE_SPAN = (802, 808)
 _POSITION_LIMIT = 3000
 _BOARD_CLAUSE_SPAN = (331, 413)
 _BOARD_IDENTITY_SPAN = (331, 402)
@@ -217,6 +218,26 @@ class X05OfflineWholeCapacityAnalysis(X05OfflineSourceAnalysis):
     remaining_capacity: int | None
     outcome: Truth
     blocker: Literal["POSITION_UNKNOWN", "MAX_QUANTITY_CAPACITY"] | None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class X05OfflineSignalQuantityFreeze(X05OfflineSourceAnalysis):
+    signal_id: str
+    planned_quantity: int
+    recalculated_quantity: int | None = None
+
+    def check_refresh(
+        self, *, signal_id: str, recalculated_quantity: int, reported_planned_quantity: int,
+    ) -> Self:
+        """Check a reported refresh against the original offline confirmation."""
+        if signal_id != self.signal_id:
+            raise ValueError("refresh must refer to the same X05 signal")
+        if (type(reported_planned_quantity) is not int
+                or reported_planned_quantity != self.planned_quantity):
+            raise ValueError("refresh cannot change the X05 frozen planned quantity")
+        if type(recalculated_quantity) is not int or recalculated_quantity <= 0:
+            raise ValueError("refresh calculation must supply a positive whole-share quantity")
+        return replace(self, recalculated_quantity=recalculated_quantity)
 
 
 def _retained_x05_candidate_hash(plan: Schema12OfflinePlan, source_bytes: bytes) -> str:
@@ -856,6 +877,38 @@ def analyze_x05_whole_capacity_offline(
             "UNSATISFIED": "MAX_QUANTITY_CAPACITY",
             "MISSING_INPUT": "POSITION_UNKNOWN",
         }[outcome],
+    )
+
+
+def analyze_x05_signal_quantity_freeze_offline(
+    plan: Schema12OfflinePlan,
+    source_bytes: bytes,
+    *,
+    freeze_span: tuple[int, int],
+    signal_id: str,
+    buy_session: date,
+    confirmed_quantity: int,
+    total_qty: int | None,
+) -> X05OfflineSignalQuantityFreeze:
+    """Bind the quantity of an isolated first confirmation to its signal ID."""
+    if (freeze_span != _SIGNAL_QUANTITY_FREEZE_SPAN
+            or any(type(bound) is not int for bound in freeze_span)):
+        raise ValueError("source analysis needs the retained X05 signal freeze span")
+    if type(signal_id) is not str or not signal_id.strip():
+        raise ValueError("X05 signal quantity freeze requires a signal ID")
+    capacity = analyze_x05_whole_capacity_offline(
+        plan, source_bytes, capacity_span=_WHOLE_CAPACITY_SPAN, buy_session=buy_session,
+        quantity=confirmed_quantity, total_qty=total_qty,
+    )
+    if capacity.outcome != "SATISFIED":
+        raise ValueError("signal freeze needs a verified whole X05 confirmation quantity")
+    rule, = plan.ordinary_rules
+    if rule.quantity_policy.signal_quantity_policy != "FREEZE":
+        raise ValueError("candidate does not match the retained X05 signal freeze policy")
+    return X05OfflineSignalQuantityFreeze(
+        capacity.source_sha256, capacity.candidate_content_hash, capacity.relation_id,
+        (_SIGNAL_QUANTITY_FREEZE_SPAN,), capacity.spans + capacity.supporting_spans,
+        signal_id=signal_id, planned_quantity=capacity.planned_quantity,
     )
 
 

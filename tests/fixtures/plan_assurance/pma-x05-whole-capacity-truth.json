@@ -20,5 +20,16 @@
     "start": 318,
     "end": 329,
     "quote": "最大计划持仓3000股"
+  },
+  "signal_quantity_freeze": {
+    "policy": "FREEZE",
+    "quantity_changes_on_refresh": false,
+    "evidence_span": {
+      "source_ref": "MAIN-X05",
+      "source_sha256": "042a9306390fe19da801115f26e14ebf951c94dae77bc9fb2b84cba7e6b9cb29",
+      "start": 802,
+      "end": 808,
+      "quote": "信号数量冻结"
+    }
   }
 }

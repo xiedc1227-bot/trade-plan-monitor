@@ -67,6 +67,7 @@ X05 取整顺序使用确切离线组合 `schema_version=12`、`condition-plan-v
 | `X05-R-S2-OWN-DAYS`（S1 且两日收盘不低于各自 MA20） | `[721,743)`，S1 证据为 `[644,720)`。 |
 | `X05-R-LEGAL-GRID`（官方买入网格与正 100 股模拟网格） | `[183,218)`。 |
 | `X05-R-WHOLE-FROZEN-ONCE`（仅整笔容量） | `[781,801)`，持仓上限证据为 `[318,329)`。 |
+| `X05-R-WHOLE-FROZEN-ONCE`（仅信号数量冻结） | `[802,808)`，前置整笔容量证据为 `[781,801)`。 |
 
 `analyze_x05_activation_source_offline` 将 `[31,70)` 绑定到同一 Schema12 内容哈希和留存原文哈希。计划级 `DATE_RANGE` 为 `2026-11-02` 至 `2026-12-31`，含首尾两日。人工显式启用是独立的原文要求。两个端点的离线用例仅在启用输入为真时通过。即使该输入为真，`2026-11-01` 和 `2027-01-01` 也无法通过日期检查。改动日期、移除完整日期范围、自动启用、改写原文字节和错绑跨度均被拒绝。用例使用假设的启用状态，无权限。结果保持 `PARTIAL_OFFLINE`。[独立启用关系](../../tests/fixtures/plan_assurance/pma-x05-activation-truth.json) · [启用回归](../../tests/unit/test_pma_x05_activation_source.py)
 
@@ -96,13 +97,15 @@ X05 取整顺序使用确切离线组合 `schema_version=12`、`condition-plan-v
 
 `analyze_x05_buy_grid_offline` 将 `[183,218)` 与同一 Schema12 候选和留存原文绑定。`2026-11-02` 适用的 `600000.SH` 本地规则为 `cn-equity-buy-grid-2026-07-06`，内容 SHA-256 为 `1d876e3d60ce25581263c35e9a5037933eff827943b553942aa14dfa3327daf4`，最低买入量及递增单位均为 100 股。给定数量须等于官方最低量加上非负整数倍递增单位，并且是 100 的正整数倍，才通过。复用现有向下取整函数核验交集成员，给定数量保持原值。合成诊断规则分别隔离三项约束。规则证据缺失时保持 `MISSING_INPUT`。错绑分句被拒绝。结果保持 `PARTIAL_OFFLINE`，且 `authority_granted=False`。[独立买入网格证据](../../tests/fixtures/plan_assurance/pma-x05-legal-grid-truth.json) · [买入网格回归](../../tests/unit/test_pma_x05_buy_grid_source.py)
 
-`analyze_x05_whole_capacity_offline` 将 `[781,801)` 与同一 Schema12 候选和留存原文绑定。先核验给定数量符合有日期的买入网格，再依据 `[318,329)` 的 3,000 股持仓上限检查 `BLOCK_FULL`。现有数量辅件和带原文绑定的核验均保留合法的 100 股计划量。合成持仓为 2,900 股时，剩余 100 股可容纳整笔。持仓 2,901 股时，剩余 99 股，以 `MAX_QUANTITY_CAPACITY` 阻断整笔。持仓未知时保持 `MISSING_INPUT` 和 `POSITION_UNKNOWN`。错绑相邻跨度被拒绝。结果保持 `PARTIAL_OFFLINE`，且 `authority_granted=False`。信号数量冻结、下一交易时段有效和每机会一次仍待验收。[独立整笔容量证据](../../tests/fixtures/plan_assurance/pma-x05-whole-capacity-truth.json) · [整笔容量回归](../../tests/unit/test_pma_x05_whole_capacity_source.py)
+`analyze_x05_whole_capacity_offline` 将 `[781,801)` 与同一 Schema12 候选和留存原文绑定。先核验给定数量符合有日期的买入网格，再依据 `[318,329)` 的 3,000 股持仓上限检查 `BLOCK_FULL`。现有数量辅件和带原文绑定的核验均保留合法的 100 股计划量。合成持仓为 2,900 股时，剩余 100 股可容纳整笔。持仓 2,901 股时，剩余 99 股，以 `MAX_QUANTITY_CAPACITY` 阻断整笔。持仓未知时保持 `MISSING_INPUT` 和 `POSITION_UNKNOWN`。错绑相邻跨度被拒绝。结果保持 `PARTIAL_OFFLINE`，且 `authority_granted=False`。[独立整笔容量证据](../../tests/fixtures/plan_assurance/pma-x05-whole-capacity-truth.json) · [整笔容量回归](../../tests/unit/test_pma_x05_whole_capacity_source.py)
+
+`analyze_x05_signal_quantity_freeze_offline` 将 `[802,808)`、`signal_quantity_policy=FREEZE` 与同一 Schema12 候选和留存原文绑定。隔离首次确认时记录已核验的 100 股。同一合成信号重算得到 200 股时，计划量仍为 100 股。刷新时改写计划量、换用信号 ID 或错绑相邻原文跨度均被拒绝。不可变证据保持 `PARTIAL_OFFLINE`，且 `authority_granted=False`。下一交易时段有效和每机会一次仍待验收。[独立信号数量证据](../../tests/fixtures/plan_assurance/pma-x05-whole-capacity-truth.json) · [信号数量回归](../../tests/unit/test_pma_x05_signal_quantity_freeze.py)
 
 X05 待冻结记录仍缺的证据
 
 | 缺口 | 所需证据 |
 | --- | --- |
-| 完整独立真值与来源覆盖 | 留存未冻结提案（`corpus-truth-proposal-semantic-review-unfrozen-20261028.json`，SHA-256 `0f31b793289c24cc123bfffb19326ff1719de2de9b531d3d14ce05b459898c07`）还定义了 `X05-REL-COMPLETE-P0`。核验信号数量冻结、下一交易所交易时段有效、同一机会只用一次以及两条例外停用。补齐其余原子绑定，包括 QFQ 和公式声明、T+1、最小价格单位及特殊状态、未知账户事实、冲突／优先／失效规则及仅限 TACTICAL 的范围。 |
+| 完整独立真值与来源覆盖 | 留存未冻结提案（`corpus-truth-proposal-semantic-review-unfrozen-20261028.json`，SHA-256 `0f31b793289c24cc123bfffb19326ff1719de2de9b531d3d14ce05b459898c07`）还定义了 `X05-REL-COMPLETE-P0`。核验下一交易所交易时段有效、同一机会只用一次以及两条例外停用。补齐其余原子绑定，包括 QFQ 和公式声明、T+1、最小价格单位及特殊状态、未知账户事实、冲突／优先／失效规则及仅限 TACTICAL 的范围。 |
 | 版本表示与准入 | `EVA-S03` 保留 Schema8 v12 基线及原始正例预期。确切的 Schema12 单次取整表示已有离线证据，仍缺获准的版本化抽取表示、可复现的完整来源映射，以及输出和来源审核保留全部必要关系的证据。历史 Schema8 见证和三项 P2 诊断仍作为基线记录。 |
 | 请求和输出预算 | 历史全原文 v12 预检在 50,000 字符上限下测得 52,253 字符，SHA-256 为 `d4f62e47629df396f8e6423b722cf593412b0222dc242c2dd377fab978fc91ec`，发送 0 次。待选定确切版本后，仍须提供全量组装、提示和契约哈希、原上限内的输入字符数，以及同一模型和配置下完整输出与全部必要绑定能放入 4,096 token 的证据。本轮对账未重新测量提示。 |
 | 单例清单证据 | 补齐并独立复核单例条目，登记原文及脱敏哈希（留存提案中两者相同）、全文及边界、允许的默认值和排除范围、人工专属步骤，以及确切提示／Schema／覆盖规则版本、供应商／模型和无密钥资源配置。保留原始 v12 基线和 Schema12 离线结果各自的身份。 |
