@@ -6,6 +6,7 @@ from decimal import Decimal
 from hashlib import sha256
 from typing import Literal
 
+from trade_plan_monitor.decision.confirmation_selection import select_confirmation
 from trade_plan_monitor.decision.market_regime import Truth, all_truth, predicate
 from trade_plan_monitor.decision.relative_strength import evaluate_relative_strength
 from trade_plan_monitor.domain.daily_plan_models import DailyRangeActivation
@@ -33,6 +34,7 @@ _NORMAL_SPAN = (521, 535)
 _MARKET_INPUT_PAUSE_SPAN = (536, 550)
 _RELATIVE_STRENGTH_SPAN = (560, 611)
 _RELATIVE_STRENGTH_WINDOWS = ((5, 5), (20, 20))
+_ORDINARY_STRENGTH_SPAN = (612, 628)
 _SIZING_SPANS = ((972, 1009), (1010, 1021), (1025, 1073), (1089, 1118))
 _SIZING_SUPPORT = ((318, 329), (745, 780), (781, 801))
 _PREVIEW_SPANS = ((1163, 1180), (1139, 1162), (1181, 1197), (1212, 1229), (1241, 1257))
@@ -137,6 +139,14 @@ class X05OfflineRelativeStrength(X05OfflineSourceAnalysis):
     outperform20: Truth
     above_ma20: Truth
     outcome: Truth
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class X05OfflineOrdinaryStrengthIndependence(X05OfflineSourceAnalysis):
+    decision_session: date
+    regime: Literal["NORMAL_TRANSITION", "WEAK"]
+    strength_outcome: Truth
+    confirmation_group: Literal["S0", "S1"]
 
 
 def _retained_x05_candidate_hash(plan: Schema12OfflinePlan, source_bytes: bytes) -> str:
@@ -469,6 +479,65 @@ def analyze_x05_relative_strength_offline(
         outperform5=evidence.outperform5, outperform20=evidence.outperform20,
         above_ma20=evidence.above_ma20,
         outcome=_all_observed(evidence.outperform5, evidence.outperform20, evidence.above_ma20),
+    )
+
+
+def analyze_x05_ordinary_strength_independence_offline(
+    plan: Schema12OfflinePlan,
+    source_bytes: bytes,
+    *,
+    ordinary_span: tuple[int, int],
+    extra_strength_gate: Literal[False],
+    decision_session: date,
+    session_dates: tuple[date, ...],
+    evidence_cutoff: datetime,
+    stock_series: DailySeries,
+    index_bars: tuple[MarketIndexBar, ...],
+) -> X05OfflineOrdinaryStrengthIndependence:
+    """Check confirmation group selection with an ordinary quantity available."""
+    if ordinary_span != _ORDINARY_STRENGTH_SPAN or any(type(v) is not int for v in ordinary_span):
+        raise ValueError("source analysis needs the retained X05 ordinary strength span")
+    if extra_strength_gate is not False:
+        raise ValueError("the retained X05 ordinary paths do not require strength")
+    if type(stock_series) is not DailySeries:
+        raise TypeError("X05 ordinary path analysis needs a certified stock daily series")
+
+    stock_bar = next((bar for bar in stock_series.bars if bar.trade_date == decision_session), None)
+    normal = analyze_x05_normal_source_offline(
+        plan, source_bytes, normal_span=_NORMAL_SPAN, operator="ALL",
+        decision_session=decision_session, session_dates=session_dates,
+        evidence_cutoff=evidence_cutoff, stock_bar=stock_bar, index_bars=index_bars,
+    )
+    if normal.outcome == "SATISFIED":
+        regime = "NORMAL_TRANSITION"
+    elif (normal.not_broken, normal.not_weak) == ("SATISFIED", "UNSATISFIED"):
+        regime = "WEAK"
+    else:
+        raise ValueError("source analysis needs a verified normal or weak X05 market state")
+
+    strength = analyze_x05_relative_strength_offline(
+        plan, source_bytes, strength_span=_RELATIVE_STRENGTH_SPAN, operator="ALL",
+        return_windows=_RELATIVE_STRENGTH_WINDOWS, decision_session=decision_session,
+        session_dates=session_dates, evidence_cutoff=evidence_cutoff,
+        stock_series=stock_series, index_bars=index_bars,
+    )
+    strength_state = {
+        "SATISFIED": "STRONG",
+        "UNSATISFIED": "NOT_STRONG",
+        "MISSING_INPUT": "UNKNOWN",
+    }[strength.outcome]
+    selection = select_confirmation(
+        regime=regime, ordinary_quantity_available=True, strength=strength_state,
+    )
+    if selection.needs_strength or selection.blocker is not None or selection.group not in (
+        "S0", "S1",
+    ):
+        raise ValueError("the retained X05 ordinary paths do not require strength")
+    return X05OfflineOrdinaryStrengthIndependence(
+        normal.source_sha256, normal.candidate_content_hash,
+        "X05-R-NO-EXTRA-STRENGTH", (_ORDINARY_STRENGTH_SPAN,),
+        decision_session=normal.decision_session, regime=regime, strength_outcome=strength.outcome,
+        confirmation_group=selection.group,
     )
 
 
