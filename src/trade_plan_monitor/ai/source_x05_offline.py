@@ -9,6 +9,7 @@ from threading import Lock
 from typing import Literal, Self
 from zoneinfo import ZoneInfo
 
+from trade_plan_monitor.ai.loop_plan_extraction import OpeningAccountFacts
 from trade_plan_monitor.decision.confirmation_selection import select_confirmation
 from trade_plan_monitor.decision.daily_lifecycle import next_session
 from trade_plan_monitor.decision.market_exception_policy import (
@@ -55,6 +56,7 @@ _SETTLEMENT_SPAN = (219, 226)
 _SELLABLE_INVENTORY_SPAN = (226, 231)
 _PRICE_TICK_SPAN = (232, 240)
 _SPECIAL_STATE_SPAN = (241, 251)
+_ACCOUNT_EXCLUSION_SPAN = (253, 277)
 _POSITION_CAP_SPAN = (318, 329)
 _WHOLE_CAPACITY_SPAN = (781, 801)
 _SIGNAL_QUANTITY_FREEZE_SPAN = (802, 808)
@@ -1404,6 +1406,26 @@ def analyze_x05_special_state_offline(
     if special_state_verified is not True or special_state_allowed is None:
         return proof, "MISSING_INPUT"
     return proof, "SATISFIED" if special_state_allowed else "UNSATISFIED"
+
+
+def analyze_x05_account_exclusion_offline(
+    plan: Schema12OfflinePlan,
+    source_bytes: bytes,
+    *,
+    account_span: tuple[int, int],
+) -> tuple[X05OfflineSourceAnalysis, OpeningAccountFacts]:
+    """Bind the exact account exclusion without deriving opening account facts."""
+    content_hash = _retained_x05_candidate_hash(plan, source_bytes)
+    if (account_span != _ACCOUNT_EXCLUSION_SPAN
+            or any(type(bound) is not int for bound in account_span)):
+        raise ValueError("source analysis needs the retained X05 account exclusion span")
+    proof = X05OfflineSourceAnalysis(
+        _SOURCE_SHA256, content_hash, "X05-R-NO-ACCOUNT-AUTHORITY", (_ACCOUNT_EXCLUSION_SPAN,),
+    )
+    account = OpeningAccountFacts(
+        inventory_quantity=None, lots=(), cash_fen=None, snapshot_at=None,
+    )
+    return proof, account
 
 
 def analyze_x05_session_aliases_offline(

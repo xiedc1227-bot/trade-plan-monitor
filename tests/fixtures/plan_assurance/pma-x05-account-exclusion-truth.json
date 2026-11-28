@@ -1,0 +1,17 @@
+{
+  "atom_id": "X05-R-NO-ACCOUNT-AUTHORITY",
+  "authority_granted": false,
+  "semantic_assertion": {
+    "inventory_initialized": false,
+    "cash_initialized": false,
+    "costs_initialized": false
+  },
+  "independent_span": [253, 276],
+  "evidence_span": {
+    "source_ref": "MAIN-X05",
+    "source_sha256": "042a9306390fe19da801115f26e14ebf951c94dae77bc9fb2b84cba7e6b9cb29",
+    "start": 253,
+    "end": 277,
+    "quote": "本源不确认账户持仓、现金或成本，不能初始化库存。"
+  }
+}
