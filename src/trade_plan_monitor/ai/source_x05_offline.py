@@ -81,6 +81,7 @@ _S0_SPAN = (860, 883)
 _S0_ZONE_SPAN = (840, 859)
 _TACTICAL_SCOPE_SPAN = (884, 897)
 _NO_ORDINARY_SELL_SPAN = (898, 905)
+_NO_RISK_EXIT_SPAN = (906, 911)
 _S1_SPAN = (644, 720)
 _S1_RSI14_PERIOD = 14
 _S2_SPAN = (721, 743)
@@ -981,6 +982,23 @@ def analyze_x05_no_ordinary_sell_offline(
         raise ValueError("candidate does not match the retained X05 single ordinary BUY")
     return X05OfflineSourceAnalysis(
         _SOURCE_SHA256, content_hash, "X05-R-TACTICAL-ONLY-NO-EXIT", (_NO_ORDINARY_SELL_SPAN,),
+    )
+
+
+def analyze_x05_no_risk_exit_offline(
+    plan: Schema12OfflinePlan,
+    source_bytes: bytes,
+    *,
+    no_exit_span: tuple[int, int],
+) -> X05OfflineSourceAnalysis:
+    """Bind the standalone no-risk-exit declaration."""
+    content_hash = _retained_x05_candidate_hash(plan, source_bytes)
+    if no_exit_span != _NO_RISK_EXIT_SPAN or any(type(bound) is not int for bound in no_exit_span):
+        raise ValueError("source analysis needs the retained X05 no risk exit span")
+    if plan.risk_branches:
+        raise ValueError("candidate has risk branches despite the retained X05 declaration")
+    return X05OfflineSourceAnalysis(
+        _SOURCE_SHA256, content_hash, "X05-R-TACTICAL-ONLY-NO-EXIT", (_NO_RISK_EXIT_SPAN,),
     )
 
 

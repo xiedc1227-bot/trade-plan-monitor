@@ -144,7 +144,9 @@ X05 取整顺序使用确切离线组合 `schema_version=12`、`condition-plan-v
 
 `analyze_x05_tactical_scope_offline` 将 `[884,897)` 与同一 Schema12 候选和留存原文中的 `ordinary_rules[0].bucket=TACTICAL` 绑定。普通 `BUY` 的原仓位类别通过。原文改为 `CORE` 会被拒绝，候选改为 `CORE` 时 `ordinary_rules[0].bucket` 返回 `INVALID_PLAN`。相邻跨度和合并跨度均被拒绝。该绑定覆盖 BUY 仓位类别，保持 `PARTIAL_OFFLINE`，且 `authority_granted=False`。[独立 BUY 仓位类别证据](../../tests/fixtures/plan_assurance/pma-x05-tactical-scope-truth.json) · [BUY 仓位类别回归](../../tests/unit/test_pma_x05_tactical_scope.py)
 
-`analyze_x05_no_ordinary_sell_offline` 将 `[898,905)` 与同一 Schema12 候选和留存原文绑定。候选的普通规则只有一条 `BUY`，`SELL` 为 0 条。改写原文会被拒绝，追加普通 `SELL` 时 `ordinary_rules` 返回 `INVALID_PLAN`。相邻或合并跨度均被拒绝。无风险清仓和无提醒仍待验收。结果保持 `PARTIAL_OFFLINE`，且 `authority_granted=False`。[独立无普通 SELL 证据](../../tests/fixtures/plan_assurance/pma-x05-no-ordinary-sell-truth.json) · [无普通 SELL 回归](../../tests/unit/test_pma_x05_no_ordinary_sell.py)
+`analyze_x05_no_ordinary_sell_offline` 将 `[898,905)` 与同一 Schema12 候选和留存原文绑定。候选的普通规则只有一条 `BUY`，`SELL` 为 0 条。改写原文会被拒绝，追加普通 `SELL` 时 `ordinary_rules` 返回 `INVALID_PLAN`。相邻或合并跨度均被拒绝。结果保持 `PARTIAL_OFFLINE`，且 `authority_granted=False`。[独立无普通 SELL 证据](../../tests/fixtures/plan_assurance/pma-x05-no-ordinary-sell-truth.json) · [无普通 SELL 回归](../../tests/unit/test_pma_x05_no_ordinary_sell.py)
+
+`analyze_x05_no_risk_exit_offline` 将 `[906,911)` 与同一 Schema12 候选及留存原文的 `risk_branches=[]` 绑定。独立真值记录 `risk_branch_count=0`。改写分句或错绑普通 SELL、提醒或合并跨度均被拒绝。加入任何风险分支时 `risk_branches` 返回 `INVALID_PLAN`。结果保持 `PARTIAL_OFFLINE`，且 `authority_granted=False`。[独立无风险清仓证据](../../tests/fixtures/plan_assurance/pma-x05-no-risk-exit-truth.json) · [无风险清仓回归](../../tests/unit/test_pma_x05_no_risk_exit.py)
 
 `analyze_x05_s1_source_offline` 将 `[644,720)` 与同一 Schema12 候选、原文和认证日线绑定。复用 `S0`，要求相邻两日收盘均在闭区间、`D` 收盘不低于 `D-1`、`D` 成交量不超过排除 `D` 的前 20 个交易日均量、`RSI14` 严格上升，且已核实无更高优先级风险。离线量能使用整数比较，包括已核实的全零基准。离线 Wilder 比较使用精确算术，`D` 日收盘持平时保留 RSI 等值，即使共享浮点公式发生漂移。观测或风险证据缺失时保持 `MISSING_INPUT`，即使另一项已明确为假。改为 `OR`、改写原文或错绑分句均被拒绝。结果为 `PARTIAL_OFFLINE`，且 `authority_granted=False`。[独立 S1 证据](../../tests/fixtures/plan_assurance/pma-x05-s1-truth.json) · [S1 回归](../../tests/unit/test_pma_x05_s1_source.py)
 
