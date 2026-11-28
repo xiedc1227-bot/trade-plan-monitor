@@ -40,6 +40,7 @@ from trade_plan_monitor.market_index.models import (
     MarketIndexBar,
     MarketIndexInterval,
 )
+from trade_plan_monitor.state.daily_state_models import DailySignalState
 
 _SOURCE_SHA256 = "042a9306390fe19da801115f26e14ebf951c94dae77bc9fb2b84cba7e6b9cb29"
 _ACTIVATION_SPAN = (31, 70)
@@ -59,6 +60,7 @@ _SPECIAL_STATE_SPAN = (241, 251)
 _ACCOUNT_EXCLUSION_SPAN = (253, 277)
 _ORDINARY_CONFLICT_SPAN = (277, 290)
 _RISK_PRIORITY_SPAN = (291, 301)
+_PENDING_INVALIDATION_SPAN = (302, 316)
 _POSITION_CAP_SPAN = (318, 329)
 _WHOLE_CAPACITY_SPAN = (781, 801)
 _SIGNAL_QUANTITY_FREEZE_SPAN = (802, 808)
@@ -1480,6 +1482,42 @@ def analyze_x05_risk_priority_offline(
     if severe_satisfied:
         return proof, "SEVERE_TECHNICAL"
     return proof, "ORDINARY_TECHNICAL" if ordinary_satisfied else None
+
+
+def analyze_x05_pending_invalidation_offline(
+    plan: Schema12OfflinePlan,
+    source_bytes: bytes,
+    signal: DailySignalState,
+    *,
+    invalidation_span: tuple[int, int],
+    risk_outcome: Truth,
+    reviewed_outcome: Truth,
+) -> tuple[X05OfflineSourceAnalysis, Truth, DailySignalState]:
+    """Check synthetic outcomes already scoped to one supplied signal."""
+    content_hash = _retained_x05_candidate_hash(plan, source_bytes)
+    if (invalidation_span != _PENDING_INVALIDATION_SPAN
+            or any(type(bound) is not int for bound in invalidation_span)):
+        raise ValueError("source analysis needs the retained X05 pending invalidation span")
+    rule, = plan.ordinary_rules
+    if rule.invalidation != "RISK_OR_REVIEWED_INVALIDATION":
+        raise ValueError("candidate does not match the retained X05 pending invalidation policy")
+    if (type(signal) is not DailySignalState
+            or (signal.lineage, signal.rule_id, signal.side, signal.bucket)
+            != (plan.plan_id, rule.rule_id, rule.side, rule.bucket)):
+        raise ValueError("source analysis needs the retained X05 signal owner")
+    if any(value not in ("SATISFIED", "UNSATISFIED", "MISSING_INPUT")
+           for value in (risk_outcome, reviewed_outcome)):
+        raise ValueError("X05 pending invalidation needs explicit three-valued evidence")
+
+    proof = X05OfflineSourceAnalysis(
+        _SOURCE_SHA256, content_hash, "X05-R-CONFLICT-PRIORITY-INVALIDATION",
+        (_PENDING_INVALIDATION_SPAN,),
+    )
+    no_cause = all_truth(_negate_observed(risk_outcome), _negate_observed(reviewed_outcome))
+    outcome = _negate_observed(no_cause)
+    if outcome == "SATISFIED" and signal.state in {"CONFIRMED", "READY"}:
+        signal = signal.model_copy(update={"state": "INVALIDATED", "executable_qty": 0})
+    return proof, outcome, signal
 
 
 def analyze_x05_session_aliases_offline(

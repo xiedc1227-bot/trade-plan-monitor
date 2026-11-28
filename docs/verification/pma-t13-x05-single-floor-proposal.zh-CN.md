@@ -68,6 +68,7 @@ X05 取整顺序使用确切离线组合 `schema_version=12`、`condition-plan-v
 | `X05-R-NO-ACCOUNT-AUTHORITY`（账户事实保持未知） | `[253,277)`，句号前的独立真值为 `[253,276)`。 |
 | `X05-R-CONFLICT-PRIORITY-INVALIDATION`（仅普通买卖冲突） | `[277,290)`，位于 `[277,316)` 内。 |
 | `X05-R-CONFLICT-PRIORITY-INVALIDATION`（仅风险优先级） | `[291,301)`，位于 `[277,316)` 内。 |
+| `X05-R-CONFLICT-PRIORITY-INVALIDATION`（仅待执行信号失效） | `[302,316)`，位于 `[277,316)` 内。 |
 | `X05-R-BOARD-INDEX`（指数归属） | `[331,413)` 中的 `[331,402)`。 |
 | `X05-R-BOARD-INDEX`（交易日对齐） | `[331,413)` 中的 `[403,413)`。 |
 | `X05-R-BROKEN-LEAVES`（明显破位的严格比较） | `[478,494)`。 |
@@ -115,7 +116,9 @@ X05 取整顺序使用确切离线组合 `schema_version=12`、`condition-plan-v
 
 `analyze_x05_ordinary_conflict_offline` 将 `[277,290)` 与同一 Schema12 候选和留存原文中的 `execution_policy.ordinary_conflict=BLOCK_BOTH` 绑定。合成普通条件结果验证，双方均满足时双边阻断。仅 BUY 满足、仅 SELL 满足或双方均不满足时，均不触发本项冲突阻断。留存候选仍只含原有 BUY 规则。原文改写、候选策略改值及错绑相邻或合并跨度均被拒绝。结果保持 `PARTIAL_OFFLINE`，且 `authority_granted=False`。[独立普通买卖冲突证据](../../tests/fixtures/plan_assurance/pma-x05-ordinary-conflict-truth.json) · [普通买卖冲突回归](../../tests/unit/test_pma_x05_ordinary_conflict.py)
 
-`analyze_x05_risk_priority_offline` 将 `[291,301)` 与同一 Schema12 候选和留存原文中的 `execution_policy.risk_priority=SEVERE_THEN_ORDINARY` 绑定。两类合成风险同时满足或仅严重风险满足时，隔离校验选择 `SEVERE_TECHNICAL`。仅普通风险满足时选择 `ORDINARY_TECHNICAL`，均不满足时不选择。留存候选仍无风险分支。原文或候选颠倒优先级，以及错绑相邻或合并跨度均被拒绝。待执行信号失效仍待验收。结果保持 `PARTIAL_OFFLINE`，且 `authority_granted=False`。[独立风险优先级证据](../../tests/fixtures/plan_assurance/pma-x05-risk-priority-truth.json) · [风险优先级回归](../../tests/unit/test_pma_x05_risk_priority.py)
+`analyze_x05_risk_priority_offline` 将 `[291,301)` 与同一 Schema12 候选和留存原文中的 `execution_policy.risk_priority=SEVERE_THEN_ORDINARY` 绑定。两类合成风险同时满足或仅严重风险满足时，隔离校验选择 `SEVERE_TECHNICAL`。仅普通风险满足时选择 `ORDINARY_TECHNICAL`，均不满足时不选择。留存候选仍无风险分支。原文或候选颠倒优先级，以及错绑相邻或合并跨度均被拒绝。结果保持 `PARTIAL_OFFLINE`，且 `authority_granted=False`。[独立风险优先级证据](../../tests/fixtures/plan_assurance/pma-x05-risk-priority-truth.json) · [风险优先级回归](../../tests/unit/test_pma_x05_risk_priority.py)
+
+`analyze_x05_pending_invalidation_offline` 将 `[302,316)` 与同一 Schema12 候选和留存原文中的 `ordinary_rules[0].invalidation=RISK_OR_REVIEWED_INVALIDATION` 绑定。校验使用既有整笔信号模型以及归属同一信号的合成失效原因。任一原因获证成立时，为 `CONFIRMED` 或 `READY` 信号生成 `INVALIDATED` 副本，可执行量为 0。两项均明确为假时保留信号。两项均未证实成立且有缺证时返回 `MISSING_INPUT` 并保留信号。已整笔成交的 `SIMULATED` 记录原样保留。原文改写、候选策略改值以及错绑相邻或合并跨度均被拒绝。结果保持 `PARTIAL_OFFLINE`，且 `authority_granted=False`。[独立待执行信号失效证据](../../tests/fixtures/plan_assurance/pma-x05-pending-invalidation-truth.json) · [待执行信号失效回归](../../tests/unit/test_pma_x05_pending_invalidation.py)
 
 `analyze_x05_board_source_offline` 用同一 Schema12 候选和本地映射表核对留存分句 `[331,413)`。`AUTO_BOARD` 按 `board-index-map-v1` 将 `600000.SH` 解析为宽基指数 `000001.SH`。结果只绑定 `[331,402)` 的指数归属及禁止行业指数替代的要求。Schema12 拒绝改动映射版本、替换为行业指数或其他板块的宽基指数。离线核验拒绝错绑和改写原文字节。结果为 `PARTIAL_OFFLINE`，且 `authority_granted=False`。[独立来源证据](../../tests/fixtures/plan_assurance/pma-x05-board-truth.json) · [指数归属回归](../../tests/unit/test_pma_x05_board_source.py)
 
@@ -159,7 +162,7 @@ X05 待冻结记录仍缺的证据
 
 | 缺口 | 所需证据 |
 | --- | --- |
-| 完整独立真值与来源覆盖 | 留存未冻结提案（`corpus-truth-proposal-semantic-review-unfrozen-20261028.json`，SHA-256 `0f31b793289c24cc123bfffb19326ff1719de2de9b531d3d14ce05b459898c07`）还定义了 `X05-REL-COMPLETE-P0`。补齐其余原子绑定，包括待执行信号失效规则及仅限 TACTICAL 的范围。 |
+| 完整独立真值与来源覆盖 | 留存未冻结提案（`corpus-truth-proposal-semantic-review-unfrozen-20261028.json`，SHA-256 `0f31b793289c24cc123bfffb19326ff1719de2de9b531d3d14ce05b459898c07`）还定义了 `X05-REL-COMPLETE-P0`。补齐其余原子绑定，包括仅限 TACTICAL 的范围。 |
 | 版本表示与准入 | `EVA-S03` 保留 Schema8 v12 基线及原始正例预期。确切的 Schema12 单次取整表示已有离线证据，仍缺获准的版本化抽取表示、可复现的完整来源映射，以及输出和来源审核保留全部必要关系的证据。历史 Schema8 见证和三项 P2 诊断仍作为基线记录。 |
 | 请求和输出预算 | 历史全原文 v12 预检在 50,000 字符上限下测得 52,253 字符，SHA-256 为 `d4f62e47629df396f8e6423b722cf593412b0222dc242c2dd377fab978fc91ec`，发送 0 次。待选定确切版本后，仍须提供全量组装、提示和契约哈希、原上限内的输入字符数，以及同一模型和配置下完整输出与全部必要绑定能放入 4,096 token 的证据。本轮对账未重新测量提示。 |
 | 单例清单证据 | 补齐并独立复核单例条目，登记原文及脱敏哈希（留存提案中两者相同）、全文及边界、允许的默认值和排除范围、人工专属步骤，以及确切提示／Schema／覆盖规则版本、供应商／模型和无密钥资源配置。保留原始 v12 基线和 Schema12 离线结果各自的身份。 |
