@@ -29,6 +29,7 @@ _SESSION_ALIGNMENT_SPAN = (403, 413)
 _BROKEN_SPAN = (478, 494)
 _WEAK_SPAN = (495, 520)
 _NORMAL_SPAN = (521, 535)
+_MARKET_INPUT_PAUSE_SPAN = (536, 550)
 _SIZING_SPANS = ((972, 1009), (1010, 1021), (1025, 1073), (1089, 1118))
 _SIZING_SUPPORT = ((318, 329), (745, 780), (781, 801))
 _PREVIEW_SPANS = ((1163, 1180), (1139, 1162), (1181, 1197), (1212, 1229), (1241, 1257))
@@ -116,6 +117,13 @@ class X05OfflineNormalAnalysis(X05OfflineSourceAnalysis):
     not_broken: Truth
     not_weak: Truth
     outcome: Truth
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class X05OfflineMarketInputPause(X05OfflineSourceAnalysis):
+    decision_session: date
+    outcome: Literal["MISSING_INPUT", "NOT_TRIGGERED"]
+    buy_blocker: Literal["MARKET_INPUT_UNKNOWN"] | None
 
 
 def _retained_x05_candidate_hash(plan: Schema12OfflinePlan, source_bytes: bytes) -> str:
@@ -356,6 +364,39 @@ def analyze_x05_normal_source_offline(
         "X05-R-NORMAL-NOT-UNKNOWN", (_NORMAL_SPAN,),
         decision_session=weak.decision_session, not_broken=weak.not_broken, not_weak=not_weak,
         outcome=_all_observed(weak.not_broken, not_weak),
+    )
+
+
+def analyze_x05_market_input_pause_offline(
+    plan: Schema12OfflinePlan,
+    source_bytes: bytes,
+    *,
+    pause_span: tuple[int, int],
+    missing_state: Literal["UNKNOWN"],
+    decision_session: date,
+    session_dates: tuple[date, ...],
+    evidence_cutoff: datetime,
+    stock_bar: CertifiedDailyBar | None,
+    index_bars: tuple[MarketIndexBar, ...],
+) -> X05OfflineMarketInputPause:
+    """Check only the BUY pause for unknown market inputs on the aligned snapshot."""
+    if (pause_span != _MARKET_INPUT_PAUSE_SPAN
+            or any(type(bound) is not int for bound in pause_span)):
+        raise ValueError("source analysis needs the retained X05 buy pause span")
+    if missing_state != "UNKNOWN":
+        raise ValueError("source analysis needs the retained X05 unknown market input policy")
+
+    normal = analyze_x05_normal_source_offline(
+        plan, source_bytes, normal_span=_NORMAL_SPAN, operator="ALL",
+        decision_session=decision_session, session_dates=session_dates,
+        evidence_cutoff=evidence_cutoff, stock_bar=stock_bar, index_bars=index_bars,
+    )
+    missing = normal.outcome == "MISSING_INPUT"
+    return X05OfflineMarketInputPause(
+        normal.source_sha256, normal.candidate_content_hash,
+        normal.relation_id, (_MARKET_INPUT_PAUSE_SPAN,), decision_session=normal.decision_session,
+        outcome="MISSING_INPUT" if missing else "NOT_TRIGGERED",
+        buy_blocker="MARKET_INPUT_UNKNOWN" if missing else None,
     )
 
 
