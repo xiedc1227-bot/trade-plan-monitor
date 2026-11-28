@@ -10,6 +10,11 @@
     "index": "000001.SH",
     "industry_substitution": false
   },
+  "alignment_assertion": {
+    "span": [403, 413],
+    "quote": "个股与指数交易日对齐",
+    "dates_aligned": true
+  },
   "evidence_span": {
     "source_ref": "MAIN-X05",
     "source_sha256": "042a9306390fe19da801115f26e14ebf951c94dae77bc9fb2b84cba7e6b9cb29",

@@ -1,7 +1,7 @@
 """Isolated checks of the exact retained X05 source and native candidate."""
 
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from hashlib import sha256
 from typing import Literal
@@ -10,13 +10,17 @@ from trade_plan_monitor.domain.daily_plan_models import DailyRangeActivation
 from trade_plan_monitor.domain.plan_hash import schema12_plan_content_sha256
 from trade_plan_monitor.domain.plan_models import activation_is_eligible_on
 from trade_plan_monitor.domain.x05_single_floor_plan import Schema12OfflinePlan
+from trade_plan_monitor.market_data.daily_data import CertifiedDailyBar
+from trade_plan_monitor.market_index.formulas import calculate_linked_index_facts
 from trade_plan_monitor.market_index.identity import resolve_board_reference
+from trade_plan_monitor.market_index.models import MarketIndexBar, MarketIndexInterval
 
 _SOURCE_SHA256 = "042a9306390fe19da801115f26e14ebf951c94dae77bc9fb2b84cba7e6b9cb29"
 _ACTIVATION_SPAN = (31, 70)
 _ACTIVATION_DATES = (date(2026, 11, 2), date(2026, 12, 31))
 _BOARD_CLAUSE_SPAN = (331, 413)
 _BOARD_IDENTITY_SPAN = (331, 402)
+_SESSION_ALIGNMENT_SPAN = (403, 413)
 _SIZING_SPANS = ((972, 1009), (1010, 1021), (1025, 1073), (1089, 1118))
 _SIZING_SUPPORT = ((318, 329), (745, 780), (781, 801))
 _PREVIEW_SPANS = ((1163, 1180), (1139, 1162), (1181, 1197), (1212, 1229), (1241, 1257))
@@ -75,6 +79,12 @@ class X05OfflineActivationAnalysis(X05OfflineSourceAnalysis):
         )
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class X05OfflineSessionAlignment(X05OfflineSourceAnalysis):
+    decision_session: date
+    outcome: Literal["SATISFIED", "MISSING_INPUT"]
+
+
 def _retained_x05_candidate_hash(plan: Schema12OfflinePlan, source_bytes: bytes) -> str:
     if type(source_bytes) is not bytes:
         raise TypeError("X05 source analysis needs exact UTF-8 bytes")
@@ -123,6 +133,55 @@ def analyze_x05_board_source_offline(
         raise ValueError("candidate does not match the retained X05 board mapping")
     return X05OfflineSourceAnalysis(
         _SOURCE_SHA256, content_hash, "X05-R-BOARD-INDEX", (_BOARD_IDENTITY_SPAN,),
+    )
+
+
+def analyze_x05_session_alignment_offline(
+    plan: Schema12OfflinePlan,
+    source_bytes: bytes,
+    *,
+    alignment_span: tuple[int, int],
+    decision_session: date,
+    session_dates: tuple[date, ...],
+    evidence_cutoff: datetime,
+    stock_bar: CertifiedDailyBar | None,
+    index_bar: MarketIndexBar | None,
+) -> X05OfflineSessionAlignment:
+    """Check the exact decision session using the caller's certified calendar."""
+    board = analyze_x05_board_source_offline(plan, source_bytes, board_span=_BOARD_CLAUSE_SPAN)
+    if (alignment_span != _SESSION_ALIGNMENT_SPAN
+            or any(type(bound) is not int for bound in alignment_span)):
+        raise ValueError("source analysis needs the retained X05 alignment span")
+
+    if stock_bar is not None:
+        if type(stock_bar) is not CertifiedDailyBar:
+            raise TypeError("X05 alignment needs a certified stock daily bar")
+        stock_bar = CertifiedDailyBar.model_validate(stock_bar.model_dump())
+        if stock_bar.symbol != plan.symbol:
+            raise ValueError("certified stock bar does not match the retained X05 security")
+    if index_bar is not None:
+        if type(index_bar) is not MarketIndexBar:
+            raise TypeError("X05 alignment needs a validated index bar")
+        if index_bar.index_code != plan.reference_market.index_code:
+            raise ValueError("index bar does not match the retained X05 board mapping")
+    if ((stock_bar is not None and stock_bar.trade_date != decision_session)
+            or (index_bar is not None and index_bar.bar_at.date() != decision_session)):
+        raise ValueError("X05 observation does not match the decision session")
+
+    outcome: Literal["SATISFIED", "MISSING_INPUT"] = "MISSING_INPUT"
+    if (decision_session in session_dates and stock_bar is not None and index_bar is not None
+            and stock_bar.received_at <= evidence_cutoff
+            and stock_bar.adjustment_as_of <= evidence_cutoff.date()
+            and index_bar.interval is MarketIndexInterval.OFFICIAL_DAILY):
+        facts = calculate_linked_index_facts(
+            reference_market=plan.reference_market, bars=(index_bar,), session_dates=session_dates,
+            decision_session=decision_session, evidence_cutoff=evidence_cutoff,
+        )
+        if facts.close is not None:
+            outcome = "SATISFIED"
+    return X05OfflineSessionAlignment(
+        board.source_sha256, board.candidate_content_hash, board.relation_id,
+        (_SESSION_ALIGNMENT_SPAN,), decision_session=decision_session, outcome=outcome,
     )
 
 
