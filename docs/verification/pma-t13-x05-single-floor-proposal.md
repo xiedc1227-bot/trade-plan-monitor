@@ -34,6 +34,10 @@ With `ATR14 = 60` fen, `close = 1000` fen and WEAK, the tier amount is 250 share
 
 The synthetic grid distinguishes the two calculations. The proposed 100-share result is an offline quantity candidate with no authority.
 
+## Offline source evidence
+
+`analyze_x05_sizing_source_offline` matches `X05-REL-SIZING-SEQUENCE` and its four retained spans to the Schema12 content hash. It checks the 1,000-share base, exact three tiers, the native single-floor policy and the 3,000-share cap. The cap, market factors and whole-quantity check use supporting spans `[318,329)`, `[745,780)` and `[781,801)`. Changed source bytes, security, base, tiers or cap and a legacy candidate are rejected. The `PARTIAL_OFFLINE` result carries no authority. Market observations, account facts and formal source admission remain separate evidence. [Source check](../../src/trade_plan_monitor/ai/source_x05_offline.py) · [Regression](../../tests/unit/test_pma_x05_sizing_order.py)
+
 ## Compatibility and admission boundaries
 
 | Surface | Acceptance boundary |

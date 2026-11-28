@@ -275,3 +275,45 @@ def test_x05_schema12_preview_unavailable_keeps_the_ordinary_candidate(schema12_
     assert (preview.outcome, preview.blockers) == ("UNKNOWN", ())
     assert result.candidate_quantity == 100 and result.blocker is None
     assert result.authority_granted is False
+
+
+def test_x05_offline_source_binds_single_floor_relation_to_schema12(schema12_plan, x05):
+    from trade_plan_monitor.ai.source_x05_offline import analyze_x05_sizing_source_offline
+    from trade_plan_monitor.domain.plan_hash import schema12_plan_content_sha256
+
+    _, _, oracle = x05
+    source = (FIXTURES / "pma-x05-source.txt").read_bytes()
+    result = analyze_x05_sizing_source_offline(schema12_plan, source)
+    assert result.relation_id == oracle["relation_id"]
+    assert result.source_sha256 == SOURCE_SHA256
+    assert result.candidate_content_hash == schema12_plan_content_sha256(schema12_plan)
+    assert result.spans == tuple((row["start"], row["end"]) for row in oracle["evidence_spans"])
+    assert result.supporting_spans == ((318, 329), (745, 780), (781, 801))
+    assert result.status == "PARTIAL_OFFLINE" and result.authority_granted is False
+
+
+@pytest.mark.parametrize("change", ["source", "symbol", "base", "tier", "cap", "legacy"])
+def test_x05_offline_source_rejects_changed_sizing_or_legacy_plan(schema12_payload, change):
+    from trade_plan_monitor.ai.source_x05_offline import analyze_x05_sizing_source_offline
+    from trade_plan_monitor.domain.plan_codec import load_schema12_plan_json
+
+    source = (FIXTURES / "pma-x05-source.txt").read_bytes()
+    sizing = schema12_payload["ordinary_rules"][0]["pretrade_policy"]["sizing"]
+    if change == "source":
+        source = source.replace(b"0.25", b"0.26", 1)
+    elif change == "symbol":
+        schema12_payload["symbol"] = "601288.SH"
+    elif change == "base":
+        sizing["base_qty"] = 1100
+    elif change == "tier":
+        sizing["tiers"][2]["multiplier"] = "0.24"
+    elif change == "cap":
+        schema12_payload["position"]["max_qty"] = 3100
+    elif change == "legacy":
+        draft = load_daily_draft_json((FIXTURES / "pma-x05-witness.json").read_bytes())
+        with pytest.raises(TypeError, match="Schema12"):
+            analyze_x05_sizing_source_offline(draft.to_executable(), source)
+        return
+    plan = load_schema12_plan_json(json.dumps(schema12_payload))
+    with pytest.raises(ValueError, match="retained X05"):
+        analyze_x05_sizing_source_offline(plan, source)

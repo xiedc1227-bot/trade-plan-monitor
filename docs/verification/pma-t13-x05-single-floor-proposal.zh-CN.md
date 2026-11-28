@@ -34,6 +34,10 @@ X05 取整顺序使用确切离线组合 `schema_version=12`、`condition-plan-v
 
 合成网格用于区分两种计算。拟议的 100 股是离线候选量，不带权限。
 
+## 离线来源证据
+
+`analyze_x05_sizing_source_offline` 将 `X05-REL-SIZING-SEQUENCE` 及其四个留存跨度与 Schema12 内容哈希绑定。它核对 1,000 股基数、准确的三档、原生单次取整政策和 3,000 股持仓上限。上限、大盘因子和整笔检查分别引用辅助跨度 `[318,329)`、`[745,780)` 和 `[781,801)`。原文字节、证券、基数、档位或上限被换改，以及传入旧候选时均拒绝。结果为 `PARTIAL_OFFLINE`，无权限。行情观察、账户事实及正式来源准入仍需独立证据。[来源核验](../../src/trade_plan_monitor/ai/source_x05_offline.py) · [定向回归](../../tests/unit/test_pma_x05_sizing_order.py)
+
 ## 兼容和准入边界
 
 | 范围 | 验收边界 |
