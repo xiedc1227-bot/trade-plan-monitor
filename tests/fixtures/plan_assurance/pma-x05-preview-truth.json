@@ -1,0 +1,56 @@
+{
+  "relation_id": "X05-REL-PREVIEW-ENTRY-AND-LEVELS",
+  "inputs": [
+    "X05-R-ENTRY-BASIS",
+    "X05-PREVIEW",
+    "X05-LEVELS",
+    "X05-NOGATE",
+    "X05-R-LEVEL-EVIDENCE-EMPTY"
+  ],
+  "authority_granted": false,
+  "operator": "PREVIEW_ONLY_ESTIMATE",
+  "entry_mode": "CONFIRMED_CLOSE_THEN_EXECUTION_QUOTE",
+  "target_fen": 1200,
+  "risk_fen": 800,
+  "minimum_net_reward_fen": null,
+  "minimum_reward_risk_ratio": null,
+  "preview_becomes_trade_gate": false,
+  "independent_level_evidence_required": false,
+  "evidence_spans": [
+    {
+      "source_ref": "MAIN-X05",
+      "source_sha256": "042a9306390fe19da801115f26e14ebf951c94dae77bc9fb2b84cba7e6b9cb29",
+      "start": 1163,
+      "end": 1180,
+      "quote": "入场先用确认收盘、执行时用准入报价"
+    },
+    {
+      "source_ref": "MAIN-X05",
+      "source_sha256": "042a9306390fe19da801115f26e14ebf951c94dae77bc9fb2b84cba7e6b9cb29",
+      "start": 1139,
+      "end": 1162,
+      "quote": "经济性仅PREVIEW_ONLY，不是买入闸门"
+    },
+    {
+      "source_ref": "MAIN-X05",
+      "source_sha256": "042a9306390fe19da801115f26e14ebf951c94dae77bc9fb2b84cba7e6b9cb29",
+      "start": 1181,
+      "end": 1197,
+      "quote": "目标12.00元、风险8.00元"
+    },
+    {
+      "source_ref": "MAIN-X05",
+      "source_sha256": "042a9306390fe19da801115f26e14ebf951c94dae77bc9fb2b84cba7e6b9cb29",
+      "start": 1212,
+      "end": 1229,
+      "quote": "不能新增最低净收益或最低盈亏比门槛"
+    },
+    {
+      "source_ref": "MAIN-X05",
+      "source_sha256": "042a9306390fe19da801115f26e14ebf951c94dae77bc9fb2b84cba7e6b9cb29",
+      "start": 1241,
+      "end": 1257,
+      "quote": "level_evidence为空"
+    }
+  ]
+}

@@ -11,6 +11,7 @@ from trade_plan_monitor.domain.x05_single_floor_plan import Schema12OfflinePlan
 _SOURCE_SHA256 = "042a9306390fe19da801115f26e14ebf951c94dae77bc9fb2b84cba7e6b9cb29"
 _SIZING_SPANS = ((972, 1009), (1010, 1021), (1025, 1073), (1089, 1118))
 _SIZING_SUPPORT = ((318, 329), (745, 780), (781, 801))
+_PREVIEW_SPANS = ((1163, 1180), (1139, 1162), (1181, 1197), (1212, 1229), (1241, 1257))
 _TIERS = (
     (Decimal("0"), Decimal("0.03"), Decimal("1")),
     (Decimal("0.03"), Decimal("0.06"), Decimal("0.5")),
@@ -55,4 +56,21 @@ def analyze_x05_sizing_source_offline(
         raise ValueError("candidate does not match the retained X05 sizing and capacity")
     return X05OfflineSourceAnalysis(
         _SOURCE_SHA256, content_hash, "X05-REL-SIZING-SEQUENCE", _SIZING_SPANS, _SIZING_SUPPORT,
+    )
+
+
+def analyze_x05_preview_source_offline(
+    plan: Schema12OfflinePlan, source_bytes: bytes,
+) -> X05OfflineSourceAnalysis:
+    """Check preview mode and price roles independently of fees or review admission."""
+    content_hash = _retained_x05_candidate_hash(plan, source_bytes)
+    rule, = plan.ordinary_rules
+    preview = rule.pretrade_policy.economics
+    levels = plan.levels
+    if ((preview.target_price_fen, preview.risk_price_fen) != (1200, 800)
+            or (levels.pressure, levels.risk_line_fen, levels.risk_comparison)
+            != (None, None, None)):
+        raise ValueError("candidate does not match the retained X05 preview price roles")
+    return X05OfflineSourceAnalysis(
+        _SOURCE_SHA256, content_hash, "X05-REL-PREVIEW-ENTRY-AND-LEVELS", _PREVIEW_SPANS,
     )
