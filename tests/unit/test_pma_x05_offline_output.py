@@ -1,0 +1,266 @@
+"""Rehearse a complete diagnostic X05 envelope on the fixed offline witness."""
+
+import json
+from hashlib import sha256
+from typing import Literal
+
+import pytest
+from pydantic import JsonValue, StrictInt, ValidationError
+from tests.unit.test_pma_x05_sizing_order import FIXTURES
+from tests.unit.test_pma_x05_sizing_order import schema12_payload as schema12_payload
+from tests.unit.test_pma_x05_sizing_order import schema12_plan as schema12_plan
+from tests.unit.test_pma_x05_sizing_order import x05 as x05
+
+from trade_plan_monitor.ai.extraction import _parse_untrusted_output
+from trade_plan_monitor.ai.source_obligations import MISSING, value_at
+from trade_plan_monitor.ai.source_x05_offline import (
+    analyze_x05_activation_source_offline,
+    analyze_x05_asset_source_offline,
+    analyze_x05_exception_no_bypass_offline,
+    analyze_x05_fee_source_offline,
+    analyze_x05_ordinary_routes_offline,
+    analyze_x05_preview_source_offline,
+    analyze_x05_sizing_source_offline,
+)
+from trade_plan_monitor.domain.daily_hash import canonical
+from trade_plan_monitor.domain.daily_plan_models import DailyValue
+from trade_plan_monitor.domain.plan_codec import dump_schema12_plan_json
+from trade_plan_monitor.domain.plan_hash import schema12_plan_content_sha256
+from trade_plan_monitor.domain.x05_single_floor_plan import Schema12OfflinePlan
+
+_PROFILE = "x05-offline-output-review-v1"
+_DRAFT_WIRE_SHA256 = "ce95083aa322f45112ddc4f61a1d7c5187447a766ed9c2c4133c9c03c28a82ac"
+_CROSSWALK = "pma-x05-offline-output-review.json"
+
+
+class _Evidence(DailyValue):
+    span: tuple[StrictInt, StrictInt]
+    paths: tuple[str, ...] = ()
+    assertions: dict[str, JsonValue] | None = None
+
+
+class _Relation(DailyValue):
+    operator: Literal[
+        "ALL_INDEPENDENT_BOUNDARIES", "DIRECTED_POLICY_GRAPH", "COMPLETE_APPLICABLE_SCHEDULE",
+        "ORDERED_DERIVATION", "PREVIEW_ONLY_ESTIMATE",
+    ]
+    inputs: tuple[str, ...]
+    priority: tuple[str, ...] | None = None
+    extra: tuple[str, ...] | None = None
+
+
+class _Unresolved(DailyValue):
+    status: Literal["SOURCE_SCOPE_UNVERIFIED", "OFFLINE_ONLY"]
+    path: str | None = None
+
+
+class _Output(DailyValue):
+    """Isolated review fixture only; no extraction, persistence or review integration."""
+
+    profile: Literal["x05-offline-output-review-v1"]
+    source_sha256: str
+    draft: Schema12OfflinePlan
+    evidence: dict[str, _Evidence]
+    relations: dict[str, _Relation]
+    unresolved: dict[str, _Unresolved]
+
+
+@pytest.fixture(scope="module")
+def review():
+    return json.loads((FIXTURES / _CROSSWALK).read_bytes())
+
+
+@pytest.fixture(scope="module")
+def source():
+    return (FIXTURES / "pma-x05-source.txt").read_bytes()
+
+
+def _encode_sample(plan, review):
+    # Keep the independent obligation and relation indexes outside the response.
+    return canonical({
+        "profile": _PROFILE,
+        "source_sha256": review["source_sha256"],
+        "draft": json.loads(dump_schema12_plan_json(plan)),
+        "evidence": review["evidence"],
+        "relations": review["relations"],
+        "unresolved": review["gaps"],
+    })
+
+
+def _cover(spans, start, end, text):
+    return all(
+        any(a <= index < b for a, b in spans)
+        for index in range(start, end) if text[index].isalnum()
+    )
+
+
+def _reread(document, source, review):
+    output = _parse_untrusted_output(
+        document, prompt_version=_PROFILE, output_model=_Output,
+    )
+    if sha256(source).hexdigest() != output.source_sha256:
+        raise ValueError("source hash mismatch")
+    if output.source_sha256 != review["source_sha256"]:
+        raise ValueError("retained source hash mismatch")
+    wire = dump_schema12_plan_json(output.draft).encode("utf-8")
+    if (sha256(wire).hexdigest() != _DRAFT_WIRE_SHA256
+            or schema12_plan_content_sha256(output.draft) != review["candidate_content_hash"]):
+        raise ValueError("fixed offline candidate mismatch")
+
+    # Match exact source slots and explicit data fields, not approximate clause IDs.
+    data = json.loads(wire)
+    text = source.decode("utf-8")
+    if set(output.evidence) != set(review["evidence"]):
+        raise ValueError("missing or unexpected evidence")
+    for name, evidence in output.evidence.items():
+        expected = review["evidence"][name]
+        start, end = evidence.span
+        if not 0 <= start < end <= len(text) or list(evidence.span) != expected["span"]:
+            raise ValueError("source span mismatch")
+        if (list(evidence.paths) != expected.get("paths", [])
+                or any(value_at(data, path) is MISSING for path in evidence.paths)):
+            raise ValueError("candidate path mismatch")
+        if canonical(evidence.assertions) != canonical(expected.get("assertions")):
+            raise ValueError("semantic assertion mismatch")
+    if output.model_dump(mode="json", exclude_none=True)["relations"] != review["relations"]:
+        raise ValueError("relation order or membership mismatch")
+    if output.model_dump(mode="json", exclude_none=True)["unresolved"] != review["gaps"]:
+        raise ValueError("unresolved obligation mismatch")
+    return output
+
+
+@pytest.fixture
+def x05_output_draft(schema12_plan, source, review):
+    return _reread(_encode_sample(schema12_plan, review), source, review).draft
+
+
+def test_x05_offline_output_reconstructs_the_reviewed_shape(schema12_plan, source, review):
+    sample = _encode_sample(schema12_plan, review)
+    sample_bytes = sample.encode("utf-8")
+    assert len(sample_bytes) == 11_090
+    assert sha256(sample_bytes).hexdigest() == (
+        "8247d567112c6cdddcec09f33d260d644b4fb3054541a04a8f5ed77bc09dece1"
+    )
+    output = _reread(sample, source, review)
+    assert canonical(output.model_dump(mode="json", exclude_unset=True)) == sample
+    assert output.draft == schema12_plan
+    assert len(output.evidence) == 48 and len(output.relations) == 5
+    assert set(json.loads(sample)) == {"profile", "source_sha256", "draft", "evidence",
+                                       "relations", "unresolved"}
+    obligation_index = review["obligation_index"]
+    assert len(obligation_index) == len({row[0] for row in obligation_index}) == 63
+    text = source.decode("utf-8")
+    for _, start, end, groups in obligation_index:
+        assert 0 <= start < end <= len(text)
+        assert _cover([output.evidence[group].span for group in groups], start, end, text)
+    assert set(review["relation_index"].values()) == set(output.relations)
+    for relation in output.relations.values():
+        for group in (*relation.inputs, *(relation.extra or ())):
+            assert group in output.evidence
+    assert output.unresolved["rule_validity"].path == "ordinary_rules[0].validity"
+    assert output.unresolved["rule_validity"].status == "SOURCE_SCOPE_UNVERIFIED"
+
+    p0 = json.loads((FIXTURES / "pma-x05-p0-composition-truth.json").read_bytes())
+    by_obligation = {key: groups for key, _, _, groups in obligation_index}
+    assert output.relations["market_policy"].inputs == tuple(
+        by_obligation[obligation][0] for obligation in p0["inputs"]
+    )
+    assert output.relations["market_policy"].priority == tuple(p0["evaluation_order"])
+
+
+def test_x05_reread_reuses_the_existing_source_checks(schema12_plan, source, review):
+    output = _reread(_encode_sample(schema12_plan, review), source, review)
+    plan = output.draft
+    evidence = output.evidence
+    asset = analyze_x05_asset_source_offline(plan, source, asset_span=evidence["asset"].span)
+    route = analyze_x05_ordinary_routes_offline(plan, source, routes_span=evidence["routes"].span)
+    activation = analyze_x05_activation_source_offline(
+        plan, source, activation_span=(evidence["date"].span[0], evidence["human_enable"].span[1]),
+    )
+    fee = analyze_x05_fee_source_offline(
+        plan, source,
+        identity_span=(evidence["fee_identity"].span[0], evidence["fee_provenance"].span[1]),
+        terms_span=(evidence["commission"].span[0], evidence["slippage"].span[1]),
+    )
+    sizing = analyze_x05_sizing_source_offline(plan, source)
+    preview = analyze_x05_preview_source_offline(plan, source)
+    disabled = analyze_x05_exception_no_bypass_offline(plan, source, bypass_span=(947, 961))
+    proofs = (
+        (asset, ("asset",)),
+        (route, ("routes",)),
+        (disabled, ("exceptions",)),
+        (activation, output.relations["activation"].inputs),
+        (fee, output.relations["fees"].inputs),
+        (sizing, output.relations["sizing"].inputs),
+        (preview, output.relations["preview"].inputs),
+    )
+    text = source.decode("utf-8")
+    for proof, groups in proofs:
+        assert (proof.source_sha256, proof.candidate_content_hash) == (
+            output.source_sha256, review["candidate_content_hash"],
+        )
+        assert proof.status == "PARTIAL_OFFLINE" and proof.authority_granted is False
+        spans = [evidence[group].span for group in groups]
+        for start, end in proof.spans:
+            assert _cover(spans, start, end, text)
+
+
+@pytest.mark.parametrize(("change", "error"), [
+    ("missing_asset", "missing or unexpected evidence"),
+    ("wrong_span", "source span mismatch"),
+    ("wrong_path", "candidate path mismatch"),
+    ("wrong_index", "candidate path mismatch"),
+    ("wrong_operator", "semantic assertion mismatch"),
+    ("lost_risk_gate", "semantic assertion mismatch"),
+    ("numeric_risk_gate", "semantic assertion mismatch"),
+    ("wrong_size_order", "semantic assertion mismatch"),
+    ("wrong_priority", "relation order or membership mismatch"),
+    ("missing_relation", "relation order or membership mismatch"),
+    ("invented_metadata", "fixed offline candidate mismatch"),
+    ("changed_validity", "fixed offline candidate mismatch"),
+    ("false_resolution", "unresolved obligation mismatch"),
+])
+def test_x05_offline_output_rejects_omission_or_semantic_change(
+    schema12_plan, source, review, change, error,
+):
+    sample = json.loads(_encode_sample(schema12_plan, review))
+    if change == "missing_asset":
+        del sample["evidence"]["asset"]
+    elif change == "wrong_span":
+        sample["evidence"]["asset"]["span"] = [13, 31]
+    elif change == "wrong_path":
+        sample["evidence"]["asset"]["paths"][1] = "reference_market.index_code"
+    elif change == "wrong_index":
+        sample["evidence"]["tactical"]["paths"][0] = "ordinary_rules[00].side"
+    elif change == "wrong_operator":
+        sample["evidence"]["s1"]["assertions"]["operator"] = "ANY"
+    elif change == "lost_risk_gate":
+        del sample["evidence"]["s1"]["assertions"]["higher_priority_risk"]
+    elif change == "numeric_risk_gate":
+        sample["evidence"]["s1"]["assertions"]["higher_priority_risk"] = 0
+    elif change == "wrong_size_order":
+        sample["evidence"]["size_order"]["assertions"]["order"][1:3] = [
+            "ONE_LEGAL_FLOOR", "MARKET_MULTIPLIER",
+        ]
+    elif change == "wrong_priority":
+        sample["relations"]["market_policy"]["priority"].reverse()
+    elif change == "missing_relation":
+        del sample["relations"]["fees"]
+    elif change == "invented_metadata":
+        sample["draft"]["metadata"]["reference_price_fen"] = 999
+    elif change == "changed_validity":
+        sample["draft"]["ordinary_rules"][0]["validity"]["start_date"] = "2026-11-03"
+    else:
+        del sample["unresolved"]["rule_validity"]
+    with pytest.raises(ValueError, match=error):
+        _reread(canonical(sample), source, review)
+
+
+def test_x05_offline_output_fences_original_source_and_the_current_parser(
+    schema12_plan, source, review,
+):
+    sample = _encode_sample(schema12_plan, review)
+    with pytest.raises(ValueError, match="source hash mismatch"):
+        _reread(sample, source + b"\n", review)
+    with pytest.raises(ValidationError):
+        _parse_untrusted_output(sample, prompt_version="plan-extract-v12")

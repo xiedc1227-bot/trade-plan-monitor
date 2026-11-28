@@ -7,6 +7,9 @@ from decimal import Decimal
 import pytest
 from tests.unit.test_pma_x05_activation_source import CANDIDATE_SHA256
 from tests.unit.test_pma_x05_broken_source import _DAYS
+from tests.unit.test_pma_x05_offline_output import review as review
+from tests.unit.test_pma_x05_offline_output import source as source
+from tests.unit.test_pma_x05_offline_output import x05_output_draft as x05_output_draft
 from tests.unit.test_pma_x05_s1_source import _s1_series
 from tests.unit.test_pma_x05_s2_source import _EQUAL_ON_BOTH_DAYS
 from tests.unit.test_pma_x05_session_alignment import _CUTOFF, _D
@@ -64,9 +67,9 @@ _CALENDAR = (
     ids=["normal-s0", "weak-s1", "broken-priority", "missing-ma60-blocks"],
 )
 def test_x05_p0_composes_same_candidate_and_dated_evidence(
-    schema12_plan, close, drop_first, state, group, bound, quantity, blocker,
+    x05_output_draft, close, drop_first, state, group, bound, quantity, blocker,
 ):
-    plan = schema12_plan
+    plan = x05_output_draft
     source = (FIXTURES / "pma-x05-source.txt").read_bytes()
     text = source.decode("utf-8")
     oracle = json.loads((FIXTURES / "pma-x05-p0-composition-truth.json").read_bytes())
