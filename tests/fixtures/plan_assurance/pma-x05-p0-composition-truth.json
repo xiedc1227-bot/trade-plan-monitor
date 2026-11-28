@@ -1,0 +1,123 @@
+{
+  "relation_id": "X05-REL-COMPLETE-P0",
+  "operator": "DIRECTED_POLICY_GRAPH",
+  "inputs": [
+    "X05-R-BOARD-INDEX",
+    "X05-R-BROKEN-LEAVES",
+    "X05-R-WEAK-LEAVES",
+    "X05-R-NORMAL-NOT-UNKNOWN",
+    "X05-R-STRENGTH-ALL",
+    "X05-R-S0-ALL",
+    "X05-R-S1-ALL",
+    "X05-R-S2-OWN-DAYS",
+    "X05-R-ORDINARY-ROUTES",
+    "X05-R-LEGAL-GRID",
+    "X05-R-WHOLE-FROZEN-ONCE",
+    "X05-R-EXCEPTIONS-DISABLED",
+    "X05-R-SESSION-ALIASES"
+  ],
+  "authority_granted": false,
+  "evaluation_order": [
+    "BROKEN",
+    "WEAK",
+    "NORMAL_OR_TRANSITION"
+  ],
+  "no_added_strength_gate_on_ordinary": true,
+  "evidence_spans": [
+    {
+      "source_ref": "MAIN-X05",
+      "source_sha256": "042a9306390fe19da801115f26e14ebf951c94dae77bc9fb2b84cba7e6b9cb29",
+      "start": 331,
+      "end": 413,
+      "quote": "宽基指数按AUTO_BOARD及board-index-map-v1由证券板块导出，600000.SH对应000001.SH，不以行业指数替代；个股与指数交易日对齐"
+    },
+    {
+      "source_ref": "MAIN-X05",
+      "source_sha256": "042a9306390fe19da801115f26e14ebf951c94dae77bc9fb2b84cba7e6b9cb29",
+      "start": 478,
+      "end": 494,
+      "quote": "明显破位为I<L20且I<M60"
+    },
+    {
+      "source_ref": "MAIN-X05",
+      "source_sha256": "042a9306390fe19da801115f26e14ebf951c94dae77bc9fb2b84cba7e6b9cb29",
+      "start": 495,
+      "end": 520,
+      "quote": "偏弱为明显破位为假且I<M20且M20<M20_5"
+    },
+    {
+      "source_ref": "MAIN-X05",
+      "source_sha256": "042a9306390fe19da801115f26e14ebf951c94dae77bc9fb2b84cba7e6b9cb29",
+      "start": 521,
+      "end": 550,
+      "quote": "更高状态均为假才是正常或过渡。必要输入缺失为未知，暂停买入"
+    },
+    {
+      "source_ref": "MAIN-X05",
+      "source_sha256": "042a9306390fe19da801115f26e14ebf951c94dae77bc9fb2b84cba7e6b9cb29",
+      "start": 560,
+      "end": 611,
+      "quote": "个股5日收益率>指数5日收益率、个股20日收益率>指数20日收益率、个股收盘>=MA20；收益窗口对齐"
+    },
+    {
+      "source_ref": "MAIN-X05",
+      "source_sha256": "042a9306390fe19da801115f26e14ebf951c94dae77bc9fb2b84cba7e6b9cb29",
+      "start": 860,
+      "end": 883,
+      "quote": "S0为D官方收盘在该区间且收盘>=D的MA20"
+    },
+    {
+      "source_ref": "MAIN-X05",
+      "source_sha256": "042a9306390fe19da801115f26e14ebf951c94dae77bc9fb2b84cba7e6b9cb29",
+      "start": 644,
+      "end": 720,
+      "quote": "S1为S0且相邻两交易日收盘均在低吸区，D收盘>=D-1收盘，D成交量<=不含D的此前20日均量，D的RSI14>D-1的RSI14，且无更高优先级风险"
+    },
+    {
+      "source_ref": "MAIN-X05",
+      "source_sha256": "042a9306390fe19da801115f26e14ebf951c94dae77bc9fb2b84cba7e6b9cb29",
+      "start": 721,
+      "end": 743,
+      "quote": "S2为S1且两个收盘分别>=各自当日MA20"
+    },
+    {
+      "source_ref": "MAIN-X05",
+      "source_sha256": "042a9306390fe19da801115f26e14ebf951c94dae77bc9fb2b84cba7e6b9cb29",
+      "start": 745,
+      "end": 780,
+      "quote": "正常或过渡用S0和Q0；偏弱普通路径用S1和合法向下取整的0.5*Q0"
+    },
+    {
+      "source_ref": "MAIN-X05",
+      "source_sha256": "042a9306390fe19da801115f26e14ebf951c94dae77bc9fb2b84cba7e6b9cb29",
+      "start": 183,
+      "end": 218,
+      "quote": "已核实官方最小买入量和递增单位，并与正100股模拟网格相交；未知就暂停"
+    },
+    {
+      "source_ref": "MAIN-X05",
+      "source_sha256": "042a9306390fe19da801115f26e14ebf951c94dae77bc9fb2b84cba7e6b9cb29",
+      "start": 781,
+      "end": 838,
+      "quote": "先算数量，再检查整笔容量，不能裁剪或凑整；信号数量冻结，仅下一交易所交易日有效，每个来源机会只用一次，不因刷新重开"
+    },
+    {
+      "source_ref": "MAIN-X05",
+      "source_sha256": "042a9306390fe19da801115f26e14ebf951c94dae77bc9fb2b84cba7e6b9cb29",
+      "start": 919,
+      "end": 962,
+      "quote": "偏弱最小量例外和明显破位相对强势例外均DISABLED，不能以人工事实或默认数量绕过。"
+    },
+    {
+      "source_ref": "MAIN-X05",
+      "source_sha256": "042a9306390fe19da801115f26e14ebf951c94dae77bc9fb2b84cba7e6b9cb29",
+      "start": 167,
+      "end": 179,
+      "quote": "D是本日，D-1是前日。"
+    }
+  ],
+  "exception_permissions": {
+    "WEAK_MINIMUM": "DISABLED",
+    "BROKEN_STRONG": "DISABLED"
+  }
+}
