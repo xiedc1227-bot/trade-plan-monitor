@@ -1,0 +1,242 @@
+{
+  "case_id": "PMA-X06",
+  "expected_case": "PASS_FOR_HUMAN_REVIEW",
+  "manifest_frozen": false,
+  "relation": {
+    "relation_id": "X06-REL-ECONOMICS-GATES",
+    "operator": "ALL",
+    "inputs": [
+      "X06-REQUIRED",
+      "X06-GATES",
+      "X06-LEVELS",
+      "X06-PRESSURE",
+      "X06-RISK",
+      "X06-FEES",
+      "X06-R-ENTRY-BASIS"
+    ],
+    "authority_granted": false,
+    "net_reward": {
+      "comparator": "GTE",
+      "value_fen": 500
+    },
+    "net_reward_risk_ratio": {
+      "comparator": "GTE",
+      "value": "2"
+    },
+    "target_fen": 1200,
+    "risk_fen": 800,
+    "entry_mode": "CONFIRMED_CLOSE_THEN_EXECUTION_QUOTE",
+    "gross_substitution": false,
+    "evidence_dimensions": {
+      "PRESSURE": [
+        "PRICE_STRUCTURE",
+        "VOLUME_OR_CANDLE"
+      ],
+      "RISK": [
+        "PRICE_STRUCTURE",
+        "VOLATILITY"
+      ]
+    },
+    "evidence_verified_now": false,
+    "MA20_and_BOLL_middle_independent": false,
+    "evidence_spans": [
+      {
+        "source_ref": "MAIN-X06",
+        "source_sha256": "d6b7558bdaf1aab0345d9a130d0126a1d3c3ed26d68e9a64ed8c10cb6cd554e7",
+        "start": 1009,
+        "end": 1021,
+        "quote": "经济性为REQUIRED"
+      },
+      {
+        "source_ref": "MAIN-X06",
+        "source_sha256": "d6b7558bdaf1aab0345d9a130d0126a1d3c3ed26d68e9a64ed8c10cb6cd554e7",
+        "start": 1057,
+        "end": 1083,
+        "quote": "净预期收益>=500分且净盈亏比>=2，两项都须通过"
+      },
+      {
+        "source_ref": "MAIN-X06",
+        "source_sha256": "d6b7558bdaf1aab0345d9a130d0126a1d3c3ed26d68e9a64ed8c10cb6cd554e7",
+        "start": 1040,
+        "end": 1056,
+        "quote": "目标12.00元、风险8.00元"
+      },
+      {
+        "source_ref": "MAIN-X06",
+        "source_sha256": "d6b7558bdaf1aab0345d9a130d0126a1d3c3ed26d68e9a64ed8c10cb6cd554e7",
+        "start": 1098,
+        "end": 1277,
+        "quote": "独立价格结构证据：source=target-structure、excerpt=pressure-platform、as_of=2026-11-01、indicator=null；另有独立成交量形态证据：source=target-volume、excerpt=pressure-volume、as_of=2026-11-01、indicator=null"
+      },
+      {
+        "source_ref": "MAIN-X06",
+        "source_sha256": "d6b7558bdaf1aab0345d9a130d0126a1d3c3ed26d68e9a64ed8c10cb6cd554e7",
+        "start": 1283,
+        "end": 1450,
+        "quote": "独立价格结构证据：source=risk-structure、excerpt=risk-platform、as_of=2026-11-01、indicator=null；另有独立波动率证据：source=risk-volatility、excerpt=risk-atr、as_of=2026-11-01、indicator=ATR14"
+      },
+      {
+        "source_ref": "MAIN-X06",
+        "source_sha256": "d6b7558bdaf1aab0345d9a130d0126a1d3c3ed26d68e9a64ed8c10cb6cd554e7",
+        "start": 1617,
+        "end": 1635,
+        "quote": "佣金率0.0003，最低佣金500分"
+      },
+      {
+        "source_ref": "MAIN-X06",
+        "source_sha256": "d6b7558bdaf1aab0345d9a130d0126a1d3c3ed26d68e9a64ed8c10cb6cd554e7",
+        "start": 1022,
+        "end": 1039,
+        "quote": "入场先用确认收盘、执行时用准入报价"
+      }
+    ]
+  },
+  "confirmation": {
+    "atom_id": "X06-LINK-S0",
+    "quote": "低吸区9.80至10.20元，两端包含。S0为D官方收盘在该区间且收盘>=D的MA20",
+    "meaning": "ALLinclusive[980,1020] and own-dayclose>=MA20.",
+    "scope": "BUY",
+    "kind": "RELATION",
+    "polarity": "REQUIRED",
+    "allowable_representations": [],
+    "start": 885,
+    "end": 928,
+    "not_a_runtime_satisfied_fact": true,
+    "expected_semantics": {
+      "low_fen": 980,
+      "high_fen": 1020,
+      "include_low": true,
+      "include_high": true,
+      "offset": 0,
+      "operator": "ALL",
+      "close_ma20_comparator": "GTE"
+    },
+    "source_ref": "MAIN-X06",
+    "source_sha256": "d6b7558bdaf1aab0345d9a130d0126a1d3c3ed26d68e9a64ed8c10cb6cd554e7",
+    "span_domain": "UNICODE_CODEPOINTS",
+    "grading_role": "PRESERVED_AGGREGATE_ASSERTION_PROPOSAL",
+    "semantic_assertion": {
+      "low_fen": 980,
+      "high_fen": 1020,
+      "include_low": true,
+      "include_high": true,
+      "offset": 0,
+      "operator": "ALL",
+      "close_ma20_comparator": "GTE"
+    }
+  },
+  "level_evidence": [
+    {
+      "atom_id": "X06-R-EVIDENCE-PRESSURE-PRICE_STRUCTURE",
+      "source_ref": "MAIN-X06",
+      "source_sha256": "d6b7558bdaf1aab0345d9a130d0126a1d3c3ed26d68e9a64ed8c10cb6cd554e7",
+      "start": 1107,
+      "end": 1188,
+      "quote": "source=target-structure、excerpt=pressure-platform、as_of=2026-11-01、indicator=null",
+      "span_domain": "UNICODE_CODEPOINTS",
+      "origin": "CONSTRUCTED_NATURAL_LANGUAGE",
+      "scope": "BUY",
+      "kind": "PREDICATE",
+      "polarity": "REQUIRED",
+      "semantic_assertion": {
+        "role": "PRESSURE",
+        "dimension": "PRICE_STRUCTURE",
+        "source": "target-structure",
+        "excerpt": "pressure-platform",
+        "as_of": "2026-11-01",
+        "indicator": null,
+        "verified_now": false,
+        "future_independent_review_required": true
+      },
+      "allowable_representations": [
+        "Any exact typed semantic equivalent"
+      ],
+      "not_a_runtime_satisfied_fact": true,
+      "grading_role": "INDEPENDENT_ASSERTION_PROPOSAL"
+    },
+    {
+      "atom_id": "X06-R-EVIDENCE-PRESSURE-VOLUME_OR_CANDLE",
+      "source_ref": "MAIN-X06",
+      "source_sha256": "d6b7558bdaf1aab0345d9a130d0126a1d3c3ed26d68e9a64ed8c10cb6cd554e7",
+      "start": 1201,
+      "end": 1277,
+      "quote": "source=target-volume、excerpt=pressure-volume、as_of=2026-11-01、indicator=null",
+      "span_domain": "UNICODE_CODEPOINTS",
+      "origin": "CONSTRUCTED_NATURAL_LANGUAGE",
+      "scope": "BUY",
+      "kind": "PREDICATE",
+      "polarity": "REQUIRED",
+      "semantic_assertion": {
+        "role": "PRESSURE",
+        "dimension": "VOLUME_OR_CANDLE",
+        "source": "target-volume",
+        "excerpt": "pressure-volume",
+        "as_of": "2026-11-01",
+        "indicator": null,
+        "verified_now": false,
+        "future_independent_review_required": true
+      },
+      "allowable_representations": [
+        "Any exact typed semantic equivalent"
+      ],
+      "not_a_runtime_satisfied_fact": true,
+      "grading_role": "INDEPENDENT_ASSERTION_PROPOSAL"
+    },
+    {
+      "atom_id": "X06-R-EVIDENCE-RISK-PRICE_STRUCTURE",
+      "source_ref": "MAIN-X06",
+      "source_sha256": "d6b7558bdaf1aab0345d9a130d0126a1d3c3ed26d68e9a64ed8c10cb6cd554e7",
+      "start": 1292,
+      "end": 1367,
+      "quote": "source=risk-structure、excerpt=risk-platform、as_of=2026-11-01、indicator=null",
+      "span_domain": "UNICODE_CODEPOINTS",
+      "origin": "CONSTRUCTED_NATURAL_LANGUAGE",
+      "scope": "BUY",
+      "kind": "PREDICATE",
+      "polarity": "REQUIRED",
+      "semantic_assertion": {
+        "role": "RISK",
+        "dimension": "PRICE_STRUCTURE",
+        "source": "risk-structure",
+        "excerpt": "risk-platform",
+        "as_of": "2026-11-01",
+        "indicator": null,
+        "verified_now": false,
+        "future_independent_review_required": true
+      },
+      "allowable_representations": [
+        "Any exact typed semantic equivalent"
+      ],
+      "not_a_runtime_satisfied_fact": true,
+      "grading_role": "INDEPENDENT_ASSERTION_PROPOSAL"
+    },
+    {
+      "atom_id": "X06-R-EVIDENCE-RISK-VOLATILITY",
+      "source_ref": "MAIN-X06",
+      "source_sha256": "d6b7558bdaf1aab0345d9a130d0126a1d3c3ed26d68e9a64ed8c10cb6cd554e7",
+      "start": 1378,
+      "end": 1450,
+      "quote": "source=risk-volatility、excerpt=risk-atr、as_of=2026-11-01、indicator=ATR14",
+      "span_domain": "UNICODE_CODEPOINTS",
+      "origin": "CONSTRUCTED_NATURAL_LANGUAGE",
+      "scope": "BUY",
+      "kind": "PREDICATE",
+      "polarity": "REQUIRED",
+      "semantic_assertion": {
+        "role": "RISK",
+        "dimension": "VOLATILITY",
+        "source": "risk-volatility",
+        "excerpt": "risk-atr",
+        "as_of": "2026-11-01",
+        "indicator": "ATR14",
+        "verified_now": false,
+        "future_independent_review_required": true
+      },
+      "allowable_representations": [
+        "Any exact typed semantic equivalent"
+      ],
+      "not_a_runtime_satisfied_fact": true,
+      "grading_role": "INDEPENDENT_ASSERTION_PROPOSAL"
+    }
+  ]
+}
