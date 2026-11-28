@@ -6,6 +6,7 @@ from hashlib import sha256
 from typing import Literal
 
 from trade_plan_monitor.ai.daily_review import build_daily_review
+from trade_plan_monitor.ai.source_boundaries import partition_at, source_partitions
 from trade_plan_monitor.ai.source_coverage_core import analyze_source
 from trade_plan_monitor.ai.source_coverage_models import CoverageAssessment, CoverageIssue
 from trade_plan_monitor.ai.source_literal_sentences import (
@@ -175,6 +176,54 @@ _X09_BUY_POLICY_SPANS = ((318, 330), (339, 432))
 _X09_PREAMBLE_SPANS = ((31, 55), (85, 167))
 _X09_TRADING_RULE_SPANS = ((219, 226), (232, 240), (241, 252))
 _X09_SIGNAL_POLICY_SPANS = ((277, 290), (291, 301), (302, 317))
+
+
+@dataclass(frozen=True, slots=True)
+class X09OfflinePartitionDiagnostic:
+    """The isolated X09 floor diagnosis carries no executable bindings."""
+
+    source_sha256: str
+    span: tuple[int, int]
+    partition: Literal["A", "B"]
+    state: Literal["CONFLICT"] | None
+    issue: CoverageIssue | None
+    paths: tuple[()] = field(default=(), init=False)
+    authority_granted: Literal[False] = field(default=False, init=False)
+
+
+def diagnose_x09_partition_offline(
+    retained_source: bytes, source_bytes: bytes,
+) -> X09OfflinePartitionDiagnostic:
+    """Classify the original floor or its exact whole-line relocation into B."""
+    if type(retained_source) is not bytes or type(source_bytes) is not bytes:
+        raise TypeError("X09 partition diagnosis needs UTF-8 bytes")
+    if sha256(retained_source).hexdigest() != _X09_SOURCE_SHA256:
+        raise ValueError("partition diagnosis needs the retained X09 source bytes")
+
+    retained = retained_source.decode("utf-8")
+    line_start = _X09_RELATIONSHIP[0]
+    line_end = retained.index("\n", line_start, _X09_RELATIONSHIP[1]) + 1
+    condition = retained[line_start:line_end]
+    _, (background_start, _) = source_partitions(retained)
+    insert_at = retained.index("A规定收盘>=10.00元；", background_start)
+    relocated = (
+        retained[:line_start] + retained[line_end:insert_at] + condition + retained[insert_at:]
+    )
+    if source_bytes not in (retained_source, relocated.encode("utf-8")):
+        raise ValueError("partition diagnosis needs the exact X09 floor relocation or original")
+
+    source = source_bytes.decode("utf-8")
+    floor = "官方日K收盘>=10.00元"
+    start = source.index(condition) + condition.index(floor)
+    end = start + len(floor)
+    source_hash = sha256(source_bytes).hexdigest()
+    if partition_at(source_partitions(source), start) == "B":
+        issue = CoverageIssue(
+            code="PARTITION_CONFLICT", start=start, end=end,
+            message="The mandatory X09 official close floor was moved into B.",
+        )
+        return X09OfflinePartitionDiagnostic(source_hash, (start, end), "B", "CONFLICT", issue)
+    return X09OfflinePartitionDiagnostic(source_hash, (start, end), "A", None, None)
 
 
 @dataclass(frozen=True, slots=True)

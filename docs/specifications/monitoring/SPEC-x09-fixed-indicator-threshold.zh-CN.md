@@ -46,6 +46,8 @@
 | FT-A03 | 按完整 X09 判据核验新的完整原生候选。保留单条 `TACTICAL BUY 100`、持仓上限 1000 股、`ONCE_PER_RULE`、正式收盘确认、下一交易所交易日整笔执行、有效至 `2026-12-31` 当日，以及独立的正式收盘 <900 分的 `RISK_ALERT`。通过获准入口证明来源忠实、执行与到期、仅提醒及无账户初始化。单独条件测试无法满足本用例。 |
 | FT-A04 | 保留旧有日期计划的确切 JSON、来源／内容／审核哈希、冻结输入及往返。旧读法继续拒绝 null 或缺失的指标日期，以及新的版本组合。未获准的审核和冻结入口拒绝新组合，不进行转换。保留既有权限及 B 分区结果。本片不包含供应商尝试或生产库及用户库操作。 |
 
+专用离线收盘下限诊断比较固定原文与一种确切变体：将 `[433,489)` 的完整一行原样移入 B，紧挨既有复述之前。原文下限位于 A 的 `[439,453)`，无冲突。移入后的下限位于 B 的 `[687,701)`，返回 `CONFLICT` 和 `PARTITION_CONFLICT`。两个结果都没有可执行路径或权限。其他改动字节均被诊断拒绝，包括等长改动。Schema11 来源准入继续沿用固定来源哈希和既有覆盖诊断。[定向回归](../../../tests/unit/test_source_coverage_boundaries.py)
+
 ## X09-FT04 — 获批后的最小实施片
 
 1. **原生形状与草案／计划解码，5 个路径。** 使用 `src/trade_plan_monitor/domain/unified_plan_models.py`、`src/trade_plan_monitor/domain/unified_plan_validation.py`、`src/trade_plan_monitor/domain/daily_plan_validation.py` 和 `src/trade_plan_monitor/domain/plan_codec.py`。在 `tests/unit/test_unified_plan_domain.py` 先加入失败的完整关系图和确切版本组合用例，原位复用固定夹具。获准分派验证前，默认读法继续拒绝新组合。

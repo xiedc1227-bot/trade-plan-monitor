@@ -356,6 +356,65 @@ def _analyze_x09_schema11(raw, source_bytes, **claims):
     )
 
 
+@pytest.fixture(scope="module")
+def x09_partition_diagnostic_sources():
+    truth, original = _x09_truth()
+    _assert_x09_truth_source(truth, original)
+    text = original.decode("utf-8")
+    condition_line = text[433:489]
+    moved = (text[:433] + text[489:737] + condition_line + text[737:]).encode("utf-8")
+    assert len(moved) == len(original)
+    assert moved.decode("utf-8")[681:737] == condition_line
+    return truth, original, moved
+
+
+def test_x09_partition_diagnostic_preserves_the_original_floor_owner(
+    x09_partition_diagnostic_sources,
+):
+    from trade_plan_monitor.ai.source_coverage import diagnose_x09_partition_offline
+
+    truth, original, _ = x09_partition_diagnostic_sources
+    floor = next(row for row in truth["obligations"] if row["id"] == "A-FLOOR")
+    result = diagnose_x09_partition_offline(original, original)
+    assert result.partition == floor["partition"] == "A"
+    assert result.span == tuple(floor["span"]) == (439, 453)
+    assert (result.state, result.issue, result.paths, result.authority_granted) == (
+        None, None, (), False,
+    )
+    assert result.source_sha256 == truth["source"]["sha256"]
+
+
+def test_x09_partition_diagnostic_blocks_the_exact_move_without_a_binding(
+    x09_partition_diagnostic_sources, x09_schema11_source_witness,
+):
+    from trade_plan_monitor.ai.source_coverage import diagnose_x09_partition_offline
+
+    truth, original, moved = x09_partition_diagnostic_sources
+    result = diagnose_x09_partition_offline(original, moved)
+    assert result.partition == "B" and result.span == (687, 701)
+    assert (result.state, result.paths, result.authority_granted) == ("CONFLICT", (), False)
+    assert result.issue is not None
+    assert result.issue.code == truth["partition_mutations"]["move_a_hard_condition_to_b"]
+    assert (result.issue.start, result.issue.end) == result.span
+    assert result.source_sha256 == sha256(moved).hexdigest()
+    raw, retained = x09_schema11_source_witness
+    assert retained == original
+    with pytest.raises(ValueError, match="retained X09 UTF-8 source and SHA-256"):
+        _analyze_x09_schema11(raw, moved, source_sha256=result.source_sha256)
+
+
+def test_x09_partition_diagnostic_rejects_untrusted_sources(x09_partition_diagnostic_sources):
+    from trade_plan_monitor.ai.source_coverage import diagnose_x09_partition_offline
+
+    _, original, moved = x09_partition_diagnostic_sources
+    changed = moved.replace(b"10.00", b"10.01", 1)
+    assert changed != moved and len(changed) == len(moved)
+    with pytest.raises(ValueError, match="retained X09 source bytes"):
+        diagnose_x09_partition_offline(moved, moved)
+    with pytest.raises(ValueError, match="exact X09 floor relocation"):
+        diagnose_x09_partition_offline(original, changed)
+
+
 def test_schema11_offline_source_x09_proves_only_retained_relationship(x09_schema11_source_witness):
     raw, source_bytes = x09_schema11_source_witness
     result = _analyze_x09_schema11(raw, source_bytes)
