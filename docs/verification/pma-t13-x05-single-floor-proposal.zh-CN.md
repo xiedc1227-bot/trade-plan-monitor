@@ -75,11 +75,13 @@ X05 取整顺序使用确切离线组合 `schema_version=12`、`condition-plan-v
 
 `analyze_x05_market_input_pause_offline` 将 `[536,550)` 与同一 Schema12 候选、留存原文和已对齐日线绑定，复用同一快照的市场状态条件。缺少必要输入时保持状态未知，返回 `MISSING_INPUT`，BUY 阻断原因为 `MARKET_INPUT_UNKNOWN`。观测齐全的明显破位、偏弱、正常或过渡用例中，本条暂停均返回 `NOT_TRIGGERED`。两类结果均为 `PARTIAL_OFFLINE`，且 `authority_granted=False`。缺数默认归为正常或过渡、错绑相邻分句或合并分句均被拒绝。[独立暂停买入证据](../../tests/fixtures/plan_assurance/pma-x05-normal-truth.json) · [缺数据暂停买入回归](../../tests/unit/test_pma_x05_market_input_pause.py)
 
+组合离线回归用同一 Schema12 候选、留存原文和对齐快照调用四项已验收核验。输入齐全时，即使 `WEAK` 的两项比较均为真，仍优先判为 `BROKEN`。明确排除破位后才可能判为 `WEAK`。两个高态都明确为假才归 `NORMAL_OR_TRANSITION`。缺少必要观测时，三个状态判断都保持 `MISSING_INPUT`，并以 `MARKET_INPUT_UNKNOWN` 阻断 BUY。四项核验的原文哈希、候选哈希和决策交易日一致，均返回 `PARTIAL_OFFLINE`，且 `authority_granted=False`。`NOT_TRIGGERED` 只表示缺数据暂停未触发。相对强势仍待验收。[市场状态组合回归](../../tests/unit/test_pma_x05_market_state_order.py)
+
 X05 待冻结记录仍缺的证据
 
 | 缺口 | 所需证据 |
 | --- | --- |
-| 完整独立真值与来源覆盖 | 留存未冻结提案（`corpus-truth-proposal-semantic-review-unfrozen-20261028.json`，SHA-256 `0f31b793289c24cc123bfffb19326ff1719de2de9b531d3d14ce05b459898c07`）还定义了 `X05-REL-COMPLETE-P0`。核验市场状态的完整顺序、`S0`/`S1`/`S2` 全部谓词及各自的交易时段和窗口、普通路径与相对强势的分离、合法网格、整笔检查、信号数量冻结、下一交易所交易时段有效、同一机会只用一次以及两条例外停用。补齐其余原子绑定，包括 QFQ 和公式声明、T+1、最小价格单位及特殊状态、未知账户事实、冲突／优先／失效规则及仅限 TACTICAL 的范围。 |
+| 完整独立真值与来源覆盖 | 留存未冻结提案（`corpus-truth-proposal-semantic-review-unfrozen-20261028.json`，SHA-256 `0f31b793289c24cc123bfffb19326ff1719de2de9b531d3d14ce05b459898c07`）还定义了 `X05-REL-COMPLETE-P0`。核验 `S0`/`S1`/`S2` 全部谓词及各自的交易时段和窗口、普通路径与相对强势的分离、合法网格、整笔检查、信号数量冻结、下一交易所交易时段有效、同一机会只用一次以及两条例外停用。补齐其余原子绑定，包括 QFQ 和公式声明、T+1、最小价格单位及特殊状态、未知账户事实、冲突／优先／失效规则及仅限 TACTICAL 的范围。 |
 | 版本表示与准入 | `EVA-S03` 保留 Schema8 v12 基线及原始正例预期。确切的 Schema12 单次取整表示已有离线证据，仍缺获准的版本化抽取表示、可复现的完整来源映射，以及输出和来源审核保留全部必要关系的证据。历史 Schema8 见证和三项 P2 诊断仍作为基线记录。 |
 | 请求和输出预算 | 历史全原文 v12 预检在 50,000 字符上限下测得 52,253 字符，SHA-256 为 `d4f62e47629df396f8e6423b722cf593412b0222dc242c2dd377fab978fc91ec`，发送 0 次。待选定确切版本后，仍须提供全量组装、提示和契约哈希、原上限内的输入字符数，以及同一模型和配置下完整输出与全部必要绑定能放入 4,096 token 的证据。本轮对账未重新测量提示。 |
 | 单例清单证据 | 补齐并独立复核单例条目，登记原文及脱敏哈希（留存提案中两者相同）、全文及边界、允许的默认值和排除范围、人工专属步骤，以及确切提示／Schema／覆盖规则版本、供应商／模型和无密钥资源配置。保留原始 v12 基线和 Schema12 离线结果各自的身份。 |
