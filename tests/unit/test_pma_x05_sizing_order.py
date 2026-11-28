@@ -205,6 +205,49 @@ def test_x05_schema12_stays_outside_legacy_review_freeze_and_execution(
         )
 
 
+def test_x05_v12_output_rejects_the_fixed_schema12_draft_at_the_parser(schema12_plan):
+    from pydantic import ValidationError
+
+    from trade_plan_monitor.ai.extraction import _parse_untrusted_output
+    from trade_plan_monitor.ai.review import server_source_clauses
+    from trade_plan_monitor.domain.plan_codec import dump_schema12_plan_json
+
+    source = (FIXTURES / "pma-x05-source.txt").read_bytes().decode("utf-8")
+    clauses = [
+        {
+            "clause_id": row.clause_id, "start": row.start, "end": row.end,
+            "excerpt": row.excerpt, "disposition": "UNRESOLVED",
+            "paths": [], "reason": "Offline parser control with no source bindings",
+        }
+        for row in server_source_clauses(source)
+    ]
+    assert len(clauses) == 108
+    for clause in clauses:
+        assert clause["excerpt"] == source[clause["start"]:clause["end"]]
+
+    def parse(draft):
+        return _parse_untrusted_output(
+            json.dumps({"draft": draft, "clauses": clauses, "bindings": []}),
+            prompt_version="plan-extract-v12",
+        )
+
+    legacy = json.loads((FIXTURES / "pma-x05-witness.json").read_bytes())
+    control = parse(legacy)
+    assert control.draft.schema_version == 8
+    assert len(control.clauses) == 108 and control.bindings == ()
+
+    document = dump_schema12_plan_json(schema12_plan)
+    assert len(document.encode("utf-8")) == 3386
+    assert sha256(document.encode("utf-8")).hexdigest() == (
+        "ce95083aa322f45112ddc4f61a1d7c5187447a766ed9c2c4133c9c03c28a82ac"
+    )
+    with pytest.raises(ValidationError) as error:
+        parse(json.loads(document))
+    assert [(issue["type"], issue["loc"]) for issue in error.value.errors()] == [
+        ("union_tag_invalid", ("draft",)),
+    ]
+
+
 def _single_floor(plan, **overrides):
     from trade_plan_monitor.decision.x05_single_floor_sizing import calculate_x05_single_floor
 

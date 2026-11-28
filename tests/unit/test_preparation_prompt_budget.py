@@ -190,3 +190,29 @@ def test_offline_x03_source_spans_reduce_input_size_with_instructions():
     original, prototype = _source_span_prompt_prototype(source)
     _assert_source_span_round_trip(source, original, prototype)
     assert len(prototype) + 1000 <= len(original) <= 50_000
+
+
+def test_offline_x05_span_prototype_preserves_full_source_and_every_clause():
+    from hashlib import sha256
+
+    path = SOURCES[0].parents[1] / "plan_assurance/pma-x05-source.txt"
+    source_bytes = path.read_bytes()
+    source = source_bytes.decode("utf-8")
+    assert sha256(source_bytes).hexdigest() == (
+        "042a9306390fe19da801115f26e14ebf951c94dae77bc9fb2b84cba7e6b9cb29"
+    )
+    assert len(source) == 1522 and len(server_source_clauses(source)) == 108
+
+    original, prototype = _source_span_prompt_prototype(source)
+    _assert_source_span_round_trip(source, original, prototype)
+    assert len(original) - len(prototype) == 2803
+
+    config = _config().model_copy(update={
+        "prompt_version": "plan-extract-v12",
+        "max_input_chars": 50_000,
+        "max_output_tokens": 4096,
+        "timeout_seconds": 30,
+        "max_retries": 0,
+    })
+    with pytest.raises(ValueError, match="prompt exceeds config max_input_chars"):
+        PlanExtractionRequest(request_id=uuid4(), config=config, prompt=original)
