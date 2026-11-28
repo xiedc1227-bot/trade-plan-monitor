@@ -58,6 +58,7 @@ _PRICE_TICK_SPAN = (232, 240)
 _SPECIAL_STATE_SPAN = (241, 251)
 _ACCOUNT_EXCLUSION_SPAN = (253, 277)
 _ORDINARY_CONFLICT_SPAN = (277, 290)
+_RISK_PRIORITY_SPAN = (291, 301)
 _POSITION_CAP_SPAN = (318, 329)
 _WHOLE_CAPACITY_SPAN = (781, 801)
 _SIGNAL_QUANTITY_FREEZE_SPAN = (802, 808)
@@ -1452,6 +1453,33 @@ def analyze_x05_ordinary_conflict_offline(
         (_ORDINARY_CONFLICT_SPAN,),
     )
     return proof, ("BUY", "SELL") if buy_satisfied and sell_satisfied else ()
+
+
+def analyze_x05_risk_priority_offline(
+    plan: Schema12OfflinePlan,
+    source_bytes: bytes,
+    *,
+    priority_span: tuple[int, int],
+    severe_satisfied: bool,
+    ordinary_satisfied: bool,
+) -> tuple[X05OfflineSourceAnalysis, Literal["SEVERE_TECHNICAL", "ORDINARY_TECHNICAL"] | None]:
+    """Bind the priority policy and select from synthetic satisfied risks."""
+    content_hash = _retained_x05_candidate_hash(plan, source_bytes)
+    if (priority_span != _RISK_PRIORITY_SPAN
+            or any(type(bound) is not int for bound in priority_span)):
+        raise ValueError("source analysis needs the retained X05 risk priority span")
+    if plan.execution_policy.risk_priority != "SEVERE_THEN_ORDINARY":
+        raise ValueError("candidate does not match the retained X05 risk priority policy")
+    if type(severe_satisfied) is not bool or type(ordinary_satisfied) is not bool:
+        raise TypeError("X05 risk priority analysis requires two known risk outcomes")
+
+    proof = X05OfflineSourceAnalysis(
+        _SOURCE_SHA256, content_hash, "X05-R-CONFLICT-PRIORITY-INVALIDATION",
+        (_RISK_PRIORITY_SPAN,),
+    )
+    if severe_satisfied:
+        return proof, "SEVERE_TECHNICAL"
+    return proof, "ORDINARY_TECHNICAL" if ordinary_satisfied else None
 
 
 def analyze_x05_session_aliases_offline(
