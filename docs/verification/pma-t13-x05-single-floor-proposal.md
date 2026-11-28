@@ -297,6 +297,8 @@ The same 10,144-byte equivalent compact synthetic response passes 63 obligations
 
 Both complete prompts fit within 50,000 characters. The 30-second deadline and zero-retry limits were checked with a disabled synthetic configuration. The exact provider, endpoint, model, deployment or revision, response format and generation settings for X05 are unverified. The retained materials contain neither a matching local tokenizer with exact serialization nor a matching complete untruncated raw response with completion usage and finish reason. The 4,096-token result remains `UNVERIFIED`. This entry keeps `PASS_FOR_HUMAN_REVIEW` as the historical expected result and records `PARTIAL_OFFLINE`, zero provider calls and a pending freeze.
 
+The follow-up regression regenerates the registered tuple in each projection and rejects a Schema or scoring digest carried over from the other projection. A different synthetic response with the same 63/5 score cannot substitute for the registered bytes. Marking the output budget verified while its evidence is absent also fails. The expanded offline suite passes 1,010 tests in the clean snapshot. The working tree passes all 732 focused X05 tests. The expanded working-tree run passes 1,006 tests and fails four existing Shengxin 04 input-budget checks at the unchanged 50,000-character cap. [Pending admission regression](../../tests/unit/test_pma_x05_pending_admission.py) · [Existing prompt-budget regression](../../tests/unit/test_preparation_prompt_budget.py)
+
 ### Evidence still needed for the X05 freeze candidate
 
 | Gap | Evidence required |
