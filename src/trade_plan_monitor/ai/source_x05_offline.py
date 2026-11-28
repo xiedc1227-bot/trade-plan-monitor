@@ -39,6 +39,7 @@ _RELATIVE_STRENGTH_WINDOWS = ((5, 5), (20, 20))
 _ORDINARY_STRENGTH_SPAN = (612, 628)
 _S0_SPAN = (860, 883)
 _S0_ZONE_SPAN = (840, 859)
+_S1_SPAN = (644, 720)
 _S0_ZONE = {"low_fen": 980, "high_fen": 1020, "include_low": True, "include_high": True}
 _S0_MA20_REFERENCE = {
     "mode": "DYNAMIC", "indicator": "MA20", "formula_version": "daily-ta-v2",
@@ -165,6 +166,18 @@ class X05OfflineS0Analysis(X05OfflineSourceAnalysis):
     ma20_fen: Fraction | None
     price_outcome: Truth
     ma20_outcome: Truth
+    outcome: Truth
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class X05OfflineS1Analysis(X05OfflineSourceAnalysis):
+    decision_session: date
+    s0_outcome: Truth
+    previous_close_in_range: Truth
+    nondecreasing_close: Truth
+    volume_outcome: Truth
+    rsi_outcome: Truth
+    no_higher_priority_risk: Truth
     outcome: Truth
 
 
@@ -615,6 +628,82 @@ def analyze_x05_s0_source_offline(
         decision_session=decision_session, close_fen=close_fen, ma20_fen=ma20_fen,
         price_outcome=price.outcome, ma20_outcome=ma20_outcome,
         outcome=_all_observed(price.outcome, ma20_outcome),
+    )
+
+
+def _x05_rsi14_pair(bars: tuple[CertifiedDailyBar, ...]) -> tuple[Fraction | None, Fraction | None]:
+    """Return the final two Wilder RSI14 values from the admitted daily-ta-v2 history."""
+    closes = tuple(Fraction(bar.close) for bar in bars[-500:])
+    moves = tuple(b - a for a, b in zip(closes[:-1], closes[1:], strict=True))
+    zero = Fraction(0)
+    gain = sum(max(move, zero) for move in moves[:14]) / 14
+    loss = sum(max(-move, zero) for move in moves[:14]) / 14
+    previous = None
+    current = 100 * gain / (gain + loss) if gain + loss else None
+    for move in moves[14:]:
+        gain = (13 * gain + max(move, zero)) / 14
+        loss = (13 * loss + max(-move, zero)) / 14
+        previous, current = current, 100 * gain / (gain + loss) if gain + loss else None
+    return previous, current
+
+
+def analyze_x05_s1_source_offline(
+    plan: Schema12OfflinePlan,
+    source_bytes: bytes,
+    *,
+    s1_span: tuple[int, int],
+    operator: Literal["ALL"],
+    decision_session: date,
+    stock_series: DailySeries | None,
+    higher_priority_risk: Truth,
+) -> X05OfflineS1Analysis:
+    """Bind the S1 conjunction and check its observations without action authority."""
+    if s1_span != _S1_SPAN or any(type(bound) is not int for bound in s1_span):
+        raise ValueError("source analysis needs the retained X05 S1 span")
+    if operator != "ALL":
+        raise ValueError("source analysis needs the retained X05 S1 conjunction")
+    if higher_priority_risk not in ("SATISFIED", "UNSATISFIED", "MISSING_INPUT"):
+        raise ValueError("X05 S1 needs an explicit higher-priority risk outcome")
+
+    s0 = analyze_x05_s0_source_offline(
+        plan, source_bytes, s0_span=_S0_SPAN,
+        decision_session=decision_session, stock_series=stock_series,
+    )
+    previous_close_in_range: Truth = "MISSING_INPUT"
+    nondecreasing_close: Truth = "MISSING_INPUT"
+    volume_outcome: Truth = "MISSING_INPUT"
+    rsi_outcome: Truth = "MISSING_INPUT"
+    if stock_series is not None and s0.close_fen is not None:
+        data = DailySeries.model_validate(stock_series.model_dump())
+        sessions = tuple(day for day in data.session_dates if day <= decision_session)[-21:]
+        observed = tuple(bar.trade_date for bar in data.bars[-21:])
+        if len(sessions) >= 2 and observed[-2:] == sessions[-2:]:
+            previous, current = data.bars[-2:]
+            zone = plan.levels.low_buy
+            assert zone is not None  # Bound by the S0 source check.
+            previous_close_in_range = (
+                "SATISFIED" if zone.contains(previous.close) else "UNSATISFIED"
+            )
+            nondecreasing_close = predicate(previous.close, current.close, inclusive=True)
+        if len(sessions) == 21 and observed == sessions:
+            prior_total = sum(bar.volume_shares for bar in data.bars[-21:-1])
+            volume_outcome = predicate(
+                20 * data.bars[-1].volume_shares, prior_total, inclusive=True,
+            )
+            previous_rsi, current_rsi = _x05_rsi14_pair(data.bars)
+            rsi_outcome = predicate(previous_rsi, current_rsi)
+
+    no_risk = _negate_observed(higher_priority_risk)
+    return X05OfflineS1Analysis(
+        s0.source_sha256, s0.candidate_content_hash, "X05-R-S1-ALL", (_S1_SPAN,),
+        s0.spans + s0.supporting_spans, decision_session=s0.decision_session,
+        s0_outcome=s0.outcome, previous_close_in_range=previous_close_in_range,
+        nondecreasing_close=nondecreasing_close, volume_outcome=volume_outcome,
+        rsi_outcome=rsi_outcome, no_higher_priority_risk=no_risk,
+        outcome=_all_observed(
+            s0.outcome, previous_close_in_range, nondecreasing_close,
+            volume_outcome, rsi_outcome, no_risk,
+        ),
     )
 
 

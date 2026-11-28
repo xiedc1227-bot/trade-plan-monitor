@@ -1,0 +1,24 @@
+{
+  "atom_id": "X05-R-S1-ALL",
+  "parent_relation_id": "X05-REL-COMPLETE-P0",
+  "authority_granted": false,
+  "semantic_assertion": {
+    "op": "ALL",
+    "children": [
+      {"reference": "X05-R-S0-ALL"},
+      {"field": "close", "offset": 1, "low_fen": 980, "high_fen": 1020, "include_low": true, "include_high": true},
+      {"field": "close", "offset": 0, "comparator": "GTE", "reference_field": "close", "reference_offset": 1},
+      {"field": "volume", "offset": 0, "comparator": "LTE", "reference": "MEAN_PREVIOUS_20_EXCLUDING_D"},
+      {"indicator": "RSI14", "period": 14, "offset": 0, "comparator": "GT", "reference_offset": 1},
+      {"higher_priority_risk_present": false}
+    ],
+    "adjacent_exchange_sessions": true
+  },
+  "evidence_span": {
+    "source_ref": "MAIN-X05",
+    "source_sha256": "042a9306390fe19da801115f26e14ebf951c94dae77bc9fb2b84cba7e6b9cb29",
+    "start": 644,
+    "end": 720,
+    "quote": "S1为S0且相邻两交易日收盘均在低吸区，D收盘>=D-1收盘，D成交量<=不含D的此前20日均量，D的RSI14>D-1的RSI14，且无更高优先级风险"
+  }
+}
