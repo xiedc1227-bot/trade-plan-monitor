@@ -335,14 +335,13 @@ def test_x09_daily_alert_condition_is_separate_from_buy(close, alert_outcome, bu
     assert evaluate_schema11_daily_condition(buy.condition, series).outcome == buy_outcome
 
 
-def test_x09_fixed_buy_quantity_matches_the_buy_grid_intersection():
+def _x09_buy_grid_evidence():
     from tests.unit.test_unified_plan_domain import (
         _assert_x09_truth_source,
         _schema11_x09,
         _x09_truth,
     )
 
-    from trade_plan_monitor.domain.market_linkage_models import legal_quantity_floor
     from trade_plan_monitor.domain.market_quantity_rules import official_buy_grid
     from trade_plan_monitor.domain.plan_codec import load_schema11_plan_json
     from trade_plan_monitor.domain.plan_hash import schema11_plan_content_sha256
@@ -351,9 +350,6 @@ def test_x09_fixed_buy_quantity_matches_the_buy_grid_intersection():
     _assert_x09_truth_source(truth, source)
     grid_obligation, = (row for row in truth["obligations"] if row["id"] == "P-GRID")
     assert grid_obligation["span"] == [180, 219]
-    assert source.decode("utf-8")[180:212] == (
-        "交易按已核实官方最小买入量和递增单位，并与正100股模拟网格相交"
-    )
 
     plan = load_schema11_plan_json(json.dumps(_schema11_x09()))
     assert schema11_plan_content_sha256(plan) == (
@@ -366,12 +362,43 @@ def test_x09_fixed_buy_quantity_matches_the_buy_grid_intersection():
     assert grid is not None and (grid.minimum, grid.increment) == (100, 100)
     assert grid.version == "cn-equity-buy-grid-2026-07-06"
     assert grid.content_hash == "1d876e3d60ce25581263c35e9a5037933eff827943b553942aa14dfa3327daf4"
+    return source.decode("utf-8"), buy.quantity, grid
+
+
+def test_x09_fixed_buy_quantity_matches_the_buy_grid_intersection():
+    from trade_plan_monitor.domain.market_linkage_models import legal_quantity_floor
+
+    source, planned_qty, grid = _x09_buy_grid_evidence()
+    assert source[180:212] == (
+        "交易按已核实官方最小买入量和递增单位，并与正100股模拟网格相交"
+    )
     assert legal_quantity_floor(
-        buy.quantity, minimum=grid.minimum, increment=grid.increment,
-    ) == buy.quantity
+        planned_qty, minimum=grid.minimum, increment=grid.increment,
+    ) == planned_qty
 
     for minimum, increment in ((200, 100), (50, 100)):
-        assert legal_quantity_floor(buy.quantity, minimum=minimum, increment=increment) is None
+        assert legal_quantity_floor(planned_qty, minimum=minimum, increment=increment) is None
+
+
+def test_x09_fixed_buy_quantity_pauses_when_a_grid_rule_is_unknown():
+    from trade_plan_monitor.decision.quantity_policy import calculate_quantity
+
+    source, planned_qty, grid = _x09_buy_grid_evidence()
+    assert source[213:218] == "未知就暂停"
+    for minimum, increment, expected in (
+        (grid.minimum, grid.increment, (100, 100, ())),
+        (None, grid.increment, (None, 0, ("MARKET_RULES_UNKNOWN",))),
+        (grid.minimum, None, (None, 0, ("MARKET_RULES_UNKNOWN",))),
+    ):
+        # Hold the sizing factor at one and the other gates open to isolate the rule inputs.
+        result = calculate_quantity(
+            base_quantity=planned_qty, regime="NORMAL_TRANSITION", minimum=minimum,
+            increment=increment, capacity=planned_qty, condition="SATISFIED",
+            risk="UNSATISFIED", route_blocker=None,
+        )
+        assert result.base_quantity == planned_qty == 100
+        assert (result.minimum, result.increment) == (minimum, increment)
+        assert (result.candidate_quantity, result.authorized_quantity, result.blockers) == expected
 
 
 def test_x09_next_session_selection_and_separate_offline_expiry_oracle():
