@@ -239,6 +239,19 @@ def test_x09_prior_volume_exclusion_of_d_changes_the_normal_path(x09_condition):
     assert wrong_mean == 100 == series.bars[-1].volume_shares
 
 
+def _x09_session_volume_payload(sessions):
+    day = sessions[-1]
+    raw = _x09_series([1000] * len(sessions), 101, last_high=1200).model_dump()
+    raw.update(
+        session_dates=sessions, adjustment_as_of=day,
+        cutoff=datetime.combine(day, time(16), SH),
+    )
+    for bar, session in zip(raw["bars"], sessions, strict=True):
+        stamp = datetime.combine(session, time(16), SH)
+        bar.update(trade_date=session, adjustment_as_of=day, available_at=stamp, received_at=stamp)
+    return raw
+
+
 def test_x09_daily_references_follow_sessions_across_a_weekend(x09_condition):
     from tests.unit.test_unified_plan_domain import _assert_x09_truth_source, _x09_truth
 
@@ -256,14 +269,7 @@ def test_x09_daily_references_follow_sessions_across_a_weekend(x09_condition):
     sessions = tuple(session for session in dates if session.weekday() < 5)
     assert len(sessions) == 21 and sessions[-2:] == (previous_session, day)
 
-    raw = _x09_series([1000] * len(sessions), 101, last_high=1200).model_dump()
-    raw.update(
-        session_dates=sessions, adjustment_as_of=day,
-        cutoff=datetime.combine(day, time(16), SH),
-    )
-    for bar, session in zip(raw["bars"], sessions, strict=True):
-        stamp = datetime.combine(session, time(16), SH)
-        bar.update(trade_date=session, adjustment_as_of=day, available_at=stamp, received_at=stamp)
+    raw = _x09_session_volume_payload(sessions)
     raw["bars"][-2]["volume_shares"] = 120
     series = DailySeries.model_validate(raw)
     result = evaluate_schema11_daily_condition(x09_condition, series)
@@ -277,6 +283,53 @@ def test_x09_daily_references_follow_sessions_across_a_weekend(x09_condition):
     missing_friday = {**raw, "bars": (*raw["bars"][:-2], raw["bars"][-1])}
     with pytest.raises(ValueError, match="scheduled daily observations are missing or uncertified"):
         DailySeries.model_validate(missing_friday)
+
+
+def test_x09_current_volume_window_skips_a_suspended_previous_session(x09_condition):
+    from tests.unit.test_unified_plan_domain import _assert_x09_truth_source, _x09_truth
+
+    from trade_plan_monitor.decision.daily_conditions import evaluate_schema11_daily_condition
+
+    truth, source = _x09_truth()
+    _assert_x09_truth_source(truth, source)
+    volume_obligation, = (row for row in truth["obligations"] if row["id"] == "A-VOLUME")
+    assert volume_obligation["span"] == [496, 509]
+    assert volume_obligation["quote"] == "D成交量<=此前20日均量"
+
+    day = date(2026, 11, 9)
+    suspended = date(2026, 11, 6)
+    outside_window = date(2026, 10, 9)
+    dates = (
+        outside_window + timedelta(days=offset)
+        for offset in range((day - outside_window).days + 1)
+    )
+    sessions = tuple(session for session in dates if session.weekday() < 5)
+    assert len(sessions) == 22 and sessions[-2:] == (suspended, day)
+
+    raw = _x09_session_volume_payload(sessions)
+    raw["suspended_dates"] = (suspended,)
+    raw["bars"][0]["volume_shares"] = 120
+    raw["bars"] = (*raw["bars"][:-2], raw["bars"][-1])
+
+    # Characterize the current bar-count window while the suspension policy is unresolved.
+    fixed_window = DailySeries.model_validate({
+        **raw, "session_dates": sessions[1:], "bars": raw["bars"][1:],
+    })
+    assert len(fixed_window.bars) - 1 == 19
+    result = evaluate_schema11_daily_condition(x09_condition, fixed_window)
+    volume = result.children[2].children[0]
+    assert volume.condition.window == 20
+    assert volume.outcome == "MISSING_INPUT"
+    assert volume.reason == "DAILY_HISTORY_MISSING"
+
+    with_earlier_bar = DailySeries.model_validate(raw)
+    result = evaluate_schema11_daily_condition(x09_condition, with_earlier_bar)
+    volume = result.children[2].children[0]
+    assert volume.session_dates == (day, *sessions[:-2])
+    assert volume.session_dates[1] == outside_window
+    assert volume.session_dates[-1] == date(2026, 11, 5)
+    assert tuple(map(Decimal, volume.operands[:2])) == (Decimal(101), Decimal(101))
+    assert volume.outcome == "SATISFIED"
 
 
 @pytest.mark.parametrize(("close", "outcome"), [
