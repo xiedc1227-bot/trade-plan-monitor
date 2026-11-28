@@ -52,6 +52,7 @@ _MACD_SETTING_SPAN = (155, 166)
 _SESSION_ALIASES_SPAN = (167, 179)
 _BUY_GRID_SPAN = (183, 218)
 _SETTLEMENT_SPAN = (219, 226)
+_SELLABLE_INVENTORY_SPAN = (226, 231)
 _POSITION_CAP_SPAN = (318, 329)
 _WHOLE_CAPACITY_SPAN = (781, 801)
 _SIGNAL_QUANTITY_FREEZE_SPAN = (802, 808)
@@ -1322,6 +1323,41 @@ def analyze_x05_settlement_offline(
     if reported_sellable_quantity != eligible_quantity:
         raise ValueError("reported X05 T+1 sellable quantity does not match the verified lot")
     return replace(proof, outcome="SATISFIED")
+
+
+def analyze_x05_sellable_inventory_offline(
+    plan: Schema12OfflinePlan,
+    source_bytes: bytes,
+    *,
+    inventory_span: tuple[int, int],
+    acquired_session: date | None,
+    evaluation_session: date,
+    remaining_quantity: int | None,
+    reported_sellable_quantity: int | None,
+    requested_quantity: int | None,
+    calendar: tuple[TradingDay, ...],
+) -> tuple[X05OfflineSourceAnalysis, Truth]:
+    """Check the sellable-inventory requirement against one lot's verified T+1 quantity."""
+    if (inventory_span != _SELLABLE_INVENTORY_SPAN
+            or any(type(bound) is not int for bound in inventory_span)):
+        raise ValueError("source analysis needs the retained X05 sellable inventory span")
+    if requested_quantity is not None and (
+        type(requested_quantity) is not int or not 0 < requested_quantity <= MAX_SAFE
+    ):
+        raise ValueError("X05 sellable inventory requires a positive whole-share request")
+    settlement = analyze_x05_settlement_offline(
+        plan, source_bytes, settlement_span=_SETTLEMENT_SPAN,
+        acquired_session=acquired_session, evaluation_session=evaluation_session,
+        remaining_quantity=remaining_quantity,
+        reported_sellable_quantity=reported_sellable_quantity,
+        calendar=calendar,
+    )
+    proof = X05OfflineSourceAnalysis(
+        settlement.source_sha256, settlement.candidate_content_hash, settlement.relation_id,
+        (_SELLABLE_INVENTORY_SPAN,), settlement.spans,
+    )
+    verified_quantity = reported_sellable_quantity if settlement.outcome == "SATISFIED" else None
+    return proof, predicate(requested_quantity, verified_quantity, inclusive=True)
 
 
 def analyze_x05_session_aliases_offline(
