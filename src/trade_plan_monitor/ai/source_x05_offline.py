@@ -51,6 +51,7 @@ _RSI14_SETTING_SPAN = (145, 154)
 _MACD_SETTING_SPAN = (155, 166)
 _SESSION_ALIASES_SPAN = (167, 179)
 _BUY_GRID_SPAN = (183, 218)
+_SETTLEMENT_SPAN = (219, 226)
 _POSITION_CAP_SPAN = (318, 329)
 _WHOLE_CAPACITY_SPAN = (781, 801)
 _SIGNAL_QUANTITY_FREEZE_SPAN = (802, 808)
@@ -1269,6 +1270,58 @@ def _certified_next_exchange_session(
             or any(row.previous_trade_date != confirmed_session for row in covered[1:])):
         return None
     return successor
+
+
+def analyze_x05_settlement_offline(
+    plan: Schema12OfflinePlan,
+    source_bytes: bytes,
+    *,
+    settlement_span: tuple[int, int],
+    acquired_session: date | None,
+    evaluation_session: date,
+    remaining_quantity: int | None,
+    reported_sellable_quantity: int | None,
+    calendar: tuple[TradingDay, ...],
+) -> X05OfflineSessionAlignment:
+    """Verify one lot's reported contribution under T+1 alone."""
+    content_hash = _retained_x05_candidate_hash(plan, source_bytes)
+    if (settlement_span != _SETTLEMENT_SPAN
+            or any(type(bound) is not int for bound in settlement_span)):
+        raise ValueError("source analysis needs the retained X05 settlement span")
+    if plan.trading_rules.settlement != "NEXT_EXCHANGE_SESSION":
+        raise ValueError("candidate does not match the retained X05 T+1 settlement")
+    if type(evaluation_session) is not date or (
+        acquired_session is not None and type(acquired_session) is not date
+    ):
+        raise TypeError("X05 T+1 settlement requires exchange dates")
+    if any(quantity is not None and (type(quantity) is not int or not 0 <= quantity <= MAX_SAFE)
+           for quantity in (remaining_quantity, reported_sellable_quantity)):
+        raise ValueError("X05 T+1 settlement requires bounded whole-share quantities")
+
+    proof = X05OfflineSessionAlignment(
+        _SOURCE_SHA256, content_hash, "X05-R-SETTLEMENT", (_SETTLEMENT_SPAN,),
+        decision_session=evaluation_session, outcome="MISSING_INPUT",
+    )
+    rows = tuple(row for row in calendar
+                 if row.exchange == plan.market and row.cal_date == evaluation_session)
+    if len(rows) != 1:
+        return proof
+    if not rows[0].is_open:
+        raise ValueError("X05 T+1 sellability requires an open exchange session")
+    if acquired_session is None or remaining_quantity is None or reported_sellable_quantity is None:
+        return proof
+    if evaluation_session < acquired_session:
+        raise ValueError("X05 T+1 sellability cannot precede acquisition")
+
+    eligible_quantity = 0
+    if evaluation_session != acquired_session:
+        first_eligible = _certified_next_exchange_session(acquired_session, calendar, plan.market)
+        if first_eligible is None or first_eligible > evaluation_session:
+            return proof
+        eligible_quantity = remaining_quantity
+    if reported_sellable_quantity != eligible_quantity:
+        raise ValueError("reported X05 T+1 sellable quantity does not match the verified lot")
+    return replace(proof, outcome="SATISFIED")
 
 
 def analyze_x05_session_aliases_offline(
