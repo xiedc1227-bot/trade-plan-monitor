@@ -45,6 +45,7 @@ _ACTIVATION_DATES = (date(2026, 11, 2), date(2026, 12, 31))
 _DAILY_SOURCE_SPAN = (85, 114)
 _FORMULA_VERSION_SPAN = (115, 126)
 _MA20_SETTING_SPAN = (127, 135)
+_MA60_SETTING_SPAN = (136, 144)
 _BUY_GRID_SPAN = (183, 218)
 _POSITION_CAP_SPAN = (318, 329)
 _WHOLE_CAPACITY_SPAN = (781, 801)
@@ -452,6 +453,24 @@ def analyze_x05_ma20_setting_offline(
     return X05OfflineMA20SettingAnalysis(
         _SOURCE_SHA256, content_hash, "X05-R-SETTING-MA20", (_MA20_SETTING_SPAN,),
         (_FORMULA_VERSION_SPAN, _S0_SPAN), period=reference.parameters["period"],
+    )
+
+
+def analyze_x05_ma60_setting_offline(
+    plan: Schema12OfflinePlan,
+    source_bytes: bytes,
+    *,
+    ma60_span: tuple[int, int],
+) -> X05OfflineSourceAnalysis:
+    """Bind the standalone MA60 period to the candidate's daily-ta-v2 registry."""
+    content_hash = _retained_x05_candidate_hash(plan, source_bytes)
+    if ma60_span != _MA60_SETTING_SPAN or any(type(bound) is not int for bound in ma60_span):
+        raise ValueError("source analysis needs the retained X05 MA60 setting span")
+    if PARAMETERS.get("MA60") != {"period": 60}:
+        raise ValueError("registry does not match the retained X05 MA60 period")
+    return X05OfflineSourceAnalysis(
+        _SOURCE_SHA256, content_hash, "X05-R-SETTING-MA60", (_MA60_SETTING_SPAN,),
+        (_FORMULA_VERSION_SPAN, _BROKEN_SPAN),
     )
 
 
