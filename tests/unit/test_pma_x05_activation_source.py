@@ -1,4 +1,4 @@
-"""Verify that date eligibility and human enablement remain independent in X05."""
+"""Verify X05 asset identity, date eligibility and separate human enablement."""
 
 import json
 from datetime import date
@@ -9,17 +9,67 @@ from tests.unit.test_pma_x05_sizing_order import schema12_payload as schema12_pa
 from tests.unit.test_pma_x05_sizing_order import schema12_plan as schema12_plan
 from tests.unit.test_pma_x05_sizing_order import x05 as x05
 
-from trade_plan_monitor.ai.source_x05_offline import analyze_x05_activation_source_offline
+from trade_plan_monitor.ai.source_x05_offline import (
+    analyze_x05_activation_source_offline,
+    analyze_x05_asset_source_offline,
+)
 from trade_plan_monitor.domain.plan_codec import PlanDocumentError, load_schema12_plan_json
 from trade_plan_monitor.domain.plan_hash import schema12_plan_content_sha256
 
 ACTIVATION_SPAN = (31, 70)
+_ASSET_SPAN = (13, 30)
 CANDIDATE_SHA256 = "e20561ecc02e17243e40f52507675c435d54783c33bd17cc663d3d645e2a315b"
 
 
 @pytest.fixture(scope="module")
 def retained_source():
     return (FIXTURES / "pma-x05-source.txt").read_bytes()
+
+
+def test_x05_asset_binds_the_retained_security_and_market(schema12_plan, retained_source):
+    truth = json.loads((FIXTURES / "pma-x05-asset-truth.json").read_bytes())
+    span = truth["evidence_span"]
+    assert retained_source.decode("utf-8")[span["start"]:span["end"]] == span["quote"]
+    assert truth["semantic_assertion"] == {
+        "symbol": schema12_plan.symbol, "market": schema12_plan.market,
+    }
+    proof = analyze_x05_asset_source_offline(schema12_plan, retained_source, asset_span=_ASSET_SPAN)
+    assert proof.spans == ((span["start"], span["end"]),) == (_ASSET_SPAN,)
+    assert proof.relation_id == truth["atom_id"] == "X05-ASSET"
+    assert proof.source_sha256 == span["source_sha256"] == SOURCE_SHA256
+    assert proof.candidate_content_hash == CANDIDATE_SHA256
+    assert proof.status == "PARTIAL_OFFLINE"
+    assert proof.authority_granted is truth["authority_granted"] is False
+
+
+def test_x05_asset_rejects_same_board_different_security(schema12_payload, retained_source):
+    schema12_payload["symbol"] = "601288.SH"
+    changed = load_schema12_plan_json(json.dumps(schema12_payload))
+    assert changed.market == "SSE"
+    assert changed.reference_market.index_code == "000001.SH"
+    with pytest.raises(ValueError, match="retained X05 security and market"):
+        analyze_x05_asset_source_offline(changed, retained_source, asset_span=_ASSET_SPAN)
+
+
+def test_x05_asset_codec_rejects_a_market_inconsistent_with_the_symbol(schema12_payload):
+    schema12_payload["market"] = "SZSE"
+    with pytest.raises(PlanDocumentError) as error:
+        load_schema12_plan_json(json.dumps(schema12_payload))
+    assert error.value.code == "INVALID_PLAN"
+    assert "symbol/market mismatch" in str(error.value.__cause__)
+
+
+def test_x05_asset_rejects_rewritten_source(schema12_plan, retained_source):
+    changed = retained_source.replace(b"600000.SH", b"601288.SH", 1)
+    assert changed != retained_source
+    with pytest.raises(ValueError, match="retained X05 source bytes"):
+        analyze_x05_asset_source_offline(schema12_plan, changed, asset_span=_ASSET_SPAN)
+
+
+@pytest.mark.parametrize("span", [(0, 12), (31, 55), (12, 30), (13, 31), (13.0, 30)])
+def test_x05_asset_rejects_misbound_spans(schema12_plan, retained_source, span):
+    with pytest.raises(ValueError, match="retained X05 asset span"):
+        analyze_x05_asset_source_offline(schema12_plan, retained_source, asset_span=span)
 
 
 def test_x05_activation_binds_the_retained_dates_and_explicit_enablement(

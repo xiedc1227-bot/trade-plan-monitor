@@ -43,6 +43,7 @@ from trade_plan_monitor.market_index.models import (
 from trade_plan_monitor.state.daily_state_models import DailySignalState
 
 _SOURCE_SHA256 = "042a9306390fe19da801115f26e14ebf951c94dae77bc9fb2b84cba7e6b9cb29"
+_ASSET_SPAN = (13, 30)
 _ACTIVATION_SPAN = (31, 70)
 _ACTIVATION_DATES = (date(2026, 11, 2), date(2026, 12, 31))
 _DAILY_SOURCE_SPAN = (85, 114)
@@ -387,6 +388,21 @@ def _retained_x05_candidate_hash(plan: Schema12OfflinePlan, source_bytes: bytes)
     if (plan.symbol, plan.market) != ("600000.SH", "SSE"):
         raise ValueError("candidate does not match the retained X05 security and market")
     return content_hash
+
+
+def analyze_x05_asset_source_offline(
+    plan: Schema12OfflinePlan,
+    source_bytes: bytes,
+    *,
+    asset_span: tuple[int, int],
+) -> X05OfflineSourceAnalysis:
+    """Bind the exact source declaration of the security and market."""
+    content_hash = _retained_x05_candidate_hash(plan, source_bytes)
+    if asset_span != _ASSET_SPAN or any(type(bound) is not int for bound in asset_span):
+        raise ValueError("source analysis needs the retained X05 asset span")
+    return X05OfflineSourceAnalysis(
+        _SOURCE_SHA256, content_hash, "X05-ASSET", (_ASSET_SPAN,),
+    )
 
 
 def analyze_x05_activation_source_offline(
