@@ -133,7 +133,7 @@ def test_x07_partial_sale_releases_only_its_retained_cost():
     )
 
 
-def _confirm_x08_signal(plan, inventory):
+def _confirm_x08_signal(plan, inventory, *, previous=()):
     rule, = plan.ordinary_rules
     day, next_day = date(2026, 11, 13), date(2026, 11, 16)
     history = (day - timedelta(days=offset) for offset in range(83, -1, -1))
@@ -156,13 +156,20 @@ def _confirm_x08_signal(plan, inventory):
         decision_session=day, cutoff=cutoff, inventory=inventory, risk="UNSATISFIED",
     )
     signal = confirm_signal(
-        plan, rule, series=stock, facts=(), previous=(), session_dates=dates,
+        plan, rule, series=stock, facts=(), previous=previous, session_dates=dates,
         plan_version_id="synthetic-x08", review_id="synthetic-x08-review", linkage=result.decision,
     )
     return signal, datetime.combine(next_day, time(10), tz)
 
 
 def test_x08_only_admitted_quote_changes_execution_of_same_frozen_signal():
+    data = json.loads((FIXTURES / "pma-x08-capital-case.json").read_bytes())
+    relation = data["relation"]
+    assert relation["occurrence_reset_on_quote"] is False
+    assert (1259, 1276, "更新报价不重置机会，不改变冻结数量") in {
+        (row["start"], row["end"], row["quote"]) for row in relation["evidence_spans"]
+    }
+
     plan = capital_case("x08")
     inventory = {"known": True, "total_qty": 900, "revision": 1}
     signal, evaluated_at = _confirm_x08_signal(plan, inventory)
@@ -181,6 +188,9 @@ def test_x08_only_admitted_quote_changes_execution_of_same_frozen_signal():
         assert signal["executable_qty"] == quantity
         assert signal["capital_execution"]["after_fen"] == quote * 1000
         assert ("CAPITAL_LIMIT_EXCEEDED" in signal["blockers"]) == (quote == 1001)
+        if quote in (1001, 999):
+            repeated, _ = _confirm_x08_signal(plan, inventory, previous=(signal,))
+            assert repeated is None, f"quote {quote} reopened the same opportunity"
 
 
 def test_x08_does_not_derive_quantity_from_market_value_capacity():
