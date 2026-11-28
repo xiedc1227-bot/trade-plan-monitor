@@ -335,6 +335,45 @@ def test_x09_daily_alert_condition_is_separate_from_buy(close, alert_outcome, bu
     assert evaluate_schema11_daily_condition(buy.condition, series).outcome == buy_outcome
 
 
+def test_x09_fixed_buy_quantity_matches_the_buy_grid_intersection():
+    from tests.unit.test_unified_plan_domain import (
+        _assert_x09_truth_source,
+        _schema11_x09,
+        _x09_truth,
+    )
+
+    from trade_plan_monitor.domain.market_linkage_models import legal_quantity_floor
+    from trade_plan_monitor.domain.market_quantity_rules import official_buy_grid
+    from trade_plan_monitor.domain.plan_codec import load_schema11_plan_json
+    from trade_plan_monitor.domain.plan_hash import schema11_plan_content_sha256
+
+    truth, source = _x09_truth()
+    _assert_x09_truth_source(truth, source)
+    grid_obligation, = (row for row in truth["obligations"] if row["id"] == "P-GRID")
+    assert grid_obligation["span"] == [180, 219]
+    assert source.decode("utf-8")[180:212] == (
+        "交易按已核实官方最小买入量和递增单位，并与正100股模拟网格相交"
+    )
+
+    plan = load_schema11_plan_json(json.dumps(_schema11_x09()))
+    assert schema11_plan_content_sha256(plan) == (
+        "226c133fbe45b1328461dad7025bedc6d5aeb1ed4271299e4996b32a6a5a35c7"
+    )
+    buy, = plan.ordinary_rules
+    assert (plan.symbol, buy.side, buy.quantity) == ("600000.SH", "BUY", 100)
+
+    grid = official_buy_grid(plan.symbol, date(2026, 11, 3))
+    assert grid is not None and (grid.minimum, grid.increment) == (100, 100)
+    assert grid.version == "cn-equity-buy-grid-2026-07-06"
+    assert grid.content_hash == "1d876e3d60ce25581263c35e9a5037933eff827943b553942aa14dfa3327daf4"
+    assert legal_quantity_floor(
+        buy.quantity, minimum=grid.minimum, increment=grid.increment,
+    ) == buy.quantity
+
+    for minimum, increment in ((200, 100), (50, 100)):
+        assert legal_quantity_floor(buy.quantity, minimum=minimum, increment=increment) is None
+
+
 def test_x09_next_session_selection_and_separate_offline_expiry_oracle():
     from tests.unit.test_unified_plan_domain import _schema11_x09, _x09_truth
 
