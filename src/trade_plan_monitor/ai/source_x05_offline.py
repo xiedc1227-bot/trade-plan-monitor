@@ -41,6 +41,7 @@ _SOURCE_SHA256 = "042a9306390fe19da801115f26e14ebf951c94dae77bc9fb2b84cba7e6b9cb
 _ACTIVATION_SPAN = (31, 70)
 _ACTIVATION_DATES = (date(2026, 11, 2), date(2026, 12, 31))
 _DAILY_SOURCE_SPAN = (85, 114)
+_FORMULA_VERSION_SPAN = (115, 126)
 _BUY_GRID_SPAN = (183, 218)
 _POSITION_CAP_SPAN = (318, 329)
 _WHOLE_CAPACITY_SPAN = (781, 801)
@@ -135,6 +136,11 @@ class X05OfflineDailySourceAnalysis(X05OfflineSourceAnalysis):
     price_basis: Literal["QFQ"]
     source_requirement: Literal["ONE_VERIFIED_PROVIDER"]
     comparability_requirement: Literal["CURRENT_QUOTE_BASIS"]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class X05OfflineFormulaVersionAnalysis(X05OfflineSourceAnalysis):
+    indicator_formula_version: Literal["daily-ta-v2"]
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -392,6 +398,23 @@ def analyze_x05_daily_source_offline(
         official_completed_daily=official_completed_daily, price_basis=monitoring.price_basis,
         source_requirement=monitoring.source_requirement,
         comparability_requirement=monitoring.comparability_requirement,
+    )
+
+
+def analyze_x05_formula_version_offline(
+    plan: Schema12OfflinePlan,
+    source_bytes: bytes,
+    *,
+    formula_span: tuple[int, int],
+) -> X05OfflineFormulaVersionAnalysis:
+    """Bind the standalone formula version declaration to the monitoring setting."""
+    content_hash = _retained_x05_candidate_hash(plan, source_bytes)
+    if (formula_span != _FORMULA_VERSION_SPAN
+            or any(type(bound) is not int for bound in formula_span)):
+        raise ValueError("source analysis needs the retained X05 formula version span")
+    return X05OfflineFormulaVersionAnalysis(
+        _SOURCE_SHA256, content_hash, "X05-R-SETTING-FORMULA", (_FORMULA_VERSION_SPAN,),
+        indicator_formula_version=plan.monitoring.indicator_formula_version,
     )
 
 

@@ -55,6 +55,7 @@ X05 取整顺序使用确切离线组合 `schema_version=12`、`condition-plan-v
 | `X05-REL-FEE-APPLICATION` | `[1279,1394)`、`[1396,1520)`。 |
 | `X05-REL-DATE-AND-HUMAN` | `[31,70)`。 |
 | `X05-R-DATA-COMPLETE`（官方日线来源声明） | `[85,114)`。 |
+| `X05-R-SETTING-FORMULA`（仅公式版本） | `[115,126)`。 |
 | `X05-R-BOARD-INDEX`（指数归属） | `[331,413)` 中的 `[331,402)`。 |
 | `X05-R-BOARD-INDEX`（交易日对齐） | `[331,413)` 中的 `[403,413)`。 |
 | `X05-R-BROKEN-LEAVES`（明显破位的严格比较） | `[478,494)`。 |
@@ -76,7 +77,9 @@ X05 取整顺序使用确切离线组合 `schema_version=12`、`condition-plan-v
 
 `analyze_x05_activation_source_offline` 将 `[31,70)` 绑定到同一 Schema12 内容哈希和留存原文哈希。计划级 `DATE_RANGE` 为 `2026-11-02` 至 `2026-12-31`，含首尾两日。人工显式启用是独立的原文要求。两个端点的离线用例仅在启用输入为真时通过。即使该输入为真，`2026-11-01` 和 `2027-01-01` 也无法通过日期检查。改动日期、移除完整日期范围、自动启用、改写原文字节和错绑跨度均被拒绝。用例使用假设的启用状态，无权限。结果保持 `PARTIAL_OFFLINE`。[独立启用关系](../../tests/fixtures/plan_assurance/pma-x05-activation-truth.json) · [启用回归](../../tests/unit/test_pma_x05_activation_source.py)
 
-`analyze_x05_daily_source_offline` 将 `[85,114)` 与同一 Schema12 候选和留存原文中的 `monitoring.price_basis=QFQ`、`monitoring.source_requirement=ONE_VERIFIED_PROVIDER` 和 `monitoring.comparability_requirement=CURRENT_QUOTE_BASIS` 绑定。该句要求完整官方日线。原声明通过，改为未复权、未核实、不完整或非官方，以及错绑跨度，均被拒绝。现有准入辅件接受对齐的合成官方数据，拒绝缺因子、报价基准不匹配、临时日线或窗口中间缺日。实际提供方的核实和数据是否到齐仍需独立证据。结果保持 `PARTIAL_OFFLINE`，且 `authority_granted=False`。相邻的公式声明仍待验收。[独立日线来源证据](../../tests/fixtures/plan_assurance/pma-x05-daily-source-truth.json) · [日线来源回归](../../tests/unit/test_pma_x05_daily_source.py)
+`analyze_x05_daily_source_offline` 将 `[85,114)` 与同一 Schema12 候选和留存原文中的 `monitoring.price_basis=QFQ`、`monitoring.source_requirement=ONE_VERIFIED_PROVIDER` 和 `monitoring.comparability_requirement=CURRENT_QUOTE_BASIS` 绑定。该句要求完整官方日线。原声明通过，改为未复权、未核实、不完整或非官方，以及错绑跨度，均被拒绝。现有准入辅件接受对齐的合成官方数据，拒绝缺因子、报价基准不匹配、临时日线或窗口中间缺日。实际提供方的核实和数据是否到齐仍需独立证据。结果保持 `PARTIAL_OFFLINE`，且 `authority_granted=False`。[独立日线来源证据](../../tests/fixtures/plan_assurance/pma-x05-daily-source-truth.json) · [日线来源回归](../../tests/unit/test_pma_x05_daily_source.py)
+
+`analyze_x05_formula_version_offline` 将 `[115,126)` 与同一 Schema12 候选和留存原文中的 `monitoring.indicator_formula_version=daily-ta-v2` 绑定。原版本通过。编解码校验拒绝改动候选版本，来源分析拒绝改写原文版本、错绑相邻分句或合并跨度。该绑定不增加交易谓词或数据门槛。MA20、MA60、RSI14 和 MACD 参数仍待验收。结果保持 `PARTIAL_OFFLINE`，且 `authority_granted=False`。[独立公式版本证据](../../tests/fixtures/plan_assurance/pma-x05-formula-version-truth.json) · [公式版本回归](../../tests/unit/test_pma_x05_formula_version.py)
 
 `analyze_x05_board_source_offline` 用同一 Schema12 候选和本地映射表核对留存分句 `[331,413)`。`AUTO_BOARD` 按 `board-index-map-v1` 将 `600000.SH` 解析为宽基指数 `000001.SH`。结果只绑定 `[331,402)` 的指数归属及禁止行业指数替代的要求。Schema12 拒绝改动映射版本、替换为行业指数或其他板块的宽基指数。离线核验拒绝错绑和改写原文字节。结果为 `PARTIAL_OFFLINE`，且 `authority_granted=False`。[独立来源证据](../../tests/fixtures/plan_assurance/pma-x05-board-truth.json) · [指数归属回归](../../tests/unit/test_pma_x05_board_source.py)
 
@@ -120,7 +123,7 @@ X05 待冻结记录仍缺的证据
 
 | 缺口 | 所需证据 |
 | --- | --- |
-| 完整独立真值与来源覆盖 | 留存未冻结提案（`corpus-truth-proposal-semantic-review-unfrozen-20261028.json`，SHA-256 `0f31b793289c24cc123bfffb19326ff1719de2de9b531d3d14ce05b459898c07`）还定义了 `X05-REL-COMPLETE-P0`。补齐其余原子绑定，包括公式声明、T+1、最小价格单位及特殊状态、未知账户事实、冲突／优先／失效规则及仅限 TACTICAL 的范围。 |
+| 完整独立真值与来源覆盖 | 留存未冻结提案（`corpus-truth-proposal-semantic-review-unfrozen-20261028.json`，SHA-256 `0f31b793289c24cc123bfffb19326ff1719de2de9b531d3d14ce05b459898c07`）还定义了 `X05-REL-COMPLETE-P0`。补齐其余原子绑定，包括指标参数、T+1、最小价格单位及特殊状态、未知账户事实、冲突／优先／失效规则及仅限 TACTICAL 的范围。 |
 | 版本表示与准入 | `EVA-S03` 保留 Schema8 v12 基线及原始正例预期。确切的 Schema12 单次取整表示已有离线证据，仍缺获准的版本化抽取表示、可复现的完整来源映射，以及输出和来源审核保留全部必要关系的证据。历史 Schema8 见证和三项 P2 诊断仍作为基线记录。 |
 | 请求和输出预算 | 历史全原文 v12 预检在 50,000 字符上限下测得 52,253 字符，SHA-256 为 `d4f62e47629df396f8e6423b722cf593412b0222dc242c2dd377fab978fc91ec`，发送 0 次。待选定确切版本后，仍须提供全量组装、提示和契约哈希、原上限内的输入字符数，以及同一模型和配置下完整输出与全部必要绑定能放入 4,096 token 的证据。本轮对账未重新测量提示。 |
 | 单例清单证据 | 补齐并独立复核单例条目，登记原文及脱敏哈希（留存提案中两者相同）、全文及边界、允许的默认值和排除范围、人工专属步骤，以及确切提示／Schema／覆盖规则版本、供应商／模型和无密钥资源配置。保留原始 v12 基线和 Schema12 离线结果各自的身份。 |
