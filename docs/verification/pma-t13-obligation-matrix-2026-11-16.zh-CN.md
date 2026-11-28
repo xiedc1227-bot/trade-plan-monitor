@@ -187,6 +187,10 @@ Schema11 离线分析对原尾句仍未验证，并在来源哈希校验处拒�
 
 夹具固定 1,252 个 Unicode 码点、2,950 个 UTF-8 字节、58 个原文锚点和四条关系记录。留存 Schema7 工程草稿往返后保留 `Q0=100`，两条例外均为 `PER_OCCURRENCE`。原文许可两条路线，将每次批准与 Qe 留待实际机会。在合成观察中，`WEAK_MINIMUM` 提出合法最低量 100 股，`BROKEN_STRONG` 的候选数量为空。两条均授权 0 股并返回 `EXCEPTION_APPROVAL_REQUIRED`。单独在数量校验阶段输入缺失的 Qe 返回 `EXCEPTION_QUANTITY_REQUIRED`。保留原始正例预期 `PASS_FOR_HUMAN_REVIEW`，计划级缺失参数仍为空。完整来源覆盖、4,096 token 输出和整例冻结仍待验收。[原文](../../tests/fixtures/plan_assurance/pma-x04-source.txt) · [独立提案](../../tests/fixtures/plan_assurance/pma-x04-truth.json) · [隔离回归](../../tests/unit/test_pma_x04_truth.py)
 
+### X05 数量取整顺序差距
+
+原文 `[1089,1118)` 要求先应用 ATR 档位和大盘因子，再按合法网格取整一次。留存 Schema8 见证在比值恰好为 `0.06` 时命中最高档。现有 P2 先将档位数量取整得到 Q0，再乘大盘因子并按合法网格取整。以基数 1,000 股、乘数 0.25 和 0.5 及当日本地 100/100 网格计算，P2 的 Q0 为 200 股、偏弱上限为 100 股，原文顺序的上限为 125 股，两者最终均为 100 股。换成合成 100/200 网格，P2 授权 0 股，原文顺序得到合法候选 100 股。合成网格只用于区分两种公式。保留原始正例预期。完整验收需要能承载原文单次取整的表示，既有 Schema8 沿用获批顺序。[原文](../../tests/fixtures/plan_assurance/pma-x05-source.txt) · [独立数量关系](../../tests/fixtures/plan_assurance/pma-x05-sizing-truth.json) · [隔离回归](../../tests/unit/test_pma_x05_sizing_order.py)
+
 ### X10 与 X11 留存响应复核
 
 - **X10。** 测试以 SHA256 固定原始 CRLF 字节和两份留存 Compact 响应。缺少 `position.max_qty` 时返回 `PLAN_PARAMETER_REQUIRED`。新增仓位须提高确认要求的原文位于 `[1402,1421)`，LF 分析中的 `[1359,1374)` 和 `[1374,1380)` 两个原子均为 `UNRESOLVED` 且无路径。L37 的例子保持非穷举。第一份响应误写为三者任一即可，第二份误将强制的非异常放量要求写成可选。两轮均为 `BLOCKED`，没有人工补证或权限。

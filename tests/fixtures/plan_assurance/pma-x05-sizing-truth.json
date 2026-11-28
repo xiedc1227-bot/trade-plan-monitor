@@ -1,0 +1,85 @@
+{
+  "case_id": "PMA-X05",
+  "expected_case": "PASS_FOR_HUMAN_REVIEW",
+  "manifest_frozen": false,
+  "relation": {
+    "relation_id": "X05-REL-SIZING-SEQUENCE",
+    "operator": "ORDERED_DERIVATION",
+    "inputs": [
+      "X05-ATR",
+      "X05-BASE",
+      "X05-TIERS",
+      "X05-ORDER"
+    ],
+    "authority_granted": false,
+    "input": {
+      "numerator": "ATR14",
+      "denominator": "CLOSE_D",
+      "period": 14,
+      "same_qfq_yuan_basis": true
+    },
+    "tiers": [
+      {
+        "low": "0",
+        "high": "0.03",
+        "include_low": true,
+        "include_high": false,
+        "multiplier": "1"
+      },
+      {
+        "low": "0.03",
+        "high": "0.06",
+        "include_low": true,
+        "include_high": false,
+        "multiplier": "0.5"
+      },
+      {
+        "low": "0.06",
+        "high": null,
+        "include_low": true,
+        "include_high": false,
+        "multiplier": "0.25"
+      }
+    ],
+    "base_qty": 1000,
+    "fixed_base_quantity": null,
+    "order": [
+      "TIER_MULTIPLIER",
+      "MARKET_MULTIPLIER",
+      "ONE_LEGAL_FLOOR",
+      "WHOLE_CAPACITY_CHECK"
+    ],
+    "preview_only": true,
+    "no_added_minimum_gates": true,
+    "evidence_spans": [
+      {
+        "source_ref": "MAIN-X05",
+        "source_sha256": "042a9306390fe19da801115f26e14ebf951c94dae77bc9fb2b84cba7e6b9cb29",
+        "start": 972,
+        "end": 1009,
+        "quote": "采用ATR14除以D日收盘价，二者均为同一前复权元口径，ATR14周期14"
+      },
+      {
+        "source_ref": "MAIN-X05",
+        "source_sha256": "042a9306390fe19da801115f26e14ebf951c94dae77bc9fb2b84cba7e6b9cb29",
+        "start": 1010,
+        "end": 1021,
+        "quote": "来源基准数量1000股"
+      },
+      {
+        "source_ref": "MAIN-X05",
+        "source_sha256": "042a9306390fe19da801115f26e14ebf951c94dae77bc9fb2b84cba7e6b9cb29",
+        "start": 1025,
+        "end": 1073,
+        "quote": "[0,0.03)的乘数1，[0.03,0.06)的乘数0.5，[0.06,+无穷)的乘数0.25"
+      },
+      {
+        "source_ref": "MAIN-X05",
+        "source_sha256": "042a9306390fe19da801115f26e14ebf951c94dae77bc9fb2b84cba7e6b9cb29",
+        "start": 1089,
+        "end": 1118,
+        "quote": "先按波动档位得Q0，再乘大盘因子，最后才按合法网格向下取整"
+      }
+    ]
+  }
+}

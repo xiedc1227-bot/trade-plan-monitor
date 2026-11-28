@@ -1,0 +1,199 @@
+{
+  "schema_version": 8,
+  "execution_mode": "CONDITION_PLAN",
+  "execution_version": "condition-plan-v4",
+  "plan_id": "pma-x05-native-witness",
+  "version": 1,
+  "symbol": "600000.SH",
+  "name": "PMA-X05 native engineering witness",
+  "market": "SSE",
+  "metadata": {
+    "report_at": null,
+    "reference_price_fen": null
+  },
+  "activation": {
+    "mode": "DATE_RANGE",
+    "start_date": "2026-11-02",
+    "end_date": "2026-12-31"
+  },
+  "levels": {
+    "low_buy": {
+      "low_fen": 980,
+      "high_fen": 1020,
+      "include_low": true,
+      "include_high": true
+    },
+    "pressure": null,
+    "risk_line_fen": null,
+    "risk_comparison": null
+  },
+  "position": {
+    "max_qty": 3000,
+    "core_target_qty": null,
+    "tactical_target_qty": null,
+    "allocation_provenance": null,
+    "allocation_evidence": null
+  },
+  "trading_rules": {
+    "settlement": "NEXT_EXCHANGE_SESSION",
+    "tick_size_fen": 1,
+    "special_state_restrictions": "BLOCK_UNVERIFIED"
+  },
+  "monitoring": {
+    "indicator_formula_version": "daily-ta-v2",
+    "price_basis": "QFQ",
+    "source_requirement": "ONE_VERIFIED_PROVIDER",
+    "comparability_requirement": "CURRENT_QUOTE_BASIS",
+    "macd_min_observations": 500
+  },
+  "ordinary_rules": [
+    {
+      "status": "ENABLED",
+      "side": "BUY",
+      "rule_id": "x05-buy",
+      "bucket": "TACTICAL",
+      "condition": {
+        "type": "ALL",
+        "conditions": [
+          {
+            "type": "DAILY_PRICE_IN_RANGE",
+            "field": "close",
+            "offset": 0,
+            "range": {
+              "low_fen": 980,
+              "high_fen": 1020,
+              "include_low": true,
+              "include_high": true
+            }
+          },
+          {
+            "type": "DAILY_PRICE_COMPARE",
+            "field": "close",
+            "offset": 0,
+            "comparator": "GTE",
+            "reference": {
+              "mode": "DYNAMIC",
+              "indicator": "MA20",
+              "formula_version": "daily-ta-v2",
+              "parameters": {
+                "period": 20
+              },
+              "offset": 0
+            }
+          }
+        ]
+      },
+      "confirmation": {
+        "kind": "OFFICIAL_DAILY_CLOSE"
+      },
+      "execution_window": "NEXT_EXCHANGE_SESSION_ONLY",
+      "zone": "LOW_BUY",
+      "validity": {
+        "mode": "DATE_RANGE",
+        "start_date": "2026-11-02",
+        "end_date": "2026-12-31"
+      },
+      "invalidation": "RISK_OR_REVIEWED_INVALIDATION",
+      "independent_signal": {
+        "mode": "ONCE_PER_RULE"
+      },
+      "market_policy": {
+        "policy_version": "market-linkage-v2",
+        "base_confirmation": "S0",
+        "exception_policy": "REVIEW_PER_OCCURRENCE",
+        "exception_routes": {
+          "weak_minimum": "DISABLED",
+          "broken_strong": "DISABLED"
+        }
+      },
+      "quantity_policy": {
+        "mode": "DERIVED_MARKET_FACTOR",
+        "normal_factor": "1",
+        "weak_factor": "0.5",
+        "rounding": "LEGAL_FLOOR",
+        "capacity_policy": "BLOCK_FULL",
+        "signal_quantity_policy": "FREEZE"
+      },
+      "pretrade_policy": {
+        "policy_version": "pretrade-policy-v1",
+        "sizing": {
+          "mode": "ATR_RATIO_TIERS",
+          "metric": "ATR14_OVER_CLOSE",
+          "base_qty": 1000,
+          "tiers": [
+            {
+              "lower": "0",
+              "upper": "0.03",
+              "multiplier": "1"
+            },
+            {
+              "lower": "0.03",
+              "upper": "0.06",
+              "multiplier": "0.5"
+            },
+            {
+              "lower": "0.06",
+              "upper": null,
+              "multiplier": "0.25"
+            }
+          ]
+        },
+        "economics": {
+          "mode": "PREVIEW_ONLY",
+          "entry_price_mode": "CONFIRMED_CLOSE_THEN_EXECUTION_QUOTE",
+          "target_price_fen": 1200,
+          "risk_price_fen": 800,
+          "fee_schedule": {
+            "schedule_id": "CORPUS_FEE",
+            "version": "v1",
+            "currency": "CNY",
+            "symbols": [
+              "600000.SH"
+            ],
+            "effective_from": "2026-11-02",
+            "effective_through": "2026-12-31",
+            "provenance": {
+              "source": "corpus-fees",
+              "excerpt": "synthetic",
+              "as_of": "2026-11-01",
+              "classification": "ESTIMATE"
+            },
+            "commission_rate": "0.0003",
+            "minimum_commission_fen": 500,
+            "components": [
+              {
+                "id": "STAMP",
+                "side": "SELL",
+                "kind": "TAX",
+                "rate": "0.0005",
+                "included_in": null
+              },
+              {
+                "id": "TRANSFER",
+                "side": "BOTH",
+                "kind": "TRANSFER",
+                "rate": "0.00001",
+                "included_in": null
+              }
+            ],
+            "buy_slippage_fen": 1,
+            "sell_slippage_fen": 1
+          }
+        },
+        "level_evidence": []
+      }
+    }
+  ],
+  "risk_branches": [],
+  "execution_policy": {
+    "same_signal": "ONE_PLANNED_QUANTITY",
+    "risk_priority": "SEVERE_THEN_ORDINARY",
+    "ordinary_conflict": "BLOCK_BOTH"
+  },
+  "alert_rules": [],
+  "reference_market": {
+    "selection": "AUTO_BOARD",
+    "mapping_version": "board-index-map-v1",
+    "index_code": "000001.SH"
+  }
+}
