@@ -10,6 +10,10 @@ from typing import Literal, Self
 
 from trade_plan_monitor.decision.confirmation_selection import select_confirmation
 from trade_plan_monitor.decision.daily_lifecycle import next_session
+from trade_plan_monitor.decision.market_exception_policy import (
+    ExceptionEligibility,
+    select_exception,
+)
 from trade_plan_monitor.decision.market_regime import Truth, all_truth, predicate
 from trade_plan_monitor.decision.relative_strength import evaluate_relative_strength
 from trade_plan_monitor.decision.unified_conditions import evaluate_unified_condition
@@ -55,6 +59,8 @@ _S0_ZONE_SPAN = (840, 859)
 _S1_SPAN = (644, 720)
 _S2_SPAN = (721, 743)
 _S2_CLOSE_MA20_OFFSETS = ((0, 0), (1, 1))
+_WEAK_MINIMUM_EXCEPTION_SPAN = (919, 926)
+_EXCEPTIONS_DISABLED_SPAN = (937, 946)
 _S0_ZONE = {"low_fen": 980, "high_fen": 1020, "include_low": True, "include_high": True}
 _S0_MA20_REFERENCE = {
     "mode": "DYNAMIC", "indicator": "MA20", "formula_version": "daily-ta-v2",
@@ -205,6 +211,13 @@ class X05OfflineS2Analysis(X05OfflineSourceAnalysis):
     current_outcome: Truth
     previous_outcome: Truth
     outcome: Truth
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class X05OfflineWeakMinimumAnalysis(X05OfflineSourceAnalysis):
+    permission: Literal["DISABLED"]
+    s1_outcome: Truth
+    selection: ExceptionEligibility
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -832,6 +845,45 @@ def analyze_x05_s1_source_offline(
             s0.outcome, previous_close_in_range, nondecreasing_close,
             volume_outcome, rsi_outcome, no_risk,
         ),
+    )
+
+
+def analyze_x05_weak_minimum_disabled_offline(
+    plan: Schema12OfflinePlan,
+    source_bytes: bytes,
+    *,
+    weak_minimum_span: tuple[int, int],
+    permission_span: tuple[int, int],
+    s1: X05OfflineS1Analysis,
+    strength: Literal["STRONG", "NOT_STRONG", "UNKNOWN"],
+    minimum: int | None,
+    increment: int | None,
+) -> X05OfflineWeakMinimumAnalysis:
+    """Check exception selection at the unscaled sizing tier using the same S1 proof."""
+    if ((weak_minimum_span, permission_span)
+            != (_WEAK_MINIMUM_EXCEPTION_SPAN, _EXCEPTIONS_DISABLED_SPAN)
+            or any(type(bound) is not int for span in (weak_minimum_span, permission_span)
+                   for bound in span)):
+        raise ValueError("source analysis needs the retained X05 weak minimum exception spans")
+    content_hash = _retained_x05_candidate_hash(plan, source_bytes)
+    rule, = plan.ordinary_rules
+    permissions = rule.market_policy.exception_routes
+    if (type(s1) is not X05OfflineS1Analysis
+            or s1.source_sha256 != _SOURCE_SHA256
+            or s1.candidate_content_hash != content_hash
+            or s1.relation_id != "X05-R-S1-ALL"
+            or s1.spans != (_S1_SPAN,)):
+        raise ValueError("source analysis needs the retained X05 S1 proof")
+
+    selection = select_exception(
+        regime="WEAK", strength=strength, base_quantity=rule.pretrade_policy.sizing.base_qty,
+        minimum=minimum, increment=increment, confirmation=s1.outcome,
+        risk=_negate_observed(s1.no_higher_priority_risk), permissions=permissions,
+    )
+    return X05OfflineWeakMinimumAnalysis(
+        s1.source_sha256, content_hash, "X05-R-EXCEPTIONS-DISABLED",
+        (_WEAK_MINIMUM_EXCEPTION_SPAN,), (_EXCEPTIONS_DISABLED_SPAN, _S1_SPAN),
+        permission=permissions.weak_minimum, s1_outcome=s1.outcome, selection=selection,
     )
 
 

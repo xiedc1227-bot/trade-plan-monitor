@@ -1,0 +1,22 @@
+{
+  "atom_id": "X05-R-EXCEPTIONS-DISABLED",
+  "parent_relation_id": "X05-REL-COMPLETE-P0",
+  "authority_granted": false,
+  "semantic_assertion": {
+    "weak_minimum_permission": "DISABLED"
+  },
+  "evidence_span": {
+    "source_ref": "MAIN-X05",
+    "source_sha256": "042a9306390fe19da801115f26e14ebf951c94dae77bc9fb2b84cba7e6b9cb29",
+    "start": 919,
+    "end": 926,
+    "quote": "偏弱最小量例外"
+  },
+  "supporting_span": {
+    "source_ref": "MAIN-X05",
+    "source_sha256": "042a9306390fe19da801115f26e14ebf951c94dae77bc9fb2b84cba7e6b9cb29",
+    "start": 937,
+    "end": 946,
+    "quote": "均DISABLED"
+  }
+}
