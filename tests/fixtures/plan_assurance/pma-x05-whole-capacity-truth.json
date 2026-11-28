@@ -41,5 +41,16 @@
       "end": 820,
       "quote": "仅下一交易所交易日有效"
     }
+  },
+  "source_opportunity": {
+    "occurrence_mode": "ONCE_PER_RULE",
+    "same_occurrence_reopen": false,
+    "evidence_span": {
+      "source_ref": "MAIN-X05",
+      "source_sha256": "042a9306390fe19da801115f26e14ebf951c94dae77bc9fb2b84cba7e6b9cb29",
+      "start": 821,
+      "end": 838,
+      "quote": "每个来源机会只用一次，不因刷新重开"
+    }
   }
 }

@@ -5,6 +5,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from fractions import Fraction
 from hashlib import sha256
+from threading import Lock
 from typing import Literal, Self
 
 from trade_plan_monitor.decision.confirmation_selection import select_confirmation
@@ -37,6 +38,7 @@ _POSITION_CAP_SPAN = (318, 329)
 _WHOLE_CAPACITY_SPAN = (781, 801)
 _SIGNAL_QUANTITY_FREEZE_SPAN = (802, 808)
 _NEXT_EXCHANGE_SESSION_SPAN = (809, 820)
+_SOURCE_OPPORTUNITY_SPAN = (821, 838)
 _POSITION_LIMIT = 3000
 _BOARD_CLAUSE_SPAN = (331, 413)
 _BOARD_IDENTITY_SPAN = (331, 402)
@@ -257,6 +259,51 @@ class X05OfflineNextSessionValidity(X05OfflineSourceAnalysis):
         if self.valid_session is None:
             return "MISSING_INPUT"
         return "SATISFIED" if evaluation_session == self.valid_session else "UNSATISFIED"
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class X05OfflineSourceOpportunityUse(X05OfflineSourceAnalysis):
+    rule_id: str
+    signal_id: str
+    planned_quantity: int
+    triggered: bool
+
+
+class X05OfflineSourceOpportunityReplay:
+    """Track one bound BUY opportunity in a single isolated replay."""
+
+    def __init__(
+        self, plan: Schema12OfflinePlan, source_bytes: bytes, *, opportunity_span: tuple[int, int],
+    ) -> None:
+        if (opportunity_span != _SOURCE_OPPORTUNITY_SPAN
+                or any(type(bound) is not int for bound in opportunity_span)):
+            raise ValueError("source analysis needs the retained X05 source opportunity span")
+        self._content_hash = _retained_x05_candidate_hash(plan, source_bytes)
+        rule, = plan.ordinary_rules
+        if (rule.side, rule.independent_signal.mode) != ("BUY", "ONCE_PER_RULE"):
+            raise ValueError("candidate does not match the retained X05 source opportunity policy")
+        self._rule_id = rule.rule_id
+        self._first_use: X05OfflineSourceOpportunityUse | None = None
+        self._lock = Lock()
+
+    def evaluate(self, signal: X05OfflineSignalQuantityFreeze) -> X05OfflineSourceOpportunityUse:
+        """Record the first eligible frozen signal and reuse its evidence on later evaluations."""
+        if (type(signal) is not X05OfflineSignalQuantityFreeze
+                or signal.source_sha256 != _SOURCE_SHA256
+                or signal.candidate_content_hash != self._content_hash
+                or signal.relation_id != "X05-R-WHOLE-FROZEN-ONCE"
+                or signal.spans != (_SIGNAL_QUANTITY_FREEZE_SPAN,)):
+            raise ValueError("source analysis needs the retained X05 frozen signal")
+        with self._lock:
+            if self._first_use is not None:
+                return replace(self._first_use, triggered=False)
+            self._first_use = X05OfflineSourceOpportunityUse(
+                signal.source_sha256, self._content_hash, signal.relation_id,
+                (_SOURCE_OPPORTUNITY_SPAN,), signal.spans,
+                rule_id=self._rule_id, signal_id=signal.signal_id,
+                planned_quantity=signal.planned_quantity, triggered=True,
+            )
+            return self._first_use
 
 
 def _retained_x05_candidate_hash(plan: Schema12OfflinePlan, source_bytes: bytes) -> str:

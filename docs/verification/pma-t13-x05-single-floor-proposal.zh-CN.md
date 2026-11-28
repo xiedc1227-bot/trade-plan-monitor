@@ -69,6 +69,7 @@ X05 取整顺序使用确切离线组合 `schema_version=12`、`condition-plan-v
 | `X05-R-WHOLE-FROZEN-ONCE`（仅整笔容量） | `[781,801)`，持仓上限证据为 `[318,329)`。 |
 | `X05-R-WHOLE-FROZEN-ONCE`（仅信号数量冻结） | `[802,808)`，前置整笔容量证据为 `[781,801)`。 |
 | `X05-R-WHOLE-FROZEN-ONCE`（仅下一交易所交易日） | `[809,820)`，前置信号冻结证据为 `[802,808)`。 |
+| `X05-R-WHOLE-FROZEN-ONCE`（每个来源机会只用一次） | `[821,838)`，前置信号冻结证据为 `[802,808)`。 |
 
 `analyze_x05_activation_source_offline` 将 `[31,70)` 绑定到同一 Schema12 内容哈希和留存原文哈希。计划级 `DATE_RANGE` 为 `2026-11-02` 至 `2026-12-31`，含首尾两日。人工显式启用是独立的原文要求。两个端点的离线用例仅在启用输入为真时通过。即使该输入为真，`2026-11-01` 和 `2027-01-01` 也无法通过日期检查。改动日期、移除完整日期范围、自动启用、改写原文字节和错绑跨度均被拒绝。用例使用假设的启用状态，无权限。结果保持 `PARTIAL_OFFLINE`。[独立启用关系](../../tests/fixtures/plan_assurance/pma-x05-activation-truth.json) · [启用回归](../../tests/unit/test_pma_x05_activation_source.py)
 
@@ -102,13 +103,15 @@ X05 取整顺序使用确切离线组合 `schema_version=12`、`condition-plan-v
 
 `analyze_x05_signal_quantity_freeze_offline` 将 `[802,808)`、`signal_quantity_policy=FREEZE` 与同一 Schema12 候选和留存原文绑定。隔离首次确认时记录已核验的 100 股。同一合成信号重算得到 200 股时，计划量仍为 100 股。刷新时改写计划量、换用信号 ID 或错绑相邻原文跨度均被拒绝。不可变证据保持 `PARTIAL_OFFLINE`，且 `authority_granted=False`。[独立信号数量证据](../../tests/fixtures/plan_assurance/pma-x05-whole-capacity-truth.json) · [信号数量回归](../../tests/unit/test_pma_x05_signal_quantity_freeze.py)
 
-`analyze_x05_next_session_validity_offline` 将 `[809,820)`、`execution_window=NEXT_EXCHANGE_SESSION_ONLY` 与同一 Schema12 候选、留存原文和已冻结的 100 股信号绑定。隔离证据明确提供原确认日期。认证日历须从确认日连续覆盖到其后首个开放日，中间的休市日须有核实记录。仅该后继开放日通过，确认日、休市日和已知窗口之后的日期均被拒绝。日历证据缺失或不一致时保持 `MISSING_INPUT`。错绑相邻跨度被拒绝。日期级结果保持 `PARTIAL_OFFLINE`，且 `authority_granted=False`。每机会一次仍待验收。[独立下一交易日证据](../../tests/fixtures/plan_assurance/pma-x05-whole-capacity-truth.json) · [下一交易日回归](../../tests/unit/test_pma_x05_next_session_validity.py)
+`analyze_x05_next_session_validity_offline` 将 `[809,820)`、`execution_window=NEXT_EXCHANGE_SESSION_ONLY` 与同一 Schema12 候选、留存原文和已冻结的 100 股信号绑定。隔离证据明确提供原确认日期。认证日历须从确认日连续覆盖到其后首个开放日，中间的休市日须有核实记录。仅该后继开放日通过，确认日、休市日和已知窗口之后的日期均被拒绝。日历证据缺失或不一致时保持 `MISSING_INPUT`。错绑相邻跨度被拒绝。日期级结果保持 `PARTIAL_OFFLINE`，且 `authority_granted=False`。[独立下一交易日证据](../../tests/fixtures/plan_assurance/pma-x05-whole-capacity-truth.json) · [下一交易日回归](../../tests/unit/test_pma_x05_next_session_validity.py)
+
+`X05OfflineSourceOpportunityReplay` 将 `[821,838)`、`independent_signal.mode=ONCE_PER_RULE` 与同一 Schema12 候选、留存原文和 BUY 规则绑定。在同一次内存回放中，已冻结的 100 股信号首次符合条件时通过。重复或并发评估均不产生第二次触发。刷新后重算出 200 股或重新生成信号 ID 时，仍不产生第二次触发，并保留原信号 ID 和 100 股计划量。错绑相邻跨度被拒绝。结果保持 `PARTIAL_OFFLINE`，且 `authority_granted=False`。[独立来源机会证据](../../tests/fixtures/plan_assurance/pma-x05-whole-capacity-truth.json) · [来源机会回归](../../tests/unit/test_pma_x05_source_opportunity.py)
 
 X05 待冻结记录仍缺的证据
 
 | 缺口 | 所需证据 |
 | --- | --- |
-| 完整独立真值与来源覆盖 | 留存未冻结提案（`corpus-truth-proposal-semantic-review-unfrozen-20261028.json`，SHA-256 `0f31b793289c24cc123bfffb19326ff1719de2de9b531d3d14ce05b459898c07`）还定义了 `X05-REL-COMPLETE-P0`。核验同一机会只用一次以及两条例外停用。补齐其余原子绑定，包括 QFQ 和公式声明、T+1、最小价格单位及特殊状态、未知账户事实、冲突／优先／失效规则及仅限 TACTICAL 的范围。 |
+| 完整独立真值与来源覆盖 | 留存未冻结提案（`corpus-truth-proposal-semantic-review-unfrozen-20261028.json`，SHA-256 `0f31b793289c24cc123bfffb19326ff1719de2de9b531d3d14ce05b459898c07`）还定义了 `X05-REL-COMPLETE-P0`。核验两条例外停用。补齐其余原子绑定，包括 QFQ 和公式声明、T+1、最小价格单位及特殊状态、未知账户事实、冲突／优先／失效规则及仅限 TACTICAL 的范围。 |
 | 版本表示与准入 | `EVA-S03` 保留 Schema8 v12 基线及原始正例预期。确切的 Schema12 单次取整表示已有离线证据，仍缺获准的版本化抽取表示、可复现的完整来源映射，以及输出和来源审核保留全部必要关系的证据。历史 Schema8 见证和三项 P2 诊断仍作为基线记录。 |
 | 请求和输出预算 | 历史全原文 v12 预检在 50,000 字符上限下测得 52,253 字符，SHA-256 为 `d4f62e47629df396f8e6423b722cf593412b0222dc242c2dd377fab978fc91ec`，发送 0 次。待选定确切版本后，仍须提供全量组装、提示和契约哈希、原上限内的输入字符数，以及同一模型和配置下完整输出与全部必要绑定能放入 4,096 token 的证据。本轮对账未重新测量提示。 |
 | 单例清单证据 | 补齐并独立复核单例条目，登记原文及脱敏哈希（留存提案中两者相同）、全文及边界、允许的默认值和排除范围、人工专属步骤，以及确切提示／Schema／覆盖规则版本、供应商／模型和无密钥资源配置。保留原始 v12 基线和 Schema12 离线结果各自的身份。 |
