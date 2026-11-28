@@ -1,0 +1,20 @@
+{
+  "atom_id": "X05-R-SESSION-ALIASES",
+  "parent_relation_id": "X05-REL-COMPLETE-P0",
+  "authority_granted": false,
+  "semantic_assertion": {
+    "D": "CURRENT_EVALUATION_EXCHANGE_SESSION",
+    "D_minus_1": "PREVIOUS_EXCHANGE_SESSION",
+    "D_offset": 0,
+    "D_minus_1_offset": 1,
+    "calendar_days_substitute_exchange_sessions": false,
+    "aliases_do_not_assert_current_official_bar_available": true
+  },
+  "evidence_span": {
+    "source_ref": "MAIN-X05",
+    "source_sha256": "042a9306390fe19da801115f26e14ebf951c94dae77bc9fb2b84cba7e6b9cb29",
+    "start": 167,
+    "end": 179,
+    "quote": "D是本日，D-1是前日。"
+  }
+}

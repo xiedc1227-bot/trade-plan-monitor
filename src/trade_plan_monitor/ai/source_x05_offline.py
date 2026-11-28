@@ -1,12 +1,13 @@
 """Isolated checks of the exact retained X05 source and native candidate."""
 
 from dataclasses import dataclass, field, replace
-from datetime import date, datetime
+from datetime import date, datetime, time
 from decimal import Decimal
 from fractions import Fraction
 from hashlib import sha256
 from threading import Lock
 from typing import Literal, Self
+from zoneinfo import ZoneInfo
 
 from trade_plan_monitor.decision.confirmation_selection import select_confirmation
 from trade_plan_monitor.decision.daily_lifecycle import next_session
@@ -48,6 +49,7 @@ _MA20_SETTING_SPAN = (127, 135)
 _MA60_SETTING_SPAN = (136, 144)
 _RSI14_SETTING_SPAN = (145, 154)
 _MACD_SETTING_SPAN = (155, 166)
+_SESSION_ALIASES_SPAN = (167, 179)
 _BUY_GRID_SPAN = (183, 218)
 _POSITION_CAP_SPAN = (318, 329)
 _WHOLE_CAPACITY_SPAN = (781, 801)
@@ -1267,6 +1269,52 @@ def _certified_next_exchange_session(
             or any(row.previous_trade_date != confirmed_session for row in covered[1:])):
         return None
     return successor
+
+
+def analyze_x05_session_aliases_offline(
+    plan: Schema12OfflinePlan,
+    source_bytes: bytes,
+    *,
+    aliases_span: tuple[int, int],
+    session_offsets: tuple[int, int],
+    decision_session: date,
+    previous_session: date,
+    evidence_cutoff: datetime,
+    calendar: tuple[TradingDay, ...],
+) -> X05OfflineSessionAlignment:
+    """Verify D and D-1 from the calendar without asserting that either bar arrived."""
+    content_hash = _retained_x05_candidate_hash(plan, source_bytes)
+    if (aliases_span != _SESSION_ALIASES_SPAN
+            or any(type(bound) is not int for bound in aliases_span)):
+        raise ValueError("source analysis needs the retained X05 session alias span")
+    if session_offsets != (0, 1) or any(type(offset) is not int for offset in session_offsets):
+        raise ValueError("source analysis needs the retained X05 session offsets")
+    if type(decision_session) is not date or type(previous_session) is not date:
+        raise TypeError("X05 session aliases require exchange dates")
+    if evidence_cutoff.utcoffset() is None:
+        raise ValueError("X05 session aliases require a timezone-aware evaluation cutoff")
+    cutoff = evidence_cutoff.astimezone(ZoneInfo("Asia/Shanghai"))
+    if decision_session != cutoff.date():
+        raise ValueError("X05 D must use the current evaluation date")
+
+    rows = tuple(
+        row for row in calendar if row.exchange == plan.market and row.cal_date == decision_session
+    )
+    outcome: Literal["SATISFIED", "MISSING_INPUT"] = "MISSING_INPUT"
+    if len(rows) == 1:
+        day, = rows
+        if not day.is_open:
+            raise ValueError("X05 D must be an open exchange session")
+        prior = day.previous_trade_date
+        if _certified_next_exchange_session(prior, calendar, plan.market) == decision_session:
+            if previous_session != prior:
+                raise ValueError("X05 D-1 must be the previous exchange session")
+            if cutoff.time() >= time(15):
+                outcome = "SATISFIED"
+    return X05OfflineSessionAlignment(
+        _SOURCE_SHA256, content_hash, "X05-R-SESSION-ALIASES", (_SESSION_ALIASES_SPAN,),
+        (_S1_SPAN, _S2_SPAN), decision_session=decision_session, outcome=outcome,
+    )
 
 
 def analyze_x05_next_session_validity_offline(

@@ -60,6 +60,7 @@ X05 取整顺序使用确切离线组合 `schema_version=12`、`condition-plan-v
 | `X05-R-SETTING-MA60`（仅 MA60 周期） | `[136,144)`，公式证据为 `[115,126)`，前置明显破位证据为 `[478,494)`。 |
 | `X05-R-SETTING-RSI14`（仅 RSI14 周期） | `[145,154)`，公式证据为 `[115,126)`，前置 S1 证据为 `[644,720)`。 |
 | `X05-R-SETTING-MACD`（仅 MACD 最少观测数） | `[155,166)`。 |
+| `X05-R-SESSION-ALIASES`（D 与 D-1 交易所日期） | `[167,179)`，S1 证据为 `[644,720)`，S2 证据为 `[721,743)`。 |
 | `X05-R-BOARD-INDEX`（指数归属） | `[331,413)` 中的 `[331,402)`。 |
 | `X05-R-BOARD-INDEX`（交易日对齐） | `[331,413)` 中的 `[403,413)`。 |
 | `X05-R-BROKEN-LEAVES`（明显破位的严格比较） | `[478,494)`。 |
@@ -92,6 +93,8 @@ X05 取整顺序使用确切离线组合 `schema_version=12`、`condition-plan-v
 `analyze_x05_rsi14_setting_offline` 将 `[145,154)` 与同一 Schema12 候选、留存原文、`daily-ta-v2` 注册表及 S1 使用的 RSI 周期绑定。原文、注册表和 S1 的周期均为 14。精确算术回归验证 Wilder RSI 用 14 次价格变化初始化，随后用 13/14 的前值权重验证下一次递推。原文或注册周期改成 13、错绑相邻分句或选取合并跨度均被拒绝。该绑定不增加计划字段、谓词或数据门槛。结果保持 `PARTIAL_OFFLINE`，且 `authority_granted=False`。[独立 RSI14 设置证据](../../tests/fixtures/plan_assurance/pma-x05-rsi14-setting-truth.json) · [RSI14 设置回归](../../tests/unit/test_pma_x05_rsi14_setting.py)
 
 `analyze_x05_macd_setting_offline` 将 `[155,166)` 与同一 Schema12 候选和留存原文中的 `monitoring.macd_min_observations=500` 绑定。原值通过。候选改成 499 仍可解码，但无法通过来源校验。原文改成 499、错绑相邻分句或选取合并跨度均被拒绝。该设置不增加计划字段、交易谓词或数据门槛。同一候选的 S0 和 S1 分别用 20 和 21 根合成认证日线仍能通过。结果保持 `PARTIAL_OFFLINE`，且 `authority_granted=False`。[独立 MACD 设置证据](../../tests/fixtures/plan_assurance/pma-x05-macd-setting-truth.json) · [MACD 设置回归](../../tests/unit/test_pma_x05_macd_setting.py)
+
+`analyze_x05_session_aliases_offline` 将 `[167,179)` 与同一 Schema12 候选和留存原文绑定。`D` 是上海时间评估当日且已到 `15:00` 收盘的开放交易日，`D-1` 是其上一交易所开放日。偏移分别为 `0` 和 `1`。离线核验使用认证日历及休市区间的前驱记录。合成日历跨过周末及一个额外工作日休市。S1 使用相邻交易日，S2 分别使用两日各自的 MA20。错误日期、偏移改动或错绑分句均被拒绝。日历证据缺失或不一致、收盘前评估均返回 `MISSING_INPUT`。日期已核实而官方日线缺失时，日线仍保持未知。该绑定不增加计划字段或交易谓词，结果保持 `PARTIAL_OFFLINE`，且 `authority_granted=False`。[独立交易日别名证据](../../tests/fixtures/plan_assurance/pma-x05-session-aliases-truth.json) · [交易日别名回归](../../tests/unit/test_pma_x05_session_aliases.py)
 
 `analyze_x05_board_source_offline` 用同一 Schema12 候选和本地映射表核对留存分句 `[331,413)`。`AUTO_BOARD` 按 `board-index-map-v1` 将 `600000.SH` 解析为宽基指数 `000001.SH`。结果只绑定 `[331,402)` 的指数归属及禁止行业指数替代的要求。Schema12 拒绝改动映射版本、替换为行业指数或其他板块的宽基指数。离线核验拒绝错绑和改写原文字节。结果为 `PARTIAL_OFFLINE`，且 `authority_granted=False`。[独立来源证据](../../tests/fixtures/plan_assurance/pma-x05-board-truth.json) · [指数归属回归](../../tests/unit/test_pma_x05_board_source.py)
 
