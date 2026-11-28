@@ -1,7 +1,7 @@
 """Synthetic reviewed daily rules; no historical source threshold is invented."""
 
 import json
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from hashlib import sha256
 from pathlib import Path
@@ -237,6 +237,46 @@ def test_x09_prior_volume_exclusion_of_d_changes_the_normal_path(x09_condition):
     # A wrong 20-session mean including D drops the first bar and wrongly passes.
     wrong_mean = sum(bar.volume_shares for bar in series.bars[-20:]) / 20
     assert wrong_mean == 100 == series.bars[-1].volume_shares
+
+
+def test_x09_daily_references_follow_sessions_across_a_weekend(x09_condition):
+    from tests.unit.test_unified_plan_domain import _assert_x09_truth_source, _x09_truth
+
+    from trade_plan_monitor.decision.daily_conditions import evaluate_schema11_daily_condition
+
+    truth, source = _x09_truth()
+    _assert_x09_truth_source(truth, source)
+    session_obligation, = (row for row in truth["obligations"] if row["id"] == "P-SESSION")
+    assert session_obligation["span"] == [167, 179]
+    assert session_obligation["quote"] == "D是本日，D-1是前日。"
+
+    day = date(2026, 11, 9)
+    previous_session = date(2026, 11, 6)
+    dates = tuple(day - timedelta(days=offset) for offset in range(28, -1, -1))
+    sessions = tuple(session for session in dates if session.weekday() < 5)
+    assert len(sessions) == 21 and sessions[-2:] == (previous_session, day)
+
+    raw = _x09_series([1000] * len(sessions), 101, last_high=1200).model_dump()
+    raw.update(
+        session_dates=sessions, adjustment_as_of=day,
+        cutoff=datetime.combine(day, time(16), SH),
+    )
+    for bar, session in zip(raw["bars"], sessions, strict=True):
+        stamp = datetime.combine(session, time(16), SH)
+        bar.update(trade_date=session, adjustment_as_of=day, available_at=stamp, received_at=stamp)
+    raw["bars"][-2]["volume_shares"] = 120
+    series = DailySeries.model_validate(raw)
+    result = evaluate_schema11_daily_condition(x09_condition, series)
+
+    assert result.children[0].session_dates == (day,)
+    volume = result.children[2].children[0]
+    assert volume.session_dates == (day, *sessions[:-1])
+    assert tuple(map(Decimal, volume.operands[:2])) == (Decimal(101), Decimal(101))
+    assert volume.outcome == "SATISFIED"
+
+    missing_friday = {**raw, "bars": (*raw["bars"][:-2], raw["bars"][-1])}
+    with pytest.raises(ValueError, match="scheduled daily observations are missing or uncertified"):
+        DailySeries.model_validate(missing_friday)
 
 
 @pytest.mark.parametrize(("close", "outcome"), [
