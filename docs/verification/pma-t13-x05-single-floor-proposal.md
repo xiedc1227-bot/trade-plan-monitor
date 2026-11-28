@@ -235,6 +235,19 @@ The offline analyzer rejects absent confirmation, the historical rule encoding a
 
 The follow-up compaction keeps the signal-window path separate from the user-confirmed interpretation. The canonical compact payload is **10,126 UTF-8 bytes**, saving 1,039, with SHA-256 `4ec2cfb4f5bce2edcf72fb85947b50f1a32acf2e8af795bc8428737fdef3b83a`. Expansion restores every byte of the 11,165-byte sample. Wrong candidate profiles, routing `validity.mode` through the signal window, fee-date substitution and claiming the interpretation originated directly in the source are rejected. The default v12 parser rejects Schema12 in both encodings. These sizes keep the output-token result open. [PLAN_ACTIVE compact reread](../../tests/unit/test_pma_x05_offline_output.py)
 
+### Formal extraction admission review
+
+The review uses the fixed `PLAN_ACTIVE` candidate and the separate user confirmation above. A fresh zero-send assembly of the full 1,522-code-point source and 108 canonical clauses at clean `3bcc4d9` reproduced `plan-extract-v12` at 52,253 characters, 56,015 UTF-8 bytes and SHA-256 `d4f62e47629df396f8e6423b722cf593412b0222dc242c2dd377fab978fc91ec`. The working-tree diagnostic reproduced 53,816 characters, 57,578 bytes and SHA-256 `8421113604a1bd763c7116b8b05b9d23c80a9b6224cdc091083c772d98cb5de5`. The existing request validator rejects both at the 50,000-character limit. Schema8 v12 remains the historical baseline and v13 remains the Schema10 entry. [Prompt registry](../../src/trade_plan_monitor/ai/prompts.py) · [Request validator](../../src/trade_plan_monitor/ai/provider.py)
+
+| Admission item | Minimum proof and current result |
+| --- | --- |
+| Version and complete input | An approved, separately identified instruction/template and output version, complete assembled message with exact original source and bound user-confirmed context, character count within 50,000, and SHA-256 of those bytes. The earlier 49,450-character span prototype keeps the v12 output schema. No approved Schema12 assembly was found. |
+| Output contract | Pin the exact output schema, parser and coverage/normalization version. An independent review must verify the complete response against the 63 obligations and five relations, including the split between user-confirmed rule scope, plan dates and signal window. The 10,126-byte compact sample verifies offline reconstruction. Its golden draft and obligation crosswalk belong to the evaluator. |
+| Exact model configuration | Record the configured provider and endpoint identity, model and deployment/revision when available, response format, temperature, and timeouts without secrets. Retain 50,000 input characters, 4,096 output tokens, the 30-second deadline and zero application or transport retries. The repository defaults and historical calls for other inputs leave the X05 configuration unverified. |
+| 4,096-token budget | A matching local tokenizer and exact serialization can establish offline feasibility. A complete raw response with matching configuration, an untruncated finish and reported completion usage can supply campaign evidence after authorization. Neither is retained for this X05 tuple. Keep the result unverified. |
+
+The old positive expectation stays `PASS_FOR_HUMAN_REVIEW`, and this work remains `PARTIAL_OFFLINE`. It used zero provider calls. The existing T13 freeze, T14 independent scoring and T15 authorization gates still apply. [Campaign rules](../specifications/monitoring/SPEC-extraction-v12-acceptance.md#eva-s04--versions-attempts-and-external-authorization)
+
 ### Evidence still needed for the X05 freeze candidate
 
 | Gap | Evidence required |
