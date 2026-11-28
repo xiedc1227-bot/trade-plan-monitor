@@ -1,0 +1,59 @@
+{
+  "case_id": "PMA-X05",
+  "expected_original": "PASS_FOR_HUMAN_REVIEW",
+  "status": "PARTIAL_OFFLINE",
+  "frozen": false,
+  "provider_calls": 0,
+  "approved_extraction_version": null,
+  "prompt_id": "x05-plan-active-input-preflight-v2",
+  "output_profile": "x05-plan-active-output-review-v1",
+  "identity": {
+    "source_sha256": "042a9306390fe19da801115f26e14ebf951c94dae77bc9fb2b84cba7e6b9cb29",
+    "candidate_content_sha256": "3e7964bbe38fa4d15419241f944a82533ceaefd4c720a9402609e11a250adb5a",
+    "candidate_wire_sha256": "6bc3f84fc05e97efb1f1a690d2bc244f15702db08caaf1d5d83d34cc4b18d494",
+    "confirmation_sha256": "aae8504106fd5d27affd0310e18af56c287145fda1f2312c92b188c6ad573c49",
+    "truth_proposal_sha256": "0f31b793289c24cc123bfffb19326ff1719de2de9b531d3d14ce05b459898c07",
+    "scoring_crosswalk_sha256": "105f071adf283d414141663dded188d5179f89487fcccb364da1a290e1d9df32",
+    "synthetic_response_sha256": "be120d185bbe89aa76c0614b6abef15aa26e3c648cd54d27c250fd1eb34e2407"
+  },
+  "confirmation": {
+    "origin": "USER_CONFIRMED",
+    "path": "ordinary_rules[0].validity.mode",
+    "value": "PLAN_ACTIVE",
+    "execution_outside_plan": "BLOCK"
+  },
+  "source_code_points": 1522,
+  "source_utf8_bytes": 3388,
+  "source_clauses": 108,
+  "evidence_kind": "SYNTHETIC_OFFLINE_CONTROL",
+  "synthetic_response_utf8_bytes": 10144,
+  "obligations": 63,
+  "relations": 5,
+  "limits": {
+    "max_input_chars": 50000,
+    "max_output_tokens": 4096,
+    "timeout_seconds": 30,
+    "max_retries": 0
+  },
+  "model_configuration": null,
+  "output_budget_status": "UNVERIFIED",
+  "output_token_evidence": null,
+  "snapshots": {
+    "clean": {
+      "base_revision": "b8261e2bf9253b2248aee0d37c3d96d455bd3c76",
+      "prompt_sha256": "43c1e1e60ecae359301c32baa298a3b6b77120e4460538794b7d749217dcb309",
+      "input_characters": 46191,
+      "input_utf8_bytes": 49923,
+      "response_schema_sha256": "169f214a43e0dd3c2a5637119ff003c6b80f5af393f7f7dd0165bceaa18df5e8",
+      "score_evidence_sha256": "4a90ac1397acbbb1bf03edc64169e3eeb655d3925807ca6c6127994fb7611827"
+    },
+    "working_tree_diagnostic": {
+      "base_revision": "b8261e2bf9253b2248aee0d37c3d96d455bd3c76",
+      "prompt_sha256": "36789728a9681fd5f3a2fdd0a34db4ba0f215f0f9b9b06623a50dd162d207911",
+      "input_characters": 49403,
+      "input_utf8_bytes": 53135,
+      "response_schema_sha256": "5201b61834dc2b4dff2aca3bd432b92ba3c3f9a178b4722f324d592456153f40",
+      "score_evidence_sha256": "6b3572437427790a2cd59de8cf95cecc2559c6e7798ae88c0f1cdf7ac8d1a98f"
+    }
+  }
+}

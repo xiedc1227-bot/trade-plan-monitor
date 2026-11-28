@@ -284,6 +284,19 @@ The revision adds 945 characters in each projection. The full instructions hash 
 
 The follow-up pairs the assembled v2 prompt with a separate synthetic compact response. The control matches exact source bytes and SHA-256, all clause records, the response profile and schema, fixed prefix order and the confirmed scope. After lossless expansion, the independent scorer accepts the equivalent response at 63/5. A historical prompt or response profile, a substituted response schema, altered source with the old hash, a missing clause, changed confirmation or reordered response prefixes all fail. This control records local compatibility. Provider generation, usage and the output-token budget remain unverified. [Prompt and scoring control](../../tests/unit/test_pma_x05_response_semantics.py)
 
+### X05 single-case pending admission record
+
+The single-case record pins the original source bytes, the fixed `PLAN_ACTIVE` candidate's content and wire hashes, the separate user confirmation, the retained truth proposal, and the effective independent scoring crosswalk. It records the local v2 prompt and exact response Schema for each projection. The clean anchor is Git commit `b8261e2bf9253b2248aee0d37c3d96d455bd3c76`. The working tree at that base is a diagnostic capture. [Single-case record](../../tests/fixtures/plan_assurance/pma-x05-pending-admission.json)
+
+| Projection | Prompt characters | UTF-8 bytes | Complete v2 prompt SHA-256 | Complete response Schema SHA-256 | Independent scoring evidence SHA-256 |
+| --- | ---: | ---: | --- | --- | --- |
+| Clean snapshot | 46,191 | 49,923 | `43c1e1e60ecae359301c32baa298a3b6b77120e4460538794b7d749217dcb309` | `169f214a43e0dd3c2a5637119ff003c6b80f5af393f7f7dd0165bceaa18df5e8` | `4a90ac1397acbbb1bf03edc64169e3eeb655d3925807ca6c6127994fb7611827` |
+| Working-tree diagnostic | 49,403 | 53,135 | `36789728a9681fd5f3a2fdd0a34db4ba0f215f0f9b9b06623a50dd162d207911` | `5201b61834dc2b4dff2aca3bd432b92ba3c3f9a178b4722f324d592456153f40` | `6b3572437427790a2cd59de8cf95cecc2559c6e7798ae88c0f1cdf7ac8d1a98f` |
+
+The same 10,144-byte equivalent compact synthetic response passes 63 obligations and five relations in both projections. Its SHA-256 is `be120d185bbe89aa76c0614b6abef15aa26e3c648cd54d27c250fd1eb34e2407`. The scoring evidence digest is SHA-256 of canonical JSON that includes the case ID, synthetic evidence kind, all shared identity hashes, the exact prompt and Schema hashes, and both ordered lists of scorer-issued IDs. The retained source uses its original bytes. The separate confirmation and the effective crosswalk use canonical JSON.
+
+Both complete prompts fit within 50,000 characters. The 30-second deadline and zero-retry limits were checked with a disabled synthetic configuration. The exact provider, endpoint, model, deployment or revision, response format and generation settings for X05 are unverified. The retained materials contain neither a matching local tokenizer with exact serialization nor a matching complete untruncated raw response with completion usage and finish reason. The 4,096-token result remains `UNVERIFIED`. This entry keeps `PASS_FOR_HUMAN_REVIEW` as the historical expected result and records `PARTIAL_OFFLINE`, zero provider calls and a pending freeze.
+
 ### Evidence still needed for the X05 freeze candidate
 
 | Gap | Evidence required |
