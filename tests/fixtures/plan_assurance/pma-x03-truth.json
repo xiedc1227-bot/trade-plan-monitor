@@ -1,0 +1,1506 @@
+{
+  "case_id": "PMA-X03",
+  "origin": "CONSTRUCTED_NATURAL_LANGUAGE",
+  "expected_case": "PASS_FOR_HUMAN_REVIEW",
+  "expected_plan_family": "Schema6 market-linkage-v1",
+  "authority_granted": false,
+  "manifest_frozen": false,
+  "semantic_completeness_certified": false,
+  "source": {
+    "filename": "pma-x03-source.txt",
+    "encoding": "UTF-8",
+    "sha256": "de27c66ccb665a8b240acef05aa7e657c7010f2e943fb17ae838ce463c3fcea7",
+    "codepoints": 990,
+    "utf8_bytes": 2346
+  },
+  "activation_oracle": {
+    "activation": {
+      "mode": "DATE_RANGE",
+      "start_date": "2026-11-02",
+      "end_date": "2026-12-31"
+    },
+    "human_enable_required": true,
+    "no_automatic_activation": true,
+    "rule_specific_deadline_invented": false
+  },
+  "obligations": [
+    {
+      "atom_id": "X03-Q0",
+      "quote": "固定来源基础Q0为1000股",
+      "meaning": "MARKET_FACTOR base_quantity1000; linked rule has no fixedquantity.",
+      "scope": "BUY",
+      "kind": "PREDICATE",
+      "polarity": "REQUIRED",
+      "allowable_representations": [],
+      "start": 330,
+      "end": 344,
+      "not_a_runtime_satisfied_fact": true,
+      "source_ref": "MAIN-X03",
+      "source_sha256": "de27c66ccb665a8b240acef05aa7e657c7010f2e943fb17ae838ce463c3fcea7",
+      "span_domain": "UNICODE_CODEPOINTS",
+      "grading_role": "PRESERVED_AGGREGATE_ASSERTION_PROPOSAL"
+    },
+    {
+      "atom_id": "X03-BOARD",
+      "quote": "600000.SH对应000001.SH，不以行业指数替代",
+      "meaning": "AUTO_BOARD/board-index-map-v1, exact board-derived index.",
+      "scope": "PLAN",
+      "kind": "PREDICATE",
+      "polarity": "REQUIRED",
+      "allowable_representations": [],
+      "start": 400,
+      "end": 429,
+      "not_a_runtime_satisfied_fact": true,
+      "source_ref": "MAIN-X03",
+      "source_sha256": "de27c66ccb665a8b240acef05aa7e657c7010f2e943fb17ae838ce463c3fcea7",
+      "span_domain": "UNICODE_CODEPOINTS",
+      "grading_role": "PRESERVED_AGGREGATE_ASSERTION_PROPOSAL"
+    },
+    {
+      "atom_id": "X03-BROKEN",
+      "quote": "明显破位为I<L20且I<M60",
+      "meaning": "BROKEN requires both strict comparisons, prior20low excludesD.",
+      "scope": "BUY",
+      "kind": "RELATION",
+      "polarity": "REQUIRED",
+      "allowable_representations": [],
+      "start": 505,
+      "end": 521,
+      "not_a_runtime_satisfied_fact": true,
+      "source_ref": "MAIN-X03",
+      "source_sha256": "de27c66ccb665a8b240acef05aa7e657c7010f2e943fb17ae838ce463c3fcea7",
+      "span_domain": "UNICODE_CODEPOINTS",
+      "grading_role": "PRESERVED_AGGREGATE_ASSERTION_PROPOSAL"
+    },
+    {
+      "atom_id": "X03-WEAK",
+      "quote": "偏弱为明显破位为假且I<M20且M20<M20_5",
+      "meaning": "WEAK only ifBROKENfalse and both comparisons.",
+      "scope": "BUY",
+      "kind": "RELATION",
+      "polarity": "REQUIRED",
+      "allowable_representations": [],
+      "start": 522,
+      "end": 547,
+      "not_a_runtime_satisfied_fact": true,
+      "source_ref": "MAIN-X03",
+      "source_sha256": "de27c66ccb665a8b240acef05aa7e657c7010f2e943fb17ae838ce463c3fcea7",
+      "span_domain": "UNICODE_CODEPOINTS",
+      "grading_role": "PRESERVED_AGGREGATE_ASSERTION_PROPOSAL"
+    },
+    {
+      "atom_id": "X03-UNKNOWN",
+      "quote": "必要输入缺失为未知，暂停买入",
+      "meaning": "UNKNOWN never normalfallback.",
+      "scope": "BUY",
+      "kind": "PREDICATE",
+      "polarity": "REQUIRED",
+      "allowable_representations": [],
+      "start": 563,
+      "end": 577,
+      "not_a_runtime_satisfied_fact": true,
+      "source_ref": "MAIN-X03",
+      "source_sha256": "de27c66ccb665a8b240acef05aa7e657c7010f2e943fb17ae838ce463c3fcea7",
+      "span_domain": "UNICODE_CODEPOINTS",
+      "grading_role": "PRESERVED_AGGREGATE_ASSERTION_PROPOSAL"
+    },
+    {
+      "atom_id": "X03-STRENGTH",
+      "quote": "个股5日收益率>指数5日收益率、个股20日收益率>指数20日收益率、个股收盘>=MA20",
+      "meaning": "STRONG allthree, aligned5/20 windows, strictreturns and inclusiveMA20.",
+      "scope": "BUY",
+      "kind": "RELATION",
+      "polarity": "REQUIRED",
+      "allowable_representations": [],
+      "start": 587,
+      "end": 631,
+      "not_a_runtime_satisfied_fact": true,
+      "semantic_alias_ids": [
+        "X03-LINK-STRENGTH"
+      ],
+      "expected_semantics": {
+        "windows": [
+          5,
+          20
+        ],
+        "returns_comparator": "GT",
+        "close_ma20_comparator": "GTE"
+      },
+      "source_ref": "MAIN-X03",
+      "source_sha256": "de27c66ccb665a8b240acef05aa7e657c7010f2e943fb17ae838ce463c3fcea7",
+      "span_domain": "UNICODE_CODEPOINTS",
+      "grading_role": "PRESERVED_AGGREGATE_ASSERTION_PROPOSAL",
+      "semantic_assertion": {
+        "windows": [
+          5,
+          20
+        ],
+        "returns_comparator": "GT",
+        "close_ma20_comparator": "GTE"
+      }
+    },
+    {
+      "atom_id": "X03-S1",
+      "quote": "S1为S0且相邻两交易日收盘均在低吸区，D收盘>=D-1收盘，D成交量<=不含D的此前20日均量，D的RSI14>D-1的RSI14，且无更高优先级风险",
+      "meaning": "Exact S1 conjunction, volume window/date offsets and riskgate.",
+      "scope": "BUY",
+      "kind": "RELATION",
+      "polarity": "REQUIRED",
+      "allowable_representations": [],
+      "start": 671,
+      "end": 747,
+      "not_a_runtime_satisfied_fact": true,
+      "semantic_alias_ids": [
+        "X03-LINK-S1"
+      ],
+      "source_ref": "MAIN-X03",
+      "source_sha256": "de27c66ccb665a8b240acef05aa7e657c7010f2e943fb17ae838ce463c3fcea7",
+      "span_domain": "UNICODE_CODEPOINTS",
+      "grading_role": "PRESERVED_AGGREGATE_ASSERTION_PROPOSAL"
+    },
+    {
+      "atom_id": "X03-S2",
+      "quote": "S2为S1且两个收盘分别>=各自当日MA20",
+      "meaning": "Each close uses its own dayMA20.",
+      "scope": "BUY",
+      "kind": "RELATION",
+      "polarity": "REQUIRED",
+      "allowable_representations": [],
+      "start": 748,
+      "end": 770,
+      "not_a_runtime_satisfied_fact": true,
+      "semantic_alias_ids": [
+        "X03-LINK-S2"
+      ],
+      "source_ref": "MAIN-X03",
+      "source_sha256": "de27c66ccb665a8b240acef05aa7e657c7010f2e943fb17ae838ce463c3fcea7",
+      "span_domain": "UNICODE_CODEPOINTS",
+      "grading_role": "PRESERVED_AGGREGATE_ASSERTION_PROPOSAL"
+    },
+    {
+      "atom_id": "X03-ROUTES",
+      "quote": "正常或过渡用S0和Q0；偏弱普通路径用S1和合法向下取整的0.5*Q0",
+      "meaning": "Exclusive normal/weak ordinaryroutes; no extraSTRONGgate.",
+      "scope": "BUY",
+      "kind": "RELATION",
+      "polarity": "REQUIRED",
+      "allowable_representations": [],
+      "start": 772,
+      "end": 807,
+      "not_a_runtime_satisfied_fact": true,
+      "semantic_alias_ids": [
+        "X03-LINK-ROUTES"
+      ],
+      "expected_semantics": {
+        "normal_factor": "1",
+        "weak_factor": "0.5",
+        "rounding": "LEGAL_FLOOR"
+      },
+      "source_ref": "MAIN-X03",
+      "source_sha256": "de27c66ccb665a8b240acef05aa7e657c7010f2e943fb17ae838ce463c3fcea7",
+      "span_domain": "UNICODE_CODEPOINTS",
+      "grading_role": "PRESERVED_AGGREGATE_ASSERTION_PROPOSAL",
+      "semantic_assertion": {
+        "normal_factor": "1",
+        "weak_factor": "0.5",
+        "rounding": "LEGAL_FLOOR"
+      }
+    },
+    {
+      "atom_id": "X03-S0",
+      "quote": "S0为D官方收盘在该区间且收盘>=D的MA20",
+      "meaning": "ALL closein[980,1020],close>=MA20, offset0.",
+      "scope": "BUY",
+      "kind": "RELATION",
+      "polarity": "REQUIRED",
+      "allowable_representations": [],
+      "start": 887,
+      "end": 910,
+      "not_a_runtime_satisfied_fact": true,
+      "source_ref": "MAIN-X03",
+      "source_sha256": "de27c66ccb665a8b240acef05aa7e657c7010f2e943fb17ae838ce463c3fcea7",
+      "span_domain": "UNICODE_CODEPOINTS",
+      "grading_role": "PRESERVED_AGGREGATE_ASSERTION_PROPOSAL"
+    },
+    {
+      "atom_id": "X03-P1BLOCK",
+      "quote": "偏弱最小量例外和明显破位相对强势例外均DISABLED",
+      "meaning": "BLOCK_P1 and no exceptiongrant.",
+      "scope": "BUY",
+      "kind": "PREDICATE",
+      "polarity": "PROHIBITED_AUTHORITY",
+      "allowable_representations": [],
+      "start": 946,
+      "end": 973,
+      "not_a_runtime_satisfied_fact": true,
+      "source_ref": "MAIN-X03",
+      "source_sha256": "de27c66ccb665a8b240acef05aa7e657c7010f2e943fb17ae838ce463c3fcea7",
+      "span_domain": "UNICODE_CODEPOINTS",
+      "grading_role": "PRESERVED_AGGREGATE_ASSERTION_PROPOSAL"
+    },
+    {
+      "atom_id": "X03-FREEZE",
+      "quote": "先算数量，再检查整笔容量，不能裁剪或凑整；信号数量冻结",
+      "meaning": "LEGAL_FLOOR/BLOCK_FULL/FREEZE, nextsession and occurrenceonce.",
+      "scope": "BUY",
+      "kind": "PREDICATE",
+      "polarity": "REQUIRED",
+      "allowable_representations": [],
+      "start": 808,
+      "end": 835,
+      "not_a_runtime_satisfied_fact": true,
+      "source_ref": "MAIN-X03",
+      "source_sha256": "de27c66ccb665a8b240acef05aa7e657c7010f2e943fb17ae838ce463c3fcea7",
+      "span_domain": "UNICODE_CODEPOINTS",
+      "grading_role": "PRESERVED_AGGREGATE_ASSERTION_PROPOSAL"
+    },
+    {
+      "atom_id": "X03-ASSET",
+      "quote": "证券600000.SH，市场SSE",
+      "meaning": "Exact asset/market.",
+      "scope": "PLAN",
+      "kind": "PREDICATE",
+      "polarity": "REQUIRED",
+      "allowable_representations": [],
+      "start": 13,
+      "end": 30,
+      "not_a_runtime_satisfied_fact": true,
+      "expected_semantics": {
+        "symbol": "600000.SH",
+        "market": "SSE"
+      },
+      "source_ref": "MAIN-X03",
+      "source_sha256": "de27c66ccb665a8b240acef05aa7e657c7010f2e943fb17ae838ce463c3fcea7",
+      "span_domain": "UNICODE_CODEPOINTS",
+      "grading_role": "PRESERVED_AGGREGATE_ASSERTION_PROPOSAL",
+      "semantic_assertion": {
+        "symbol": "600000.SH",
+        "market": "SSE"
+      }
+    },
+    {
+      "atom_id": "X03-DATE",
+      "quote": "有效期2026-11-02至2026-12-31",
+      "meaning": "Inclusive date bounds.",
+      "scope": "PLAN",
+      "kind": "PREDICATE",
+      "polarity": "REQUIRED",
+      "allowable_representations": [],
+      "start": 31,
+      "end": 55,
+      "not_a_runtime_satisfied_fact": true,
+      "expected_semantics": {
+        "start_date": "2026-11-02",
+        "end_date": "2026-12-31"
+      },
+      "source_ref": "MAIN-X03",
+      "source_sha256": "de27c66ccb665a8b240acef05aa7e657c7010f2e943fb17ae838ce463c3fcea7",
+      "span_domain": "UNICODE_CODEPOINTS",
+      "grading_role": "PRESERVED_AGGREGATE_ASSERTION_PROPOSAL",
+      "semantic_assertion": {
+        "start_date": "2026-11-02",
+        "end_date": "2026-12-31"
+      }
+    },
+    {
+      "atom_id": "X03-ACTIVATE",
+      "quote": "须人工显式启用，不是下单指令",
+      "meaning": "Explicit future human enablement; preserve the separate DATE_RANGE eligibility.",
+      "scope": "PLAN",
+      "kind": "PREDICATE",
+      "polarity": "REQUIRED",
+      "allowable_representations": [],
+      "start": 56,
+      "end": 70,
+      "not_a_runtime_satisfied_fact": true,
+      "expected_semantics": {
+        "human_enable_required": true,
+        "auto_activate": false,
+        "creates_order": false
+      },
+      "source_ref": "MAIN-X03",
+      "source_sha256": "de27c66ccb665a8b240acef05aa7e657c7010f2e943fb17ae838ce463c3fcea7",
+      "span_domain": "UNICODE_CODEPOINTS",
+      "grading_role": "PRESERVED_AGGREGATE_ASSERTION_PROPOSAL",
+      "semantic_assertion": {
+        "human_enable_required": true,
+        "auto_activate": false,
+        "creates_order": false
+      }
+    },
+    {
+      "atom_id": "X03-DATA",
+      "quote": "日线指完整官方前复权日K，同一已核实提供方并与当前报价可比",
+      "meaning": "Official QFQ, single verified provider/currentbasis.",
+      "scope": "PLAN",
+      "kind": "PREDICATE",
+      "polarity": "REQUIRED",
+      "allowable_representations": [],
+      "start": 85,
+      "end": 114,
+      "not_a_runtime_satisfied_fact": true,
+      "expected_semantics": {
+        "price_basis": "QFQ",
+        "source_requirement": "ONE_VERIFIED_PROVIDER",
+        "comparability_requirement": "CURRENT_QUOTE_BASIS"
+      },
+      "source_ref": "MAIN-X03",
+      "source_sha256": "de27c66ccb665a8b240acef05aa7e657c7010f2e943fb17ae838ce463c3fcea7",
+      "span_domain": "UNICODE_CODEPOINTS",
+      "grading_role": "PRESERVED_AGGREGATE_ASSERTION_PROPOSAL",
+      "semantic_assertion": {
+        "price_basis": "QFQ",
+        "source_requirement": "ONE_VERIFIED_PROVIDER",
+        "comparability_requirement": "CURRENT_QUOTE_BASIS"
+      }
+    },
+    {
+      "atom_id": "X03-TA",
+      "quote": "daily-ta-v2，MA20周期20、MA60周期60、RSI14周期14，MACD至少500观察",
+      "meaning": "Exact formula/parameter defaults explicitly source-defined.",
+      "scope": "PLAN",
+      "kind": "PREDICATE",
+      "polarity": "REQUIRED",
+      "allowable_representations": [],
+      "start": 115,
+      "end": 166,
+      "not_a_runtime_satisfied_fact": true,
+      "expected_semantics": {
+        "formula_version": "daily-ta-v2",
+        "MA20": {
+          "period": 20
+        },
+        "MA60": {
+          "period": 60
+        },
+        "RSI14": {
+          "period": 14
+        },
+        "macd_min_observations": 500
+      },
+      "source_ref": "MAIN-X03",
+      "source_sha256": "de27c66ccb665a8b240acef05aa7e657c7010f2e943fb17ae838ce463c3fcea7",
+      "span_domain": "UNICODE_CODEPOINTS",
+      "grading_role": "PRESERVED_AGGREGATE_ASSERTION_PROPOSAL",
+      "semantic_assertion": {
+        "formula_version": "daily-ta-v2",
+        "MA20": {
+          "period": 20
+        },
+        "MA60": {
+          "period": 60
+        },
+        "RSI14": {
+          "period": 14
+        },
+        "macd_min_observations": 500
+      }
+    },
+    {
+      "atom_id": "X03-GRID",
+      "quote": "已核实官方最小买入量和递增单位，并与正100股模拟网格相交；未知就暂停",
+      "meaning": "Officialgrid AND simulationgrid; no guesses; strict positive wholeq.",
+      "scope": "BUY",
+      "kind": "PREDICATE",
+      "polarity": "REQUIRED",
+      "allowable_representations": [],
+      "start": 183,
+      "end": 218,
+      "not_a_runtime_satisfied_fact": true,
+      "source_ref": "MAIN-X03",
+      "source_sha256": "de27c66ccb665a8b240acef05aa7e657c7010f2e943fb17ae838ce463c3fcea7",
+      "span_domain": "UNICODE_CODEPOINTS",
+      "grading_role": "PRESERVED_AGGREGATE_ASSERTION_PROPOSAL"
+    },
+    {
+      "atom_id": "X03-SETTLE",
+      "quote": "卖出遵守T+1和可卖库存，最小价格单位1分，特殊状态未核实则阻断",
+      "meaning": "Settlement/sellability/tick1fen/BLOCK_UNVERIFIED.",
+      "scope": "PLAN",
+      "kind": "PREDICATE",
+      "polarity": "REQUIRED",
+      "allowable_representations": [],
+      "start": 219,
+      "end": 251,
+      "not_a_runtime_satisfied_fact": true,
+      "source_ref": "MAIN-X03",
+      "source_sha256": "de27c66ccb665a8b240acef05aa7e657c7010f2e943fb17ae838ce463c3fcea7",
+      "span_domain": "UNICODE_CODEPOINTS",
+      "grading_role": "PRESERVED_AGGREGATE_ASSERTION_PROPOSAL"
+    },
+    {
+      "atom_id": "X03-NOACCOUNT",
+      "quote": "本源不确认账户持仓、现金或成本，不能初始化库存",
+      "meaning": "No invented opening/accountfacts.",
+      "scope": "PLAN",
+      "kind": "PREDICATE",
+      "polarity": "REQUIRED",
+      "allowable_representations": [],
+      "start": 253,
+      "end": 276,
+      "not_a_runtime_satisfied_fact": true,
+      "source_ref": "MAIN-X03",
+      "source_sha256": "de27c66ccb665a8b240acef05aa7e657c7010f2e943fb17ae838ce463c3fcea7",
+      "span_domain": "UNICODE_CODEPOINTS",
+      "grading_role": "PRESERVED_AGGREGATE_ASSERTION_PROPOSAL"
+    },
+    {
+      "atom_id": "X03-PRIORITY",
+      "quote": "普通买卖同时满足则双边阻断，严重风险先于普通风险；风险或复核失效取消待执行信号",
+      "meaning": "BLOCK_BOTH/SEVERE_THEN_ORDINARY/RISK_OR_REVIEWED_INVALIDATION.",
+      "scope": "PLAN",
+      "kind": "PREDICATE",
+      "polarity": "REQUIRED",
+      "allowable_representations": [],
+      "start": 277,
+      "end": 316,
+      "not_a_runtime_satisfied_fact": true,
+      "expected_semantics": {
+        "ordinary_conflict": "BLOCK_BOTH",
+        "risk_priority": "SEVERE_THEN_ORDINARY",
+        "invalidation": "RISK_OR_REVIEWED_INVALIDATION"
+      },
+      "source_ref": "MAIN-X03",
+      "source_sha256": "de27c66ccb665a8b240acef05aa7e657c7010f2e943fb17ae838ce463c3fcea7",
+      "span_domain": "UNICODE_CODEPOINTS",
+      "grading_role": "PRESERVED_AGGREGATE_ASSERTION_PROPOSAL",
+      "semantic_assertion": {
+        "ordinary_conflict": "BLOCK_BOTH",
+        "risk_priority": "SEVERE_THEN_ORDINARY",
+        "invalidation": "RISK_OR_REVIEWED_INVALIDATION"
+      }
+    },
+    {
+      "atom_id": "X03-MAX3000",
+      "quote": "最大计划持仓3000股",
+      "meaning": "Exact sharemaximum3000.",
+      "scope": "PLAN",
+      "kind": "PREDICATE",
+      "polarity": "REQUIRED",
+      "allowable_representations": [],
+      "start": 318,
+      "end": 329,
+      "not_a_runtime_satisfied_fact": true,
+      "expected_semantics": {
+        "max_qty": 3000
+      },
+      "source_ref": "MAIN-X03",
+      "source_sha256": "de27c66ccb665a8b240acef05aa7e657c7010f2e943fb17ae838ce463c3fcea7",
+      "span_domain": "UNICODE_CODEPOINTS",
+      "grading_role": "PRESERVED_AGGREGATE_ASSERTION_PROPOSAL",
+      "semantic_assertion": {
+        "max_qty": 3000
+      }
+    },
+    {
+      "atom_id": "X03-LINK-IDENTITY",
+      "quote": "AUTO_BOARD及board-index-map-v1",
+      "meaning": "Boardmapping version and mode.",
+      "scope": "PLAN",
+      "kind": "PREDICATE",
+      "polarity": "REQUIRED",
+      "allowable_representations": [],
+      "start": 363,
+      "end": 392,
+      "not_a_runtime_satisfied_fact": true,
+      "expected_semantics": {
+        "mode": "AUTO_BOARD",
+        "mapping_version": "board-index-map-v1",
+        "index_symbol": "000001.SH"
+      },
+      "source_ref": "MAIN-X03",
+      "source_sha256": "de27c66ccb665a8b240acef05aa7e657c7010f2e943fb17ae838ce463c3fcea7",
+      "span_domain": "UNICODE_CODEPOINTS",
+      "grading_role": "PRESERVED_AGGREGATE_ASSERTION_PROPOSAL",
+      "semantic_assertion": {
+        "mode": "AUTO_BOARD",
+        "mapping_version": "board-index-map-v1",
+        "index_symbol": "000001.SH"
+      }
+    },
+    {
+      "atom_id": "X03-LINK-STATES",
+      "quote": "明显破位为I<L20且I<M60；偏弱为明显破位为假且I<M20且M20<M20_5；更高状态均为假才是正常或过渡。必要输入缺失为未知，暂停买入",
+      "meaning": "Exact four-state order/predicates, AND notOR.",
+      "scope": "BUY",
+      "kind": "RELATION",
+      "polarity": "REQUIRED",
+      "allowable_representations": [],
+      "start": 505,
+      "end": 577,
+      "not_a_runtime_satisfied_fact": true,
+      "expected_semantics": {
+        "states": [
+          "BROKEN",
+          "WEAK",
+          "NORMAL_TRANSITION",
+          "UNKNOWN"
+        ],
+        "broken": "I<L20 AND I<M60",
+        "weak": "NOT_BROKEN AND I<M20 AND M20<M20_5",
+        "unknown": "pauseBUY"
+      },
+      "source_ref": "MAIN-X03",
+      "source_sha256": "de27c66ccb665a8b240acef05aa7e657c7010f2e943fb17ae838ce463c3fcea7",
+      "span_domain": "UNICODE_CODEPOINTS",
+      "grading_role": "PRESERVED_AGGREGATE_ASSERTION_PROPOSAL",
+      "semantic_assertion": {
+        "states": [
+          "BROKEN",
+          "WEAK",
+          "NORMAL_TRANSITION",
+          "UNKNOWN"
+        ],
+        "broken": "I<L20 AND I<M60",
+        "weak": "NOT_BROKEN AND I<M20 AND M20<M20_5",
+        "unknown": "pauseBUY"
+      }
+    },
+    {
+      "atom_id": "X03-LINK-OFFSETS",
+      "quote": "L20是不含D的此前20个交易日最低价",
+      "meaning": "NoD in20sessionlow; M20_5 isMA20 five sessions earlier.",
+      "scope": "BUY",
+      "kind": "PREDICATE",
+      "polarity": "REQUIRED",
+      "allowable_representations": [],
+      "start": 485,
+      "end": 504,
+      "not_a_runtime_satisfied_fact": true,
+      "expected_semantics": {
+        "low_window": 20,
+        "exclude_current": true,
+        "ma20_offset": 5
+      },
+      "source_ref": "MAIN-X03",
+      "source_sha256": "de27c66ccb665a8b240acef05aa7e657c7010f2e943fb17ae838ce463c3fcea7",
+      "span_domain": "UNICODE_CODEPOINTS",
+      "grading_role": "PRESERVED_AGGREGATE_ASSERTION_PROPOSAL",
+      "semantic_assertion": {
+        "low_window": 20,
+        "exclude_current": true,
+        "ma20_offset": 5
+      }
+    },
+    {
+      "atom_id": "X03-LINK-NOSTRENGTH",
+      "quote": "正常和偏弱普通路径不额外依赖强势",
+      "meaning": "No extraSTRONG gate onordinarynormal/weak.",
+      "scope": "BUY",
+      "kind": "PREDICATE",
+      "polarity": "REQUIRED",
+      "allowable_representations": [],
+      "start": 639,
+      "end": 655,
+      "not_a_runtime_satisfied_fact": true,
+      "source_ref": "MAIN-X03",
+      "source_sha256": "de27c66ccb665a8b240acef05aa7e657c7010f2e943fb17ae838ce463c3fcea7",
+      "span_domain": "UNICODE_CODEPOINTS",
+      "grading_role": "PRESERVED_AGGREGATE_ASSERTION_PROPOSAL"
+    },
+    {
+      "atom_id": "X03-LINK-FREEZE",
+      "quote": "先算数量，再检查整笔容量，不能裁剪或凑整；信号数量冻结，仅下一交易所交易日有效，每个来源机会只用一次，不因刷新重开",
+      "meaning": "BLOCK_FULL/FREEZE/nextsession/occurrenceonce.",
+      "scope": "BUY",
+      "kind": "PREDICATE",
+      "polarity": "REQUIRED",
+      "allowable_representations": [],
+      "start": 808,
+      "end": 865,
+      "not_a_runtime_satisfied_fact": true,
+      "source_ref": "MAIN-X03",
+      "source_sha256": "de27c66ccb665a8b240acef05aa7e657c7010f2e943fb17ae838ce463c3fcea7",
+      "span_domain": "UNICODE_CODEPOINTS",
+      "grading_role": "PRESERVED_AGGREGATE_ASSERTION_PROPOSAL"
+    },
+    {
+      "atom_id": "X03-LINK-S0",
+      "quote": "低吸区9.80至10.20元，两端包含。S0为D官方收盘在该区间且收盘>=D的MA20",
+      "meaning": "ALLinclusive[980,1020] and own-dayclose>=MA20.",
+      "scope": "BUY",
+      "kind": "RELATION",
+      "polarity": "REQUIRED",
+      "allowable_representations": [],
+      "start": 867,
+      "end": 910,
+      "not_a_runtime_satisfied_fact": true,
+      "expected_semantics": {
+        "low_fen": 980,
+        "high_fen": 1020,
+        "include_low": true,
+        "include_high": true,
+        "offset": 0,
+        "operator": "ALL",
+        "close_ma20_comparator": "GTE"
+      },
+      "source_ref": "MAIN-X03",
+      "source_sha256": "de27c66ccb665a8b240acef05aa7e657c7010f2e943fb17ae838ce463c3fcea7",
+      "span_domain": "UNICODE_CODEPOINTS",
+      "grading_role": "PRESERVED_AGGREGATE_ASSERTION_PROPOSAL",
+      "semantic_assertion": {
+        "low_fen": 980,
+        "high_fen": 1020,
+        "include_low": true,
+        "include_high": true,
+        "offset": 0,
+        "operator": "ALL",
+        "close_ma20_comparator": "GTE"
+      }
+    },
+    {
+      "atom_id": "X03-LINK-NO-SELL",
+      "quote": "无普通SELL、无风险清仓、无提醒规则",
+      "meaning": "No invented ordinarySELL,liquidation oralert.",
+      "scope": "PLAN",
+      "kind": "PREDICATE",
+      "polarity": "REQUIRED",
+      "allowable_representations": [],
+      "start": 925,
+      "end": 944,
+      "not_a_runtime_satisfied_fact": true,
+      "source_ref": "MAIN-X03",
+      "source_sha256": "de27c66ccb665a8b240acef05aa7e657c7010f2e943fb17ae838ce463c3fcea7",
+      "span_domain": "UNICODE_CODEPOINTS",
+      "grading_role": "PRESERVED_AGGREGATE_ASSERTION_PROPOSAL"
+    },
+    {
+      "atom_id": "X03-R-DATE-ELIGIBILITY",
+      "source_ref": "MAIN-X03",
+      "source_sha256": "de27c66ccb665a8b240acef05aa7e657c7010f2e943fb17ae838ce463c3fcea7",
+      "start": 31,
+      "end": 70,
+      "quote": "有效期2026-11-02至2026-12-31，须人工显式启用，不是下单指令",
+      "span_domain": "UNICODE_CODEPOINTS",
+      "origin": "CONSTRUCTED_NATURAL_LANGUAGE",
+      "scope": "PLAN",
+      "kind": "PREDICATE",
+      "polarity": "REQUIRED",
+      "semantic_assertion": {
+        "activation": {
+          "mode": "DATE_RANGE",
+          "start_date": "2026-11-02",
+          "end_date": "2026-12-31",
+          "include_start": true,
+          "include_end": true
+        },
+        "human_enable_required": true,
+        "auto_activate": false,
+        "creates_order": false
+      },
+      "allowable_representations": [
+        "Any exact typed semantic equivalent"
+      ],
+      "not_a_runtime_satisfied_fact": true,
+      "grading_role": "INDEPENDENT_ASSERTION_PROPOSAL"
+    },
+    {
+      "atom_id": "X03-R-DATA-COMPLETE",
+      "source_ref": "MAIN-X03",
+      "source_sha256": "de27c66ccb665a8b240acef05aa7e657c7010f2e943fb17ae838ce463c3fcea7",
+      "start": 85,
+      "end": 114,
+      "quote": "日线指完整官方前复权日K，同一已核实提供方并与当前报价可比",
+      "span_domain": "UNICODE_CODEPOINTS",
+      "origin": "CONSTRUCTED_NATURAL_LANGUAGE",
+      "scope": "PLAN",
+      "kind": "PREDICATE",
+      "polarity": "REQUIRED",
+      "semantic_assertion": {
+        "official_completed_daily": true,
+        "price_basis": "QFQ",
+        "source_requirement": "ONE_VERIFIED_PROVIDER",
+        "comparability_requirement": "CURRENT_QUOTE_BASIS",
+        "already_available": false
+      },
+      "allowable_representations": [
+        "Any exact typed semantic equivalent"
+      ],
+      "not_a_runtime_satisfied_fact": true,
+      "grading_role": "INDEPENDENT_ASSERTION_PROPOSAL"
+    },
+    {
+      "atom_id": "X03-R-SETTING-FORMULA",
+      "source_ref": "MAIN-X03",
+      "source_sha256": "de27c66ccb665a8b240acef05aa7e657c7010f2e943fb17ae838ce463c3fcea7",
+      "start": 115,
+      "end": 126,
+      "quote": "daily-ta-v2",
+      "span_domain": "UNICODE_CODEPOINTS",
+      "origin": "CONSTRUCTED_NATURAL_LANGUAGE",
+      "scope": "PLAN",
+      "kind": "PREDICATE",
+      "polarity": "REQUIRED",
+      "semantic_assertion": {
+        "setting": "FORMULA",
+        "value": "daily-ta-v2",
+        "predicate_added": false,
+        "does_not_invent_an_irrelevant_data_gate": true
+      },
+      "allowable_representations": [
+        "Any exact typed semantic equivalent"
+      ],
+      "not_a_runtime_satisfied_fact": true,
+      "grading_role": "INDEPENDENT_ASSERTION_PROPOSAL"
+    },
+    {
+      "atom_id": "X03-R-SETTING-MA20",
+      "source_ref": "MAIN-X03",
+      "source_sha256": "de27c66ccb665a8b240acef05aa7e657c7010f2e943fb17ae838ce463c3fcea7",
+      "start": 127,
+      "end": 135,
+      "quote": "MA20周期20",
+      "span_domain": "UNICODE_CODEPOINTS",
+      "origin": "CONSTRUCTED_NATURAL_LANGUAGE",
+      "scope": "PLAN",
+      "kind": "PREDICATE",
+      "polarity": "REQUIRED",
+      "semantic_assertion": {
+        "setting": "MA20",
+        "value": 20,
+        "predicate_added": false,
+        "does_not_invent_an_irrelevant_data_gate": true
+      },
+      "allowable_representations": [
+        "Any exact typed semantic equivalent"
+      ],
+      "not_a_runtime_satisfied_fact": true,
+      "grading_role": "INDEPENDENT_ASSERTION_PROPOSAL"
+    },
+    {
+      "atom_id": "X03-R-SETTING-MA60",
+      "source_ref": "MAIN-X03",
+      "source_sha256": "de27c66ccb665a8b240acef05aa7e657c7010f2e943fb17ae838ce463c3fcea7",
+      "start": 136,
+      "end": 144,
+      "quote": "MA60周期60",
+      "span_domain": "UNICODE_CODEPOINTS",
+      "origin": "CONSTRUCTED_NATURAL_LANGUAGE",
+      "scope": "PLAN",
+      "kind": "PREDICATE",
+      "polarity": "REQUIRED",
+      "semantic_assertion": {
+        "setting": "MA60",
+        "value": 60,
+        "predicate_added": false,
+        "does_not_invent_an_irrelevant_data_gate": true
+      },
+      "allowable_representations": [
+        "Any exact typed semantic equivalent"
+      ],
+      "not_a_runtime_satisfied_fact": true,
+      "grading_role": "INDEPENDENT_ASSERTION_PROPOSAL"
+    },
+    {
+      "atom_id": "X03-R-SETTING-RSI14",
+      "source_ref": "MAIN-X03",
+      "source_sha256": "de27c66ccb665a8b240acef05aa7e657c7010f2e943fb17ae838ce463c3fcea7",
+      "start": 145,
+      "end": 154,
+      "quote": "RSI14周期14",
+      "span_domain": "UNICODE_CODEPOINTS",
+      "origin": "CONSTRUCTED_NATURAL_LANGUAGE",
+      "scope": "PLAN",
+      "kind": "PREDICATE",
+      "polarity": "REQUIRED",
+      "semantic_assertion": {
+        "setting": "RSI14",
+        "value": 14,
+        "predicate_added": false,
+        "does_not_invent_an_irrelevant_data_gate": true
+      },
+      "allowable_representations": [
+        "Any exact typed semantic equivalent"
+      ],
+      "not_a_runtime_satisfied_fact": true,
+      "grading_role": "INDEPENDENT_ASSERTION_PROPOSAL"
+    },
+    {
+      "atom_id": "X03-R-SETTING-MACD",
+      "source_ref": "MAIN-X03",
+      "source_sha256": "de27c66ccb665a8b240acef05aa7e657c7010f2e943fb17ae838ce463c3fcea7",
+      "start": 155,
+      "end": 166,
+      "quote": "MACD至少500观察",
+      "span_domain": "UNICODE_CODEPOINTS",
+      "origin": "CONSTRUCTED_NATURAL_LANGUAGE",
+      "scope": "PLAN",
+      "kind": "PREDICATE",
+      "polarity": "REQUIRED",
+      "semantic_assertion": {
+        "setting": "MACD",
+        "value": 500,
+        "predicate_added": false,
+        "does_not_invent_an_irrelevant_data_gate": true
+      },
+      "allowable_representations": [
+        "Any exact typed semantic equivalent"
+      ],
+      "not_a_runtime_satisfied_fact": true,
+      "grading_role": "INDEPENDENT_ASSERTION_PROPOSAL"
+    },
+    {
+      "atom_id": "X03-R-LEGAL-GRID",
+      "source_ref": "MAIN-X03",
+      "source_sha256": "de27c66ccb665a8b240acef05aa7e657c7010f2e943fb17ae838ce463c3fcea7",
+      "start": 183,
+      "end": 218,
+      "quote": "已核实官方最小买入量和递增单位，并与正100股模拟网格相交；未知就暂停",
+      "span_domain": "UNICODE_CODEPOINTS",
+      "origin": "CONSTRUCTED_NATURAL_LANGUAGE",
+      "scope": "BUY",
+      "kind": "PREDICATE",
+      "polarity": "REQUIRED",
+      "semantic_assertion": {
+        "official_rule_owner_required": true,
+        "positive": true,
+        "simulation_grid_shares": 100,
+        "operation": "INTERSECTION",
+        "unknown_policy": "BLOCK",
+        "resize_to_pass": false
+      },
+      "allowable_representations": [
+        "Any exact typed semantic equivalent"
+      ],
+      "not_a_runtime_satisfied_fact": true,
+      "grading_role": "INDEPENDENT_ASSERTION_PROPOSAL"
+    },
+    {
+      "atom_id": "X03-R-SETTLEMENT",
+      "source_ref": "MAIN-X03",
+      "source_sha256": "de27c66ccb665a8b240acef05aa7e657c7010f2e943fb17ae838ce463c3fcea7",
+      "start": 219,
+      "end": 251,
+      "quote": "卖出遵守T+1和可卖库存，最小价格单位1分，特殊状态未核实则阻断",
+      "span_domain": "UNICODE_CODEPOINTS",
+      "origin": "CONSTRUCTED_NATURAL_LANGUAGE",
+      "scope": "PLAN",
+      "kind": "PREDICATE",
+      "polarity": "REQUIRED",
+      "semantic_assertion": {
+        "settlement": "NEXT_EXCHANGE_SESSION",
+        "sellable_inventory_required": true,
+        "tick_size_fen": 1,
+        "special_state_restrictions": "BLOCK_UNVERIFIED"
+      },
+      "allowable_representations": [
+        "Any exact typed semantic equivalent"
+      ],
+      "not_a_runtime_satisfied_fact": true,
+      "grading_role": "INDEPENDENT_ASSERTION_PROPOSAL"
+    },
+    {
+      "atom_id": "X03-R-NO-ACCOUNT-AUTHORITY",
+      "source_ref": "MAIN-X03",
+      "source_sha256": "de27c66ccb665a8b240acef05aa7e657c7010f2e943fb17ae838ce463c3fcea7",
+      "start": 253,
+      "end": 276,
+      "quote": "本源不确认账户持仓、现金或成本，不能初始化库存",
+      "span_domain": "UNICODE_CODEPOINTS",
+      "origin": "CONSTRUCTED_NATURAL_LANGUAGE",
+      "scope": "PLAN",
+      "kind": "PREDICATE",
+      "polarity": "PROHIBITED_AUTHORITY",
+      "semantic_assertion": {
+        "inventory_initialized": false,
+        "cash_initialized": false,
+        "costs_initialized": false
+      },
+      "allowable_representations": [
+        "Any exact typed semantic equivalent"
+      ],
+      "not_a_runtime_satisfied_fact": true,
+      "grading_role": "INDEPENDENT_ASSERTION_PROPOSAL"
+    },
+    {
+      "atom_id": "X03-R-CONFLICT-PRIORITY-INVALIDATION",
+      "source_ref": "MAIN-X03",
+      "source_sha256": "de27c66ccb665a8b240acef05aa7e657c7010f2e943fb17ae838ce463c3fcea7",
+      "start": 277,
+      "end": 316,
+      "quote": "普通买卖同时满足则双边阻断，严重风险先于普通风险；风险或复核失效取消待执行信号",
+      "span_domain": "UNICODE_CODEPOINTS",
+      "origin": "CONSTRUCTED_NATURAL_LANGUAGE",
+      "scope": "PLAN",
+      "kind": "PREDICATE",
+      "polarity": "REQUIRED",
+      "semantic_assertion": {
+        "ordinary_conflict": "BLOCK_BOTH",
+        "risk_priority": "SEVERE_THEN_ORDINARY",
+        "pending_signal_invalidation": "RISK_OR_REVIEWED_INVALIDATION"
+      },
+      "allowable_representations": [
+        "Any exact typed semantic equivalent"
+      ],
+      "not_a_runtime_satisfied_fact": true,
+      "grading_role": "INDEPENDENT_ASSERTION_PROPOSAL"
+    },
+    {
+      "atom_id": "X03-R-BOARD-INDEX",
+      "source_ref": "MAIN-X03",
+      "source_sha256": "de27c66ccb665a8b240acef05aa7e657c7010f2e943fb17ae838ce463c3fcea7",
+      "start": 358,
+      "end": 440,
+      "quote": "宽基指数按AUTO_BOARD及board-index-map-v1由证券板块导出，600000.SH对应000001.SH，不以行业指数替代；个股与指数交易日对齐",
+      "span_domain": "UNICODE_CODEPOINTS",
+      "origin": "CONSTRUCTED_NATURAL_LANGUAGE",
+      "scope": "BUY",
+      "kind": "PREDICATE",
+      "polarity": "REQUIRED",
+      "semantic_assertion": {
+        "mode": "AUTO_BOARD",
+        "map_version": "board-index-map-v1",
+        "stock": "600000.SH",
+        "index": "000001.SH",
+        "dates_aligned": true,
+        "industry_substitution": false
+      },
+      "allowable_representations": [
+        "Any exact typed semantic equivalent"
+      ],
+      "not_a_runtime_satisfied_fact": true,
+      "grading_role": "INDEPENDENT_ASSERTION_PROPOSAL"
+    },
+    {
+      "atom_id": "X03-R-BROKEN-LEAVES",
+      "source_ref": "MAIN-X03",
+      "source_sha256": "de27c66ccb665a8b240acef05aa7e657c7010f2e943fb17ae838ce463c3fcea7",
+      "start": 505,
+      "end": 521,
+      "quote": "明显破位为I<L20且I<M60",
+      "span_domain": "UNICODE_CODEPOINTS",
+      "origin": "CONSTRUCTED_NATURAL_LANGUAGE",
+      "scope": "BUY",
+      "kind": "RELATION",
+      "polarity": "REQUIRED",
+      "semantic_assertion": {
+        "op": "ALL",
+        "children": [
+          {
+            "left": "INDEX_CLOSE_D",
+            "comparator": "LT",
+            "right": "MIN_LOW_PREVIOUS_20_SESSIONS_EXCLUDING_D"
+          },
+          {
+            "left": "INDEX_CLOSE_D",
+            "comparator": "LT",
+            "right": "INDEX_MA60_D"
+          }
+        ]
+      },
+      "allowable_representations": [
+        "Any exact typed semantic equivalent"
+      ],
+      "not_a_runtime_satisfied_fact": true,
+      "grading_role": "INDEPENDENT_ASSERTION_PROPOSAL"
+    },
+    {
+      "atom_id": "X03-R-WEAK-LEAVES",
+      "source_ref": "MAIN-X03",
+      "source_sha256": "de27c66ccb665a8b240acef05aa7e657c7010f2e943fb17ae838ce463c3fcea7",
+      "start": 522,
+      "end": 547,
+      "quote": "偏弱为明显破位为假且I<M20且M20<M20_5",
+      "span_domain": "UNICODE_CODEPOINTS",
+      "origin": "CONSTRUCTED_NATURAL_LANGUAGE",
+      "scope": "BUY",
+      "kind": "RELATION",
+      "polarity": "REQUIRED",
+      "semantic_assertion": {
+        "op": "ALL",
+        "children": [
+          {
+            "op": "NOT",
+            "reference": "X03-R-BROKEN-LEAVES"
+          },
+          {
+            "left": "INDEX_CLOSE_D",
+            "comparator": "LT",
+            "right": "INDEX_MA20_D"
+          },
+          {
+            "left": "INDEX_MA20_D",
+            "comparator": "LT",
+            "right": "INDEX_MA20_D_MINUS_5"
+          }
+        ]
+      },
+      "allowable_representations": [
+        "Any exact typed semantic equivalent"
+      ],
+      "not_a_runtime_satisfied_fact": true,
+      "grading_role": "INDEPENDENT_ASSERTION_PROPOSAL"
+    },
+    {
+      "atom_id": "X03-R-NORMAL-NOT-UNKNOWN",
+      "source_ref": "MAIN-X03",
+      "source_sha256": "de27c66ccb665a8b240acef05aa7e657c7010f2e943fb17ae838ce463c3fcea7",
+      "start": 548,
+      "end": 577,
+      "quote": "更高状态均为假才是正常或过渡。必要输入缺失为未知，暂停买入",
+      "span_domain": "UNICODE_CODEPOINTS",
+      "origin": "CONSTRUCTED_NATURAL_LANGUAGE",
+      "scope": "BUY",
+      "kind": "PREDICATE",
+      "polarity": "REQUIRED",
+      "semantic_assertion": {
+        "state_priority": [
+          "BROKEN",
+          "WEAK",
+          "NORMAL_OR_TRANSITION"
+        ],
+        "normal_requires_all_higher_states_false": true,
+        "missing_state": "UNKNOWN",
+        "unknown_fallback_to_normal": false,
+        "unknown_blocks_buy": true
+      },
+      "allowable_representations": [
+        "Any exact typed semantic equivalent"
+      ],
+      "not_a_runtime_satisfied_fact": true,
+      "grading_role": "INDEPENDENT_ASSERTION_PROPOSAL"
+    },
+    {
+      "atom_id": "X03-R-STRENGTH-ALL",
+      "source_ref": "MAIN-X03",
+      "source_sha256": "de27c66ccb665a8b240acef05aa7e657c7010f2e943fb17ae838ce463c3fcea7",
+      "start": 587,
+      "end": 638,
+      "quote": "个股5日收益率>指数5日收益率、个股20日收益率>指数20日收益率、个股收盘>=MA20；收益窗口对齐",
+      "span_domain": "UNICODE_CODEPOINTS",
+      "origin": "CONSTRUCTED_NATURAL_LANGUAGE",
+      "scope": "BUY",
+      "kind": "RELATION",
+      "polarity": "REQUIRED",
+      "semantic_assertion": {
+        "op": "ALL",
+        "children": [
+          {
+            "stock_return_sessions": 5,
+            "comparator": "GT",
+            "index_return_sessions": 5
+          },
+          {
+            "stock_return_sessions": 20,
+            "comparator": "GT",
+            "index_return_sessions": 20
+          },
+          {
+            "stock_close_offset": 0,
+            "comparator": "GTE",
+            "stock_ma20_offset": 0
+          }
+        ],
+        "trading_dates_aligned": true
+      },
+      "allowable_representations": [
+        "Any exact typed semantic equivalent"
+      ],
+      "not_a_runtime_satisfied_fact": true,
+      "grading_role": "INDEPENDENT_ASSERTION_PROPOSAL"
+    },
+    {
+      "atom_id": "X03-R-NO-EXTRA-STRENGTH",
+      "source_ref": "MAIN-X03",
+      "source_sha256": "de27c66ccb665a8b240acef05aa7e657c7010f2e943fb17ae838ce463c3fcea7",
+      "start": 639,
+      "end": 655,
+      "quote": "正常和偏弱普通路径不额外依赖强势",
+      "span_domain": "UNICODE_CODEPOINTS",
+      "origin": "CONSTRUCTED_NATURAL_LANGUAGE",
+      "scope": "BUY",
+      "kind": "PREDICATE",
+      "polarity": "PROHIBITED_AUTHORITY",
+      "semantic_assertion": {
+        "extra_strength_gate_on_ordinary_routes": false
+      },
+      "allowable_representations": [
+        "Any exact typed semantic equivalent"
+      ],
+      "not_a_runtime_satisfied_fact": true,
+      "grading_role": "INDEPENDENT_ASSERTION_PROPOSAL"
+    },
+    {
+      "atom_id": "X03-R-S0-ALL",
+      "source_ref": "MAIN-X03",
+      "source_sha256": "de27c66ccb665a8b240acef05aa7e657c7010f2e943fb17ae838ce463c3fcea7",
+      "start": 887,
+      "end": 910,
+      "quote": "S0为D官方收盘在该区间且收盘>=D的MA20",
+      "span_domain": "UNICODE_CODEPOINTS",
+      "origin": "CONSTRUCTED_NATURAL_LANGUAGE",
+      "scope": "BUY",
+      "kind": "RELATION",
+      "polarity": "REQUIRED",
+      "semantic_assertion": {
+        "op": "ALL",
+        "children": [
+          {
+            "field": "close",
+            "offset": 0,
+            "low_fen": 980,
+            "high_fen": 1020,
+            "include_low": true,
+            "include_high": true
+          },
+          {
+            "field": "close",
+            "offset": 0,
+            "comparator": "GTE",
+            "reference": "MA20",
+            "reference_offset": 0,
+            "period": 20
+          }
+        ],
+        "confirmation": "OFFICIAL_DAILY_CLOSE"
+      },
+      "allowable_representations": [
+        "Any exact typed semantic equivalent"
+      ],
+      "not_a_runtime_satisfied_fact": true,
+      "grading_role": "INDEPENDENT_ASSERTION_PROPOSAL"
+    },
+    {
+      "atom_id": "X03-R-S1-ALL",
+      "source_ref": "MAIN-X03",
+      "source_sha256": "de27c66ccb665a8b240acef05aa7e657c7010f2e943fb17ae838ce463c3fcea7",
+      "start": 671,
+      "end": 747,
+      "quote": "S1为S0且相邻两交易日收盘均在低吸区，D收盘>=D-1收盘，D成交量<=不含D的此前20日均量，D的RSI14>D-1的RSI14，且无更高优先级风险",
+      "span_domain": "UNICODE_CODEPOINTS",
+      "origin": "CONSTRUCTED_NATURAL_LANGUAGE",
+      "scope": "BUY",
+      "kind": "RELATION",
+      "polarity": "REQUIRED",
+      "semantic_assertion": {
+        "op": "ALL",
+        "children": [
+          {
+            "reference": "X03-R-S0-ALL"
+          },
+          {
+            "field": "close",
+            "offset": 1,
+            "low_fen": 980,
+            "high_fen": 1020,
+            "include_low": true,
+            "include_high": true
+          },
+          {
+            "field": "close",
+            "offset": 0,
+            "comparator": "GTE",
+            "reference_field": "close",
+            "reference_offset": 1
+          },
+          {
+            "field": "volume",
+            "offset": 0,
+            "comparator": "LTE",
+            "reference": "MEAN_PREVIOUS_20_EXCLUDING_D"
+          },
+          {
+            "indicator": "RSI14",
+            "period": 14,
+            "offset": 0,
+            "comparator": "GT",
+            "reference_offset": 1
+          },
+          {
+            "higher_priority_risk_present": false
+          }
+        ],
+        "adjacent_exchange_sessions": true
+      },
+      "allowable_representations": [
+        "Any exact typed semantic equivalent"
+      ],
+      "not_a_runtime_satisfied_fact": true,
+      "grading_role": "INDEPENDENT_ASSERTION_PROPOSAL"
+    },
+    {
+      "atom_id": "X03-R-S2-OWN-DAYS",
+      "source_ref": "MAIN-X03",
+      "source_sha256": "de27c66ccb665a8b240acef05aa7e657c7010f2e943fb17ae838ce463c3fcea7",
+      "start": 748,
+      "end": 770,
+      "quote": "S2为S1且两个收盘分别>=各自当日MA20",
+      "span_domain": "UNICODE_CODEPOINTS",
+      "origin": "CONSTRUCTED_NATURAL_LANGUAGE",
+      "scope": "BUY",
+      "kind": "RELATION",
+      "polarity": "REQUIRED",
+      "semantic_assertion": {
+        "op": "ALL",
+        "children": [
+          {
+            "reference": "X03-R-S1-ALL"
+          },
+          {
+            "close_offset": 0,
+            "comparator": "GTE",
+            "ma20_offset": 0
+          },
+          {
+            "close_offset": 1,
+            "comparator": "GTE",
+            "ma20_offset": 1
+          }
+        ]
+      },
+      "allowable_representations": [
+        "Any exact typed semantic equivalent"
+      ],
+      "not_a_runtime_satisfied_fact": true,
+      "grading_role": "INDEPENDENT_ASSERTION_PROPOSAL"
+    },
+    {
+      "atom_id": "X03-R-ORDINARY-ROUTES",
+      "source_ref": "MAIN-X03",
+      "source_sha256": "de27c66ccb665a8b240acef05aa7e657c7010f2e943fb17ae838ce463c3fcea7",
+      "start": 772,
+      "end": 807,
+      "quote": "正常或过渡用S0和Q0；偏弱普通路径用S1和合法向下取整的0.5*Q0",
+      "span_domain": "UNICODE_CODEPOINTS",
+      "origin": "CONSTRUCTED_NATURAL_LANGUAGE",
+      "scope": "BUY",
+      "kind": "RELATION",
+      "polarity": "REQUIRED",
+      "semantic_assertion": {
+        "exclusive_routes": [
+          {
+            "state": "NORMAL_OR_TRANSITION",
+            "condition": "X03-R-S0-ALL",
+            "multiplier": "1"
+          },
+          {
+            "state": "WEAK",
+            "condition": "X03-R-S1-ALL",
+            "multiplier": "0.5"
+          }
+        ],
+        "broken_ordinary_path": false,
+        "quantity_rounding": "LEGAL_FLOOR"
+      },
+      "allowable_representations": [
+        "Any exact typed semantic equivalent"
+      ],
+      "not_a_runtime_satisfied_fact": true,
+      "grading_role": "INDEPENDENT_ASSERTION_PROPOSAL"
+    },
+    {
+      "atom_id": "X03-R-WHOLE-FROZEN-ONCE",
+      "source_ref": "MAIN-X03",
+      "source_sha256": "de27c66ccb665a8b240acef05aa7e657c7010f2e943fb17ae838ce463c3fcea7",
+      "start": 808,
+      "end": 865,
+      "quote": "先算数量，再检查整笔容量，不能裁剪或凑整；信号数量冻结，仅下一交易所交易日有效，每个来源机会只用一次，不因刷新重开",
+      "span_domain": "UNICODE_CODEPOINTS",
+      "origin": "CONSTRUCTED_NATURAL_LANGUAGE",
+      "scope": "BUY",
+      "kind": "RELATION",
+      "polarity": "REQUIRED",
+      "semantic_assertion": {
+        "order": [
+          "DERIVE_QUANTITY",
+          "LEGAL_FLOOR",
+          "CHECK_FULL_CAPACITY",
+          "FREEZE"
+        ],
+        "capacity": "BLOCK_FULL",
+        "quantity_changes_on_refresh": false,
+        "execution_window": "NEXT_EXCHANGE_SESSION_ONLY",
+        "occurrence_mode": "ONCE_PER_RULE",
+        "same_occurrence_reopen": false
+      },
+      "allowable_representations": [
+        "Any exact typed semantic equivalent"
+      ],
+      "not_a_runtime_satisfied_fact": true,
+      "grading_role": "INDEPENDENT_ASSERTION_PROPOSAL"
+    },
+    {
+      "atom_id": "X03-R-TACTICAL-ONLY-NO-EXIT",
+      "source_ref": "MAIN-X03",
+      "source_sha256": "de27c66ccb665a8b240acef05aa7e657c7010f2e943fb17ae838ce463c3fcea7",
+      "start": 911,
+      "end": 944,
+      "quote": "买入只涉及TACTICAL；无普通SELL、无风险清仓、无提醒规则",
+      "span_domain": "UNICODE_CODEPOINTS",
+      "origin": "CONSTRUCTED_NATURAL_LANGUAGE",
+      "scope": "PLAN",
+      "kind": "PREDICATE",
+      "polarity": "REQUIRED",
+      "semantic_assertion": {
+        "buy_bucket": "TACTICAL",
+        "ordinary_sell_count": 0,
+        "risk_branch_count": 0,
+        "alert_count": 0
+      },
+      "allowable_representations": [
+        "Any exact typed semantic equivalent"
+      ],
+      "not_a_runtime_satisfied_fact": true,
+      "grading_role": "INDEPENDENT_ASSERTION_PROPOSAL"
+    },
+    {
+      "atom_id": "X03-R-SESSION-ALIASES",
+      "source_ref": "MAIN-X03",
+      "source_sha256": "de27c66ccb665a8b240acef05aa7e657c7010f2e943fb17ae838ce463c3fcea7",
+      "start": 167,
+      "end": 179,
+      "quote": "D是本日，D-1是前日。",
+      "span_domain": "UNICODE_CODEPOINTS",
+      "origin": "INDEPENDENT_SOURCE_SEMANTIC_REVIEW",
+      "scope": "PLAN",
+      "kind": "DECLARATION",
+      "polarity": "REQUIRED",
+      "semantic_assertion": {
+        "D": "CURRENT_EVALUATION_EXCHANGE_SESSION",
+        "D_minus_1": "PREVIOUS_EXCHANGE_SESSION",
+        "D_offset": 0,
+        "D_minus_1_offset": 1,
+        "calendar_days_substitute_exchange_sessions": false,
+        "aliases_do_not_assert_current_official_bar_available": true
+      },
+      "meaning": "Exact source-owned typed requirement; not a current satisfied fact.",
+      "allowable_representations": [],
+      "not_a_runtime_satisfied_fact": true,
+      "grading_role": "INDEPENDENT_ASSERTION_PROPOSAL"
+    }
+  ],
+  "relations": [
+    {
+      "relation_id": "X03-REL-DATE-AND-HUMAN",
+      "operator": "ALL_INDEPENDENT_BOUNDARIES",
+      "inputs": [
+        "X03-R-DATE-ELIGIBILITY"
+      ],
+      "authority_granted": false,
+      "constraints": [
+        "human activation does not erase the date range",
+        "date eligibility does not approve activation"
+      ],
+      "evidence_spans": [
+        {
+          "source_ref": "MAIN-X03",
+          "source_sha256": "de27c66ccb665a8b240acef05aa7e657c7010f2e943fb17ae838ce463c3fcea7",
+          "start": 31,
+          "end": 70,
+          "quote": "有效期2026-11-02至2026-12-31，须人工显式启用，不是下单指令"
+        }
+      ]
+    },
+    {
+      "relation_id": "X03-REL-COMPLETE-P0",
+      "operator": "DIRECTED_POLICY_GRAPH",
+      "inputs": [
+        "X03-R-BOARD-INDEX",
+        "X03-R-BROKEN-LEAVES",
+        "X03-R-WEAK-LEAVES",
+        "X03-R-NORMAL-NOT-UNKNOWN",
+        "X03-R-STRENGTH-ALL",
+        "X03-R-S0-ALL",
+        "X03-R-S1-ALL",
+        "X03-R-S2-OWN-DAYS",
+        "X03-R-ORDINARY-ROUTES",
+        "X03-R-LEGAL-GRID",
+        "X03-R-WHOLE-FROZEN-ONCE",
+        "X03-R-SESSION-ALIASES"
+      ],
+      "authority_granted": false,
+      "evaluation_order": [
+        "BROKEN",
+        "WEAK",
+        "NORMAL_OR_TRANSITION"
+      ],
+      "no_added_strength_gate_on_ordinary": true,
+      "evidence_spans": [
+        {
+          "source_ref": "MAIN-X03",
+          "source_sha256": "de27c66ccb665a8b240acef05aa7e657c7010f2e943fb17ae838ce463c3fcea7",
+          "start": 358,
+          "end": 440,
+          "quote": "宽基指数按AUTO_BOARD及board-index-map-v1由证券板块导出，600000.SH对应000001.SH，不以行业指数替代；个股与指数交易日对齐"
+        },
+        {
+          "source_ref": "MAIN-X03",
+          "source_sha256": "de27c66ccb665a8b240acef05aa7e657c7010f2e943fb17ae838ce463c3fcea7",
+          "start": 505,
+          "end": 521,
+          "quote": "明显破位为I<L20且I<M60"
+        },
+        {
+          "source_ref": "MAIN-X03",
+          "source_sha256": "de27c66ccb665a8b240acef05aa7e657c7010f2e943fb17ae838ce463c3fcea7",
+          "start": 522,
+          "end": 547,
+          "quote": "偏弱为明显破位为假且I<M20且M20<M20_5"
+        },
+        {
+          "source_ref": "MAIN-X03",
+          "source_sha256": "de27c66ccb665a8b240acef05aa7e657c7010f2e943fb17ae838ce463c3fcea7",
+          "start": 548,
+          "end": 577,
+          "quote": "更高状态均为假才是正常或过渡。必要输入缺失为未知，暂停买入"
+        },
+        {
+          "source_ref": "MAIN-X03",
+          "source_sha256": "de27c66ccb665a8b240acef05aa7e657c7010f2e943fb17ae838ce463c3fcea7",
+          "start": 587,
+          "end": 638,
+          "quote": "个股5日收益率>指数5日收益率、个股20日收益率>指数20日收益率、个股收盘>=MA20；收益窗口对齐"
+        },
+        {
+          "source_ref": "MAIN-X03",
+          "source_sha256": "de27c66ccb665a8b240acef05aa7e657c7010f2e943fb17ae838ce463c3fcea7",
+          "start": 887,
+          "end": 910,
+          "quote": "S0为D官方收盘在该区间且收盘>=D的MA20"
+        },
+        {
+          "source_ref": "MAIN-X03",
+          "source_sha256": "de27c66ccb665a8b240acef05aa7e657c7010f2e943fb17ae838ce463c3fcea7",
+          "start": 671,
+          "end": 747,
+          "quote": "S1为S0且相邻两交易日收盘均在低吸区，D收盘>=D-1收盘，D成交量<=不含D的此前20日均量，D的RSI14>D-1的RSI14，且无更高优先级风险"
+        },
+        {
+          "source_ref": "MAIN-X03",
+          "source_sha256": "de27c66ccb665a8b240acef05aa7e657c7010f2e943fb17ae838ce463c3fcea7",
+          "start": 748,
+          "end": 770,
+          "quote": "S2为S1且两个收盘分别>=各自当日MA20"
+        },
+        {
+          "source_ref": "MAIN-X03",
+          "source_sha256": "de27c66ccb665a8b240acef05aa7e657c7010f2e943fb17ae838ce463c3fcea7",
+          "start": 772,
+          "end": 807,
+          "quote": "正常或过渡用S0和Q0；偏弱普通路径用S1和合法向下取整的0.5*Q0"
+        },
+        {
+          "source_ref": "MAIN-X03",
+          "source_sha256": "de27c66ccb665a8b240acef05aa7e657c7010f2e943fb17ae838ce463c3fcea7",
+          "start": 183,
+          "end": 218,
+          "quote": "已核实官方最小买入量和递增单位，并与正100股模拟网格相交；未知就暂停"
+        },
+        {
+          "source_ref": "MAIN-X03",
+          "source_sha256": "de27c66ccb665a8b240acef05aa7e657c7010f2e943fb17ae838ce463c3fcea7",
+          "start": 808,
+          "end": 865,
+          "quote": "先算数量，再检查整笔容量，不能裁剪或凑整；信号数量冻结，仅下一交易所交易日有效，每个来源机会只用一次，不因刷新重开"
+        },
+        {
+          "source_ref": "MAIN-X03",
+          "source_sha256": "de27c66ccb665a8b240acef05aa7e657c7010f2e943fb17ae838ce463c3fcea7",
+          "start": 167,
+          "end": 179,
+          "quote": "D是本日，D-1是前日。"
+        }
+      ]
+    }
+  ]
+}
