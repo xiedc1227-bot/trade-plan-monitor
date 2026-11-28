@@ -31,6 +31,14 @@ from trade_plan_monitor.domain.x05_single_floor_plan import Schema12OfflinePlan
 _PROFILE = "x05-offline-output-review-v1"
 _DRAFT_WIRE_SHA256 = "ce95083aa322f45112ddc4f61a1d7c5187447a766ed9c2c4133c9c03c28a82ac"
 _CROSSWALK = "pma-x05-offline-output-review.json"
+_PATH_PREFIXES = (
+    "ordinary_rules[0].pretrade_policy.economics.fee_schedule.",
+    "ordinary_rules[0].pretrade_policy.economics.",
+    "ordinary_rules[0].pretrade_policy.",
+    "ordinary_rules[0].market_policy.",
+    "ordinary_rules[0].quantity_policy.",
+    "ordinary_rules[0].",
+)
 
 
 class _Evidence(DailyValue):
@@ -65,6 +73,15 @@ class _Output(DailyValue):
     unresolved: dict[str, _Unresolved]
 
 
+class _CompactEvidence(_Evidence):
+    paths: tuple[str | tuple[StrictInt, str], ...] = ()
+
+
+class _CompactOutput(_Output):
+    path_prefixes: tuple[str, ...]
+    evidence: dict[str, _CompactEvidence]
+
+
 @pytest.fixture(scope="module")
 def review():
     return json.loads((FIXTURES / _CROSSWALK).read_bytes())
@@ -92,6 +109,36 @@ def _cover(spans, start, end, text):
         any(a <= index < b for a, b in spans)
         for index in range(start, end) if text[index].isalnum()
     )
+
+
+def _compact_paths(document):
+    sample = json.loads(document)
+    sample["path_prefixes"] = _PATH_PREFIXES
+    for row in sample["evidence"].values():
+        for index, path in enumerate(row.get("paths", ())):
+            for prefix_index, prefix in enumerate(_PATH_PREFIXES):
+                if path.startswith(prefix):
+                    row["paths"][index] = [prefix_index, path[len(prefix):]]
+                    break
+    return canonical(sample)
+
+
+def _expand_paths(document):
+    output = _parse_untrusted_output(
+        document, prompt_version=_PROFILE, output_model=_CompactOutput,
+    )
+    if output.path_prefixes != _PATH_PREFIXES:
+        raise ValueError("unexpected path prefixes")
+    sample = output.model_dump(mode="json", exclude_unset=True)
+    del sample["path_prefixes"]
+    for row in sample["evidence"].values():
+        for index, reference in enumerate(row.get("paths", ())):
+            if isinstance(reference, list):
+                prefix_index, suffix = reference
+                if not 0 <= prefix_index < len(_PATH_PREFIXES) or not suffix:
+                    raise ValueError("invalid path prefix reference")
+                row["paths"][index] = _PATH_PREFIXES[prefix_index] + suffix
+    return canonical(sample)
 
 
 def _reread(document, source, review):
@@ -264,3 +311,42 @@ def test_x05_offline_output_fences_original_source_and_the_current_parser(
         _reread(sample, source + b"\n", review)
     with pytest.raises(ValidationError):
         _parse_untrusted_output(sample, prompt_version="plan-extract-v12")
+
+
+def test_x05_prefix_compaction_round_trips_the_entire_output(schema12_plan, source, review):
+    plain = _encode_sample(schema12_plan, review)
+    compact = _compact_paths(plain)
+    compact_bytes = compact.encode("utf-8")
+    assert len(compact_bytes) == 10_051
+    assert len(plain.encode("utf-8")) - len(compact_bytes) == 1039
+    assert sha256(compact_bytes).hexdigest() == (
+        "6eef4193419634fb912b91c02ec60fe839447a9fe1b74b995e48836ae2cfb450"
+    )
+    restored = _expand_paths(compact)
+    assert restored == plain
+    assert _reread(restored, source, review).draft == schema12_plan
+    with pytest.raises(ValidationError):
+        _parse_untrusted_output(compact, prompt_version="plan-extract-v12")
+
+
+@pytest.mark.parametrize(("update", "error"), [
+    (["side"], "validation error"),
+    ([-1, "side"], "invalid path prefix reference"),
+    ([6, "side"], "invalid path prefix reference"),
+    ([5, ""], "invalid path prefix reference"),
+    ([5, "bucket"], "candidate path mismatch"),
+])
+def test_x05_prefix_compaction_rejects_bad_references(
+    schema12_plan, source, review, update, error,
+):
+    sample = json.loads(_compact_paths(_encode_sample(schema12_plan, review)))
+    sample["evidence"]["tactical"]["paths"][0] = update
+    with pytest.raises(ValueError, match=error):
+        _reread(_expand_paths(canonical(sample)), source, review)
+
+
+def test_x05_prefix_compaction_rejects_reordered_prefixes(schema12_plan, review):
+    sample = json.loads(_compact_paths(_encode_sample(schema12_plan, review)))
+    sample["path_prefixes"].reverse()
+    with pytest.raises(ValueError, match="unexpected path prefixes"):
+        _expand_paths(canonical(sample))
