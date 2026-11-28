@@ -54,6 +54,7 @@ _BUY_GRID_SPAN = (183, 218)
 _SETTLEMENT_SPAN = (219, 226)
 _SELLABLE_INVENTORY_SPAN = (226, 231)
 _PRICE_TICK_SPAN = (232, 240)
+_SPECIAL_STATE_SPAN = (241, 251)
 _POSITION_CAP_SPAN = (318, 329)
 _WHOLE_CAPACITY_SPAN = (781, 801)
 _SIGNAL_QUANTITY_FREEZE_SPAN = (802, 808)
@@ -1376,6 +1377,33 @@ def analyze_x05_price_tick_offline(
     return X05OfflineSourceAnalysis(
         _SOURCE_SHA256, content_hash, "X05-R-SETTLEMENT", (_PRICE_TICK_SPAN,),
     )
+
+
+def analyze_x05_special_state_offline(
+    plan: Schema12OfflinePlan,
+    source_bytes: bytes,
+    *,
+    special_state_span: tuple[int, int],
+    special_state_verified: bool | None,
+    special_state_allowed: bool | None,
+) -> tuple[X05OfflineSourceAnalysis, Truth]:
+    """Bind the special-state rule and evaluate only its supplied evidence."""
+    content_hash = _retained_x05_candidate_hash(plan, source_bytes)
+    if (special_state_span != _SPECIAL_STATE_SPAN
+            or any(type(bound) is not int for bound in special_state_span)):
+        raise ValueError("source analysis needs the retained X05 special state span")
+    if plan.trading_rules.special_state_restrictions != "BLOCK_UNVERIFIED":
+        raise ValueError("candidate does not match the retained X05 special state restriction")
+    if any(flag is not None and type(flag) is not bool
+           for flag in (special_state_verified, special_state_allowed)):
+        raise TypeError("X05 special state requires boolean or missing evidence")
+
+    proof = X05OfflineSourceAnalysis(
+        _SOURCE_SHA256, content_hash, "X05-R-SETTLEMENT", (_SPECIAL_STATE_SPAN,),
+    )
+    if special_state_verified is not True or special_state_allowed is None:
+        return proof, "MISSING_INPUT"
+    return proof, "SATISFIED" if special_state_allowed else "UNSATISFIED"
 
 
 def analyze_x05_session_aliases_offline(

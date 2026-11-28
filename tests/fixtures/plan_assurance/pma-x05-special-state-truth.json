@@ -1,0 +1,14 @@
+{
+  "atom_id": "X05-R-SETTLEMENT",
+  "authority_granted": false,
+  "semantic_assertion": {
+    "special_state_restrictions": "BLOCK_UNVERIFIED"
+  },
+  "evidence_span": {
+    "source_ref": "MAIN-X05",
+    "source_sha256": "042a9306390fe19da801115f26e14ebf951c94dae77bc9fb2b84cba7e6b9cb29",
+    "start": 241,
+    "end": 251,
+    "quote": "特殊状态未核实则阻断"
+  }
+}

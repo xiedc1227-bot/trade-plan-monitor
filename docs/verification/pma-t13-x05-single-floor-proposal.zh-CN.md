@@ -64,6 +64,7 @@ X05 取整顺序使用确切离线组合 `schema_version=12`、`condition-plan-v
 | `X05-R-SETTLEMENT`（仅 T+1） | `[219,226)`，位于 `[219,251)` 内。 |
 | `X05-R-SETTLEMENT`（仅可卖库存） | `[226,231)`，前置 T+1 证据为 `[219,226)`。 |
 | `X05-R-SETTLEMENT`（仅最小价格单位） | `[232,240)`，位于 `[219,251)` 内。 |
+| `X05-R-SETTLEMENT`（仅特殊状态限制） | `[241,251)`，位于 `[219,251)` 内。 |
 | `X05-R-BOARD-INDEX`（指数归属） | `[331,413)` 中的 `[331,402)`。 |
 | `X05-R-BOARD-INDEX`（交易日对齐） | `[331,413)` 中的 `[403,413)`。 |
 | `X05-R-BROKEN-LEAVES`（明显破位的严格比较） | `[478,494)`。 |
@@ -103,7 +104,9 @@ X05 取整顺序使用确切离线组合 `schema_version=12`、`condition-plan-v
 
 `analyze_x05_sellable_inventory_offline` 将 `[226,231)` 与同一 Schema12 候选和留存原文绑定，复用 `[219,226)` 的 T+1 证据核验单笔合成批次。请求卖出 100 股时，核实可卖 100 或 200 股通过，核实可卖 0 或 99 股时阻断。评估当日买入的批次按 T+1 计入 0 股。取得日期、日历、批次数量或请求量缺证时返回 `MISSING_INPUT`，将未知批次报告为 0 仍保持未知。错绑相邻或合并跨度均被拒绝。结果保持 `PARTIAL_OFFLINE`，且 `authority_granted=False`。[独立可卖库存证据](../../tests/fixtures/plan_assurance/pma-x05-sellable-inventory-truth.json) · [可卖库存回归](../../tests/unit/test_pma_x05_sellable_inventory.py)
 
-`analyze_x05_price_tick_offline` 将 `[232,240)` 与同一 Schema12 候选和留存原文中的 `trading_rules.tick_size_fen=1` 绑定。原有 1 分声明通过。原文改成 2 分会被拒绝，候选改成 2 分时 `trading_rules.tick_size_fen` 返回 `INVALID_PLAN`。错绑相邻或合并跨度均被拒绝。特殊状态仍待验收。该声明保持 `PARTIAL_OFFLINE`，且 `authority_granted=False`。[独立最小价格单位证据](../../tests/fixtures/plan_assurance/pma-x05-price-tick-truth.json) · [最小价格单位回归](../../tests/unit/test_pma_x05_price_tick.py)
+`analyze_x05_price_tick_offline` 将 `[232,240)` 与同一 Schema12 候选和留存原文中的 `trading_rules.tick_size_fen=1` 绑定。原有 1 分声明通过。原文改成 2 分会被拒绝，候选改成 2 分时 `trading_rules.tick_size_fen` 返回 `INVALID_PLAN`。错绑相邻或合并跨度均被拒绝。该声明保持 `PARTIAL_OFFLINE`，且 `authority_granted=False`。[独立最小价格单位证据](../../tests/fixtures/plan_assurance/pma-x05-price-tick-truth.json) · [最小价格单位回归](../../tests/unit/test_pma_x05_price_tick.py)
+
+`analyze_x05_special_state_offline` 将 `[241,251)` 与同一 Schema12 候选和留存原文中的 `trading_rules.special_state_restrictions=BLOCK_UNVERIFIED` 绑定。已核实允许返回 `SATISFIED`，已核实受限返回 `UNSATISFIED`。证据缺失或未经核实返回 `MISSING_INPUT` 并阻断通过，即使输入声称允许。原文改为未核实仍放行会被拒绝，候选改为 `ALLOW_UNVERIFIED` 时 `trading_rules.special_state_restrictions` 返回 `INVALID_PLAN`。错绑相邻或合并跨度均被拒绝。校验仅使用合成证据，保持 `PARTIAL_OFFLINE`，且 `authority_granted=False`。[独立特殊状态证据](../../tests/fixtures/plan_assurance/pma-x05-special-state-truth.json) · [特殊状态回归](../../tests/unit/test_pma_x05_special_state.py)
 
 `analyze_x05_board_source_offline` 用同一 Schema12 候选和本地映射表核对留存分句 `[331,413)`。`AUTO_BOARD` 按 `board-index-map-v1` 将 `600000.SH` 解析为宽基指数 `000001.SH`。结果只绑定 `[331,402)` 的指数归属及禁止行业指数替代的要求。Schema12 拒绝改动映射版本、替换为行业指数或其他板块的宽基指数。离线核验拒绝错绑和改写原文字节。结果为 `PARTIAL_OFFLINE`，且 `authority_granted=False`。[独立来源证据](../../tests/fixtures/plan_assurance/pma-x05-board-truth.json) · [指数归属回归](../../tests/unit/test_pma_x05_board_source.py)
 
@@ -147,7 +150,7 @@ X05 待冻结记录仍缺的证据
 
 | 缺口 | 所需证据 |
 | --- | --- |
-| 完整独立真值与来源覆盖 | 留存未冻结提案（`corpus-truth-proposal-semantic-review-unfrozen-20261028.json`，SHA-256 `0f31b793289c24cc123bfffb19326ff1719de2de9b531d3d14ce05b459898c07`）还定义了 `X05-REL-COMPLETE-P0`。补齐其余原子绑定，包括特殊状态、未知账户事实、冲突／优先／失效规则及仅限 TACTICAL 的范围。 |
+| 完整独立真值与来源覆盖 | 留存未冻结提案（`corpus-truth-proposal-semantic-review-unfrozen-20261028.json`，SHA-256 `0f31b793289c24cc123bfffb19326ff1719de2de9b531d3d14ce05b459898c07`）还定义了 `X05-REL-COMPLETE-P0`。补齐其余原子绑定，包括未知账户事实、冲突／优先／失效规则及仅限 TACTICAL 的范围。 |
 | 版本表示与准入 | `EVA-S03` 保留 Schema8 v12 基线及原始正例预期。确切的 Schema12 单次取整表示已有离线证据，仍缺获准的版本化抽取表示、可复现的完整来源映射，以及输出和来源审核保留全部必要关系的证据。历史 Schema8 见证和三项 P2 诊断仍作为基线记录。 |
 | 请求和输出预算 | 历史全原文 v12 预检在 50,000 字符上限下测得 52,253 字符，SHA-256 为 `d4f62e47629df396f8e6423b722cf593412b0222dc242c2dd377fab978fc91ec`，发送 0 次。待选定确切版本后，仍须提供全量组装、提示和契约哈希、原上限内的输入字符数，以及同一模型和配置下完整输出与全部必要绑定能放入 4,096 token 的证据。本轮对账未重新测量提示。 |
 | 单例清单证据 | 补齐并独立复核单例条目，登记原文及脱敏哈希（留存提案中两者相同）、全文及边界、允许的默认值和排除范围、人工专属步骤，以及确切提示／Schema／覆盖规则版本、供应商／模型和无密钥资源配置。保留原始 v12 基线和 Schema12 离线结果各自的身份。 |
