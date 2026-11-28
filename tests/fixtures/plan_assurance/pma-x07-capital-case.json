@@ -1,0 +1,265 @@
+{
+  "case_id": "PMA-X07",
+  "expected_case": "PASS_FOR_HUMAN_REVIEW",
+  "manifest_frozen": false,
+  "source": "这是一份独立模拟监控计划，证券600000.SH，市场SSE，有效期2026-11-02至2026-12-31，须人工显式启用，不是下单指令。价格为人民币元，精确到分。\n日线指完整官方前复权日K，同一已核实提供方并与当前报价可比；daily-ta-v2，MA20周期20、MA60周期60、RSI14周期14，MACD至少500观察。D是本日，D-1是前日。\n交易按已核实官方最小买入量和递增单位，并与正100股模拟网格相交；未知就暂停。卖出遵守T+1和可卖库存，最小价格单位1分，特殊状态未核实则阻断。\n本源不确认账户持仓、现金或成本，不能初始化库存。普通买卖同时满足则双边阻断，严重风险先于普通风险；风险或复核失效取消待执行信号。\n宽基指数按AUTO_BOARD及board-index-map-v1由证券板块导出，600000.SH对应000001.SH，不以行业指数替代；个股与指数交易日对齐。\n指数D日收盘I，MA20为M20，MA60为M60，五个交易日前MA20为M20_5，L20是不含D的此前20个交易日最低价。明显破位为I<L20且I<M60；偏弱为明显破位为假且I<M20且M20<M20_5；更高状态均为假才是正常或过渡。必要输入缺失为未知，暂停买入。\n相对强势要求同时个股5日收益率>指数5日收益率、个股20日收益率>指数20日收益率、个股收盘>=MA20；收益窗口对齐。正常和偏弱普通路径不额外依赖强势。\nS0是下面完整基础买入条件。S1为S0且相邻两交易日收盘均在低吸区，D收盘>=D-1收盘，D成交量<=不含D的此前20日均量，D的RSI14>D-1的RSI14，且无更高优先级风险。S2为S1且两个收盘分别>=各自当日MA20。\n正常或过渡用S0和Q0；偏弱普通路径用S1和合法向下取整的0.5*Q0。先算数量，再检查整笔容量，不能裁剪或凑整；信号数量冻结，仅下一交易所交易日有效，每个来源机会只用一次，不因刷新重开。\n低吸区9.80至10.20元，两端包含。S0为D官方收盘在该区间且收盘>=D的MA20。买入只涉及TACTICAL；无普通SELL、无风险清仓、无提醒规则。\n偏弱最小量例外和明显破位相对强势例外均DISABLED，不能以人工事实或默认数量绕过。\n\n固定Q0为100股，采用FIXED_Q0；经济性NONE，无目标价、收益或盈亏比闸门，level_evidence为空。\n仓位只受尚未释放的估算买入成本上限10000元约束，CNY，账户范围SIMULATION，覆盖同证券CORE和TACTICAL全部批次。采用OPEN_COST_CAP及CAPITAL_ONLY，没有股数上限，不得由金额反算max_qty或Q0，不提供现金。\n成本占用为仍持有份额尚未释放的原估算价款、买入费用和滑点；卖出按卖出份额释放原成本，销售收入和利润不增加额度。先冻结来源整笔数量，再检查买后成本占用<=10000元，超额整笔阻断，不缩量。\n已有持仓成本未知必须保持未知并待独立核对，不能当0。已确认空库存可只读导出占用0，但本源没有确认库存。即使经济性NONE，预算也必须使用下面完整适用买入费用表；它不是现金余额或历史真实成本，不能新建库存。\n费用仅是构造样本估算，不是券商真实收费。费用表ID CORPUS_FEE，版本v1，CNY，仅适用600000.SH，有效期2026-11-02至2026-12-31，来源corpus-fees，摘录synthetic，来源日期2026-11-01，分类ESTIMATE。\n佣金率0.0003，最低佣金500分；STAMP为SELL侧TAX、率0.0005、included_in=null；TRANSFER为BOTH侧TRANSFER、率0.00001、included_in=null；无其他组件。买入和卖出滑点各1分。\n",
+  "relation": {
+    "relation_id": "X07-REL-RETAINED-COST-CAP",
+    "operator": "WHOLE_QUANTITY_CAPACITY",
+    "inputs": [
+      "X07-CAP",
+      "X07-SCOPE",
+      "X07-RETAINED",
+      "X07-RELEASE",
+      "X07-WHOLE",
+      "X07-SCHEDULE"
+    ],
+    "authority_granted": false,
+    "position_policy": "CAPITAL_ONLY",
+    "budget_policy": "OPEN_COST_CAP",
+    "cap_fen": 1000000,
+    "account_scope": "SIMULATION",
+    "lot_scope": "SYMBOL_CORE_AND_TACTICAL",
+    "max_qty": null,
+    "q0": 100,
+    "occupied_cost": "UNRELEASED_ORIGINAL_ESTIMATED_PRICE_PLUS_BUY_FEES_PLUS_SLIPPAGE",
+    "sell_release": "PROPORTIONAL_ORIGINAL_COST",
+    "proceeds_or_profit_replenish": false,
+    "unknown_cost_or_inventory_is_zero": false,
+    "admitted_empty_inventory_can_derive_zero": true,
+    "source_confirms_empty_inventory": false,
+    "quantity_resize": false,
+    "evidence_spans": [
+      {
+        "source_ref": "MAIN-X07",
+        "source_sha256": "73319a78f89b104251f58e76029189bed62564b4031ec73c5b6951fd313b8884",
+        "start": 1021,
+        "end": 1041,
+        "quote": "估算买入成本上限10000元约束，CNY"
+      },
+      {
+        "source_ref": "MAIN-X07",
+        "source_sha256": "73319a78f89b104251f58e76029189bed62564b4031ec73c5b6951fd313b8884",
+        "start": 1057,
+        "end": 1079,
+        "quote": "覆盖同证券CORE和TACTICAL全部批次"
+      },
+      {
+        "source_ref": "MAIN-X07",
+        "source_sha256": "73319a78f89b104251f58e76029189bed62564b4031ec73c5b6951fd313b8884",
+        "start": 1146,
+        "end": 1169,
+        "quote": "仍持有份额尚未释放的原估算价款、买入费用和滑点"
+      },
+      {
+        "source_ref": "MAIN-X07",
+        "source_sha256": "73319a78f89b104251f58e76029189bed62564b4031ec73c5b6951fd313b8884",
+        "start": 1170,
+        "end": 1195,
+        "quote": "卖出按卖出份额释放原成本，销售收入和利润不增加额度"
+      },
+      {
+        "source_ref": "MAIN-X07",
+        "source_sha256": "73319a78f89b104251f58e76029189bed62564b4031ec73c5b6951fd313b8884",
+        "start": 1224,
+        "end": 1234,
+        "quote": "超额整笔阻断，不缩量"
+      },
+      {
+        "source_ref": "MAIN-X07",
+        "source_sha256": "73319a78f89b104251f58e76029189bed62564b4031ec73c5b6951fd313b8884",
+        "start": 1287,
+        "end": 1315,
+        "quote": "即使经济性NONE，预算也必须使用下面完整适用买入费用表"
+      }
+    ]
+  },
+  "engineering_witness": {
+    "schema_version": 9,
+    "execution_mode": "CONDITION_PLAN",
+    "execution_version": "condition-plan-v5",
+    "plan_id": "pma-x07-native-witness",
+    "version": 1,
+    "symbol": "600000.SH",
+    "name": "PMA-X07 native engineering witness",
+    "market": "SSE",
+    "metadata": {
+      "report_at": null,
+      "reference_price_fen": null
+    },
+    "activation": {
+      "mode": "DATE_RANGE",
+      "start_date": "2026-11-02",
+      "end_date": "2026-12-31"
+    },
+    "levels": {
+      "low_buy": {
+        "low_fen": 980,
+        "high_fen": 1020,
+        "include_low": true,
+        "include_high": true
+      },
+      "pressure": null,
+      "risk_line_fen": null,
+      "risk_comparison": null
+    },
+    "position": {
+      "limit": {
+        "mode": "CAPITAL_ONLY",
+        "capital_policy": {
+          "policy_version": "capital-policy-v1",
+          "currency": "CNY",
+          "scope": "SYMBOL_CORE_AND_TACTICAL",
+          "account_scope": "SIMULATION",
+          "cap_fen": 1000000,
+          "mode": "OPEN_COST_CAP",
+          "buy_cost_schedule": {
+            "schedule_id": "CORPUS_FEE",
+            "version": "v1",
+            "currency": "CNY",
+            "symbols": [
+              "600000.SH"
+            ],
+            "effective_from": "2026-11-02",
+            "effective_through": "2026-12-31",
+            "provenance": {
+              "source": "corpus-fees",
+              "excerpt": "synthetic",
+              "as_of": "2026-11-01",
+              "classification": "ESTIMATE"
+            },
+            "commission_rate": "0.0003",
+            "minimum_commission_fen": 500,
+            "components": [
+              {
+                "id": "STAMP",
+                "side": "SELL",
+                "kind": "TAX",
+                "rate": "0.0005",
+                "included_in": null
+              },
+              {
+                "id": "TRANSFER",
+                "side": "BOTH",
+                "kind": "TRANSFER",
+                "rate": "0.00001",
+                "included_in": null
+              }
+            ],
+            "buy_slippage_fen": 1,
+            "sell_slippage_fen": 1
+          }
+        }
+      },
+      "core_target_qty": null,
+      "tactical_target_qty": null,
+      "allocation_provenance": null,
+      "allocation_evidence": null
+    },
+    "trading_rules": {
+      "settlement": "NEXT_EXCHANGE_SESSION",
+      "tick_size_fen": 1,
+      "special_state_restrictions": "BLOCK_UNVERIFIED"
+    },
+    "monitoring": {
+      "indicator_formula_version": "daily-ta-v2",
+      "price_basis": "QFQ",
+      "source_requirement": "ONE_VERIFIED_PROVIDER",
+      "comparability_requirement": "CURRENT_QUOTE_BASIS",
+      "macd_min_observations": 500
+    },
+    "ordinary_rules": [
+      {
+        "status": "ENABLED",
+        "side": "BUY",
+        "rule_id": "x07-buy",
+        "bucket": "TACTICAL",
+        "condition": {
+          "type": "ALL",
+          "conditions": [
+            {
+              "type": "DAILY_PRICE_IN_RANGE",
+              "field": "close",
+              "offset": 0,
+              "range": {
+                "low_fen": 980,
+                "high_fen": 1020,
+                "include_low": true,
+                "include_high": true
+              }
+            },
+            {
+              "type": "DAILY_PRICE_COMPARE",
+              "field": "close",
+              "offset": 0,
+              "comparator": "GTE",
+              "reference": {
+                "mode": "DYNAMIC",
+                "indicator": "MA20",
+                "formula_version": "daily-ta-v2",
+                "parameters": {
+                  "period": 20
+                },
+                "offset": 0
+              }
+            }
+          ]
+        },
+        "confirmation": {
+          "kind": "OFFICIAL_DAILY_CLOSE"
+        },
+        "execution_window": "NEXT_EXCHANGE_SESSION_ONLY",
+        "zone": "LOW_BUY",
+        "validity": {
+          "mode": "DATE_RANGE",
+          "start_date": "2026-11-02",
+          "end_date": "2026-12-31"
+        },
+        "invalidation": "RISK_OR_REVIEWED_INVALIDATION",
+        "independent_signal": {
+          "mode": "ONCE_PER_RULE"
+        },
+        "market_policy": {
+          "policy_version": "market-linkage-v2",
+          "base_confirmation": "S0",
+          "exception_policy": "REVIEW_PER_OCCURRENCE",
+          "exception_routes": {
+            "weak_minimum": "DISABLED",
+            "broken_strong": "DISABLED"
+          }
+        },
+        "quantity_policy": {
+          "mode": "MARKET_FACTOR",
+          "base_quantity": 100,
+          "normal_factor": "1",
+          "weak_factor": "0.5",
+          "rounding": "LEGAL_FLOOR",
+          "capacity_policy": "BLOCK_FULL",
+          "signal_quantity_policy": "FREEZE"
+        },
+        "pretrade_policy": {
+          "policy_version": "pretrade-policy-v1",
+          "sizing": {
+            "mode": "FIXED_Q0"
+          },
+          "economics": {
+            "mode": "NONE"
+          },
+          "level_evidence": []
+        }
+      }
+    ],
+    "risk_branches": [],
+    "execution_policy": {
+      "same_signal": "ONE_PLANNED_QUANTITY",
+      "risk_priority": "SEVERE_THEN_ORDINARY",
+      "ordinary_conflict": "BLOCK_BOTH"
+    },
+    "alert_rules": [],
+    "reference_market": {
+      "selection": "AUTO_BOARD",
+      "mapping_version": "board-index-map-v1",
+      "index_code": "000001.SH"
+    }
+  }
+}

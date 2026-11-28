@@ -1,0 +1,137 @@
+"""Check the retained X07 and X08 capital policies against their exact sources."""
+
+import json
+from datetime import date, datetime, time, timedelta
+from decimal import Decimal
+from hashlib import sha256
+from pathlib import Path
+
+import pytest
+from tests.unit.test_market_regime import index_fixture
+from tests.unit.test_relative_strength import stock_fixture
+
+from trade_plan_monitor.decision.p3_basis import CapitalLot, release_basis
+from trade_plan_monitor.decision.p3_capital import assess_capital
+from trade_plan_monitor.decision.p3_composition import evaluate_p3_market
+from trade_plan_monitor.decision.unified_lifecycle import check_execution, confirm_signal
+from trade_plan_monitor.domain.daily_plan_validation import (
+    daily_draft_content_sha256,
+    load_daily_draft_json,
+)
+
+FIXTURES = Path(__file__).parents[1] / "fixtures/plan_assurance"
+SOURCE_HASHES = {
+    "x07": "73319a78f89b104251f58e76029189bed62564b4031ec73c5b6951fd313b8884",
+    "x08": "ce9f24c5870c4310b4b28513b3ac269ece2cb1b501811964d7af796eb4633d47",
+}
+CONTENT_HASHES = {
+    "x07": "0ac632064f022b642214ea237d299750614028ce2416cf99605240029ee455f1",
+    "x08": "200b2966cefefe0ca7d2e911574bfdd09c2ef8a1648dbcf437e8e91a9b0d29dc",
+}
+
+
+def capital_case(case_id):
+    data = json.loads((FIXTURES / f"pma-{case_id}-capital-case.json").read_bytes())
+    source = data["source"]
+    assert sha256(source.encode()).hexdigest() == SOURCE_HASHES[case_id]
+    assert data["expected_case"] == "PASS_FOR_HUMAN_REVIEW"
+    assert data["manifest_frozen"] is data["relation"]["authority_granted"] is False
+    for row in data["relation"]["evidence_spans"]:
+        assert row["source_sha256"] == SOURCE_HASHES[case_id]
+        assert source[row["start"]:row["end"]] == row["quote"]
+    draft = load_daily_draft_json(json.dumps(data["engineering_witness"], ensure_ascii=False))
+    assert daily_draft_content_sha256(draft) == CONTENT_HASHES[case_id]
+    plan = draft.to_executable()
+    assert plan is not None and plan.schema_version == 9
+    assert plan.position.limit.mode == data["relation"]["position_policy"]
+    assert plan.position.limit.capital_policy.mode == data["relation"]["budget_policy"]
+    return plan
+
+
+@pytest.mark.parametrize(("quote", "basis", "state", "after", "blockers"), [
+    (1000, 899398, "PASS", 1000000, ()),
+    (1001, 899398, "FAIL", 1000100, ("CAPITAL_LIMIT_EXCEEDED",)),
+    (1000, None, "UNKNOWN", None, ("CAPITAL_BASE_UNKNOWN",)),
+])
+def test_x07_open_cost_cap_is_inclusive_and_never_resizes(quote, basis, state, after, blockers):
+    plan = capital_case("x07")
+    rule, = plan.ordinary_rules
+    assert rule.pretrade_policy.economics.mode == "NONE"
+    assert rule.quantity_policy.base_quantity == 100
+    result = assess_capital(
+        plan.position, quantity=100, price_fen=quote, total_qty=400,
+        retained_basis_fen=basis, symbol=plan.symbol, session=date(2026, 11, 13),
+    )
+    assert result.quantity == 100 and result.share_capacity.mode == "UNBOUNDED"
+    assert (result.outcome, result.after_fen, result.blockers) == (state, after, blockers)
+    if result.buy_debit is not None:
+        assert result.buy_debit.fees == {"COMMISSION": 500, "TRANSFER": 2}
+        assert result.buy_debit.debit_fen == (quote + 1) * 100 + 502
+
+
+def test_x07_partial_sale_releases_only_its_retained_cost():
+    capital_case("x07")
+    opening = CapitalLot(lot_id="synthetic", bucket="TACTICAL", quantity=400,
+                         retained_basis_fen=450001)
+    result = release_basis((opening,), ({"id": opening.lot_id, "bucket": "TACTICAL",
+                                        "quantity": 100},))
+    remainder, = result.lots
+    assert (result.released_fen, remainder.quantity, remainder.retained_basis_fen) == (
+        112500, 300, 337501,
+    )
+
+
+def test_x08_only_admitted_quote_changes_execution_of_same_frozen_signal():
+    plan = capital_case("x08")
+    rule, = plan.ordinary_rules
+    day, next_day = date(2026, 11, 13), date(2026, 11, 16)
+    history = (day - timedelta(days=offset) for offset in range(83, -1, -1))
+    days = tuple(session for session in history if session.weekday() < 5)
+    _, _, bars, template_cutoff = index_fixture(len(days))
+    tz = template_cutoff.tzinfo
+    index_bars = tuple(bar.model_copy(update={
+        "bar_at": datetime.combine(session, time(15), tz),
+        "observed_at": datetime.combine(session, time(16), tz),
+    }) for session, bar in zip(days, bars, strict=True))
+    cutoff = datetime.combine(day, time(17), tz)
+    stock = stock_fixture(days, cutoff)
+    stock = stock.model_copy(update={"bars": tuple(bar.model_copy(update={
+        "open": Decimal(1000), "close": Decimal(1000),
+        "high": Decimal(1001), "low": Decimal(999),
+    }) for bar in stock.bars)})
+    inventory = {"known": True, "total_qty": 900, "revision": 1}
+    dates = (*days, next_day)
+    result = evaluate_p3_market(
+        plan, rule, series=stock, index_bars=index_bars, session_dates=dates,
+        decision_session=day, cutoff=cutoff, inventory=inventory, risk="UNSATISFIED",
+    )
+    signal = confirm_signal(
+        plan, rule, series=stock, facts=(), previous=(), session_dates=dates,
+        plan_version_id="synthetic-x08", review_id="synthetic-x08-review", linkage=result.decision,
+    )
+    assert signal["planned_qty"] == 100
+    signal_id = signal["signal_id"]
+    quotes = ((1000, "READY", 100), (1001, "CONFIRMED", 0), (999, "READY", 100))
+    for quote, state, quantity in quotes:
+        signal = check_execution(
+            plan, signal, inventory=inventory, quote_fen=quote,
+            evaluated_at=datetime.combine(next_day, time(10), tz),
+            tradable=True, risk_blocked=False, risk_known=True,
+        )
+        assert (signal["signal_id"], signal["planned_qty"], signal["state"]) == (
+            signal_id, 100, state,
+        )
+        assert signal["executable_qty"] == quantity
+        assert signal["capital_execution"]["after_fen"] == quote * 1000
+        assert ("CAPITAL_LIMIT_EXCEEDED" in signal["blockers"]) == (quote == 1001)
+
+
+def test_x08_share_cap_can_block_even_when_market_value_fits():
+    plan = capital_case("x08")
+    result = assess_capital(
+        plan.position, quantity=100, price_fen=900, total_qty=1000,
+        retained_basis_fen=None, symbol=plan.symbol, session=date(2026, 11, 13),
+    )
+    assert result.outcome == "FAIL" and result.quantity == 100
+    assert result.after_fen == 990000 and result.buy_debit is None
+    assert result.blockers == ("MAX_QUANTITY_CAPACITY",)
