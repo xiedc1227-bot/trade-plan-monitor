@@ -1,0 +1,17 @@
+{
+  "profile": "x05-plan-active-output-review-v1",
+  "source_sha256": "042a9306390fe19da801115f26e14ebf951c94dae77bc9fb2b84cba7e6b9cb29",
+  "historical_candidate_content_hash": "e20561ecc02e17243e40f52507675c435d54783c33bd17cc663d3d645e2a315b",
+  "candidate_content_hash": "3e7964bbe38fa4d15419241f944a82533ceaefd4c720a9402609e11a250adb5a",
+  "draft_wire_sha256": "6bc3f84fc05e97efb1f1a690d2bc244f15702db08caaf1d5d83d34cc4b18d494",
+  "next_session": {
+    "span": [809, 820],
+    "paths": ["ordinary_rules[0].execution_window"]
+  },
+  "rule_validity": {
+    "origin": "USER_CONFIRMED",
+    "path": "ordinary_rules[0].validity.mode",
+    "value": "PLAN_ACTIVE",
+    "execution_outside_plan": "BLOCK"
+  }
+}

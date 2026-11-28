@@ -225,6 +225,14 @@ The retained evidence lacks a verified SSE calendar through the first 2027 openi
 
 A follow-up reread tested both variants with the calendar absent, an intermediate closed-day row missing, the successor's predecessor altered, and the foreign exchange supplied in place of the SSE successor. Each returns `MISSING_INPUT` with no next session, the frozen 100 shares preserved and no authority. Although both variants produce the same date-gate result with a complete fixture, their candidate hashes differ. A frozen signal created under either variant is rejected when reread against the other. [Calendar and candidate-boundary regressions](../../tests/unit/test_pma_x05_rule_validity.py)
 
+### User-confirmed PLAN_ACTIVE interpretation
+
+The X05 source decision confirms that the ordinary BUY rule inherits the plan's activation. The plan dates at `[31,55)` and the single-signal execution window at `[809,820)` retain their exact, separate evidence. The explicit enablement at `[56,70)` stays a prerequisite. The candidate emits `ordinary_rules[0].validity.mode=PLAN_ACTIVE`, with user confirmation recorded separately from source fields. A signal stays eligible only for its next exchange session, and execution still requires that session to fall within the plan dates. This interpretation grants no actual enablement or execution authority.
+
+The new offline profile `x05-plan-active-output-review-v1` has candidate content SHA-256 `3e7964bbe38fa4d15419241f944a82533ceaefd4c720a9402609e11a250adb5a`. The exact 3,337-byte draft JSON hashes to `6bc3f84fc05e97efb1f1a690d2bc244f15702db08caaf1d5d83d34cc4b18d494`. Its 11,165-byte canonical output SHA-256 is `7f43fb2f2330edf5423e76ff1dc5e647f5c00a372f27e8a945f798eeda1d18cf`. The 63 obligations and five relations were reread on the new candidate. The next-session clause has a separate exact evidence row, giving 49 source rows and 53 path references. The new profile resolves its rule scope and retains `approval=OFFLINE_ONLY`. The retained `DATE_RANGE` profile, original unresolved record, candidate hash and output bytes remain historical evidence.
+
+The offline analyzer rejects absent confirmation, the historical rule encoding and misbound spans. The fee schedule's identical date wording at `[1318,1342)` is rejected as plan-date evidence. The retained and new candidates cannot be substituted for one another during reread. Both retain `PARTIAL_OFFLINE`. The actual year-end exchange calendar and the formal extraction and 4,096-token gates remain open. [PLAN_ACTIVE review inputs](../../tests/fixtures/plan_assurance/pma-x05-plan-active-output-review.json) · [Offline output regressions](../../tests/unit/test_pma_x05_offline_output.py)
+
 ### Evidence still needed for the X05 freeze candidate
 
 | Gap | Evidence required |

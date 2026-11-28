@@ -45,6 +45,7 @@ from trade_plan_monitor.state.daily_state_models import DailySignalState
 _SOURCE_SHA256 = "042a9306390fe19da801115f26e14ebf951c94dae77bc9fb2b84cba7e6b9cb29"
 _ASSET_SPAN = (13, 30)
 _ACTIVATION_SPAN = (31, 70)
+_ACTIVATION_DATE_SPAN = (31, 55)
 _ACTIVATION_DATES = (date(2026, 11, 2), date(2026, 12, 31))
 _DAILY_SOURCE_SPAN = (85, 114)
 _FORMULA_VERSION_SPAN = (115, 126)
@@ -424,6 +425,35 @@ def analyze_x05_activation_source_offline(
     return X05OfflineActivationAnalysis(
         _SOURCE_SHA256, content_hash, "X05-REL-DATE-AND-HUMAN", (_ACTIVATION_SPAN,),
         date_range=date_range,
+    )
+
+
+def analyze_x05_plan_active_validity_offline(
+    plan: Schema12OfflinePlan,
+    source_bytes: bytes,
+    *,
+    activation_date_span: tuple[int, int],
+    window_span: tuple[int, int],
+    user_confirmed: Literal[True],
+) -> X05OfflineSourceAnalysis:
+    """Check the user-confirmed scope against the plan date and signal window evidence."""
+    if user_confirmed is not True:
+        raise ValueError("source analysis requires the confirmed X05 rule validity interpretation")
+    if ((activation_date_span, window_span) != (_ACTIVATION_DATE_SPAN, _NEXT_EXCHANGE_SESSION_SPAN)
+            or any(type(bound) is not int
+                   for span in (activation_date_span, window_span) for bound in span)):
+        raise ValueError("source analysis needs the retained X05 rule validity spans")
+    activation = analyze_x05_activation_source_offline(
+        plan, source_bytes, activation_span=_ACTIVATION_SPAN,
+    )
+    rule, = plan.ordinary_rules
+    if (rule.side, rule.validity.mode, rule.execution_window) != (
+        "BUY", "PLAN_ACTIVE", "NEXT_EXCHANGE_SESSION_ONLY",
+    ):
+        raise ValueError("candidate does not match the retained X05 PLAN_ACTIVE BUY")
+    return X05OfflineSourceAnalysis(
+        activation.source_sha256, activation.candidate_content_hash, activation.relation_id,
+        (_ACTIVATION_DATE_SPAN, _NEXT_EXCHANGE_SESSION_SPAN),
     )
 
 

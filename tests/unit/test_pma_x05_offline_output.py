@@ -19,18 +19,20 @@ from trade_plan_monitor.ai.source_x05_offline import (
     analyze_x05_exception_no_bypass_offline,
     analyze_x05_fee_source_offline,
     analyze_x05_ordinary_routes_offline,
+    analyze_x05_plan_active_validity_offline,
     analyze_x05_preview_source_offline,
     analyze_x05_sizing_source_offline,
 )
 from trade_plan_monitor.domain.daily_hash import canonical
 from trade_plan_monitor.domain.daily_plan_models import DailyValue
-from trade_plan_monitor.domain.plan_codec import dump_schema12_plan_json
+from trade_plan_monitor.domain.plan_codec import dump_schema12_plan_json, load_schema12_plan_json
 from trade_plan_monitor.domain.plan_hash import schema12_plan_content_sha256
 from trade_plan_monitor.domain.x05_single_floor_plan import Schema12OfflinePlan
 
 _PROFILE = "x05-offline-output-review-v1"
 _DRAFT_WIRE_SHA256 = "ce95083aa322f45112ddc4f61a1d7c5187447a766ed9c2c4133c9c03c28a82ac"
 _CROSSWALK = "pma-x05-offline-output-review.json"
+_PLAN_ACTIVE_CROSSWALK = "pma-x05-plan-active-output-review.json"
 _PATH_PREFIXES = (
     "ordinary_rules[0].pretrade_policy.economics.fee_schedule.",
     "ordinary_rules[0].pretrade_policy.economics.",
@@ -47,6 +49,13 @@ class _Evidence(DailyValue):
     assertions: dict[str, JsonValue] | None = None
 
 
+class _RuleValidityInterpretation(DailyValue):
+    origin: Literal["USER_CONFIRMED"]
+    path: Literal["ordinary_rules[0].validity.mode"]
+    value: Literal["PLAN_ACTIVE"]
+    execution_outside_plan: Literal["BLOCK"]
+
+
 class _Relation(DailyValue):
     operator: Literal[
         "ALL_INDEPENDENT_BOUNDARIES", "DIRECTED_POLICY_GRAPH", "COMPLETE_APPLICABLE_SCHEDULE",
@@ -55,6 +64,7 @@ class _Relation(DailyValue):
     inputs: tuple[str, ...]
     priority: tuple[str, ...] | None = None
     extra: tuple[str, ...] | None = None
+    rule_validity: _RuleValidityInterpretation | None = None
 
 
 class _Unresolved(DailyValue):
@@ -65,7 +75,7 @@ class _Unresolved(DailyValue):
 class _Output(DailyValue):
     """Isolated review fixture only; no extraction, persistence or review integration."""
 
-    profile: Literal["x05-offline-output-review-v1"]
+    profile: Literal["x05-offline-output-review-v1", "x05-plan-active-output-review-v1"]
     source_sha256: str
     draft: Schema12OfflinePlan
     evidence: dict[str, _Evidence]
@@ -92,10 +102,51 @@ def source():
     return (FIXTURES / "pma-x05-source.txt").read_bytes()
 
 
+def _plan_active_case(schema12_plan, review):
+    scope = json.loads((FIXTURES / _PLAN_ACTIVE_CROSSWALK).read_bytes())
+    assert scope["source_sha256"] == review["source_sha256"]
+    assert scope["historical_candidate_content_hash"] == review["candidate_content_hash"]
+    draft = json.loads(dump_schema12_plan_json(schema12_plan))
+    draft["ordinary_rules"][0]["validity"] = {"mode": scope["rule_validity"]["value"]}
+    plan = load_schema12_plan_json(json.dumps(draft))
+    capacity_signal = review["evidence"]["capacity_signal"]
+    window_path, = scope["next_session"]["paths"]
+    return plan, {
+        **review,
+        "profile": scope["profile"],
+        "candidate_content_hash": scope["candidate_content_hash"],
+        "draft_wire_sha256": scope["draft_wire_sha256"],
+        "evidence": {
+            **review["evidence"],
+            "capacity_signal": {
+                **capacity_signal,
+                "paths": [path for path in capacity_signal["paths"] if path != window_path],
+            },
+            "next_session": scope["next_session"],
+        },
+        "relations": {
+            **review["relations"],
+            "activation": {
+                **review["relations"]["activation"],
+                "extra": ["next_session"],
+                "rule_validity": scope["rule_validity"],
+            },
+        },
+        "gaps": {key: gap for key, gap in review["gaps"].items() if key != "rule_validity"},
+    }
+
+
+@pytest.fixture(params=["retained", "plan-active"])
+def output_case(schema12_plan, review, request):
+    if request.param == "plan-active":
+        return _plan_active_case(schema12_plan, review)
+    return schema12_plan, review
+
+
 def _encode_sample(plan, review):
     # Keep the independent obligation and relation indexes outside the response.
     return canonical({
-        "profile": _PROFILE,
+        "profile": review.get("profile", _PROFILE),
         "source_sha256": review["source_sha256"],
         "draft": json.loads(dump_schema12_plan_json(plan)),
         "evidence": review["evidence"],
@@ -149,8 +200,10 @@ def _reread(document, source, review):
         raise ValueError("source hash mismatch")
     if output.source_sha256 != review["source_sha256"]:
         raise ValueError("retained source hash mismatch")
+    if output.profile != review.get("profile", _PROFILE):
+        raise ValueError("offline profile mismatch")
     wire = dump_schema12_plan_json(output.draft).encode("utf-8")
-    if (sha256(wire).hexdigest() != _DRAFT_WIRE_SHA256
+    if (sha256(wire).hexdigest() != review.get("draft_wire_sha256", _DRAFT_WIRE_SHA256)
             or schema12_plan_content_sha256(output.draft) != review["candidate_content_hash"]):
         raise ValueError("fixed offline candidate mismatch")
 
@@ -177,8 +230,9 @@ def _reread(document, source, review):
 
 
 @pytest.fixture
-def x05_output_draft(schema12_plan, source, review):
-    return _reread(_encode_sample(schema12_plan, review), source, review).draft
+def x05_output_draft(output_case, source):
+    plan, review = output_case
+    return _reread(_encode_sample(plan, review), source, review).draft
 
 
 def test_x05_offline_output_reconstructs_the_reviewed_shape(schema12_plan, source, review):
@@ -192,6 +246,12 @@ def test_x05_offline_output_reconstructs_the_reviewed_shape(schema12_plan, sourc
     assert canonical(output.model_dump(mode="json", exclude_unset=True)) == sample
     assert output.draft == schema12_plan
     assert len(output.evidence) == 48 and len(output.relations) == 5
+    assert output.unresolved["rule_validity"].path == "ordinary_rules[0].validity"
+    assert output.unresolved["rule_validity"].status == "SOURCE_SCOPE_UNVERIFIED"
+    _assert_reviewed_shape(sample, output, source, review)
+
+
+def _assert_reviewed_shape(sample, output, source, review):
     assert set(json.loads(sample)) == {"profile", "source_sha256", "draft", "evidence",
                                        "relations", "unresolved"}
     obligation_index = review["obligation_index"]
@@ -204,9 +264,6 @@ def test_x05_offline_output_reconstructs_the_reviewed_shape(schema12_plan, sourc
     for relation in output.relations.values():
         for group in (*relation.inputs, *(relation.extra or ())):
             assert group in output.evidence
-    assert output.unresolved["rule_validity"].path == "ordinary_rules[0].validity"
-    assert output.unresolved["rule_validity"].status == "SOURCE_SCOPE_UNVERIFIED"
-
     p0 = json.loads((FIXTURES / "pma-x05-p0-composition-truth.json").read_bytes())
     by_obligation = {key: groups for key, _, _, groups in obligation_index}
     assert output.relations["market_policy"].inputs == tuple(
@@ -215,8 +272,9 @@ def test_x05_offline_output_reconstructs_the_reviewed_shape(schema12_plan, sourc
     assert output.relations["market_policy"].priority == tuple(p0["evaluation_order"])
 
 
-def test_x05_reread_reuses_the_existing_source_checks(schema12_plan, source, review):
-    output = _reread(_encode_sample(schema12_plan, review), source, review)
+def test_x05_reread_reuses_the_existing_source_checks(output_case, source):
+    candidate, review = output_case
+    output = _reread(_encode_sample(candidate, review), source, review)
     plan = output.draft
     evidence = output.evidence
     asset = analyze_x05_asset_source_offline(plan, source, asset_span=evidence["asset"].span)
@@ -250,6 +308,76 @@ def test_x05_reread_reuses_the_existing_source_checks(schema12_plan, source, rev
         spans = [evidence[group].span for group in groups]
         for start, end in proof.spans:
             assert _cover(spans, start, end, text)
+
+
+def test_x05_plan_active_output_keeps_the_confirmed_interpretation_distinct(
+    schema12_plan, source, review,
+):
+    plan, active_review = _plan_active_case(schema12_plan, review)
+    sample = _encode_sample(plan, active_review)
+    sample_bytes = sample.encode("utf-8")
+    assert len(sample_bytes) == 11_165
+    assert sha256(sample_bytes).hexdigest() == (
+        "7f43fb2f2330edf5423e76ff1dc5e647f5c00a372f27e8a945f798eeda1d18cf"
+    )
+    output = _reread(sample, source, active_review)
+    assert canonical(output.model_dump(mode="json", exclude_unset=True)) == sample
+    assert len(output.evidence) == 49
+    assert sum(len(row.paths) for row in output.evidence.values()) == 53
+    assert len(output.relations) == 5
+    assert set(output.unresolved) == {"approval"}
+    assert output.unresolved["approval"].status == "OFFLINE_ONLY"
+    _assert_reviewed_shape(sample, output, source, active_review)
+    relation = output.relations["activation"]
+    assert relation.extra == ("next_session",)
+    interpretation = relation.rule_validity
+    assert interpretation is not None
+    assert value_at(json.loads(dump_schema12_plan_json(output.draft)), interpretation.path) == (
+        interpretation.value
+    )
+    assert all(interpretation.path not in row.paths for row in output.evidence.values())
+    proof = analyze_x05_plan_active_validity_offline(
+        output.draft, source, activation_date_span=output.evidence["date"].span,
+        window_span=output.evidence["next_session"].span,
+        user_confirmed=interpretation.origin == "USER_CONFIRMED",
+    )
+    assert proof.relation_id == "X05-REL-DATE-AND-HUMAN"
+    assert proof.spans == ((31, 55), (809, 820))
+    assert proof.source_sha256 == active_review["source_sha256"]
+    assert proof.candidate_content_hash == active_review["candidate_content_hash"]
+    assert proof.status == "PARTIAL_OFFLINE" and proof.authority_granted is False
+    assert source.decode("utf-8")[31:55] == source.decode("utf-8")[1318:1342]
+
+
+def test_x05_plan_active_reread_rejects_crossed_candidate_hashes(schema12_plan, source, review):
+    plan, active_review = _plan_active_case(schema12_plan, review)
+    with pytest.raises(ValueError, match="fixed offline candidate mismatch"):
+        _reread(_encode_sample(plan, review), source, review)
+    with pytest.raises(ValueError, match="fixed offline candidate mismatch"):
+        _reread(_encode_sample(schema12_plan, active_review), source, active_review)
+
+
+@pytest.mark.parametrize(("change", "error"), [
+    ({"user_confirmed": False}, "requires the confirmed X05 rule validity interpretation"),
+    ({"activation_date_span": (1318, 1342)}, "retained X05 rule validity spans"),
+    ({"window_span": (821, 838)}, "retained X05 rule validity spans"),
+])
+def test_x05_confirmed_plan_active_rejects_unconfirmed_or_misbound_scope(
+    schema12_plan, source, review, change, error,
+):
+    plan, _ = _plan_active_case(schema12_plan, review)
+    inputs = {"activation_date_span": (31, 55), "window_span": (809, 820),
+              "user_confirmed": True}
+    with pytest.raises(ValueError, match=error):
+        analyze_x05_plan_active_validity_offline(plan, source, **(inputs | change))
+
+
+def test_x05_confirmed_plan_active_does_not_relabel_the_historical_rule(schema12_plan, source):
+    with pytest.raises(ValueError, match="retained X05 PLAN_ACTIVE BUY"):
+        analyze_x05_plan_active_validity_offline(
+            schema12_plan, source, activation_date_span=(31, 55), window_span=(809, 820),
+            user_confirmed=True,
+        )
 
 
 @pytest.mark.parametrize(("change", "error"), [

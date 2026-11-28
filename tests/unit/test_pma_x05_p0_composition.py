@@ -5,8 +5,8 @@ from datetime import date
 from decimal import Decimal
 
 import pytest
-from tests.unit.test_pma_x05_activation_source import CANDIDATE_SHA256
 from tests.unit.test_pma_x05_broken_source import _DAYS
+from tests.unit.test_pma_x05_offline_output import output_case as output_case
 from tests.unit.test_pma_x05_offline_output import review as review
 from tests.unit.test_pma_x05_offline_output import source as source
 from tests.unit.test_pma_x05_offline_output import x05_output_draft as x05_output_draft
@@ -45,6 +45,7 @@ from trade_plan_monitor.ai.source_x05_offline import (
 from trade_plan_monitor.decision.relative_strength import strength_from_predicates
 from trade_plan_monitor.decision.x05_single_floor_sizing import calculate_x05_single_floor
 from trade_plan_monitor.domain.market_quantity_rules import official_buy_grid
+from trade_plan_monitor.domain.plan_hash import schema12_plan_content_sha256
 from trade_plan_monitor.market_data.daily_indicators import calculate_daily_ta_v2
 from trade_plan_monitor.market_data.models import TradingDay
 
@@ -70,6 +71,7 @@ def test_x05_p0_composes_same_candidate_and_dated_evidence(
     x05_output_draft, close, drop_first, state, group, bound, quantity, blocker,
 ):
     plan = x05_output_draft
+    candidate_hash = schema12_plan_content_sha256(plan)
     source = (FIXTURES / "pma-x05-source.txt").read_bytes()
     text = source.decode("utf-8")
     oracle = json.loads((FIXTURES / "pma-x05-p0-composition-truth.json").read_bytes())
@@ -171,7 +173,7 @@ def test_x05_p0_composes_same_candidate_and_dated_evidence(
         assert ordinary.confirmation_group == sizing.confirmation_group
         assert ordinary.strength_outcome == strength.outcome
         assert (ordinary.candidate_content_hash, ordinary.source_sha256) == (
-            CANDIDATE_SHA256, SOURCE_SHA256,
+            candidate_hash, SOURCE_SHA256,
         )
         if actual_state == "NORMAL_TRANSITION":
             assert strength.outcome == "UNSATISFIED"
@@ -237,7 +239,7 @@ def test_x05_p0_composes_same_candidate_and_dated_evidence(
         assert all(envelope["start"] <= start < end <= envelope["end"]
                    for start, end in proof.spans)
         assert proof.source_sha256 == SOURCE_SHA256
-        assert proof.candidate_content_hash == CANDIDATE_SHA256
+        assert proof.candidate_content_hash == candidate_hash
         assert proof.status == "PARTIAL_OFFLINE"
         assert proof.authority_granted is oracle["authority_granted"] is False
         assert getattr(proof, "decision_session", _D) == _D
