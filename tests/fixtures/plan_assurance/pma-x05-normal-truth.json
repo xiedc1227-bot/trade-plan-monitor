@@ -1,0 +1,20 @@
+{
+  "atom_id": "X05-R-NORMAL-NOT-UNKNOWN",
+  "parent_relation_id": "X05-REL-COMPLETE-P0",
+  "authority_granted": false,
+  "semantic_assertion": {
+    "state_priority": ["BROKEN", "WEAK", "NORMAL_OR_TRANSITION"],
+    "normal_requires_all_higher_states_false": true,
+    "missing_state": "UNKNOWN",
+    "unknown_fallback_to_normal": false,
+    "unknown_blocks_buy": true
+  },
+  "normal_span": [521, 535],
+  "evidence_span": {
+    "source_ref": "MAIN-X05",
+    "source_sha256": "042a9306390fe19da801115f26e14ebf951c94dae77bc9fb2b84cba7e6b9cb29",
+    "start": 521,
+    "end": 550,
+    "quote": "更高状态均为假才是正常或过渡。必要输入缺失为未知，暂停买入"
+  }
+}

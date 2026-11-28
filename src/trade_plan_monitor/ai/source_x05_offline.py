@@ -28,6 +28,7 @@ _BOARD_IDENTITY_SPAN = (331, 402)
 _SESSION_ALIGNMENT_SPAN = (403, 413)
 _BROKEN_SPAN = (478, 494)
 _WEAK_SPAN = (495, 520)
+_NORMAL_SPAN = (521, 535)
 _SIZING_SPANS = ((972, 1009), (1010, 1021), (1025, 1073), (1089, 1118))
 _SIZING_SUPPORT = ((318, 329), (745, 780), (781, 801))
 _PREVIEW_SPANS = ((1163, 1180), (1139, 1162), (1181, 1197), (1212, 1229), (1241, 1257))
@@ -106,6 +107,14 @@ class X05OfflineWeakAnalysis(X05OfflineSourceAnalysis):
     not_broken: Truth
     below_ma20: Truth
     falling_ma20: Truth
+    outcome: Truth
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class X05OfflineNormalAnalysis(X05OfflineSourceAnalysis):
+    decision_session: date
+    not_broken: Truth
+    not_weak: Truth
     outcome: Truth
 
 
@@ -239,6 +248,12 @@ def _all_observed(*comparisons: Truth) -> Truth:
     return "MISSING_INPUT" if "MISSING_INPUT" in comparisons else all_truth(*comparisons)
 
 
+def _negate_observed(value: Truth) -> Truth:
+    if value == "MISSING_INPUT":
+        return value
+    return "SATISFIED" if value == "UNSATISFIED" else "UNSATISFIED"
+
+
 def _evaluate_x05_broken_on_aligned_daily(
     plan: Schema12OfflinePlan,
     source_bytes: bytes,
@@ -298,9 +313,7 @@ def analyze_x05_weak_source_offline(
         plan, source_bytes, decision_session=decision_session, session_dates=session_dates,
         evidence_cutoff=evidence_cutoff, stock_bar=stock_bar, index_bars=index_bars,
     )
-    not_broken: Truth = broken.outcome
-    if not_broken != "MISSING_INPUT":
-        not_broken = "SATISFIED" if not_broken == "UNSATISFIED" else "UNSATISFIED"
+    not_broken = _negate_observed(broken.outcome)
     below_ma20: Truth = "MISSING_INPUT"
     falling_ma20: Truth = "MISSING_INPUT"
     if facts is not None:
@@ -311,6 +324,38 @@ def analyze_x05_weak_source_offline(
         decision_session=broken.decision_session, not_broken=not_broken,
         below_ma20=below_ma20, falling_ma20=falling_ma20,
         outcome=_all_observed(not_broken, below_ma20, falling_ma20),
+    )
+
+
+def analyze_x05_normal_source_offline(
+    plan: Schema12OfflinePlan,
+    source_bytes: bytes,
+    *,
+    normal_span: tuple[int, int],
+    operator: Literal["ALL"],
+    decision_session: date,
+    session_dates: tuple[date, ...],
+    evidence_cutoff: datetime,
+    stock_bar: CertifiedDailyBar | None,
+    index_bars: tuple[MarketIndexBar, ...],
+) -> X05OfflineNormalAnalysis:
+    """Require both higher states to be false on the same aligned daily snapshot."""
+    if normal_span != _NORMAL_SPAN or any(type(bound) is not int for bound in normal_span):
+        raise ValueError("source analysis needs the retained X05 normal span")
+    if operator != "ALL":
+        raise ValueError("source analysis needs the retained X05 normal conjunction")
+
+    weak = analyze_x05_weak_source_offline(
+        plan, source_bytes, weak_span=_WEAK_SPAN, operator="ALL",
+        decision_session=decision_session, session_dates=session_dates,
+        evidence_cutoff=evidence_cutoff, stock_bar=stock_bar, index_bars=index_bars,
+    )
+    not_weak = _negate_observed(weak.outcome)
+    return X05OfflineNormalAnalysis(
+        weak.source_sha256, weak.candidate_content_hash,
+        "X05-R-NORMAL-NOT-UNKNOWN", (_NORMAL_SPAN,),
+        decision_session=weak.decision_session, not_broken=weak.not_broken, not_weak=not_weak,
+        outcome=_all_observed(weak.not_broken, not_weak),
     )
 
 

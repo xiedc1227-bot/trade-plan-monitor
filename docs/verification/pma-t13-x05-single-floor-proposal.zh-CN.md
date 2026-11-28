@@ -58,6 +58,7 @@ X05 取整顺序使用确切离线组合 `schema_version=12`、`condition-plan-v
 | `X05-R-BOARD-INDEX`（交易日对齐） | `[331,413)` 中的 `[403,413)`。 |
 | `X05-R-BROKEN-LEAVES`（明显破位的严格比较） | `[478,494)`。 |
 | `X05-R-WEAK-LEAVES`（偏弱的严格条件） | `[495,520)`。 |
+| `X05-R-NORMAL-NOT-UNKNOWN`（两个高态均为假） | `[521,550)` 中的 `[521,535)`。 |
 
 `analyze_x05_activation_source_offline` 将 `[31,70)` 绑定到同一 Schema12 内容哈希和留存原文哈希。计划级 `DATE_RANGE` 为 `2026-11-02` 至 `2026-12-31`，含首尾两日。人工显式启用是独立的原文要求。两个端点的离线用例仅在启用输入为真时通过。即使该输入为真，`2026-11-01` 和 `2027-01-01` 也无法通过日期检查。改动日期、移除完整日期范围、自动启用、改写原文字节和错绑跨度均被拒绝。用例使用假设的启用状态，无权限。结果保持 `PARTIAL_OFFLINE`。[独立启用关系](../../tests/fixtures/plan_assurance/pma-x05-activation-truth.json) · [启用回归](../../tests/unit/test_pma_x05_activation_source.py)
 
@@ -67,13 +68,15 @@ X05 取整顺序使用确切离线组合 `schema_version=12`、`condition-plan-v
 
 `analyze_x05_broken_source_offline` 将 `[478,494)` 与同一 Schema12 候选、留存原文和已对齐日线绑定，核验 `I < L20 AND I < M60`。`I` 是指数 `D` 日官方收盘。`L20` 是前 20 个交易时段的最低价，排除 `D`。`M60` 是截至 `D` 的 60 个收盘价的均值。两项严格比较均为真才成立。两项输入齐全时，任一比较等于阈值都不成立。观测缺失时，离线结果保持 `MISSING_INPUT`，即使另一项已明确为假。`OR` 声明、原文改写和错绑分句均被拒绝。结果保持 `PARTIAL_OFFLINE`，且 `authority_granted=False`。[独立破位证据](../../tests/fixtures/plan_assurance/pma-x05-broken-truth.json) · [破位回归](../../tests/unit/test_pma_x05_broken_source.py)
 
-`analyze_x05_weak_source_offline` 将 `[495,520)` 与同一 Schema12 候选、留存原文和已对齐日线绑定。从同一快照复用明显破位结果和两条均线，核验 `NOT(BROKEN) AND I < M20 AND M20 < M20_5`。`M20` 取截至 `D` 的 20 个收盘价。`M20_5` 按已核实交易日历取 `D-24` 至 `D-5` 的 20 个收盘价，含首尾。输入齐全时，明显破位为真或任一比较相等均不成立。观测缺失时，离线结果保持 `MISSING_INPUT`，即使另一项已明确为假。`OR` 声明、原文改写和错绑分句均被拒绝。结果保持 `PARTIAL_OFFLINE`，且 `authority_granted=False`。正常或过渡仍待验收。[独立偏弱证据](../../tests/fixtures/plan_assurance/pma-x05-weak-truth.json) · [偏弱回归](../../tests/unit/test_pma_x05_weak_source.py)
+`analyze_x05_weak_source_offline` 将 `[495,520)` 与同一 Schema12 候选、留存原文和已对齐日线绑定。从同一快照复用明显破位结果和两条均线，核验 `NOT(BROKEN) AND I < M20 AND M20 < M20_5`。`M20` 取截至 `D` 的 20 个收盘价。`M20_5` 按已核实交易日历取 `D-24` 至 `D-5` 的 20 个收盘价，含首尾。输入齐全时，明显破位为真或任一比较相等均不成立。观测缺失时，离线结果保持 `MISSING_INPUT`，即使另一项已明确为假。`OR` 声明、原文改写和错绑分句均被拒绝。结果保持 `PARTIAL_OFFLINE`，且 `authority_granted=False`。[独立偏弱证据](../../tests/fixtures/plan_assurance/pma-x05-weak-truth.json) · [偏弱回归](../../tests/unit/test_pma_x05_weak_source.py)
+
+`analyze_x05_normal_source_offline` 将 `[521,535)` 与同一 Schema12 候选、留存原文和已对齐日线绑定，复用同一快照的明显破位与偏弱结果。只有 `NOT(BROKEN) AND NOT(WEAK)` 才成立。输入齐全时，任一高态为真即不成立。必要观测缺失时保持 `MISSING_INPUT`。`OR` 声明、原文改写和错绑分句均被拒绝。结果保持 `PARTIAL_OFFLINE`，且 `authority_granted=False`。相邻 `[536,550)` 的暂停买入仍待验收。[独立正常或过渡证据](../../tests/fixtures/plan_assurance/pma-x05-normal-truth.json) · [正常或过渡回归](../../tests/unit/test_pma_x05_normal_source.py)
 
 X05 待冻结记录仍缺的证据
 
 | 缺口 | 所需证据 |
 | --- | --- |
-| 完整独立真值与来源覆盖 | 留存未冻结提案（`corpus-truth-proposal-semantic-review-unfrozen-20261028.json`，SHA-256 `0f31b793289c24cc123bfffb19326ff1719de2de9b531d3d14ce05b459898c07`）还定义了 `X05-REL-COMPLETE-P0`。核验市场状态顺序及其缺数据分支、`S0`/`S1`/`S2` 全部谓词及各自的交易时段和窗口、普通路径与相对强势的分离、合法网格、整笔检查、信号数量冻结、下一交易所交易时段有效、同一机会只用一次以及两条例外停用。补齐其余原子绑定，包括 QFQ 和公式声明、T+1、最小价格单位及特殊状态、未知账户事实、冲突／优先／失效规则及仅限 TACTICAL 的范围。 |
+| 完整独立真值与来源覆盖 | 留存未冻结提案（`corpus-truth-proposal-semantic-review-unfrozen-20261028.json`，SHA-256 `0f31b793289c24cc123bfffb19326ff1719de2de9b531d3d14ce05b459898c07`）还定义了 `X05-REL-COMPLETE-P0`。核验市场状态的完整顺序及 `[536,550)` 的缺数据暂停买入、`S0`/`S1`/`S2` 全部谓词及各自的交易时段和窗口、普通路径与相对强势的分离、合法网格、整笔检查、信号数量冻结、下一交易所交易时段有效、同一机会只用一次以及两条例外停用。补齐其余原子绑定，包括 QFQ 和公式声明、T+1、最小价格单位及特殊状态、未知账户事实、冲突／优先／失效规则及仅限 TACTICAL 的范围。 |
 | 版本表示与准入 | `EVA-S03` 保留 Schema8 v12 基线及原始正例预期。确切的 Schema12 单次取整表示已有离线证据，仍缺获准的版本化抽取表示、可复现的完整来源映射，以及输出和来源审核保留全部必要关系的证据。历史 Schema8 见证和三项 P2 诊断仍作为基线记录。 |
 | 请求和输出预算 | 历史全原文 v12 预检在 50,000 字符上限下测得 52,253 字符，SHA-256 为 `d4f62e47629df396f8e6423b722cf593412b0222dc242c2dd377fab978fc91ec`，发送 0 次。待选定确切版本后，仍须提供全量组装、提示和契约哈希、原上限内的输入字符数，以及同一模型和配置下完整输出与全部必要绑定能放入 4,096 token 的证据。本轮对账未重新测量提示。 |
 | 单例清单证据 | 补齐并独立复核单例条目，登记原文及脱敏哈希（留存提案中两者相同）、全文及边界、允许的默认值和排除范围、人工专属步骤，以及确切提示／Schema／覆盖规则版本、供应商／模型和无密钥资源配置。保留原始 v12 基线和 Schema12 离线结果各自的身份。 |
