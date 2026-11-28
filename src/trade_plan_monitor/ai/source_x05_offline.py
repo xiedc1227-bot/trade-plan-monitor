@@ -40,6 +40,8 @@ _ORDINARY_STRENGTH_SPAN = (612, 628)
 _S0_SPAN = (860, 883)
 _S0_ZONE_SPAN = (840, 859)
 _S1_SPAN = (644, 720)
+_S2_SPAN = (721, 743)
+_S2_CLOSE_MA20_OFFSETS = ((0, 0), (1, 1))
 _S0_ZONE = {"low_fen": 980, "high_fen": 1020, "include_low": True, "include_high": True}
 _S0_MA20_REFERENCE = {
     "mode": "DYNAMIC", "indicator": "MA20", "formula_version": "daily-ta-v2",
@@ -178,6 +180,17 @@ class X05OfflineS1Analysis(X05OfflineSourceAnalysis):
     volume_outcome: Truth
     rsi_outcome: Truth
     no_higher_priority_risk: Truth
+    outcome: Truth
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class X05OfflineS2Analysis(X05OfflineSourceAnalysis):
+    decision_session: date
+    s1_outcome: Truth
+    current_ma20_fen: Fraction | None
+    previous_ma20_fen: Fraction | None
+    current_outcome: Truth
+    previous_outcome: Truth
     outcome: Truth
 
 
@@ -573,6 +586,13 @@ def analyze_x05_ordinary_strength_independence_offline(
     )
 
 
+def _x05_ma20(bars: tuple[CertifiedDailyBar, ...]) -> Fraction | None:
+    """Keep exact fen equality in offline checks without the shared float conversion."""
+    if len(bars) < 20:
+        return None
+    return sum(Fraction(bar.close) for bar in bars[-20:]) / 20
+
+
 def analyze_x05_s0_source_offline(
     plan: Schema12OfflinePlan,
     source_bytes: bytes,
@@ -617,12 +637,8 @@ def analyze_x05_s0_source_offline(
             data = checked
     price = evaluate_unified_condition(price_condition, data)
     close_fen = data.bars[-1].close if data is not None else None
-    ma20_fen = None
-    ma20_outcome: Truth = "MISSING_INPUT"
-    if data is not None and len(data.bars) >= 20:
-        # Keep exact fen equality in the offline check without the shared float conversion.
-        ma20_fen = sum(Fraction(bar.close) for bar in data.bars[-20:]) / 20
-        ma20_outcome = "SATISFIED" if Fraction(data.bars[-1].close) >= ma20_fen else "UNSATISFIED"
+    ma20_fen = _x05_ma20(data.bars) if data is not None else None
+    ma20_outcome = predicate(ma20_fen, close_fen, inclusive=True)
     return X05OfflineS0Analysis(
         _SOURCE_SHA256, content_hash, "X05-R-S0-ALL", (_S0_SPAN,), (_S0_ZONE_SPAN,),
         decision_session=decision_session, close_fen=close_fen, ma20_fen=ma20_fen,
@@ -704,6 +720,53 @@ def analyze_x05_s1_source_offline(
             s0.outcome, previous_close_in_range, nondecreasing_close,
             volume_outcome, rsi_outcome, no_risk,
         ),
+    )
+
+
+def analyze_x05_s2_source_offline(
+    plan: Schema12OfflinePlan,
+    source_bytes: bytes,
+    *,
+    s2_span: tuple[int, int],
+    operator: Literal["ALL"],
+    close_ma20_offsets: tuple[tuple[int, int], tuple[int, int]],
+    decision_session: date,
+    stock_series: DailySeries | None,
+    higher_priority_risk: Truth,
+) -> X05OfflineS2Analysis:
+    """Check S1 and close/MA20 pairs with both offsets measured from D."""
+    if s2_span != _S2_SPAN or any(type(bound) is not int for bound in s2_span):
+        raise ValueError("source analysis needs the retained X05 S2 span")
+    if operator != "ALL":
+        raise ValueError("source analysis needs the retained X05 S2 conjunction")
+    if (close_ma20_offsets != _S2_CLOSE_MA20_OFFSETS
+            or any(type(offset) is not int for pair in close_ma20_offsets for offset in pair)):
+        raise ValueError("source analysis needs the retained X05 S2 own-day MA20 pairs")
+
+    s1 = analyze_x05_s1_source_offline(
+        plan, source_bytes, s1_span=_S1_SPAN, operator="ALL", decision_session=decision_session,
+        stock_series=stock_series, higher_priority_risk=higher_priority_risk,
+    )
+    current_ma20 = previous_ma20 = None
+    current_outcome: Truth = "MISSING_INPUT"
+    previous_outcome: Truth = "MISSING_INPUT"
+    if stock_series is not None and stock_series.bars[-1].trade_date == decision_session:
+        data = DailySeries.model_validate(stock_series.model_dump())
+        sessions = tuple(day for day in data.session_dates if day <= decision_session)[-21:]
+        current_window = data.bars[-20:]
+        previous_window = data.bars[-21:-1]
+        if tuple(bar.trade_date for bar in current_window) == sessions[-20:]:
+            current_ma20 = _x05_ma20(current_window)
+            current_outcome = predicate(current_ma20, current_window[-1].close, inclusive=True)
+        if previous_window and tuple(bar.trade_date for bar in previous_window) == sessions[:-1]:
+            previous_ma20 = _x05_ma20(previous_window)
+            previous_outcome = predicate(previous_ma20, previous_window[-1].close, inclusive=True)
+    return X05OfflineS2Analysis(
+        s1.source_sha256, s1.candidate_content_hash, "X05-R-S2-OWN-DAYS", (_S2_SPAN,),
+        s1.spans + s1.supporting_spans, decision_session=s1.decision_session,
+        s1_outcome=s1.outcome, current_ma20_fen=current_ma20, previous_ma20_fen=previous_ma20,
+        current_outcome=current_outcome, previous_outcome=previous_outcome,
+        outcome=_all_observed(s1.outcome, current_outcome, previous_outcome),
     )
 
 
