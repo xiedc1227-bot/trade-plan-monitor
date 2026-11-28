@@ -162,7 +162,7 @@ def test_x05_schema12_stays_outside_legacy_review_freeze_and_execution(
     from trade_plan_monitor.backtest.run_input import BacktestRunInput
     from trade_plan_monitor.backtest.runner import OfflineBacktestRunner
     from trade_plan_monitor.domain import plan_codec
-    from trade_plan_monitor.domain.daily_plan_validation import daily_draft_json
+    from trade_plan_monitor.domain.daily_plan_validation import daily_draft_json, daily_draft_sha256
     from trade_plan_monitor.domain.plan_hash import daily_plan_content_sha256, plan_sha256
     from trade_plan_monitor.web.routers.plans import _load_reviewable_plan
 
@@ -177,8 +177,9 @@ def test_x05_schema12_stays_outside_legacy_review_freeze_and_execution(
                   plan_sha256, daily_plan_content_sha256):
         with pytest.raises(TypeError):
             write(schema12_plan)
-    with pytest.raises(AttributeError, match="to_executable"):
-        daily_draft_json(schema12_plan)
+    for write in (daily_draft_json, daily_draft_sha256, daily_draft_content_sha256):
+        with pytest.raises(TypeError, match="Schema12"):
+            write(schema12_plan)
     for annotation in (
         CurrentPlanDraft, LoopPlanVersion.model_fields["snapshot"].annotation,
         ScheduledPlanVersion.model_fields["snapshot"].annotation,
