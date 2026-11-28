@@ -428,6 +428,44 @@ def test_x09_daily_alert_condition_is_separate_from_buy(close, alert_outcome, bu
     assert evaluate_schema11_daily_condition(buy.condition, series).outcome == buy_outcome
 
 
+def test_x09_alert_price_literal_matches_exact_fen_denomination():
+    from tests.unit.test_unified_plan_domain import (
+        _assert_x09_truth_source,
+        _schema11_x09,
+        _x09_truth,
+    )
+
+    from trade_plan_monitor.ai.source_literal_sentences import x09_daily_alert
+    from trade_plan_monitor.domain.plan_codec import load_schema11_plan_json
+
+    truth, source_bytes = _x09_truth()
+    _assert_x09_truth_source(truth, source_bytes)
+    source = source_bytes.decode("utf-8")
+    denomination, = (row for row in truth["obligations"] if row["id"] == "P-DENOMINATION")
+    assert denomination["span"] == [71, 84]
+    assert source[71:84] == "价格为人民币元，精确到分。"
+
+    alert_oracle, = (row for row in truth["obligations"] if row["id"] == "A-ALERT")
+    alert_span = tuple(alert_oracle["span"])
+    match, parsed = x09_daily_alert(source, alert_span)
+    assert match["price"] == "9.00"
+    plan = load_schema11_plan_json(json.dumps(_schema11_x09()))
+    alert, = plan.alert_rules
+    reference = alert.condition.reference
+    assert (parsed["reference"]["unit"], parsed["reference"]["value"]) == (
+        reference.unit, reference.value,
+    ) == ("FEN", 900)
+
+    sentence = source[slice(*alert_span)]
+    one_fen_higher = sentence.replace("9.00元", "9.01元", 1)
+    _, parsed = x09_daily_alert(one_fen_higher, (0, len(one_fen_higher)))
+    assert (parsed["reference"]["unit"], parsed["reference"]["value"]) == ("FEN", 901)
+
+    sub_fen = sentence.replace("9.00元", "9.005元", 1)
+    with pytest.raises(ValueError, match="retained X09 daily alert sentence is invalid"):
+        x09_daily_alert(sub_fen, (0, len(sub_fen)))
+
+
 def _x09_buy_grid_evidence():
     from tests.unit.test_unified_plan_domain import (
         _assert_x09_truth_source,
