@@ -1,0 +1,20 @@
+{
+  "atom_id": "X05-R-LEGAL-GRID",
+  "parent_relation_id": "X05-REL-COMPLETE-P0",
+  "authority_granted": false,
+  "semantic_assertion": {
+    "official_rule_owner_required": true,
+    "positive": true,
+    "simulation_grid_shares": 100,
+    "operation": "INTERSECTION",
+    "unknown_policy": "BLOCK",
+    "resize_to_pass": false
+  },
+  "evidence_span": {
+    "source_ref": "MAIN-X05",
+    "source_sha256": "042a9306390fe19da801115f26e14ebf951c94dae77bc9fb2b84cba7e6b9cb29",
+    "start": 183,
+    "end": 218,
+    "quote": "已核实官方最小买入量和递增单位，并与正100股模拟网格相交；未知就暂停"
+  }
+}

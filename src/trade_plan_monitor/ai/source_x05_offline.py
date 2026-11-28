@@ -11,7 +11,9 @@ from trade_plan_monitor.decision.confirmation_selection import select_confirmati
 from trade_plan_monitor.decision.market_regime import Truth, all_truth, predicate
 from trade_plan_monitor.decision.relative_strength import evaluate_relative_strength
 from trade_plan_monitor.decision.unified_conditions import evaluate_unified_condition
+from trade_plan_monitor.domain import market_quantity_rules
 from trade_plan_monitor.domain.daily_plan_models import DailyRangeActivation
+from trade_plan_monitor.domain.market_linkage_models import legal_quantity_floor
 from trade_plan_monitor.domain.plan_hash import schema12_plan_content_sha256
 from trade_plan_monitor.domain.plan_models import activation_is_eligible_on
 from trade_plan_monitor.domain.x05_single_floor_plan import Schema12OfflinePlan
@@ -27,6 +29,7 @@ from trade_plan_monitor.market_index.models import (
 _SOURCE_SHA256 = "042a9306390fe19da801115f26e14ebf951c94dae77bc9fb2b84cba7e6b9cb29"
 _ACTIVATION_SPAN = (31, 70)
 _ACTIVATION_DATES = (date(2026, 11, 2), date(2026, 12, 31))
+_BUY_GRID_SPAN = (183, 218)
 _BOARD_CLAUSE_SPAN = (331, 413)
 _BOARD_IDENTITY_SPAN = (331, 402)
 _SESSION_ALIGNMENT_SPAN = (403, 413)
@@ -191,6 +194,14 @@ class X05OfflineS2Analysis(X05OfflineSourceAnalysis):
     previous_ma20_fen: Fraction | None
     current_outcome: Truth
     previous_outcome: Truth
+    outcome: Truth
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class X05OfflineBuyGridAnalysis(X05OfflineSourceAnalysis):
+    buy_session: date
+    quantity: int
+    market_rules: market_quantity_rules.MarketQuantityRules | None
     outcome: Truth
 
 
@@ -767,6 +778,32 @@ def analyze_x05_s2_source_offline(
         s1_outcome=s1.outcome, current_ma20_fen=current_ma20, previous_ma20_fen=previous_ma20,
         current_outcome=current_outcome, previous_outcome=previous_outcome,
         outcome=_all_observed(s1.outcome, current_outcome, previous_outcome),
+    )
+
+
+def analyze_x05_buy_grid_offline(
+    plan: Schema12OfflinePlan,
+    source_bytes: bytes,
+    *,
+    grid_span: tuple[int, int],
+    buy_session: date,
+    quantity: int,
+) -> X05OfflineBuyGridAnalysis:
+    """Check membership in the dated official and simulation grids without resizing."""
+    content_hash = _retained_x05_candidate_hash(plan, source_bytes)
+    if grid_span != _BUY_GRID_SPAN or any(type(bound) is not int for bound in grid_span):
+        raise ValueError("source analysis needs the retained X05 buy grid span")
+    if type(quantity) is not int or quantity < 0:
+        raise ValueError("X05 buy grid needs a nonnegative whole-share quantity")
+
+    rules = market_quantity_rules.official_buy_grid(plan.symbol, buy_session)
+    outcome: Truth = "MISSING_INPUT"
+    if rules is not None:
+        floor = legal_quantity_floor(quantity, minimum=rules.minimum, increment=rules.increment)
+        outcome = "SATISFIED" if floor == quantity else "UNSATISFIED"
+    return X05OfflineBuyGridAnalysis(
+        _SOURCE_SHA256, content_hash, "X05-R-LEGAL-GRID", (_BUY_GRID_SPAN,),
+        buy_session=buy_session, quantity=quantity, market_rules=rules, outcome=outcome,
     )
 
 
