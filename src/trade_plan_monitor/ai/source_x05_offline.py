@@ -26,8 +26,10 @@ from trade_plan_monitor.domain.market_linkage_models import legal_quantity_floor
 from trade_plan_monitor.domain.p2_policy_models import MAX_SAFE
 from trade_plan_monitor.domain.plan_hash import schema12_plan_content_sha256
 from trade_plan_monitor.domain.plan_models import activation_is_eligible_on
+from trade_plan_monitor.domain.unified_plan_models import UnifiedPriceCompare, condition_leaves
 from trade_plan_monitor.domain.x05_single_floor_plan import Schema12OfflinePlan
 from trade_plan_monitor.market_data.daily_data import CertifiedDailyBar, DailySeries
+from trade_plan_monitor.market_data.daily_indicators import PARAMETERS
 from trade_plan_monitor.market_data.models import TradingDay
 from trade_plan_monitor.market_index.formulas import calculate_linked_index_facts
 from trade_plan_monitor.market_index.identity import resolve_board_reference
@@ -42,6 +44,7 @@ _ACTIVATION_SPAN = (31, 70)
 _ACTIVATION_DATES = (date(2026, 11, 2), date(2026, 12, 31))
 _DAILY_SOURCE_SPAN = (85, 114)
 _FORMULA_VERSION_SPAN = (115, 126)
+_MA20_SETTING_SPAN = (127, 135)
 _BUY_GRID_SPAN = (183, 218)
 _POSITION_CAP_SPAN = (318, 329)
 _WHOLE_CAPACITY_SPAN = (781, 801)
@@ -141,6 +144,11 @@ class X05OfflineDailySourceAnalysis(X05OfflineSourceAnalysis):
 @dataclass(frozen=True, slots=True, kw_only=True)
 class X05OfflineFormulaVersionAnalysis(X05OfflineSourceAnalysis):
     indicator_formula_version: Literal["daily-ta-v2"]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class X05OfflineMA20SettingAnalysis(X05OfflineSourceAnalysis):
+    period: int
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -415,6 +423,35 @@ def analyze_x05_formula_version_offline(
     return X05OfflineFormulaVersionAnalysis(
         _SOURCE_SHA256, content_hash, "X05-R-SETTING-FORMULA", (_FORMULA_VERSION_SPAN,),
         indicator_formula_version=plan.monitoring.indicator_formula_version,
+    )
+
+
+def analyze_x05_ma20_setting_offline(
+    plan: Schema12OfflinePlan,
+    source_bytes: bytes,
+    *,
+    ma20_span: tuple[int, int],
+) -> X05OfflineMA20SettingAnalysis:
+    """Bind the period declaration to the existing S0 dynamic MA20 reference."""
+    content_hash = _retained_x05_candidate_hash(plan, source_bytes)
+    if ma20_span != _MA20_SETTING_SPAN or any(type(bound) is not int for bound in ma20_span):
+        raise ValueError("source analysis needs the retained X05 MA20 setting span")
+    rule, = plan.ordinary_rules
+    comparisons = tuple(
+        leaf for leaf in condition_leaves(rule.condition) if isinstance(leaf, UnifiedPriceCompare)
+    )
+    if len(comparisons) != 1:
+        raise ValueError("source analysis needs the retained X05 S0 MA20 reference")
+    reference = comparisons[0].reference
+    if (reference.mode != "DYNAMIC"
+            or reference.indicator != "MA20"
+            or reference.formula_version != plan.monitoring.indicator_formula_version
+            or reference.parameters != _S0_MA20_REFERENCE["parameters"]
+            or reference.parameters != PARAMETERS["MA20"]):
+        raise ValueError("candidate or registry does not match the retained X05 S0 MA20 period")
+    return X05OfflineMA20SettingAnalysis(
+        _SOURCE_SHA256, content_hash, "X05-R-SETTING-MA20", (_MA20_SETTING_SPAN,),
+        (_FORMULA_VERSION_SPAN, _S0_SPAN), period=reference.parameters["period"],
     )
 
 
