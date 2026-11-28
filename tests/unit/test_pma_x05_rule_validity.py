@@ -108,3 +108,45 @@ def test_x05_rule_validity_preserves_plan_expiry_on_the_execution_day(
         assert proof.source_sha256 == SOURCE_SHA256
         assert proof.status == "PARTIAL_OFFLINE"
         assert proof.authority_granted is False
+
+
+@pytest.mark.parametrize("calendar", [
+    (),
+    _SYNTHETIC_CALENDAR[:3] + _SYNTHETIC_CALENDAR[4:],
+    _SYNTHETIC_CALENDAR[:-1] + (_row(_NEXT, True, _PRIOR),),
+    _SYNTHETIC_CALENDAR[:-1] + (_row(_NEXT, True, _LAST, exchange="SZSE"),),
+], ids=["missing-all", "missing-closed-day", "wrong-predecessor", "foreign-exchange"])
+def test_x05_validity_does_not_guess_an_unverified_next_session(
+    validity_plan, retained_source, calendar,
+):
+    plan = validity_plan
+    # Replay the frozen fixture after calendar evidence is removed or invalidated.
+    signal = _frozen_signal(plan, retained_source, _NEXT)
+    window = analyze_x05_next_session_validity_offline(
+        plan, retained_source, window_span=(809, 820), signal=signal,
+        confirmed_session=_LAST, calendar=calendar,
+    )
+    assert window.valid_session is None
+    assert window.outcome_on(_NEXT) == "MISSING_INPUT"
+    assert not _eligible(plan, _NEXT)
+    assert window.planned_quantity == signal.planned_quantity == 100
+    assert window.authority_granted is False
+
+
+def test_x05_rule_validity_variants_cannot_share_a_frozen_signal(
+    validity_plan, retained_source,
+):
+    payload = json.loads(dump_schema12_plan_json(validity_plan))
+    rule = payload["ordinary_rules"][0]
+    if rule["validity"]["mode"] == "PLAN_ACTIVE":
+        rule["validity"] = payload["activation"]
+    else:
+        rule["validity"] = {"mode": "PLAN_ACTIVE"}
+    other = load_schema12_plan_json(json.dumps(payload))
+    signal = _frozen_signal(validity_plan, retained_source, _NEXT)
+    assert signal.candidate_content_hash != schema12_plan_content_sha256(other)
+    with pytest.raises(ValueError, match="retained X05 frozen signal"):
+        analyze_x05_next_session_validity_offline(
+            other, retained_source, window_span=(809, 820), signal=signal,
+            confirmed_session=_LAST, calendar=_SYNTHETIC_CALENDAR,
+        )

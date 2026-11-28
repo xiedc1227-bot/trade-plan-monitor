@@ -223,6 +223,8 @@ The plan date and the signal window were checked separately using the existing e
 
 The retained evidence lacks a verified SSE calendar through the first 2027 opening. The holiday dates and the first open date in the fixture are synthetic. Actual year-end opening status and the following trading date remain unknown. This comparison leaves the original candidate and the rule source-scope decision `SOURCE_SCOPE_UNVERIFIED`. Its status stays `PARTIAL_OFFLINE`.
 
+A follow-up reread tested both variants with the calendar absent, an intermediate closed-day row missing, the successor's predecessor altered, and the foreign exchange supplied in place of the SSE successor. Each returns `MISSING_INPUT` with no next session, the frozen 100 shares preserved and no authority. Although both variants produce the same date-gate result with a complete fixture, their candidate hashes differ. A frozen signal created under either variant is rejected when reread against the other. [Calendar and candidate-boundary regressions](../../tests/unit/test_pma_x05_rule_validity.py)
+
 ### Evidence still needed for the X05 freeze candidate
 
 | Gap | Evidence required |
