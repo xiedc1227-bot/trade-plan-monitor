@@ -42,6 +42,29 @@ The synthetic grid distinguishes the two calculations. The proposed 100-share re
 
 `analyze_x05_fee_source_offline` matches `X05-REL-FEE-APPLICATION` to the same Schema12 content hash. It binds identity and applicability to `[1279,1394)` and charges and slippage to `[1396,1520)`. The `CORPUS_FEE` table is `v1`, in `CNY`, applies only to `600000.SH` and is effective from `2026-11-02` through `2026-12-31` inclusive. Its `ESTIMATE` provenance date is `2026-11-01`. Commission is `0.0003` with a 500-fen minimum. The only components are `STAMP` at `0.0005` on `SELL` and `TRANSFER` at `0.00001` on `BOTH`, each with `included_in=null`. Buy and sell slippage are each 1 fen. The analysis rejects changed values, swapped component rates and misbound spans. Its `PARTIAL_OFFLINE` result carries no authority. [Independent fee relation](../../tests/fixtures/plan_assurance/pma-x05-fee-truth.json) · [Fee regressions](../../tests/unit/test_pma_x05_fee_source.py)
 
+## T13 single-case evidence reconciliation
+
+`PMA-X05` remains a Chinese `CONSTRUCTED_NATURAL_LANGUAGE` positive with expected `PASS_FOR_HUMAN_REVIEW`. The retained standalone source covers `[0,1522)` in Unicode code points, occupies 3,388 UTF-8 bytes and has no A/B partition or predecessor. Its source SHA-256 is `042a9306390fe19da801115f26e14ebf951c94dae77bc9fb2b84cba7e6b9cb29`. [Retained source](../../tests/fixtures/plan_assurance/pma-x05-source.txt) · [Acceptance specification](../specifications/monitoring/SPEC-extraction-v12-acceptance.md#eva-s02--frozen-corpus-and-independent-truth)
+
+The clean snapshot at `53de19f` passed 69 focused tests across sizing, preview and fee verification. A separate in-memory check passed one decoded Schema12 candidate and the same retained bytes to all three analyzers, then compared each result with the independently computed source hash, candidate hash and truth fixture quotes. All three returned candidate content SHA-256 `e20561ecc02e17243e40f52507675c435d54783c33bd17cc663d3d645e2a315b` and the source SHA-256 above, with `PARTIAL_OFFLINE` and `authority_granted=False`. The canonical Schema12 JSON occupies 3,386 bytes and has byte SHA-256 `ce95083aa322f45112ddc4f61a1d7c5187447a766ed9c2c4133c9c03c28a82ac`. [Sizing tests](../../tests/unit/test_pma_x05_sizing_order.py) · [Preview tests](../../tests/unit/test_pma_x05_preview_source.py) · [Fee tests](../../tests/unit/test_pma_x05_fee_source.py)
+
+| Verified offline relation | Half-open source spans |
+| --- | --- |
+| `X05-REL-SIZING-SEQUENCE` | `[972,1009)`, `[1010,1021)`, `[1025,1073)`, `[1089,1118)`. Supporting spans `[318,329)`, `[745,780)`, `[781,801)`. |
+| `X05-REL-PREVIEW-ENTRY-AND-LEVELS` | `[1163,1180)`, `[1139,1162)`, `[1181,1197)`, `[1212,1229)`, `[1241,1257)`. |
+| `X05-REL-FEE-APPLICATION` | `[1279,1394)`, `[1396,1520)`. |
+
+Evidence still needed for the X05 freeze candidate
+
+| Gap | Evidence required |
+| --- | --- |
+| Complete independent truth and source coverage | The retained unfrozen proposal (`corpus-truth-proposal-semantic-review-unfrozen-20261028.json`, SHA-256 `0f31b793289c24cc123bfffb19326ff1719de2de9b531d3d14ce05b459898c07`) also defines `X05-REL-DATE-AND-HUMAN` at `[31,70)` and `X05-REL-COMPLETE-P0`. Verify validity dates and explicit manual activation as independent requirements. Verify the full `AUTO_BOARD` mapping from `600000.SH` to `000001.SH`, market-state order and missing-data branch, `S0`/`S1`/`S2` with their own sessions and windows, ordinary-route separation from relative strength, legal grid, whole-quantity rule, frozen signal quantity, next-exchange-session validity, one use and both disabled exceptions. Complete the remaining atomic bindings, including QFQ and formula declarations, T+1, price tick and special-state handling, unknown account facts, conflict/priority/invalidation rules and the TACTICAL-only scope. |
+| Versioned representation and admission | `EVA-S03` retains the Schema8 v12 baseline and its original positive expectation. The exact Schema12 single-floor representation has offline evidence. It still needs an approved, versioned extraction representation with complete reproducible source mappings and proof that all required relations survive the output and source review. The historical Schema8 witness and its three P2 diagnostics remain part of the baseline record. |
+| Request and output feasibility | The historical full-source v12 preflight recorded 52,253 characters against 50,000, SHA-256 `d4f62e47629df396f8e6423b722cf593412b0222dc242c2dd377fab978fc91ec`, and 0 sends. The selected exact version still needs full assembly, a prompt/contract hash and verified input length under the unchanged cap, plus evidence that the full output with all required bindings fits 4,096 tokens for the selected model and configuration. No new prompt measurement was made in this reconciliation. |
+| Case manifest evidence | Complete and independently review the one-case entry. Record the original and redacted hashes (equal in the retained proposal), full text and boundaries, allowed defaults and exclusions, human-only steps, and exact prompt/schema/coverage versions, provider/model and secret-free resource configuration. Keep the original v12 baseline and the offline Schema12 result separately identifiable. |
+
+The X05 reconciliation is `PARTIAL_OFFLINE`. The provider call count for this check is 0. The 12-case T13 freeze remains open. Independent scoring and real-provider acceptance stay in T14 and T15 respectively. [T13 matrix](pma-t13-obligation-matrix-2026-11-16.md#tom-06--twelve-case-preparation-and-campaign-audit) · [T13–T15 task boundaries](../../tasks/plan-monitor-assurance.md#pma-t13--freeze-corpus-provenance-and-independent-truth)
+
 ## Compatibility and admission boundaries
 
 | Surface | Acceptance boundary |

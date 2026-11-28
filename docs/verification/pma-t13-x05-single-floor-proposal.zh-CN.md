@@ -42,6 +42,29 @@ X05 取整顺序使用确切离线组合 `schema_version=12`、`condition-plan-v
 
 `analyze_x05_fee_source_offline` 将 `X05-REL-FEE-APPLICATION` 与同一 Schema12 内容哈希绑定。身份和适用范围绑定 `[1279,1394)`，收费及滑点绑定 `[1396,1520)`。费用表 `CORPUS_FEE` 版本为 `v1`，币种为 `CNY`，仅适用 `600000.SH`，有效期为 `2026-11-02` 至 `2026-12-31`，含两端。`ESTIMATE` 来源日期为 `2026-11-01`。佣金率为 `0.0003`，最低 500 分。收费组件仅有 `SELL` 侧 `STAMP`（`0.0005`）和 `BOTH` 侧 `TRANSFER`（`0.00001`），两者均为 `included_in=null`。买入和卖出滑点各 1 分。核验拒绝改值、互换组件费率和错绑跨度。结果为 `PARTIAL_OFFLINE`，无权限。[独立费用关系](../../tests/fixtures/plan_assurance/pma-x05-fee-truth.json) · [费用回归](../../tests/unit/test_pma_x05_fee_source.py)
 
+## T13 单例离线证据对账
+
+`PMA-X05` 仍是中文 `CONSTRUCTED_NATURAL_LANGUAGE` 正例，预期为 `PASS_FOR_HUMAN_REVIEW`。留存独立原文覆盖 Unicode 码点 `[0,1522)`，共 3,388 个 UTF-8 字节，无 A/B 分区或前驱。原文 SHA-256 为 `042a9306390fe19da801115f26e14ebf951c94dae77bc9fb2b84cba7e6b9cb29`。[留存原文](../../tests/fixtures/plan_assurance/pma-x05-source.txt) · [验收规范](../specifications/monitoring/SPEC-extraction-v12-acceptance.zh-CN.md#eva-s02--冻结语料与独立真值)
+
+在 `53de19f` 的干净快照中复跑取整、预览和费用回归，69 项定向测试通过。另在内存中向三个核验器传入同一个解码后的 Schema12 候选和同一份留存字节，逐项比对独立重算的原文哈希、候选哈希及真值夹具摘录。三项均返回候选内容 SHA-256 `e20561ecc02e17243e40f52507675c435d54783c33bd17cc663d3d645e2a315b` 和上述原文 SHA-256，状态为 `PARTIAL_OFFLINE`，且 `authority_granted=False`。Schema12 规范 JSON 共 3,386 个字节，字节 SHA-256 为 `ce95083aa322f45112ddc4f61a1d7c5187447a766ed9c2c4133c9c03c28a82ac`。[取整回归](../../tests/unit/test_pma_x05_sizing_order.py) · [预览回归](../../tests/unit/test_pma_x05_preview_source.py) · [费用回归](../../tests/unit/test_pma_x05_fee_source.py)
+
+| 已核验的离线关系 | 原文半开跨度 |
+| --- | --- |
+| `X05-REL-SIZING-SEQUENCE` | `[972,1009)`、`[1010,1021)`、`[1025,1073)`、`[1089,1118)`。辅助跨度 `[318,329)`、`[745,780)`、`[781,801)`。 |
+| `X05-REL-PREVIEW-ENTRY-AND-LEVELS` | `[1163,1180)`、`[1139,1162)`、`[1181,1197)`、`[1212,1229)`、`[1241,1257)`。 |
+| `X05-REL-FEE-APPLICATION` | `[1279,1394)`、`[1396,1520)`。 |
+
+X05 待冻结记录仍缺的证据
+
+| 缺口 | 所需证据 |
+| --- | --- |
+| 完整独立真值与来源覆盖 | 留存未冻结提案（`corpus-truth-proposal-semantic-review-unfrozen-20261028.json`，SHA-256 `0f31b793289c24cc123bfffb19326ff1719de2de9b531d3d14ce05b459898c07`）还定义了 `[31,70)` 的 `X05-REL-DATE-AND-HUMAN` 和 `X05-REL-COMPLETE-P0`。分别证明有效期和人工显式启用。核验完整 `AUTO_BOARD` 映射（`600000.SH` → `000001.SH`）、市场状态顺序及缺数据分支、`S0`/`S1`/`S2` 全部谓词及各自的交易时段和窗口、普通路径与相对强势的分离、合法网格、整笔检查、信号数量冻结、下一交易所交易时段有效、同一机会只用一次以及两条例外停用。补齐其余原子绑定，包括 QFQ 和公式声明、T+1、最小价格单位及特殊状态、未知账户事实、冲突／优先／失效规则及仅限 TACTICAL 的范围。 |
+| 版本表示与准入 | `EVA-S03` 保留 Schema8 v12 基线及原始正例预期。确切的 Schema12 单次取整表示已有离线证据，仍缺获准的版本化抽取表示、可复现的完整来源映射，以及输出和来源审核保留全部必要关系的证据。历史 Schema8 见证和三项 P2 诊断仍作为基线记录。 |
+| 请求和输出预算 | 历史全原文 v12 预检在 50,000 字符上限下测得 52,253 字符，SHA-256 为 `d4f62e47629df396f8e6423b722cf593412b0222dc242c2dd377fab978fc91ec`，发送 0 次。待选定确切版本后，仍须提供全量组装、提示和契约哈希、原上限内的输入字符数，以及同一模型和配置下完整输出与全部必要绑定能放入 4,096 token 的证据。本轮对账未重新测量提示。 |
+| 单例清单证据 | 补齐并独立复核单例条目，登记原文及脱敏哈希（留存提案中两者相同）、全文及边界、允许的默认值和排除范围、人工专属步骤，以及确切提示／Schema／覆盖规则版本、供应商／模型和无密钥资源配置。保留原始 v12 基线和 Schema12 离线结果各自的身份。 |
+
+本次 X05 对账结果为 `PARTIAL_OFFLINE`，供应商调用为 0。T13 的 12 例冻结仍开放，独立评分和实际供应商验收分别留在 T14 和 T15。[T13 证据矩阵](pma-t13-obligation-matrix-2026-11-16.zh-CN.md#tom-06--12例准备与活动预算核对) · [T13 至 T15 任务边界](../../tasks/plan-monitor-assurance.zh-CN.md#pma-t13--冻结语料来源分类与独立真值)
+
 ## 兼容和准入边界
 
 | 范围 | 验收边界 |
