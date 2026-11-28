@@ -6,6 +6,7 @@ from decimal import Decimal
 from hashlib import sha256
 from typing import Literal
 
+from trade_plan_monitor.decision.market_regime import Truth, all_truth, predicate
 from trade_plan_monitor.domain.daily_plan_models import DailyRangeActivation
 from trade_plan_monitor.domain.plan_hash import schema12_plan_content_sha256
 from trade_plan_monitor.domain.plan_models import activation_is_eligible_on
@@ -21,6 +22,7 @@ _ACTIVATION_DATES = (date(2026, 11, 2), date(2026, 12, 31))
 _BOARD_CLAUSE_SPAN = (331, 413)
 _BOARD_IDENTITY_SPAN = (331, 402)
 _SESSION_ALIGNMENT_SPAN = (403, 413)
+_BROKEN_SPAN = (478, 494)
 _SIZING_SPANS = ((972, 1009), (1010, 1021), (1025, 1073), (1089, 1118))
 _SIZING_SUPPORT = ((318, 329), (745, 780), (781, 801))
 _PREVIEW_SPANS = ((1163, 1180), (1139, 1162), (1181, 1197), (1212, 1229), (1241, 1257))
@@ -83,6 +85,14 @@ class X05OfflineActivationAnalysis(X05OfflineSourceAnalysis):
 class X05OfflineSessionAlignment(X05OfflineSourceAnalysis):
     decision_session: date
     outcome: Literal["SATISFIED", "MISSING_INPUT"]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class X05OfflineBrokenAnalysis(X05OfflineSourceAnalysis):
+    decision_session: date
+    below_low20: Truth
+    below_ma60: Truth
+    outcome: Truth
 
 
 def _retained_x05_candidate_hash(plan: Schema12OfflinePlan, source_bytes: bytes) -> str:
@@ -182,6 +192,53 @@ def analyze_x05_session_alignment_offline(
     return X05OfflineSessionAlignment(
         board.source_sha256, board.candidate_content_hash, board.relation_id,
         (_SESSION_ALIGNMENT_SPAN,), decision_session=decision_session, outcome=outcome,
+    )
+
+
+def analyze_x05_broken_source_offline(
+    plan: Schema12OfflinePlan,
+    source_bytes: bytes,
+    *,
+    broken_span: tuple[int, int],
+    operator: Literal["ALL"],
+    decision_session: date,
+    session_dates: tuple[date, ...],
+    evidence_cutoff: datetime,
+    stock_bar: CertifiedDailyBar | None,
+    index_bars: tuple[MarketIndexBar, ...],
+) -> X05OfflineBrokenAnalysis:
+    """Check the two strict BROKEN comparisons on an aligned official window."""
+    if broken_span != _BROKEN_SPAN or any(type(bound) is not int for bound in broken_span):
+        raise ValueError("source analysis needs the retained X05 broken span")
+    if operator != "ALL":
+        raise ValueError("source analysis needs the retained X05 broken conjunction")
+
+    current = tuple(bar for bar in index_bars if bar.bar_at.date() == decision_session)
+    if len(current) > 1:
+        raise ValueError("DUPLICATE_IDENTITY")
+    alignment = analyze_x05_session_alignment_offline(
+        plan, source_bytes, alignment_span=_SESSION_ALIGNMENT_SPAN,
+        decision_session=decision_session, session_dates=session_dates,
+        evidence_cutoff=evidence_cutoff, stock_bar=stock_bar, index_bar=next(iter(current), None),
+    )
+    below_low20: Truth = "MISSING_INPUT"
+    below_ma60: Truth = "MISSING_INPUT"
+    if alignment.outcome == "SATISFIED":
+        facts = calculate_linked_index_facts(
+            reference_market=plan.reference_market, bars=index_bars, session_dates=session_dates,
+            decision_session=decision_session, evidence_cutoff=evidence_cutoff,
+        )
+        below_low20 = predicate(facts.close, facts.low20)
+        below_ma60 = predicate(facts.close, facts.ma60)
+    # The offline evidence requires both operands to be available.
+    outcome = (
+        "MISSING_INPUT" if "MISSING_INPUT" in (below_low20, below_ma60)
+        else all_truth(below_low20, below_ma60)
+    )
+    return X05OfflineBrokenAnalysis(
+        alignment.source_sha256, alignment.candidate_content_hash, "X05-R-BROKEN-LEAVES",
+        (_BROKEN_SPAN,), decision_session=decision_session,
+        below_low20=below_low20, below_ma60=below_ma60, outcome=outcome,
     )
 
 
