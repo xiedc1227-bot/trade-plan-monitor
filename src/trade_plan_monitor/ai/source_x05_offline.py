@@ -14,6 +14,7 @@ from trade_plan_monitor.decision.unified_conditions import evaluate_unified_cond
 from trade_plan_monitor.domain import market_quantity_rules
 from trade_plan_monitor.domain.daily_plan_models import DailyRangeActivation
 from trade_plan_monitor.domain.market_linkage_models import legal_quantity_floor
+from trade_plan_monitor.domain.p2_policy_models import MAX_SAFE
 from trade_plan_monitor.domain.plan_hash import schema12_plan_content_sha256
 from trade_plan_monitor.domain.plan_models import activation_is_eligible_on
 from trade_plan_monitor.domain.x05_single_floor_plan import Schema12OfflinePlan
@@ -30,6 +31,9 @@ _SOURCE_SHA256 = "042a9306390fe19da801115f26e14ebf951c94dae77bc9fb2b84cba7e6b9cb
 _ACTIVATION_SPAN = (31, 70)
 _ACTIVATION_DATES = (date(2026, 11, 2), date(2026, 12, 31))
 _BUY_GRID_SPAN = (183, 218)
+_POSITION_CAP_SPAN = (318, 329)
+_WHOLE_CAPACITY_SPAN = (781, 801)
+_POSITION_LIMIT = 3000
 _BOARD_CLAUSE_SPAN = (331, 413)
 _BOARD_IDENTITY_SPAN = (331, 402)
 _SESSION_ALIGNMENT_SPAN = (403, 413)
@@ -51,7 +55,7 @@ _S0_MA20_REFERENCE = {
     "parameters": {"period": 20}, "offset": 0,
 }
 _SIZING_SPANS = ((972, 1009), (1010, 1021), (1025, 1073), (1089, 1118))
-_SIZING_SUPPORT = ((318, 329), (745, 780), (781, 801))
+_SIZING_SUPPORT = (_POSITION_CAP_SPAN, (745, 780), _WHOLE_CAPACITY_SPAN)
 _PREVIEW_SPANS = ((1163, 1180), (1139, 1162), (1181, 1197), (1212, 1229), (1241, 1257))
 _FEE_SPANS = ((1279, 1394), (1396, 1520))
 _FEE_SCHEDULE = {
@@ -203,6 +207,16 @@ class X05OfflineBuyGridAnalysis(X05OfflineSourceAnalysis):
     quantity: int
     market_rules: market_quantity_rules.MarketQuantityRules | None
     outcome: Truth
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class X05OfflineWholeCapacityAnalysis(X05OfflineSourceAnalysis):
+    buy_session: date
+    planned_quantity: int
+    position_limit: int
+    remaining_capacity: int | None
+    outcome: Truth
+    blocker: Literal["POSITION_UNKNOWN", "MAX_QUANTITY_CAPACITY"] | None
 
 
 def _retained_x05_candidate_hash(plan: Schema12OfflinePlan, source_bytes: bytes) -> str:
@@ -807,6 +821,44 @@ def analyze_x05_buy_grid_offline(
     )
 
 
+def analyze_x05_whole_capacity_offline(
+    plan: Schema12OfflinePlan,
+    source_bytes: bytes,
+    *,
+    capacity_span: tuple[int, int],
+    buy_session: date,
+    quantity: int,
+    total_qty: int | None,
+) -> X05OfflineWholeCapacityAnalysis:
+    """Check the already-selected legal quantity against known total holdings."""
+    if (capacity_span != _WHOLE_CAPACITY_SPAN
+            or any(type(bound) is not int for bound in capacity_span)):
+        raise ValueError("source analysis needs the retained X05 whole-capacity span")
+    grid = analyze_x05_buy_grid_offline(
+        plan, source_bytes, grid_span=_BUY_GRID_SPAN, buy_session=buy_session, quantity=quantity,
+    )
+    if grid.outcome != "SATISFIED":
+        raise ValueError("whole-capacity analysis needs a verified legal X05 buy quantity")
+    rule, = plan.ordinary_rules
+    limit = plan.position.max_qty
+    if (limit, rule.quantity_policy.capacity_policy) != (_POSITION_LIMIT, "BLOCK_FULL"):
+        raise ValueError("candidate does not match the retained X05 whole-capacity policy")
+
+    remaining = limit - total_qty if type(total_qty) is int and 0 <= total_qty <= MAX_SAFE else None
+    outcome = predicate(grid.quantity, remaining, inclusive=True)
+    return X05OfflineWholeCapacityAnalysis(
+        grid.source_sha256, grid.candidate_content_hash, "X05-R-WHOLE-FROZEN-ONCE",
+        (_WHOLE_CAPACITY_SPAN,), grid.spans + (_POSITION_CAP_SPAN,),
+        buy_session=grid.buy_session, planned_quantity=grid.quantity, position_limit=limit,
+        remaining_capacity=remaining, outcome=outcome,
+        blocker={
+            "SATISFIED": None,
+            "UNSATISFIED": "MAX_QUANTITY_CAPACITY",
+            "MISSING_INPUT": "POSITION_UNKNOWN",
+        }[outcome],
+    )
+
+
 def analyze_x05_sizing_source_offline(
     plan: Schema12OfflinePlan, source_bytes: bytes,
 ) -> X05OfflineSourceAnalysis:
@@ -816,7 +868,7 @@ def analyze_x05_sizing_source_offline(
     sizing = rule.pretrade_policy.sizing
     tiers = tuple((band.lower, band.upper, band.multiplier) for band in sizing.tiers)
     # The native model also fixes the market factors, legal floor and full-size capacity policy.
-    if (sizing.base_qty, tiers, plan.position.max_qty) != (1000, _TIERS, 3000):
+    if (sizing.base_qty, tiers, plan.position.max_qty) != (1000, _TIERS, _POSITION_LIMIT):
         raise ValueError("candidate does not match the retained X05 sizing and capacity")
     return X05OfflineSourceAnalysis(
         _SOURCE_SHA256, content_hash, "X05-REL-SIZING-SEQUENCE", _SIZING_SPANS, _SIZING_SUPPORT,

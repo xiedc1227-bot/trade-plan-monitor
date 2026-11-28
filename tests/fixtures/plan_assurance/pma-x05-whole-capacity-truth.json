@@ -1,0 +1,24 @@
+{
+  "atom_id": "X05-R-WHOLE-FROZEN-ONCE",
+  "parent_relation_id": "X05-REL-COMPLETE-P0",
+  "authority_granted": false,
+  "semantic_assertion": {
+    "order": ["DERIVE_QUANTITY", "LEGAL_FLOOR", "CHECK_FULL_CAPACITY"],
+    "capacity": "BLOCK_FULL",
+    "position_max_qty": 3000
+  },
+  "evidence_span": {
+    "source_ref": "MAIN-X05",
+    "source_sha256": "042a9306390fe19da801115f26e14ebf951c94dae77bc9fb2b84cba7e6b9cb29",
+    "start": 781,
+    "end": 801,
+    "quote": "先算数量，再检查整笔容量，不能裁剪或凑整"
+  },
+  "supporting_span": {
+    "source_ref": "MAIN-X05",
+    "source_sha256": "042a9306390fe19da801115f26e14ebf951c94dae77bc9fb2b84cba7e6b9cb29",
+    "start": 318,
+    "end": 329,
+    "quote": "最大计划持仓3000股"
+  }
+}
