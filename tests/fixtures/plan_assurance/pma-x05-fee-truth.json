@@ -1,0 +1,26 @@
+{
+  "relation_id": "X05-REL-FEE-APPLICATION",
+  "operator": "COMPLETE_APPLICABLE_SCHEDULE",
+  "inputs": [
+    "X05-R-FEE-FULL-SCHEDULE",
+    "X05-R-FEE-ALL-COMPONENTS"
+  ],
+  "authority_granted": false,
+  "purpose": "NET_ECONOMICS_ESTIMATE",
+  "evidence_spans": [
+    {
+      "source_ref": "MAIN-X05",
+      "source_sha256": "042a9306390fe19da801115f26e14ebf951c94dae77bc9fb2b84cba7e6b9cb29",
+      "start": 1279,
+      "end": 1394,
+      "quote": "费用表ID CORPUS_FEE，版本v1，CNY，仅适用600000.SH，有效期2026-11-02至2026-12-31，来源corpus-fees，摘录synthetic，来源日期2026-11-01，分类ESTIMATE"
+    },
+    {
+      "source_ref": "MAIN-X05",
+      "source_sha256": "042a9306390fe19da801115f26e14ebf951c94dae77bc9fb2b84cba7e6b9cb29",
+      "start": 1396,
+      "end": 1520,
+      "quote": "佣金率0.0003，最低佣金500分；STAMP为SELL侧TAX、率0.0005、included_in=null；TRANSFER为BOTH侧TRANSFER、率0.00001、included_in=null；无其他组件。买入和卖出滑点各1分"
+    }
+  ]
+}

@@ -38,7 +38,9 @@ X05 取整顺序使用确切离线组合 `schema_version=12`、`condition-plan-v
 
 `analyze_x05_sizing_source_offline` 将 `X05-REL-SIZING-SEQUENCE` 及其四个留存跨度与 Schema12 内容哈希绑定。它核对 1,000 股基数、准确的三档、原生单次取整政策和 3,000 股持仓上限。上限、大盘因子和整笔检查分别引用辅助跨度 `[318,329)`、`[745,780)` 和 `[781,801)`。原文字节、证券、基数、档位或上限被换改，以及传入旧候选时均拒绝。结果为 `PARTIAL_OFFLINE`，无权限。行情观察、账户事实及正式来源准入仍需独立证据。[来源核验](../../src/trade_plan_monitor/ai/source_x05_offline.py) · [定向回归](../../tests/unit/test_pma_x05_sizing_order.py)
 
-`analyze_x05_preview_source_offline` 核对 `X05-REL-PREVIEW-ENTRY-AND-LEVELS`，包括两阶段入场取价、`PREVIEW_ONLY`、1,200 分目标与 800 分风险估算、无经济性门槛及空价位佐证。旧候选的正式覆盖回归拒绝全部五个全局价位字段，也拒绝升级为 `REQUIRED` 并补入两项经济性门槛。试绑分句仍为 `UNRESOLVED`，无绑定路径。旧见证哈希和三项 P2 审核诊断原样保留。本结果覆盖预览价位含义。费用条款、正式准入和执行各自需要独立证据。[独立预览关系](../../tests/fixtures/plan_assurance/pma-x05-preview-truth.json) · [预览回归](../../tests/unit/test_pma_x05_preview_source.py)
+`analyze_x05_preview_source_offline` 核对 `X05-REL-PREVIEW-ENTRY-AND-LEVELS`，包括两阶段入场取价、`PREVIEW_ONLY`、1,200 分目标与 800 分风险估算、无经济性门槛及空价位佐证。旧候选的正式覆盖回归拒绝全部五个全局价位字段，也拒绝升级为 `REQUIRED` 并补入两项经济性门槛。试绑分句仍为 `UNRESOLVED`，无绑定路径。旧见证哈希和三项 P2 审核诊断原样保留。本结果覆盖预览价位含义。正式准入和执行各自需要独立证据。[独立预览关系](../../tests/fixtures/plan_assurance/pma-x05-preview-truth.json) · [预览回归](../../tests/unit/test_pma_x05_preview_source.py)
+
+`analyze_x05_fee_source_offline` 将 `X05-REL-FEE-APPLICATION` 与同一 Schema12 内容哈希绑定。身份和适用范围绑定 `[1279,1394)`，收费及滑点绑定 `[1396,1520)`。费用表 `CORPUS_FEE` 版本为 `v1`，币种为 `CNY`，仅适用 `600000.SH`，有效期为 `2026-11-02` 至 `2026-12-31`，含两端。`ESTIMATE` 来源日期为 `2026-11-01`。佣金率为 `0.0003`，最低 500 分。收费组件仅有 `SELL` 侧 `STAMP`（`0.0005`）和 `BOTH` 侧 `TRANSFER`（`0.00001`），两者均为 `included_in=null`。买入和卖出滑点各 1 分。核验拒绝改值、互换组件费率和错绑跨度。结果为 `PARTIAL_OFFLINE`，无权限。[独立费用关系](../../tests/fixtures/plan_assurance/pma-x05-fee-truth.json) · [费用回归](../../tests/unit/test_pma_x05_fee_source.py)
 
 ## 兼容和准入边界
 

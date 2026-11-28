@@ -12,6 +12,30 @@ _SOURCE_SHA256 = "042a9306390fe19da801115f26e14ebf951c94dae77bc9fb2b84cba7e6b9cb
 _SIZING_SPANS = ((972, 1009), (1010, 1021), (1025, 1073), (1089, 1118))
 _SIZING_SUPPORT = ((318, 329), (745, 780), (781, 801))
 _PREVIEW_SPANS = ((1163, 1180), (1139, 1162), (1181, 1197), (1212, 1229), (1241, 1257))
+_FEE_SPANS = ((1279, 1394), (1396, 1520))
+_FEE_SCHEDULE = {
+    "schedule_id": "CORPUS_FEE",
+    "version": "v1",
+    "currency": "CNY",
+    "symbols": ["600000.SH"],
+    "effective_from": "2026-11-02",
+    "effective_through": "2026-12-31",
+    "provenance": {
+        "source": "corpus-fees", "excerpt": "synthetic", "as_of": "2026-11-01",
+        "classification": "ESTIMATE",
+    },
+    "commission_rate": "0.0003",
+    "minimum_commission_fen": 500,
+    "buy_slippage_fen": 1,
+    "sell_slippage_fen": 1,
+}
+_FEE_COMPONENTS = {
+    "STAMP": {"id": "STAMP", "side": "SELL", "kind": "TAX", "rate": "0.0005", "included_in": None},
+    "TRANSFER": {
+        "id": "TRANSFER", "side": "BOTH", "kind": "TRANSFER", "rate": "0.00001",
+        "included_in": None,
+    },
+}
 _TIERS = (
     (Decimal("0"), Decimal("0.03"), Decimal("1")),
     (Decimal("0.03"), Decimal("0.06"), Decimal("0.5")),
@@ -73,4 +97,26 @@ def analyze_x05_preview_source_offline(
         raise ValueError("candidate does not match the retained X05 preview price roles")
     return X05OfflineSourceAnalysis(
         _SOURCE_SHA256, content_hash, "X05-REL-PREVIEW-ENTRY-AND-LEVELS", _PREVIEW_SPANS,
+    )
+
+
+def analyze_x05_fee_source_offline(
+    plan: Schema12OfflinePlan,
+    source_bytes: bytes,
+    *,
+    identity_span: tuple[int, int],
+    terms_span: tuple[int, int],
+) -> X05OfflineSourceAnalysis:
+    """Match the fee estimate's identity and terms to their respective source clauses."""
+    content_hash = _retained_x05_candidate_hash(plan, source_bytes)
+    if ((identity_span, terms_span) != _FEE_SPANS
+            or any(type(bound) is not int for bound in (*identity_span, *terms_span))):
+        raise ValueError("source analysis needs the retained X05 fee spans in order")
+    rule, = plan.ordinary_rules
+    fee = rule.pretrade_policy.economics.fee_schedule.model_dump(mode="json")
+    components = {component["id"]: component for component in fee.pop("components")}
+    if fee != _FEE_SCHEDULE or components != _FEE_COMPONENTS:
+        raise ValueError("candidate does not match the retained X05 fee schedule")
+    return X05OfflineSourceAnalysis(
+        _SOURCE_SHA256, content_hash, "X05-REL-FEE-APPLICATION", _FEE_SPANS,
     )
