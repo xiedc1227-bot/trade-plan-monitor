@@ -269,6 +269,8 @@ The explicit equivalences are object formatting, evidence and relation aliases w
 
 The ordinary golden response and a reformatted, renamed and reordered response pass the same independent score. Single mutations reject missing signal paths, same-text fee dates at the plan span, swapping operands while keeping the direction, changing strict to inclusive comparison, losing the S1 risk prerequisite, a cross-day S2 reference, unknown market evidence reclassified as normal, changed market priority, premature legal flooring, missing fee or preview dependencies, and a removed `OFFLINE_ONLY` record. The exact historical output reread retains its existing behavior. [Independent offline score](../../tests/unit/test_pma_x05_response_semantics.py)
 
+The follow-up feeds expanded compact responses to the same scorer. The equivalent aliased compact response retains the 63/5 result. Duplicate evidence spans, paths, relation operators or activation inputs cannot compensate for missing coverage. Missing evidence and relations, a dangling graph input, a circular S1 dependency, changed P0 input positions, a numeric `0` substituted for a false prerequisite and a valid prefix pointing at the wrong field all fail. Duplicate JSON keys and a forged confirmation origin fail before semantic scoring. [Compact scoring regressions](../../tests/unit/test_pma_x05_response_semantics.py)
+
 ### Evidence still needed for the X05 freeze candidate
 
 | Gap | Evidence required |

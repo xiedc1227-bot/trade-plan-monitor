@@ -1,11 +1,15 @@
 """Grade the retained X05 response semantics independently of its encoding."""
 
 import json
+from copy import deepcopy
 
 import pytest
+from pydantic import ValidationError
 from tests.unit.test_pma_x05_offline_output import (
+    _compact_paths,
     _cover,
     _encode_sample,
+    _expand_paths,
     _plan_active_case,
     _read_fixed_output,
     _reread,
@@ -220,3 +224,84 @@ def test_x05_independent_score_rejects_semantic_errors(
         del sample["unresolved"]["approval"]
     with pytest.raises(ValueError, match=error):
         _score_response(canonical(sample), source, oracle)
+
+
+def test_x05_independent_score_uses_same_rules_after_compact_expansion(
+    plan_active_response, source,
+):
+    sample, oracle = plan_active_response
+    expected = _score_response(canonical(sample), source, oracle)
+    _equivalent_spans_and_relationships(sample)
+    full = canonical(sample)
+    compact = _compact_paths(full)
+    restored = _expand_paths(compact)
+    assert restored == full
+    assert _score_response(restored, source, oracle) == expected
+
+
+@pytest.mark.parametrize(("change", "error"), [
+    ("duplicate_evidence", "duplicate evidence for asset"),
+    ("missing_evidence", "missing required evidence"),
+    ("duplicate_path", "paths mismatch for asset"),
+    ("duplicate_relation", "duplicate relation DIRECTED_POLICY_GRAPH"),
+    ("missing_relation", "missing or unexpected required relation"),
+    ("duplicate_activation_input", "relation mismatch for activation"),
+    ("unknown_graph_reference", "relation mismatch for market_policy"),
+    ("circular_s1_reference", "assertions mismatch for s1"),
+    ("p0_input_placement", "relation mismatch for market_policy"),
+    ("numeric_instead_of_false", "assertions mismatch for s1"),
+    ("wrong_compact_prefix_path", "paths mismatch for next_session"),
+])
+def test_x05_independent_score_rejects_duplicates_and_bad_compact_references(
+    plan_active_response, source, change, error,
+):
+    sample, oracle = plan_active_response
+    _equivalent_spans_and_relationships(sample)
+    packed = json.loads(_compact_paths(canonical(sample)))
+    evidence = packed["evidence"]
+    relations = packed["relations"]
+    if change == "duplicate_evidence":
+        evidence["asset_again"] = deepcopy(evidence["asset"])
+    elif change == "missing_evidence":
+        del evidence["next_session"]
+    elif change == "duplicate_path":
+        evidence["asset"]["paths"].append("symbol")
+    elif change == "duplicate_relation":
+        relations["graph_again"] = deepcopy(relations["graph_a"])
+    elif change == "missing_relation":
+        del relations["graph_a"]
+    elif change == "duplicate_activation_input":
+        relations["activation"]["inputs"] = ["date", "date"]
+    elif change == "unknown_graph_reference":
+        relations["graph_a"]["inputs"][1] = "nonexistent"
+    elif change == "circular_s1_reference":
+        evidence["s1"]["assertions"]["requires"] = "s1"
+    elif change == "p0_input_placement":
+        inputs = relations["graph_a"]["inputs"]
+        inputs[1], inputs[2] = inputs[2], inputs[1]
+    elif change == "numeric_instead_of_false":
+        evidence["s1"]["assertions"]["higher_priority_risk"] = 0
+    else:
+        evidence["next_session"]["paths"] = [[5, "validity.mode"]]
+    restored = _expand_paths(canonical(packed))
+    with pytest.raises(ValueError, match=error):
+        _score_response(restored, source, oracle)
+
+
+def test_x05_compact_scoring_boundary_rejects_duplicate_json_keys(plan_active_response):
+    sample, _ = plan_active_response
+    compact = _compact_paths(canonical(sample))
+    repeated = '{"profile":"x05-plan-active-output-review-v1",' + compact[1:]
+    with pytest.raises(ValueError, match="JSON_DUPLICATE_KEY"):
+        _expand_paths(repeated)
+
+
+def test_x05_compact_scoring_boundary_rejects_forged_confirmation_origin(plan_active_response):
+    sample, _ = plan_active_response
+    packed = json.loads(_compact_paths(canonical(sample)))
+    packed["relations"]["activation"]["rule_validity"]["origin"] = "SOURCE"
+    with pytest.raises(ValidationError) as error:
+        _expand_paths(canonical(packed))
+    assert [issue["loc"] for issue in error.value.errors()] == [
+        ("relations", "activation", "rule_validity", "origin"),
+    ]
