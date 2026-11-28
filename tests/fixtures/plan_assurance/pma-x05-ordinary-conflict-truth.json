@@ -1,0 +1,14 @@
+{
+  "atom_id": "X05-R-CONFLICT-PRIORITY-INVALIDATION",
+  "authority_granted": false,
+  "semantic_assertion": {
+    "ordinary_conflict": "BLOCK_BOTH"
+  },
+  "evidence_span": {
+    "source_ref": "MAIN-X05",
+    "source_sha256": "042a9306390fe19da801115f26e14ebf951c94dae77bc9fb2b84cba7e6b9cb29",
+    "start": 277,
+    "end": 290,
+    "quote": "普通买卖同时满足则双边阻断"
+  }
+}

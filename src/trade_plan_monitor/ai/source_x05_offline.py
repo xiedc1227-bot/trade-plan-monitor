@@ -57,6 +57,7 @@ _SELLABLE_INVENTORY_SPAN = (226, 231)
 _PRICE_TICK_SPAN = (232, 240)
 _SPECIAL_STATE_SPAN = (241, 251)
 _ACCOUNT_EXCLUSION_SPAN = (253, 277)
+_ORDINARY_CONFLICT_SPAN = (277, 290)
 _POSITION_CAP_SPAN = (318, 329)
 _WHOLE_CAPACITY_SPAN = (781, 801)
 _SIGNAL_QUANTITY_FREEZE_SPAN = (802, 808)
@@ -1426,6 +1427,31 @@ def analyze_x05_account_exclusion_offline(
         inventory_quantity=None, lots=(), cash_fen=None, snapshot_at=None,
     )
     return proof, account
+
+
+def analyze_x05_ordinary_conflict_offline(
+    plan: Schema12OfflinePlan,
+    source_bytes: bytes,
+    *,
+    conflict_span: tuple[int, int],
+    buy_satisfied: bool,
+    sell_satisfied: bool,
+) -> tuple[X05OfflineSourceAnalysis, tuple[Literal["BUY", "SELL"], ...]]:
+    """Bind the ordinary conflict policy and check a synthetic pair of outcomes."""
+    content_hash = _retained_x05_candidate_hash(plan, source_bytes)
+    if (conflict_span != _ORDINARY_CONFLICT_SPAN
+            or any(type(bound) is not int for bound in conflict_span)):
+        raise ValueError("source analysis needs the retained X05 ordinary conflict span")
+    if plan.execution_policy.ordinary_conflict != "BLOCK_BOTH":
+        raise ValueError("candidate does not match the retained X05 ordinary conflict policy")
+    if type(buy_satisfied) is not bool or type(sell_satisfied) is not bool:
+        raise TypeError("X05 ordinary conflict analysis requires two known condition outcomes")
+
+    proof = X05OfflineSourceAnalysis(
+        _SOURCE_SHA256, content_hash, "X05-R-CONFLICT-PRIORITY-INVALIDATION",
+        (_ORDINARY_CONFLICT_SPAN,),
+    )
+    return proof, ("BUY", "SELL") if buy_satisfied and sell_satisfied else ()
 
 
 def analyze_x05_session_aliases_offline(
