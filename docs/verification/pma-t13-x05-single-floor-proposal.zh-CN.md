@@ -60,6 +60,7 @@ X05 取整顺序使用确切离线组合 `schema_version=12`、`condition-plan-v
 | `X05-R-WEAK-LEAVES`（偏弱的严格条件） | `[495,520)`。 |
 | `X05-R-NORMAL-NOT-UNKNOWN`（两个高态均为假） | `[521,550)` 中的 `[521,535)`。 |
 | `X05-R-NORMAL-NOT-UNKNOWN`（缺失输入时暂停买入） | `[521,550)` 中的 `[536,550)`。 |
+| `X05-R-STRENGTH-ALL`（相对强势） | `[560,611)`。 |
 
 `analyze_x05_activation_source_offline` 将 `[31,70)` 绑定到同一 Schema12 内容哈希和留存原文哈希。计划级 `DATE_RANGE` 为 `2026-11-02` 至 `2026-12-31`，含首尾两日。人工显式启用是独立的原文要求。两个端点的离线用例仅在启用输入为真时通过。即使该输入为真，`2026-11-01` 和 `2027-01-01` 也无法通过日期检查。改动日期、移除完整日期范围、自动启用、改写原文字节和错绑跨度均被拒绝。用例使用假设的启用状态，无权限。结果保持 `PARTIAL_OFFLINE`。[独立启用关系](../../tests/fixtures/plan_assurance/pma-x05-activation-truth.json) · [启用回归](../../tests/unit/test_pma_x05_activation_source.py)
 
@@ -75,7 +76,9 @@ X05 取整顺序使用确切离线组合 `schema_version=12`、`condition-plan-v
 
 `analyze_x05_market_input_pause_offline` 将 `[536,550)` 与同一 Schema12 候选、留存原文和已对齐日线绑定，复用同一快照的市场状态条件。缺少必要输入时保持状态未知，返回 `MISSING_INPUT`，BUY 阻断原因为 `MARKET_INPUT_UNKNOWN`。观测齐全的明显破位、偏弱、正常或过渡用例中，本条暂停均返回 `NOT_TRIGGERED`。两类结果均为 `PARTIAL_OFFLINE`，且 `authority_granted=False`。缺数默认归为正常或过渡、错绑相邻分句或合并分句均被拒绝。[独立暂停买入证据](../../tests/fixtures/plan_assurance/pma-x05-normal-truth.json) · [缺数据暂停买入回归](../../tests/unit/test_pma_x05_market_input_pause.py)
 
-组合离线回归用同一 Schema12 候选、留存原文和对齐快照调用四项已验收核验。输入齐全时，即使 `WEAK` 的两项比较均为真，仍优先判为 `BROKEN`。明确排除破位后才可能判为 `WEAK`。两个高态都明确为假才归 `NORMAL_OR_TRANSITION`。缺少必要观测时，三个状态判断都保持 `MISSING_INPUT`，并以 `MARKET_INPUT_UNKNOWN` 阻断 BUY。四项核验的原文哈希、候选哈希和决策交易日一致，均返回 `PARTIAL_OFFLINE`，且 `authority_granted=False`。`NOT_TRIGGERED` 只表示缺数据暂停未触发。相对强势仍待验收。[市场状态组合回归](../../tests/unit/test_pma_x05_market_state_order.py)
+组合离线回归用同一 Schema12 候选、留存原文和对齐快照调用四项已验收核验。输入齐全时，即使 `WEAK` 的两项比较均为真，仍优先判为 `BROKEN`。明确排除破位后才可能判为 `WEAK`。两个高态都明确为假才归 `NORMAL_OR_TRANSITION`。缺少必要观测时，三个状态判断都保持 `MISSING_INPUT`，并以 `MARKET_INPUT_UNKNOWN` 阻断 BUY。四项核验的原文哈希、候选哈希和决策交易日一致，均返回 `PARTIAL_OFFLINE`，且 `authority_granted=False`。`NOT_TRIGGERED` 只表示缺数据暂停未触发。[市场状态组合回归](../../tests/unit/test_pma_x05_market_state_order.py)
+
+`analyze_x05_relative_strength_offline` 将 `[560,611)` 与同一 Schema12 候选、留存原文和已对齐日线绑定。个股 5 日和 20 日收益率须分别严格高于同期指数，且个股当日收盘不低于 `MA20`，三项同时满足才成立。共同交易日历固定收益端点为 `D-20`、`D-5` 和 `D`。收益率相等时对应比较不通过，收盘等于 `MA20` 时价格比较通过。观测不全时保持 `MISSING_INPUT`。窗口错配、`OR` 声明和错绑分句均被拒绝。结果保持 `PARTIAL_OFFLINE`，且 `authority_granted=False`。普通路径是否依赖相对强势仍在 `[612,628)` 待验收。[独立相对强势证据](../../tests/fixtures/plan_assurance/pma-x05-strength-truth.json) · [相对强势回归](../../tests/unit/test_pma_x05_relative_strength_source.py)
 
 X05 待冻结记录仍缺的证据
 

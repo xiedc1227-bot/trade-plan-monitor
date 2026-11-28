@@ -1,0 +1,21 @@
+{
+  "atom_id": "X05-R-STRENGTH-ALL",
+  "parent_relation_id": "X05-REL-COMPLETE-P0",
+  "authority_granted": false,
+  "semantic_assertion": {
+    "op": "ALL",
+    "children": [
+      {"stock_return_sessions": 5, "comparator": "GT", "index_return_sessions": 5},
+      {"stock_return_sessions": 20, "comparator": "GT", "index_return_sessions": 20},
+      {"stock_close_offset": 0, "comparator": "GTE", "stock_ma20_offset": 0}
+    ],
+    "trading_dates_aligned": true
+  },
+  "evidence_span": {
+    "source_ref": "MAIN-X05",
+    "source_sha256": "042a9306390fe19da801115f26e14ebf951c94dae77bc9fb2b84cba7e6b9cb29",
+    "start": 560,
+    "end": 611,
+    "quote": "个股5日收益率>指数5日收益率、个股20日收益率>指数20日收益率、个股收盘>=MA20；收益窗口对齐"
+  }
+}

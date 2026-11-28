@@ -7,11 +7,12 @@ from hashlib import sha256
 from typing import Literal
 
 from trade_plan_monitor.decision.market_regime import Truth, all_truth, predicate
+from trade_plan_monitor.decision.relative_strength import evaluate_relative_strength
 from trade_plan_monitor.domain.daily_plan_models import DailyRangeActivation
 from trade_plan_monitor.domain.plan_hash import schema12_plan_content_sha256
 from trade_plan_monitor.domain.plan_models import activation_is_eligible_on
 from trade_plan_monitor.domain.x05_single_floor_plan import Schema12OfflinePlan
-from trade_plan_monitor.market_data.daily_data import CertifiedDailyBar
+from trade_plan_monitor.market_data.daily_data import CertifiedDailyBar, DailySeries
 from trade_plan_monitor.market_index.formulas import calculate_linked_index_facts
 from trade_plan_monitor.market_index.identity import resolve_board_reference
 from trade_plan_monitor.market_index.models import (
@@ -30,6 +31,8 @@ _BROKEN_SPAN = (478, 494)
 _WEAK_SPAN = (495, 520)
 _NORMAL_SPAN = (521, 535)
 _MARKET_INPUT_PAUSE_SPAN = (536, 550)
+_RELATIVE_STRENGTH_SPAN = (560, 611)
+_RELATIVE_STRENGTH_WINDOWS = ((5, 5), (20, 20))
 _SIZING_SPANS = ((972, 1009), (1010, 1021), (1025, 1073), (1089, 1118))
 _SIZING_SUPPORT = ((318, 329), (745, 780), (781, 801))
 _PREVIEW_SPANS = ((1163, 1180), (1139, 1162), (1181, 1197), (1212, 1229), (1241, 1257))
@@ -124,6 +127,16 @@ class X05OfflineMarketInputPause(X05OfflineSourceAnalysis):
     decision_session: date
     outcome: Literal["MISSING_INPUT", "NOT_TRIGGERED"]
     buy_blocker: Literal["MARKET_INPUT_UNKNOWN"] | None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class X05OfflineRelativeStrength(X05OfflineSourceAnalysis):
+    decision_session: date
+    endpoint_dates: tuple[date, ...]
+    outperform5: Truth
+    outperform20: Truth
+    above_ma20: Truth
+    outcome: Truth
 
 
 def _retained_x05_candidate_hash(plan: Schema12OfflinePlan, source_bytes: bytes) -> str:
@@ -397,6 +410,65 @@ def analyze_x05_market_input_pause_offline(
         normal.relation_id, (_MARKET_INPUT_PAUSE_SPAN,), decision_session=normal.decision_session,
         outcome="MISSING_INPUT" if missing else "NOT_TRIGGERED",
         buy_blocker="MARKET_INPUT_UNKNOWN" if missing else None,
+    )
+
+
+def analyze_x05_relative_strength_offline(
+    plan: Schema12OfflinePlan,
+    source_bytes: bytes,
+    *,
+    strength_span: tuple[int, int],
+    operator: Literal["ALL"],
+    return_windows: tuple[tuple[int, int], tuple[int, int]],
+    decision_session: date,
+    session_dates: tuple[date, ...],
+    evidence_cutoff: datetime,
+    stock_series: DailySeries | None,
+    index_bars: tuple[MarketIndexBar, ...],
+) -> X05OfflineRelativeStrength:
+    """Verify the standalone strength clause on common certified trading dates."""
+    if (strength_span != _RELATIVE_STRENGTH_SPAN
+            or any(type(bound) is not int for bound in strength_span)):
+        raise ValueError("source analysis needs the retained X05 strength span")
+    if operator != "ALL":
+        raise ValueError("source analysis needs the retained X05 strength conjunction")
+    if (return_windows != _RELATIVE_STRENGTH_WINDOWS
+            or any(type(days) is not int for pair in return_windows for days in pair)):
+        raise ValueError("source analysis needs the retained X05 aligned return windows")
+    board = analyze_x05_board_source_offline(plan, source_bytes, board_span=_BOARD_CLAUSE_SPAN)
+    if stock_series is not None:
+        if type(stock_series) is not DailySeries:
+            raise TypeError("X05 strength needs a certified stock daily series")
+        if stock_series.symbol != plan.symbol:
+            raise ValueError("stock series does not match the retained X05 security")
+
+    days = tuple(day for day in session_dates if day <= decision_session)
+    if len(days) >= 21 and days[-1] == decision_session and days == tuple(sorted(set(days))):
+        window = set(days[-21:])
+        start = days[-21]
+        index_window = tuple(
+            bar for bar in index_bars if start <= bar.bar_at.date() <= decision_session
+        )
+        index_dates = tuple(bar.bar_at.date() for bar in index_window)
+        stock_dates = () if stock_series is None else stock_series.session_dates
+        if (len(index_dates) != len(set(index_dates)) or set(index_dates) - window
+                or any(start <= day <= decision_session and day not in window
+                       for day in stock_dates)):
+            raise ValueError("observations do not match the certified X05 return window")
+        if any(bar.index_code != plan.reference_market.index_code for bar in index_window):
+            raise ValueError("index observations do not match the retained X05 board mapping")
+
+    evidence = evaluate_relative_strength(
+        series=stock_series, index_bars=index_bars, reference_market=plan.reference_market,
+        session_dates=session_dates, decision_session=decision_session, cutoff=evidence_cutoff,
+    )
+    return X05OfflineRelativeStrength(
+        board.source_sha256, board.candidate_content_hash,
+        "X05-R-STRENGTH-ALL", (_RELATIVE_STRENGTH_SPAN,),
+        decision_session=evidence.decision_session, endpoint_dates=evidence.endpoint_dates,
+        outperform5=evidence.outperform5, outperform20=evidence.outperform20,
+        above_ma20=evidence.above_ma20,
+        outcome=_all_observed(evidence.outperform5, evidence.outperform20, evidence.above_ma20),
     )
 
 
