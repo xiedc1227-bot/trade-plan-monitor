@@ -1,0 +1,20 @@
+{
+  "atom_id": "X05-R-BOARD-INDEX",
+  "parent_relation_id": "X05-REL-COMPLETE-P0",
+  "authority_granted": false,
+  "identity_span": [331, 402],
+  "identity_assertion": {
+    "mode": "AUTO_BOARD",
+    "map_version": "board-index-map-v1",
+    "stock": "600000.SH",
+    "index": "000001.SH",
+    "industry_substitution": false
+  },
+  "evidence_span": {
+    "source_ref": "MAIN-X05",
+    "source_sha256": "042a9306390fe19da801115f26e14ebf951c94dae77bc9fb2b84cba7e6b9cb29",
+    "start": 331,
+    "end": 413,
+    "quote": "宽基指数按AUTO_BOARD及board-index-map-v1由证券板块导出，600000.SH对应000001.SH，不以行业指数替代；个股与指数交易日对齐"
+  }
+}

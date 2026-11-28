@@ -10,10 +10,13 @@ from trade_plan_monitor.domain.daily_plan_models import DailyRangeActivation
 from trade_plan_monitor.domain.plan_hash import schema12_plan_content_sha256
 from trade_plan_monitor.domain.plan_models import activation_is_eligible_on
 from trade_plan_monitor.domain.x05_single_floor_plan import Schema12OfflinePlan
+from trade_plan_monitor.market_index.identity import resolve_board_reference
 
 _SOURCE_SHA256 = "042a9306390fe19da801115f26e14ebf951c94dae77bc9fb2b84cba7e6b9cb29"
 _ACTIVATION_SPAN = (31, 70)
 _ACTIVATION_DATES = (date(2026, 11, 2), date(2026, 12, 31))
+_BOARD_CLAUSE_SPAN = (331, 413)
+_BOARD_IDENTITY_SPAN = (331, 402)
 _SIZING_SPANS = ((972, 1009), (1010, 1021), (1025, 1073), (1089, 1118))
 _SIZING_SUPPORT = ((318, 329), (745, 780), (781, 801))
 _PREVIEW_SPANS = ((1163, 1180), (1139, 1162), (1181, 1197), (1212, 1229), (1241, 1257))
@@ -100,6 +103,26 @@ def analyze_x05_activation_source_offline(
     return X05OfflineActivationAnalysis(
         _SOURCE_SHA256, content_hash, "X05-REL-DATE-AND-HUMAN", (_ACTIVATION_SPAN,),
         date_range=date_range,
+    )
+
+
+def analyze_x05_board_source_offline(
+    plan: Schema12OfflinePlan,
+    source_bytes: bytes,
+    *,
+    board_span: tuple[int, int],
+) -> X05OfflineSourceAnalysis:
+    """Bind the broad-index identity within the retained AUTO_BOARD clause."""
+    content_hash = _retained_x05_candidate_hash(plan, source_bytes)
+    if board_span != _BOARD_CLAUSE_SPAN or any(type(v) is not int for v in board_span):
+        raise ValueError("source analysis needs the retained X05 board span")
+    binding = plan.reference_market
+    declared = (binding.selection, binding.mapping_version, binding.index_code)
+    if (declared != ("AUTO_BOARD", "board-index-map-v1", "000001.SH")
+            or binding != resolve_board_reference(plan.symbol).binding):
+        raise ValueError("candidate does not match the retained X05 board mapping")
+    return X05OfflineSourceAnalysis(
+        _SOURCE_SHA256, content_hash, "X05-R-BOARD-INDEX", (_BOARD_IDENTITY_SPAN,),
     )
 
 
