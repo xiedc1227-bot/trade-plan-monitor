@@ -59,6 +59,7 @@ X05 取整顺序使用确切离线组合 `schema_version=12`、`condition-plan-v
 | `X05-R-SETTING-MA20`（仅 MA20 周期） | `[127,135)`，公式证据为 `[115,126)`，前置 S0 证据为 `[860,883)`。 |
 | `X05-R-SETTING-MA60`（仅 MA60 周期） | `[136,144)`，公式证据为 `[115,126)`，前置明显破位证据为 `[478,494)`。 |
 | `X05-R-SETTING-RSI14`（仅 RSI14 周期） | `[145,154)`，公式证据为 `[115,126)`，前置 S1 证据为 `[644,720)`。 |
+| `X05-R-SETTING-MACD`（仅 MACD 最少观测数） | `[155,166)`。 |
 | `X05-R-BOARD-INDEX`（指数归属） | `[331,413)` 中的 `[331,402)`。 |
 | `X05-R-BOARD-INDEX`（交易日对齐） | `[331,413)` 中的 `[403,413)`。 |
 | `X05-R-BROKEN-LEAVES`（明显破位的严格比较） | `[478,494)`。 |
@@ -88,7 +89,9 @@ X05 取整顺序使用确切离线组合 `schema_version=12`、`condition-plan-v
 
 `analyze_x05_ma60_setting_offline` 将 `[136,144)` 与同一 Schema12 候选、留存原文和 `daily-ta-v2` 注册表绑定。原文与注册周期均为 60。任一改成 59、错绑相邻分句或合并跨度均被拒绝。明显破位沿用独立的 `market-linkage-index-v1` 计算，使用 `D-59` 至 `D` 的 60 个指数收盘。合成用例中，完整窗口得到 99 点，所需首日收盘缺失时返回 `MISSING_INPUT`。该绑定不增加计划字段、谓词或数据门槛。结果保持 `PARTIAL_OFFLINE`，且 `authority_granted=False`。[独立 MA60 设置证据](../../tests/fixtures/plan_assurance/pma-x05-ma60-setting-truth.json) · [MA60 设置回归](../../tests/unit/test_pma_x05_ma60_setting.py)
 
-`analyze_x05_rsi14_setting_offline` 将 `[145,154)` 与同一 Schema12 候选、留存原文、`daily-ta-v2` 注册表及 S1 使用的 RSI 周期绑定。原文、注册表和 S1 的周期均为 14。精确算术回归验证 Wilder RSI 用 14 次价格变化初始化，随后用 13/14 的前值权重验证下一次递推。原文或注册周期改成 13、错绑相邻分句或选取合并跨度均被拒绝。该绑定不增加计划字段、谓词或数据门槛。MACD 参数仍待验收。结果保持 `PARTIAL_OFFLINE`，且 `authority_granted=False`。[独立 RSI14 设置证据](../../tests/fixtures/plan_assurance/pma-x05-rsi14-setting-truth.json) · [RSI14 设置回归](../../tests/unit/test_pma_x05_rsi14_setting.py)
+`analyze_x05_rsi14_setting_offline` 将 `[145,154)` 与同一 Schema12 候选、留存原文、`daily-ta-v2` 注册表及 S1 使用的 RSI 周期绑定。原文、注册表和 S1 的周期均为 14。精确算术回归验证 Wilder RSI 用 14 次价格变化初始化，随后用 13/14 的前值权重验证下一次递推。原文或注册周期改成 13、错绑相邻分句或选取合并跨度均被拒绝。该绑定不增加计划字段、谓词或数据门槛。结果保持 `PARTIAL_OFFLINE`，且 `authority_granted=False`。[独立 RSI14 设置证据](../../tests/fixtures/plan_assurance/pma-x05-rsi14-setting-truth.json) · [RSI14 设置回归](../../tests/unit/test_pma_x05_rsi14_setting.py)
+
+`analyze_x05_macd_setting_offline` 将 `[155,166)` 与同一 Schema12 候选和留存原文中的 `monitoring.macd_min_observations=500` 绑定。原值通过。候选改成 499 仍可解码，但无法通过来源校验。原文改成 499、错绑相邻分句或选取合并跨度均被拒绝。该设置不增加计划字段、交易谓词或数据门槛。同一候选的 S0 和 S1 分别用 20 和 21 根合成认证日线仍能通过。结果保持 `PARTIAL_OFFLINE`，且 `authority_granted=False`。[独立 MACD 设置证据](../../tests/fixtures/plan_assurance/pma-x05-macd-setting-truth.json) · [MACD 设置回归](../../tests/unit/test_pma_x05_macd_setting.py)
 
 `analyze_x05_board_source_offline` 用同一 Schema12 候选和本地映射表核对留存分句 `[331,413)`。`AUTO_BOARD` 按 `board-index-map-v1` 将 `600000.SH` 解析为宽基指数 `000001.SH`。结果只绑定 `[331,402)` 的指数归属及禁止行业指数替代的要求。Schema12 拒绝改动映射版本、替换为行业指数或其他板块的宽基指数。离线核验拒绝错绑和改写原文字节。结果为 `PARTIAL_OFFLINE`，且 `authority_granted=False`。[独立来源证据](../../tests/fixtures/plan_assurance/pma-x05-board-truth.json) · [指数归属回归](../../tests/unit/test_pma_x05_board_source.py)
 
@@ -132,7 +135,7 @@ X05 待冻结记录仍缺的证据
 
 | 缺口 | 所需证据 |
 | --- | --- |
-| 完整独立真值与来源覆盖 | 留存未冻结提案（`corpus-truth-proposal-semantic-review-unfrozen-20261028.json`，SHA-256 `0f31b793289c24cc123bfffb19326ff1719de2de9b531d3d14ce05b459898c07`）还定义了 `X05-REL-COMPLETE-P0`。补齐其余原子绑定，包括 MACD 参数、T+1、最小价格单位及特殊状态、未知账户事实、冲突／优先／失效规则及仅限 TACTICAL 的范围。 |
+| 完整独立真值与来源覆盖 | 留存未冻结提案（`corpus-truth-proposal-semantic-review-unfrozen-20261028.json`，SHA-256 `0f31b793289c24cc123bfffb19326ff1719de2de9b531d3d14ce05b459898c07`）还定义了 `X05-REL-COMPLETE-P0`。补齐其余原子绑定，包括 T+1、最小价格单位及特殊状态、未知账户事实、冲突／优先／失效规则及仅限 TACTICAL 的范围。 |
 | 版本表示与准入 | `EVA-S03` 保留 Schema8 v12 基线及原始正例预期。确切的 Schema12 单次取整表示已有离线证据，仍缺获准的版本化抽取表示、可复现的完整来源映射，以及输出和来源审核保留全部必要关系的证据。历史 Schema8 见证和三项 P2 诊断仍作为基线记录。 |
 | 请求和输出预算 | 历史全原文 v12 预检在 50,000 字符上限下测得 52,253 字符，SHA-256 为 `d4f62e47629df396f8e6423b722cf593412b0222dc242c2dd377fab978fc91ec`，发送 0 次。待选定确切版本后，仍须提供全量组装、提示和契约哈希、原上限内的输入字符数，以及同一模型和配置下完整输出与全部必要绑定能放入 4,096 token 的证据。本轮对账未重新测量提示。 |
 | 单例清单证据 | 补齐并独立复核单例条目，登记原文及脱敏哈希（留存提案中两者相同）、全文及边界、允许的默认值和排除范围、人工专属步骤，以及确切提示／Schema／覆盖规则版本、供应商／模型和无密钥资源配置。保留原始 v12 基线和 Schema12 离线结果各自的身份。 |

@@ -47,6 +47,7 @@ _FORMULA_VERSION_SPAN = (115, 126)
 _MA20_SETTING_SPAN = (127, 135)
 _MA60_SETTING_SPAN = (136, 144)
 _RSI14_SETTING_SPAN = (145, 154)
+_MACD_SETTING_SPAN = (155, 166)
 _BUY_GRID_SPAN = (183, 218)
 _POSITION_CAP_SPAN = (318, 329)
 _WHOLE_CAPACITY_SPAN = (781, 801)
@@ -491,6 +492,23 @@ def analyze_x05_rsi14_setting_offline(
     return X05OfflineSourceAnalysis(
         _SOURCE_SHA256, content_hash, "X05-R-SETTING-RSI14", (_RSI14_SETTING_SPAN,),
         (_FORMULA_VERSION_SPAN, _S1_SPAN),
+    )
+
+
+def analyze_x05_macd_setting_offline(
+    plan: Schema12OfflinePlan,
+    source_bytes: bytes,
+    *,
+    macd_span: tuple[int, int],
+) -> X05OfflineSourceAnalysis:
+    """Bind the MACD observation minimum as a monitoring setting."""
+    content_hash = _retained_x05_candidate_hash(plan, source_bytes)
+    if macd_span != _MACD_SETTING_SPAN or any(type(bound) is not int for bound in macd_span):
+        raise ValueError("source analysis needs the retained X05 MACD setting span")
+    if plan.monitoring.macd_min_observations != 500:
+        raise ValueError("candidate does not match the retained X05 MACD observation minimum")
+    return X05OfflineSourceAnalysis(
+        _SOURCE_SHA256, content_hash, "X05-R-SETTING-MACD", (_MACD_SETTING_SPAN,),
     )
 
 
