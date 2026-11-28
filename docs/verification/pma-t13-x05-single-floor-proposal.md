@@ -299,6 +299,21 @@ Both complete prompts fit within 50,000 characters. The 30-second deadline and z
 
 The follow-up regression regenerates the registered tuple in each projection and rejects a Schema or scoring digest carried over from the other projection. A different synthetic response with the same 63/5 score cannot substitute for the registered bytes. Marking the output budget verified while its evidence is absent also fails. The expanded offline suite passes 1,010 tests in the clean snapshot. The working tree passes all 732 focused X05 tests. The expanded working-tree run passes 1,006 tests and fails four existing Shengxin 04 input-budget checks at the unchanged 50,000-character cap. [Pending admission regression](../../tests/unit/test_pma_x05_pending_admission.py) · [Existing prompt-budget regression](../../tests/unit/test_preparation_prompt_budget.py)
 
+### X05 retained model configuration and output metering
+
+The evidence search used the fixed `PLAN_ACTIVE` content and wire hashes and each projection's complete v2 prompt and response Schema hashes from the single-case record. The checked materials include the PMA cache, retained verification records, build evidence and test fixtures. Artifact matches were the offline crosswalk, the pending record and the locally generated score records. The X05 entry in the retained semantic truth archive records zero physical attempts and has no raw response, finish reason or usage. No matching model or metering record appeared in the checked materials. The clean and working-tree projections each passed 43 targeted offline tests. [Single-case record](../../tests/fixtures/plan_assurance/pma-x05-pending-admission.json) · [Evidence-binding tests](../../tests/unit/test_pma_x05_pending_admission.py)
+
+| Evidence checked | Retained result and gap |
+| --- | --- |
+| Provider and endpoint | Unverified for either X05 projection. The preflight uses a disabled `offline-v4` test provider at `https://ai.example.test/v1`. The X05 v2 identifier is accepted only in the offline assembly. |
+| Model and revision | No requested model, resolved model identity, deployment or revision is bound to either X05 projection. A configured model alias or older receipt cannot establish that revision. |
+| Generation settings | No matching request records the effective temperature, response format, thinking mode where supported, token cap, deadline or retry settings. The offline validator uses 50,000 input characters, 4,096 output tokens, 30 seconds and zero retries. The generic defaults of 8,192 output tokens and two retries provide no X05 configuration evidence. |
+| Local tokenizer | No model-matched tokenizer implementation and revision, vocabulary and special-token or completion accounting rules were found. The exact model binding is missing, so a local count is unavailable. |
+| Complete output serialization | The full synthetic compact JSON is reproducible at 10,144 UTF-8 bytes with the SHA-256 in the single-case record. The serializer uses sorted keys, compact separators and literal Unicode. This is locally constructed application JSON, with the independent scoring index kept separate. For provider evidence, the corresponding emitted text is `choices[0].message.content` in the retained response. Its enclosing HTTP JSON is outside that text. No matching generated content or documented model accounting for special tokens was found. |
+| Retained response and usage | No matching complete raw response, final finish reason and `usage.completion_tokens` were found. The retained `deepseek-flash` receipt with `finish_reason=stop` and 3,469 completion tokens belongs to `plan-extract-v9` and different source and prompt hashes. The raw response hash matches that historical receipt. Its count cannot be attributed to X05 v2. |
+
+The result is `model_configuration=null`, `output_token_evidence=null` and `output_budget_status=UNVERIFIED`. The 4,096-token test remains pending. This audit retains `PARTIAL_OFFLINE`. It used zero provider calls, and the full T13 freeze remains open. [Disabled preflight](../../tests/unit/test_pma_x05_prompt_readiness.py) · [Response serialization](../../tests/unit/test_pma_x05_offline_output.py) · [Historical receipt](evidence/2026-10-22-ai-source-review-contract/live-verification.json)
+
 ### Evidence still needed for the X05 freeze candidate
 
 | Gap | Evidence required |

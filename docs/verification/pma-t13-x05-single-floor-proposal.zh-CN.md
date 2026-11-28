@@ -299,6 +299,21 @@ X05 的用户确认口径为普通 BUY 规则仅继承计划有效期。计划�
 
 后续回归在两个环境分别复算登记项，混用另一环境的 Schema 或评分证据哈希均会失败。另一份合成响应即使同样得到 63/5，也无法替换已登记的响应字节。缺输出计量证据时，将预算标为已验证同样会失败。干净快照的扩展离线回归通过 1,010 项。工作树的 X05 定向回归通过全部 732 项，扩展回归通过 1,006 项，另有 4 项既有盛新 04 输入预算测试仍超过原 50,000 字符上限。[待准入证据回归](../../tests/unit/test_pma_x05_pending_admission.py) · [既有提示预算回归](../../tests/unit/test_preparation_prompt_budget.py)
 
+### X05 留存模型配置和输出计量复核
+
+以单例条目中的固定 `PLAN_ACTIVE` 内容及传输哈希，以及两种环境各自的完整 v2 提示和响应 Schema 哈希检索。核查范围包括 PMA 缓存、留存验证资料、构建证据和测试夹具。命中项为离线对照表、待准入记录和本地生成的评分记录。留存语义真值归档中的 X05 条目记录物理调用 0 次，且无原始响应、结束原因或用量。在已核查材料中未发现匹配的模型或计量记录。干净快照和工作树的定向离线回归分别通过 43 项。[单例条目](../../tests/fixtures/plan_assurance/pma-x05-pending-admission.json) · [证据绑定回归](../../tests/unit/test_pma_x05_pending_admission.py)
+
+| 核查项 | 留存结果和缺口 |
+| --- | --- |
+| 供应商与端点 | X05 的两种组装均未证实。预检使用位于 `https://ai.example.test/v1` 的禁用测试供应商 `offline-v4`。X05 v2 标识仅用于离线组装。 |
+| 模型与修订 | 两种组装均缺少请求模型、解析后的模型身份、部署或修订版本的绑定。配置中的模型别名和较早的回执均无法证明该修订版本。 |
+| 生成设置 | 缺少匹配的请求记录来证明实际温度、响应格式、思考模式（若支持）、token 上限、期限及重试设置。离线校验器使用 50,000 输入字符、4,096 输出 token、30 秒和零重试。通用默认的 8,192 输出 token 和两次重试不能证明 X05 配置。 |
+| 本地 tokenizer | 未找到匹配该模型的 tokenizer 实现及修订、词表、特殊 token 或完成用量的计量规则。确切模型绑定缺失，无法离线计量。 |
+| 完整输出序列化 | 完整的紧凑合成 JSON 可复现，为 10,144 个 UTF-8 字节，SHA-256 见单例条目。序列化使用排序键、紧凑分隔符和原样 Unicode。这是本地构造的应用层 JSON，独立评分索引分开保留。供应商证据中的对应生成文本应取留存返回的 `choices[0].message.content`，外层 HTTP JSON 在该文本之外。未找到匹配的生成文本或特殊 token 的模型计量规则。 |
+| 留存响应及用量 | 未找到匹配的完整原始响应、最终结束原因和 `usage.completion_tokens`。留存的 `deepseek-flash` 回执记录 `finish_reason=stop` 和 3,469 个完成 token，归属 `plan-extract-v9`，原文及提示哈希均不同。原始响应的哈希与该历史回执一致。该用量不能归属 X05 v2。 |
+
+结果为 `model_configuration=null`、`output_token_evidence=null`，`output_budget_status=UNVERIFIED`。4,096 token 继续待证。本次核查保持 `PARTIAL_OFFLINE`，供应商调用为 0，T13 全表仍待冻结。[禁用配置预检](../../tests/unit/test_pma_x05_prompt_readiness.py) · [响应序列化](../../tests/unit/test_pma_x05_offline_output.py) · [历史回执](evidence/2026-10-22-ai-source-review-contract/live-verification.json)
+
 ### X05 待冻结记录仍缺的证据
 
 | 缺口 | 所需证据 |
