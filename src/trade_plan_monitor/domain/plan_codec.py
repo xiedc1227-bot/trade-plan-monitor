@@ -307,6 +307,8 @@ __all__ = [
     "load_plan_yaml",
     "dump_schema11_plan_json",
     "load_schema11_plan_json",
+    "dump_schema12_plan_json",
+    "load_schema12_plan_json",
 ]
 
 
@@ -352,3 +354,37 @@ def dump_schema11_plan_json(plan) -> str:
     from trade_plan_monitor.domain.unified_plan_models import Schema11TradePlan
 
     return _dump_schema11_json(plan, Schema11TradePlan)
+
+
+def load_schema12_plan_json(document: str | bytes):
+    """Explicit offline reader for the X05 single-floor plan."""
+    from trade_plan_monitor.domain.x05_single_floor_plan import Schema12OfflinePlan
+
+    raw = _read_plan_json(document)
+    if not isinstance(raw, dict):
+        raise PlanDocumentError("INVALID_ROOT", "Plan document root must be a mapping.")
+    _validate_data_tree(raw)
+    if type(raw.get("schema_version")) is not int or raw["schema_version"] != 12:
+        raise PlanDocumentError("UNSUPPORTED_PLAN_VERSION", "Expected an explicit Schema12 plan.")
+    if raw.get("execution_version") != "condition-plan-v8":
+        raise PlanDocumentError(
+            "UNSUPPORTED_EXECUTION_VERSION", "Expected an explicit condition-plan-v8 plan."
+        )
+    try:
+        return Schema12OfflinePlan.model_validate(raw)
+    except (ValidationError, RecursionError) as error:
+        raise PlanDocumentError(
+            "INVALID_PLAN", "Document does not match the offline Schema12 schema."
+        ) from error
+
+
+def dump_schema12_plan_json(plan) -> str:
+    """Write canonical JSON for an exact offline Schema12 plan."""
+    from trade_plan_monitor.domain.daily_hash import canonical
+    from trade_plan_monitor.domain.x05_single_floor_plan import Schema12OfflinePlan
+
+    if type(plan) is not Schema12OfflinePlan:
+        raise TypeError("value must have the exact offline Schema12 model type")
+    data = Schema12OfflinePlan.model_validate(plan.model_dump(mode="json")).model_dump(mode="json")
+    _validate_data_tree(data)
+    return _normalize_document(canonical(data))

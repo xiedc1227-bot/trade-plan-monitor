@@ -82,3 +82,195 @@ def test_x05_one_floor_source_differs_from_p2_two_floors(
     source_ceiling = int(Decimal(oracle["base_qty"]) * source_multiplier * Decimal("0.5"))
     assert source_ceiling == 125
     assert legal_quantity_floor(source_ceiling, minimum=100, increment=increment) == 100
+
+
+@pytest.fixture
+def schema12_payload(x05):
+    raw = json.loads((FIXTURES / "pma-x05-witness.json").read_bytes())
+    raw.update(schema_version=12, execution_version="condition-plan-v8")
+    raw["ordinary_rules"][0]["pretrade_policy"]["policy_version"] = "pretrade-policy-v2"
+    return raw
+
+
+@pytest.fixture
+def schema12_plan(schema12_payload):
+    from trade_plan_monitor.domain.plan_codec import load_schema12_plan_json
+
+    return load_schema12_plan_json(json.dumps(schema12_payload))
+
+
+def test_x05_schema12_roundtrip_and_independent_content_hash(schema12_plan, schema12_payload):
+    from trade_plan_monitor.domain.plan_codec import (
+        dump_schema12_plan_json,
+        load_schema12_plan_json,
+    )
+    from trade_plan_monitor.domain.plan_hash import schema12_plan_content_sha256
+
+    canonical = dump_schema12_plan_json(schema12_plan)
+    assert canonical == json.dumps(
+        schema12_payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+    )
+    assert load_schema12_plan_json(canonical) == schema12_plan
+    preimage = dict(schema12_payload)
+    for key in ("plan_id", "version", "name", "metadata"):
+        del preimage[key]
+    expected = sha256(b"plan-review-content-v9\x00" + json.dumps(
+        preimage, ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+    ).encode()).hexdigest()
+    assert schema12_plan_content_sha256(schema12_plan) == expected != WITNESS_CONTENT_SHA256
+    changed = schema12_plan.model_copy(update={"name": "Offline X05 display"})
+    assert schema12_plan_content_sha256(changed) == expected
+    changed = schema12_plan.model_copy(update={"position": {"max_qty": 3100}})
+    assert schema12_plan_content_sha256(changed) != expected
+
+
+@pytest.mark.parametrize("bad", [
+    "missing", "float", "legacy", "policy", "exception", "evidence", "required", "fixed",
+])
+def test_x05_schema12_rejects_implicit_or_mixed_policy(schema12_payload, bad):
+    from trade_plan_monitor.domain.plan_codec import PlanDocumentError, load_schema12_plan_json
+
+    policy = schema12_payload["ordinary_rules"][0]["pretrade_policy"]
+    if bad == "missing":
+        schema12_payload.pop("schema_version")
+    elif bad == "float":
+        schema12_payload["schema_version"] = 12.0
+    elif bad == "legacy":
+        schema12_payload["execution_version"] = "condition-plan-v4"
+    elif bad == "policy":
+        policy["policy_version"] = "pretrade-policy-v1"
+    elif bad == "exception":
+        routes = schema12_payload["ordinary_rules"][0]["market_policy"]["exception_routes"]
+        routes["weak_minimum"] = "PER_OCCURRENCE"
+    elif bad == "required":
+        policy["economics"]["mode"] = "REQUIRED"
+    elif bad == "fixed":
+        schema12_payload["ordinary_rules"][0]["quantity_policy"]["base_quantity"] = 1000
+    else:
+        policy["level_evidence"] = [{"level": "PRESSURE"}]
+    with pytest.raises(PlanDocumentError):
+        load_schema12_plan_json(json.dumps(schema12_payload))
+
+
+def test_x05_schema12_stays_outside_legacy_review_freeze_and_execution(
+    schema12_plan, schema12_payload,
+):
+    from pydantic import TypeAdapter, ValidationError
+
+    from trade_plan_monitor.ai.plan_extraction import CurrentPlanDraft
+    from trade_plan_monitor.backtest.plan_schedule import LoopPlanVersion, ScheduledPlanVersion
+    from trade_plan_monitor.backtest.run_input import BacktestRunInput
+    from trade_plan_monitor.backtest.runner import OfflineBacktestRunner
+    from trade_plan_monitor.domain import plan_codec
+    from trade_plan_monitor.domain.daily_plan_validation import daily_draft_json
+    from trade_plan_monitor.domain.plan_hash import daily_plan_content_sha256, plan_sha256
+    from trade_plan_monitor.web.routers.plans import _load_reviewable_plan
+
+    document = plan_codec.dump_schema12_plan_json(schema12_plan)
+    for load in (plan_codec.load_plan_json, plan_codec.load_plan_yaml, _load_reviewable_plan):
+        with pytest.raises(plan_codec.PlanDocumentError) as error:
+            load(document)
+        assert error.value.code == "UNSUPPORTED_PLAN_VERSION"
+    with pytest.raises(ValueError, match="not a Schema 4 draft"):
+        load_daily_draft_json(document)
+    for write in (plan_codec.dump_plan_json, plan_codec.dump_plan_yaml,
+                  plan_sha256, daily_plan_content_sha256):
+        with pytest.raises(TypeError):
+            write(schema12_plan)
+    with pytest.raises(AttributeError, match="to_executable"):
+        daily_draft_json(schema12_plan)
+    for annotation in (
+        CurrentPlanDraft, LoopPlanVersion.model_fields["snapshot"].annotation,
+        ScheduledPlanVersion.model_fields["snapshot"].annotation,
+        BacktestRunInput.model_fields["plan_snapshot"].annotation,
+    ):
+        with pytest.raises(ValidationError):
+            TypeAdapter(annotation).validate_python(schema12_payload)
+
+    schema12_payload.update(schema_version=8, execution_version="condition-plan-v4")
+    with pytest.raises(plan_codec.PlanDocumentError, match="executable plan schema"):
+        plan_codec.load_plan_json(json.dumps(schema12_payload))
+    with pytest.raises(ValidationError):
+        load_daily_draft_json(json.dumps(schema12_payload))
+
+    class NoDataset:
+        def open_frozen_dataset(self, _):
+            pytest.fail("offline sizing must be rejected before opening a dataset")
+
+    with pytest.raises(TypeError, match="plan must be a TradePlan"):
+        OfflineBacktestRunner(NoDataset()).run(
+            plan=schema12_plan, dataset_hash="0" * 64, initial_cash_fen=100,
+            execution_config=None, manual_event_risk=False,
+        )
+
+
+def _single_floor(plan, **overrides):
+    from trade_plan_monitor.decision.x05_single_floor_sizing import calculate_x05_single_floor
+
+    operands = {
+        "atr_fen": Decimal("60"), "close_fen": Decimal("1000"), "quote_comparable": True,
+        "regime": "WEAK", "minimum": 100, "increment": 100, "total_qty": 0,
+    }
+    return calculate_x05_single_floor(plan, **(operands | overrides))
+
+
+@pytest.mark.parametrize(("atr", "tier", "normal", "weak"), [
+    ("29.999", 0, 1000, 500), ("30", 1, 500, 200),
+    ("59.999", 1, 500, 200), ("60", 2, 200, 100),
+])
+def test_x05_schema12_uses_exact_tiers_for_both_ordinary_routes(
+    schema12_plan, atr, tier, normal, weak,
+):
+    from decimal import localcontext
+
+    with localcontext() as context:
+        context.prec = 1
+        for regime, group, quantity in (("NORMAL_TRANSITION", "S0", normal), ("WEAK", "S1", weak)):
+            result = _single_floor(schema12_plan, regime=regime, atr_fen=Decimal(atr))
+            assert (result.tier_index, result.confirmation_group, result.candidate_quantity) == (
+                tier, group, quantity,
+            )
+            assert result.blocker is None and result.authority_granted is False
+
+
+@pytest.mark.parametrize(("change", "blocker"), [
+    ({"atr_fen": None}, "VOLATILITY_INPUT_UNKNOWN"),
+    ({"close_fen": Decimal(0)}, "VOLATILITY_INPUT_UNKNOWN"),
+    ({"quote_comparable": False}, "VOLATILITY_INPUT_UNKNOWN"),
+    ({"regime": "UNKNOWN"}, "MARKET_INPUT_UNKNOWN"),
+    ({"regime": "BROKEN"}, "MARKET_BROKEN"),
+    ({"minimum": None}, "MARKET_RULES_UNKNOWN"),
+    ({"increment": None}, "MARKET_RULES_UNKNOWN"),
+    ({"minimum": 200}, "MARKET_QUANTITY_BELOW_MINIMUM"),
+    ({"minimum": 150}, "MARKET_QUANTITY_INCOMPATIBLE"),
+])
+def test_x05_schema12_unknown_and_empty_grid_stop_before_capacity(schema12_plan, change, blocker):
+    result = _single_floor(schema12_plan, total_qty=None, **change)
+    assert result.candidate_quantity is None and result.blocker == blocker
+
+
+@pytest.mark.parametrize(("total_qty", "blocker"), [
+    (2900, None), (2901, "MAX_QUANTITY_CAPACITY"), (3001, "MAX_QUANTITY_CAPACITY"),
+    (None, "POSITION_UNKNOWN"),
+])
+def test_x05_schema12_checks_capacity_without_resizing_the_candidate(
+    schema12_plan, total_qty, blocker,
+):
+    for increment in (100, 200):
+        result = _single_floor(schema12_plan, total_qty=total_qty, increment=increment)
+        assert result.upper_bound == 125 and result.candidate_quantity == 100
+        assert result.blocker == blocker and result.authority_granted is False
+
+
+def test_x05_schema12_preview_unavailable_keeps_the_ordinary_candidate(schema12_plan):
+    from trade_plan_monitor.decision.p2_economics import calculate_economics
+
+    rule, = schema12_plan.ordinary_rules
+    result = _single_floor(schema12_plan)
+    preview = calculate_economics(
+        rule.pretrade_policy.economics, quantity=result.candidate_quantity,
+        entry_fen=None, symbol=schema12_plan.symbol, session=date(2026, 11, 2),
+    )
+    assert (preview.outcome, preview.blockers) == ("UNKNOWN", ())
+    assert result.candidate_quantity == 100 and result.blocker is None
+    assert result.authority_granted is False

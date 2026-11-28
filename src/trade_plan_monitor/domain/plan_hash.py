@@ -82,4 +82,18 @@ def schema11_plan_content_sha256(value) -> str:
     return daily_hash("plan-review-content-v8", content)
 
 
-__all__ = ["explicit_plan_content_sha256", "plan_sha256", "schema11_plan_content_sha256"]
+def schema12_plan_content_sha256(plan) -> str:
+    """Hash single-floor semantics in the offline Schema12 domain."""
+    from trade_plan_monitor.domain.daily_hash import daily_hash
+    from trade_plan_monitor.domain.plan_codec import dump_schema12_plan_json
+
+    content = json.loads(dump_schema12_plan_json(plan))
+    for name in ("plan_id", "version", "name", "metadata"):
+        content.pop(name)
+    return daily_hash("plan-review-content-v9", content)
+
+
+__all__ = [
+    "explicit_plan_content_sha256", "plan_sha256",
+    "schema11_plan_content_sha256", "schema12_plan_content_sha256",
+]
