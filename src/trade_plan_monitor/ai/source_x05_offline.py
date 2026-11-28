@@ -53,6 +53,7 @@ _SESSION_ALIASES_SPAN = (167, 179)
 _BUY_GRID_SPAN = (183, 218)
 _SETTLEMENT_SPAN = (219, 226)
 _SELLABLE_INVENTORY_SPAN = (226, 231)
+_PRICE_TICK_SPAN = (232, 240)
 _POSITION_CAP_SPAN = (318, 329)
 _WHOLE_CAPACITY_SPAN = (781, 801)
 _SIGNAL_QUANTITY_FREEZE_SPAN = (802, 808)
@@ -1358,6 +1359,23 @@ def analyze_x05_sellable_inventory_offline(
     )
     verified_quantity = reported_sellable_quantity if settlement.outcome == "SATISFIED" else None
     return proof, predicate(requested_quantity, verified_quantity, inclusive=True)
+
+
+def analyze_x05_price_tick_offline(
+    plan: Schema12OfflinePlan,
+    source_bytes: bytes,
+    *,
+    tick_span: tuple[int, int],
+) -> X05OfflineSourceAnalysis:
+    """Bind the standalone one-fen price tick declaration."""
+    content_hash = _retained_x05_candidate_hash(plan, source_bytes)
+    if tick_span != _PRICE_TICK_SPAN or any(type(bound) is not int for bound in tick_span):
+        raise ValueError("source analysis needs the retained X05 price tick span")
+    if plan.trading_rules.tick_size_fen != 1:
+        raise ValueError("candidate does not match the retained X05 one-fen price tick")
+    return X05OfflineSourceAnalysis(
+        _SOURCE_SHA256, content_hash, "X05-R-SETTLEMENT", (_PRICE_TICK_SPAN,),
+    )
 
 
 def analyze_x05_session_aliases_offline(
