@@ -80,6 +80,8 @@ X05 取整顺序使用确切离线组合 `schema_version=12`、`condition-plan-v
 | `X05-R-S0-ALL`（S0 官方收盘与同日 MA20） | `[860,883)`，区间证据为 `[840,859)`。 |
 | `X05-R-TACTICAL-ONLY-NO-EXIT`（仅普通 BUY 仓位类别） | `[884,897)`，位于 `[884,917)` 内。 |
 | `X05-R-TACTICAL-ONLY-NO-EXIT`（仅无普通 SELL） | `[898,905)`，位于 `[884,917)` 内。 |
+| `X05-R-TACTICAL-ONLY-NO-EXIT`（仅无风险清仓） | `[906,911)`，位于 `[884,917)` 内。 |
+| `X05-R-TACTICAL-ONLY-NO-EXIT`（仅无提醒） | `[912,917)`，位于 `[884,917)` 内。 |
 | `X05-R-S1-ALL`（S1 合取） | `[644,720)`，S0 和区间证据为 `[860,883)`、`[840,859)`。 |
 | `X05-R-S2-OWN-DAYS`（S1 且两日收盘不低于各自 MA20） | `[721,743)`，S1 证据为 `[644,720)`。 |
 | `X05-R-LEGAL-GRID`（官方买入网格与正 100 股模拟网格） | `[183,218)`。 |
@@ -166,11 +168,15 @@ X05 取整顺序使用确切离线组合 `schema_version=12`、`condition-plan-v
 
 `analyze_x05_broken_strong_disabled_offline` 将 `[927,937)` 和 `[937,946)` 与同一 Schema12 候选、留存原文中的 `broken_strong=DISABLED` 绑定。同一份已对齐的合成个股与指数快照显示市场为 `BROKEN`，相对强势和 S2 均成立，无更高优先级风险，测试网格为 100/100。现有选择器仅返回 `EXCEPTION_DISABLED`。脱离候选的 `PER_OCCURRENCE` 对照满足例外条件，授权量为 0 股。沿用原候选时，普通 BUY 返回 `MARKET_BROKEN`，确认组和候选量均为空。Schema12 拒绝启用该权限，来源分析拒绝错绑到相邻偏弱最低量跨度 `[919,926)`。结果保持 `PARTIAL_OFFLINE`，且 `authority_granted=False`。[独立明显破位强势证据](../../tests/fixtures/plan_assurance/pma-x05-broken-strong-disabled-truth.json) · [明显破位强势回归](../../tests/unit/test_pma_x05_broken_strong_disabled.py)
 
-X05 待冻结记录仍缺的证据
+`analyze_x05_no_alerts_offline` 将 `[912,917)` 与同一 Schema12 候选及留存原文的 `alert_rules=[]` 绑定。独立真值记录 `alert_count=0`。改写分句或错绑普通 SELL、风险清仓或合并跨度均被拒绝。加入任何提醒规则时 `alert_rules` 返回 `INVALID_PLAN`。结果保持 `PARTIAL_OFFLINE`，且 `authority_granted=False`。[独立无提醒证据](../../tests/fixtures/plan_assurance/pma-x05-no-alerts-truth.json) · [无提醒回归](../../tests/unit/test_pma_x05_no_alerts.py)
+
+本次单例复核使用同一解码候选和同一份留存原文，执行 `X05-R-TACTICAL-ONLY-NO-EXIT` 的四项校验，结果均与上文的原文及候选内容哈希一致。36 份本地 X05 真值夹具的 51 条引文均与 UTF-8 解码原文一致。留存提案列出 63 条义务和 5 条独立关系，其中 4 条关系有局部离线绑定，完整 P0 关系图仍待验收。原始正例预期仍为 `PASS_FOR_HUMAN_REVIEW`。
+
+### X05 待冻结记录仍缺的证据
 
 | 缺口 | 所需证据 |
 | --- | --- |
-| 完整独立真值与来源覆盖 | 留存未冻结提案（`corpus-truth-proposal-semantic-review-unfrozen-20261028.json`，SHA-256 `0f31b793289c24cc123bfffb19326ff1719de2de9b531d3d14ce05b459898c07`）还定义了 `X05-REL-COMPLETE-P0`。补齐其余原子绑定，包括相邻分句所述的无风险清仓和无提醒。 |
+| 完整独立真值与来源覆盖 | 留存未冻结提案（`corpus-truth-proposal-semantic-review-unfrozen-20261028.json`，SHA-256 `0f31b793289c24cc123bfffb19326ff1719de2de9b531d3d14ce05b459898c07`）定义了 `X05-REL-COMPLETE-P0` 的 13 项输入，其中 11 项的待核内容可对照到具名的局部证据。普通路径 `[745,780)` 目前用作数量计算的辅助证据。两条例外已核实停用，禁止绕过分句 `[947,961)` 仍需独立绑定。P0 输入之外，全来源对账仍缺证券身份 `[13,30)` 和指数回看窗口 `[458,477)` 的直接证据。 |
 | 版本表示与准入 | `EVA-S03` 保留 Schema8 v12 基线及原始正例预期。确切的 Schema12 单次取整表示已有离线证据，仍缺获准的版本化抽取表示、可复现的完整来源映射，以及输出和来源审核保留全部必要关系的证据。历史 Schema8 见证和三项 P2 诊断仍作为基线记录。 |
 | 请求和输出预算 | 历史全原文 v12 预检在 50,000 字符上限下测得 52,253 字符，SHA-256 为 `d4f62e47629df396f8e6423b722cf593412b0222dc242c2dd377fab978fc91ec`，发送 0 次。待选定确切版本后，仍须提供全量组装、提示和契约哈希、原上限内的输入字符数，以及同一模型和配置下完整输出与全部必要绑定能放入 4,096 token 的证据。本轮对账未重新测量提示。 |
 | 单例清单证据 | 补齐并独立复核单例条目，登记原文及脱敏哈希（留存提案中两者相同）、全文及边界、允许的默认值和排除范围、人工专属步骤，以及确切提示／Schema／覆盖规则版本、供应商／模型和无密钥资源配置。保留原始 v12 基线和 Schema12 离线结果各自的身份。 |
