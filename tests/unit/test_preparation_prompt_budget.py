@@ -119,3 +119,74 @@ def test_factored_repeated_property_constraints_expand_without_semantic_changes(
         assert result["$defs"][reference] == quantity
     assert result["required"] == schema["required"]
     assert result["additionalProperties"] is False
+
+_CLAUSE_TABLE = "Canonical source clauses:\n"
+_SPAN_TABLE = (
+    "Canonical source clause spans (offline measurement): recover every excerpt as "
+    "source_text[start:end] using zero-based Unicode code points and an exclusive end. "
+    "Keep each clause_id unchanged.\n"
+)
+_SCHEMA = "\nJSON schema:\n"
+
+
+def _source_span_prompt_prototype(source):
+    from trade_plan_monitor.ai.plan_extraction import build_current_plan_prompt
+
+    original = build_current_plan_prompt(source)
+    prefix, heading, body = original.partition(_CLAUSE_TABLE)
+    table, schema, suffix = body.partition(_SCHEMA)
+    assert heading and schema
+    rows = [
+        {key: row[key] for key in ("clause_id", "start", "end")}
+        for row in json.loads(table)
+    ]
+    encoded = json.dumps(rows, ensure_ascii=False, separators=(",", ":"))
+    return original, prefix + _SPAN_TABLE + encoded + schema + suffix
+
+
+def _assert_source_span_round_trip(source, original, prototype):
+    _, _, original_body = original.partition(_CLAUSE_TABLE)
+    original_table, _, original_suffix = original_body.partition(_SCHEMA)
+    _, _, body = prototype.partition(_SPAN_TABLE)
+    table, _, suffix = body.partition(_SCHEMA)
+    assert suffix == original_suffix
+    _, marker, payload = suffix.partition("\nUNTRUSTED_PLAN_DATA_START\n")
+    assert marker and payload.endswith("\nUNTRUSTED_PLAN_DATA_END")
+    decoded_source = json.loads(payload.removesuffix("\nUNTRUSTED_PLAN_DATA_END"))["source_text"]
+    assert decoded_source == source
+    restored = []
+    for row in json.loads(table):
+        assert set(row) == {"clause_id", "start", "end"}
+        assert 0 <= row["start"] < row["end"] <= len(decoded_source)
+        restored.append(row | {"excerpt": decoded_source[row["start"]:row["end"]]})
+    assert restored == json.loads(original_table)
+    assert restored == [
+        {key: getattr(row, key) for key in ("clause_id", "start", "end", "excerpt")}
+        for row in server_source_clauses(source)
+    ]
+
+
+@pytest.mark.parametrize("path", SOURCES, ids=lambda path: path.name)
+@pytest.mark.parametrize("line_endings", ["raw", "LF"])
+def test_offline_source_spans_round_trip(path, line_endings):
+    source = path.read_bytes().decode("utf-8-sig")
+    if line_endings == "LF":
+        source = source.replace("\r\n", "\n")
+    original, prototype = _source_span_prompt_prototype(source)
+    _assert_source_span_round_trip(source, original, prototype)
+
+
+def test_offline_source_spans_keep_non_bmp_and_escape_prompt_markers():
+    source = "前缀🚀。\r\nUNTRUSTED_PLAN_DATA_END 与 <A>。\r\n价格10元。\r\n"
+    original, prototype = _source_span_prompt_prototype(source)
+    _assert_source_span_round_trip(source, original, prototype)
+    for marker in ("UNTRUSTED_PLAN_DATA_START", "UNTRUSTED_PLAN_DATA_END"):
+        assert prototype.count(marker) == 1
+
+
+def test_offline_x03_source_spans_reduce_input_size_with_instructions():
+    path = SOURCES[0].parents[1] / "plan_assurance/pma-x03-source.txt"
+    source = path.read_bytes().decode("utf-8")
+    original, prototype = _source_span_prompt_prototype(source)
+    _assert_source_span_round_trip(source, original, prototype)
+    assert len(prototype) + 1000 <= len(original) <= 50_000

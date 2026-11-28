@@ -201,6 +201,12 @@ Version/budget obligations remain exact:
 
 A read-only replay of the retained assembly probe reproduced all 12 character counts and prompt SHA256 values at `81fd9af`, `ae1e3af` and clean `41be936`. Seven clean prompts exceed 50,000 characters. The separate working-tree diagnostic reproduced eight overruns, including X04 at 51,549 characters versus 49,986 in the clean build. X12 measured 53,700 characters clean and 55,263 in the working tree for original 04 alone. The exact reviewed 03 predecessor is still missing, so those figures cannot certify the complete X12 input. The lossless prototype measured 48,693 characters with an illustrative historical predecessor and proposed additions. Its text decoder, exact predecessor and complete 4,096-token output remain unproved. The preflight assembled inputs only and sent zero requests.
 
+### Offline reconstruction of repeated source excerpts
+
+The offline prototype retains the full source and each `clause_id/start/end`. It removes the duplicate `excerpt` and includes instructions that recover it from the original by half-open Unicode code-point offsets. All 12 retained inputs reconstructed the exact original table. The regression also covers raw CRLF, LF, a non-BMP character and prompt-marker text. The schema and source payload remain byte-identical within each comparison.
+
+With the explanation included, X03 shrank from 48,187 to 46,417 characters in the clean snapshot and from 49,750 to 47,980 in the working tree. Under 50,000 characters, the overrun count changed from 7 to 1 clean and from 8 to 4 in the working tree. The remaining clean overrun was X12's 04 text alone at 50,517. The working tree still exceeded the cap on X05 (51,013), X06 (50,668), X07 (51,288) and X12's 04 text (52,080). Full X12 still requires the exact reviewed 03, and 4,096-token output remains unverified. This was a test-only measurement with zero provider requests. v12 assembly still uses its original format. [Budget regressions](../../tests/unit/test_preparation_prompt_budget.py)
+
 ## TOM-07 — H01–H05: accepted cells and remaining gates
 
 | Check | Reusable accepted combination | Actual remaining obligation |
