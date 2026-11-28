@@ -69,6 +69,55 @@ def test_x07_open_cost_cap_is_inclusive_and_never_resizes(quote, basis, state, a
         assert result.buy_debit.debit_fen == (quote + 1) * 100 + 502
 
 
+def _assert_x07_fee_application(plan, expected_schedule):
+    rule, = plan.ordinary_rules
+    assert rule.pretrade_policy.economics.mode == "NONE"
+    policy = plan.position.limit.capital_policy
+    assert policy.mode == "OPEN_COST_CAP"
+    assert policy.buy_cost_schedule.model_dump(mode="json") == expected_schedule, (
+        "X07 fee schedule differs from independent source evidence"
+    )
+
+
+def test_x07_open_cost_cap_binds_complete_fee_schedule():
+    original = capital_case("x07")
+    data = json.loads((FIXTURES / "pma-x07-capital-case.json").read_bytes())
+    fee_application = data["fee_application"]
+    assert fee_application["relation_id"] == "X07-REL-FEE-APPLICATION"
+    assert fee_application["operator"] == "COMPLETE_APPLICABLE_SCHEDULE"
+    assert fee_application["purpose"] == "BUY_COST_SCHEDULE"
+    assert fee_application["authority_granted"] is False
+    assert data["source"][1287:1315] == "即使经济性NONE，预算也必须使用下面完整适用买入费用表"
+    spans = fee_application["evidence_spans"]
+    assert [(row["start"], row["end"]) for row in spans] == [(1359, 1474), (1476, 1600)]
+    for row in spans:
+        assert row["source_sha256"] == SOURCE_HASHES["x07"]
+        assert data["source"][row["start"]:row["end"]] == row["quote"]
+
+    expected_schedule = fee_application["schedule"]
+    _assert_x07_fee_application(original, expected_schedule)
+
+    raw = data["engineering_witness"]
+    schedule = raw["position"]["limit"]["capital_policy"]["buy_cost_schedule"]
+    stamp, = (component for component in schedule["components"] if component["id"] == "STAMP")
+    assert (stamp["side"], stamp["rate"]) == ("SELL", "0.0005")
+    stamp["rate"] = "0.0006"
+    changed = load_daily_draft_json(json.dumps(raw)).to_executable()
+    assert changed is not None
+
+    for plan in (original, changed):
+        result = assess_capital(
+            plan.position, quantity=100, price_fen=1000, total_qty=400,
+            retained_basis_fen=899398, symbol=plan.symbol, session=date(2026, 11, 13),
+        )
+        assert result.outcome == "PASS"
+        assert result.buy_debit is not None
+        assert result.buy_debit.debit_fen == 100602
+
+    with pytest.raises(AssertionError, match="X07 fee schedule differs from independent source"):
+        _assert_x07_fee_application(changed, expected_schedule)
+
+
 def test_x07_partial_sale_releases_only_its_retained_cost():
     capital_case("x07")
     opening = CapitalLot(lot_id="synthetic", bucket="TACTICAL", quantity=400,

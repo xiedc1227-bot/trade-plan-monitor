@@ -74,6 +74,68 @@
       }
     ]
   },
+  "fee_application": {
+    "relation_id": "X07-REL-FEE-APPLICATION",
+    "operator": "COMPLETE_APPLICABLE_SCHEDULE",
+    "inputs": [
+      "X07-R-FEE-FULL-SCHEDULE",
+      "X07-R-FEE-ALL-COMPONENTS"
+    ],
+    "authority_granted": false,
+    "purpose": "BUY_COST_SCHEDULE",
+    "evidence_spans": [
+      {
+        "source_ref": "MAIN-X07",
+        "source_sha256": "73319a78f89b104251f58e76029189bed62564b4031ec73c5b6951fd313b8884",
+        "start": 1359,
+        "end": 1474,
+        "quote": "费用表ID CORPUS_FEE，版本v1，CNY，仅适用600000.SH，有效期2026-11-02至2026-12-31，来源corpus-fees，摘录synthetic，来源日期2026-11-01，分类ESTIMATE"
+      },
+      {
+        "source_ref": "MAIN-X07",
+        "source_sha256": "73319a78f89b104251f58e76029189bed62564b4031ec73c5b6951fd313b8884",
+        "start": 1476,
+        "end": 1600,
+        "quote": "佣金率0.0003，最低佣金500分；STAMP为SELL侧TAX、率0.0005、included_in=null；TRANSFER为BOTH侧TRANSFER、率0.00001、included_in=null；无其他组件。买入和卖出滑点各1分"
+      }
+    ],
+    "schedule": {
+      "schedule_id": "CORPUS_FEE",
+      "version": "v1",
+      "currency": "CNY",
+      "symbols": [
+        "600000.SH"
+      ],
+      "effective_from": "2026-11-02",
+      "effective_through": "2026-12-31",
+      "provenance": {
+        "source": "corpus-fees",
+        "excerpt": "synthetic",
+        "as_of": "2026-11-01",
+        "classification": "ESTIMATE"
+      },
+      "commission_rate": "0.0003",
+      "minimum_commission_fen": 500,
+      "components": [
+        {
+          "id": "STAMP",
+          "side": "SELL",
+          "kind": "TAX",
+          "rate": "0.0005",
+          "included_in": null
+        },
+        {
+          "id": "TRANSFER",
+          "side": "BOTH",
+          "kind": "TRANSFER",
+          "rate": "0.00001",
+          "included_in": null
+        }
+      ],
+      "buy_slippage_fen": 1,
+      "sell_slippage_fen": 1
+    }
+  },
   "engineering_witness": {
     "schema_version": 9,
     "execution_mode": "CONDITION_PLAN",
