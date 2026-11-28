@@ -12,7 +12,10 @@ from tests.unit.test_pma_x05_sizing_order import schema12_payload as schema12_pa
 from tests.unit.test_pma_x05_sizing_order import schema12_plan as schema12_plan
 from tests.unit.test_pma_x05_sizing_order import x05 as x05
 
-from trade_plan_monitor.ai.source_x05_offline import analyze_x05_weak_source_offline
+from trade_plan_monitor.ai.source_x05_offline import (
+    analyze_x05_index_lookbacks_offline,
+    analyze_x05_weak_source_offline,
+)
 
 _SPAN = (495, 520)
 
@@ -45,6 +48,95 @@ def _analyze(plan, source, bars, **changes):
         "index_bars": bars,
     }
     return analyze_x05_weak_source_offline(plan, source, **(inputs | changes))
+
+
+def _lookback_history():
+    bars = list(_history(90))
+    for index, low in ((-22, 50), (-21, 94)):
+        bars[index] = bars[index].model_copy(update={"low_points": Decimal(low)})
+    for index, close in ((-6, 130), (-5, 170)):
+        bars[index] = bars[index].model_copy(update={
+            "open_points": Decimal(close), "close_points": Decimal(close),
+            "high_points": Decimal(close + 1),
+        })
+    return tuple(bars)
+
+
+def _prove_lookbacks(plan, source, bars, **changes):
+    inputs = {
+        "low20_span": (458, 477), "ma20_5_span": (441, 457), "decision_session": _D,
+        "session_dates": _DAYS, "evidence_cutoff": _CUTOFF, "stock_bar": _stock(),
+        "index_bars": bars,
+    }
+    return analyze_x05_index_lookbacks_offline(plan, source, **(inputs | changes))
+
+
+def test_x05_index_lookbacks_bind_the_exact_trading_session_windows(schema12_plan, retained_source):
+    truth = json.loads((FIXTURES / "pma-x05-index-lookbacks-truth.json").read_bytes())
+    evidence = truth["evidence_span"]
+    support = truth["supporting_span"]
+    for span in (evidence, support):
+        assert retained_source.decode("utf-8")[span["start"]:span["end"]] == span["quote"]
+        assert span["source_sha256"] == SOURCE_SHA256
+    assert truth["semantic_assertion"] == {
+        "low_window": 20, "exclude_current": True, "ma20_offset": 5,
+    }
+
+    bars = _lookback_history()
+    proof, facts = _prove_lookbacks(schema12_plan, retained_source, bars)
+    assert proof.relation_id == truth["atom_id"] == "X05-LINK-OFFSETS"
+    assert proof.spans == ((evidence["start"], evidence["end"]),) == ((458, 477),)
+    assert proof.supporting_spans == ((support["start"], support["end"]),) == ((441, 457),)
+    assert (proof.source_sha256, proof.candidate_content_hash) == (SOURCE_SHA256, CANDIDATE_SHA256)
+    assert proof.status == "PARTIAL_OFFLINE"
+    assert proof.authority_granted is truth["authority_granted"] is False
+    assert facts is not None and facts.decision_session == _D
+    assert facts.low20 == min(bar.low_points for bar in bars[-21:-1]) == 94
+    assert bars[-22].low_points == 50 and bars[-1].low_points == 85
+    assert facts.ma20_5 == sum(bar.close_points for bar in bars[-25:-5]) / 20 == Decimal("106.5")
+    assert facts.ma20_5 != sum(bar.close_points for bar in bars[-24:-4]) / 20
+
+
+@pytest.mark.parametrize(("index", "low20", "ma20_5"), [
+    (-25, 94, None), (-2, None, Decimal("106.5")), (-21, None, None),
+])
+def test_x05_index_lookbacks_leave_incomplete_windows_unknown(
+    schema12_plan, retained_source, index, low20, ma20_5,
+):
+    bars = list(_lookback_history())
+    del bars[index]
+    _, facts = _prove_lookbacks(schema12_plan, retained_source, tuple(bars))
+    assert facts is not None
+    assert (facts.low20, facts.ma20_5) == (low20, ma20_5)
+
+
+def test_x05_index_lookbacks_require_the_aligned_stock_day(schema12_plan, retained_source):
+    proof, facts = _prove_lookbacks(
+        schema12_plan, retained_source, _lookback_history(), stock_bar=None,
+    )
+    assert facts is None
+    assert proof.authority_granted is False
+
+
+@pytest.mark.parametrize("spans", [
+    {"low20_span": (441, 457)}, {"ma20_5_span": (458, 477)}, {"low20_span": (478, 494)},
+    {"low20_span": (441, 477)}, {"ma20_5_span": (441, 458)},
+])
+def test_x05_index_lookbacks_reject_misbound_declarations(schema12_plan, retained_source, spans):
+    with pytest.raises(ValueError, match="retained X05 index lookback spans"):
+        _prove_lookbacks(schema12_plan, retained_source, _lookback_history(), **spans)
+
+
+@pytest.mark.parametrize(("original", "rewritten"), [
+    ("不含D", "包含D"), ("五个交易日前", "四个交易日前"),
+])
+def test_x05_index_lookbacks_reject_rewritten_windows(
+    schema12_plan, retained_source, original, rewritten,
+):
+    changed = retained_source.replace(original.encode(), rewritten.encode(), 1)
+    assert changed != retained_source
+    with pytest.raises(ValueError, match="retained X05 source bytes"):
+        _prove_lookbacks(schema12_plan, changed, _lookback_history())
 
 
 def test_x05_weak_binds_independent_truth_to_the_same_candidate(schema12_plan, retained_source):

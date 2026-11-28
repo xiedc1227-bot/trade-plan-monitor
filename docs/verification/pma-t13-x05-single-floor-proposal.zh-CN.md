@@ -72,6 +72,7 @@ X05 取整顺序使用确切离线组合 `schema_version=12`、`condition-plan-v
 | `X05-R-CONFLICT-PRIORITY-INVALIDATION`（仅待执行信号失效） | `[302,316)`，位于 `[277,316)` 内。 |
 | `X05-R-BOARD-INDEX`（指数归属） | `[331,413)` 中的 `[331,402)`。 |
 | `X05-R-BOARD-INDEX`（交易日对齐） | `[331,413)` 中的 `[403,413)`。 |
+| `X05-LINK-OFFSETS`（指数回看窗口） | `[458,477)`，M20_5 证据为 `[441,457)`。 |
 | `X05-R-BROKEN-LEAVES`（明显破位的严格比较） | `[478,494)`。 |
 | `X05-R-WEAK-LEAVES`（偏弱的严格条件） | `[495,520)`。 |
 | `X05-R-NORMAL-NOT-UNKNOWN`（两个高态均为假） | `[521,550)` 中的 `[521,535)`。 |
@@ -175,7 +176,7 @@ X05 取整顺序使用确切离线组合 `schema_version=12`、`condition-plan-v
 
 `analyze_x05_no_alerts_offline` 将 `[912,917)` 与同一 Schema12 候选及留存原文的 `alert_rules=[]` 绑定。独立真值记录 `alert_count=0`。改写分句或错绑普通 SELL、风险清仓或合并跨度均被拒绝。加入任何提醒规则时 `alert_rules` 返回 `INVALID_PLAN`。结果保持 `PARTIAL_OFFLINE`，且 `authority_granted=False`。[独立无提醒证据](../../tests/fixtures/plan_assurance/pma-x05-no-alerts-truth.json) · [无提醒回归](../../tests/unit/test_pma_x05_no_alerts.py)
 
-本次单例复核使用同一解码候选和同一份留存原文，执行 `X05-R-TACTICAL-ONLY-NO-EXIT` 的四项校验，结果均与上文的原文及候选内容哈希一致。38 份本地 X05 真值夹具的 53 条引文均与 UTF-8 解码原文一致。留存提案列出 63 条义务和 5 条独立关系，其中 4 条关系有局部离线绑定，P0 关系图现已有隔离组合回归。原始正例预期仍为 `PASS_FOR_HUMAN_REVIEW`。
+本次单例复核使用同一解码候选和同一份留存原文，执行 `X05-R-TACTICAL-ONLY-NO-EXIT` 的四项校验，结果均与上文的原文及候选内容哈希一致。41 份本地 X05 真值夹具的 69 条引文均与 UTF-8 解码原文一致。留存提案列出 63 条义务和 5 条独立关系，其中 4 条关系有局部离线绑定，P0 关系图现已有隔离组合回归。原始正例预期仍为 `PASS_FOR_HUMAN_REVIEW`。
 
 `analyze_x05_ordinary_routes_offline` 将 `[745,780)` 绑定到同一 Schema12 候选及留存原文。使用合成的 60 分 ATR、1,000 分收盘、100/100 网格及 0 股持仓，现有单次取整在正常或过渡状态选择 S0（系数 1、上限 250 股、合法量 200 股），偏弱状态选择 S1（系数 0.5、上限 125 股、合法量 100 股）。明显破位或市场状态未知时均无普通确认组和数量。改写路径、改动系数或取整规则、错绑相邻跨度均被拒绝。结果保持 `PARTIAL_OFFLINE`，且 `authority_granted=False`。[独立普通路径证据](../../tests/fixtures/plan_assurance/pma-x05-ordinary-routes-truth.json) · [普通路径回归](../../tests/unit/test_pma_x05_sizing_order.py)
 
@@ -183,11 +184,13 @@ X05 取整顺序使用确切离线组合 `schema_version=12`、`condition-plan-v
 
 离线组合回归读取留存的 `X05-REL-COMPLETE-P0` 真值，对照同一候选和原文哈希核验全部 13 项输入 ID 及其来源范围。每个用例均使用 `D=2026-11-03` 的对齐合成日线，由同一份个股序列计算 ATR14，并以 `2026-11-04` 核对买入网格和次日窗口。正常状态独立于强势结果选择 S0，合法量 200 股，偏弱选择 S1，合法量 100 股。成功用例覆盖整笔容量、数量冻结、次日有效及来源机会一次。明显破位优先于偏弱比较，缺 MA60 时市场状态保持未知并阻断 BUY。偏弱最低量和明显破位强势例外均返回 `EXCEPTION_DISABLED`。在隔离副本中把偏弱切到 S0 时回归失败。四种用例均保持 `PARTIAL_OFFLINE`，且 `authority_granted=False`。[留存 P0 图真值](../../tests/fixtures/plan_assurance/pma-x05-p0-composition-truth.json) · [组合回归](../../tests/unit/test_pma_x05_p0_composition.py)
 
+`analyze_x05_index_lookbacks_offline` 将 L20 的 `[458,477)` 和 M20_5 的 `[441,457)` 与同一候选及留存原文绑定。在已对齐的合成交易日上，现有指数公式算出 L20 为 94 点，取不含 D 的此前 20 个交易时段最低价。M20_5 为 106.5 点，取截至 D−5 的 20 个交易时段收盘均值。D 和 D−21 的更低值均在 L20 窗口之外，D−4 的差异值能检出均线窗口错位。必要日期缺失时对应窗口保持未知，改写或错绑任一分句均被拒绝。结果保持 `PARTIAL_OFFLINE`，且 `authority_granted=False`。[独立指数窗口真值](../../tests/fixtures/plan_assurance/pma-x05-index-lookbacks-truth.json) · [指数窗口回归](../../tests/unit/test_pma_x05_weak_source.py)
+
 ### X05 待冻结记录仍缺的证据
 
 | 缺口 | 所需证据 |
 | --- | --- |
-| 完整独立真值与来源覆盖 | 留存未冻结提案（`corpus-truth-proposal-semantic-review-unfrozen-20261028.json`，SHA-256 `0f31b793289c24cc123bfffb19326ff1719de2de9b531d3d14ce05b459898c07`）定义了 `X05-REL-COMPLETE-P0` 的 13 项输入，普通路径 `[745,780)` 和禁止绕过分句 `[947,961)` 验收后，13 项均可对照到具名的局部证据。普通路径组合回归已按留存真值对照全部 13 项，并核验阻断分支。P0 输入之外，全来源对账仍缺指数回看窗口 `[458,477)` 的直接证据。 |
+| 完整独立真值与来源覆盖 | 留存未冻结提案（`corpus-truth-proposal-semantic-review-unfrozen-20261028.json`，SHA-256 `0f31b793289c24cc123bfffb19326ff1719de2de9b531d3d14ce05b459898c07`）定义了 `X05-REL-COMPLETE-P0` 的 13 项输入，普通路径 `[745,780)` 和禁止绕过分句 `[947,961)` 验收后，13 项均可对照到具名的局部证据。普通路径组合回归已按留存真值对照全部 13 项，并核验阻断分支。P0 输入之外，证券身份和两条指数回看声明也已有直接的局部证据。 |
 | 版本表示与准入 | `EVA-S03` 保留 Schema8 v12 基线及原始正例预期。确切的 Schema12 单次取整表示已有离线证据，仍缺获准的版本化抽取表示、可复现的完整来源映射，以及输出和来源审核保留全部必要关系的证据。历史 Schema8 见证和三项 P2 诊断仍作为基线记录。 |
 | 请求和输出预算 | 历史全原文 v12 预检在 50,000 字符上限下测得 52,253 字符，SHA-256 为 `d4f62e47629df396f8e6423b722cf593412b0222dc242c2dd377fab978fc91ec`，发送 0 次。待选定确切版本后，仍须提供全量组装、提示和契约哈希、原上限内的输入字符数，以及同一模型和配置下完整输出与全部必要绑定能放入 4,096 token 的证据。本轮对账未重新测量提示。 |
 | 单例清单证据 | 补齐并独立复核单例条目，登记原文及脱敏哈希（留存提案中两者相同）、全文及边界、允许的默认值和排除范围、人工专属步骤，以及确切提示／Schema／覆盖规则版本、供应商／模型和无密钥资源配置。保留原始 v12 基线和 Schema12 离线结果各自的身份。 |

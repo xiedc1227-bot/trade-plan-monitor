@@ -71,6 +71,8 @@ _POSITION_LIMIT = 3000
 _BOARD_CLAUSE_SPAN = (331, 413)
 _BOARD_IDENTITY_SPAN = (331, 402)
 _SESSION_ALIGNMENT_SPAN = (403, 413)
+_MA20_5_SPAN = (441, 457)
+_LOW20_SPAN = (458, 477)
 _BROKEN_SPAN = (478, 494)
 _WEAK_SPAN = (495, 520)
 _NORMAL_SPAN = (521, 535)
@@ -686,6 +688,33 @@ def _evaluate_x05_broken_on_aligned_daily(
         outcome=_all_observed(below_low20, below_ma60),
     )
     return broken, facts
+
+
+def analyze_x05_index_lookbacks_offline(
+    plan: Schema12OfflinePlan,
+    source_bytes: bytes,
+    *,
+    low20_span: tuple[int, int],
+    ma20_5_span: tuple[int, int],
+    decision_session: date,
+    session_dates: tuple[date, ...],
+    evidence_cutoff: datetime,
+    stock_bar: CertifiedDailyBar | None,
+    index_bars: tuple[MarketIndexBar, ...],
+) -> tuple[X05OfflineSourceAnalysis, LinkedIndexFacts | None]:
+    """Bind the two retained lookback declarations to aligned index facts."""
+    if ((low20_span, ma20_5_span) != (_LOW20_SPAN, _MA20_5_SPAN)
+            or any(type(bound) is not int for span in (low20_span, ma20_5_span) for bound in span)):
+        raise ValueError("source analysis needs the retained X05 index lookback spans")
+    aligned, facts = _evaluate_x05_broken_on_aligned_daily(
+        plan, source_bytes, decision_session=decision_session, session_dates=session_dates,
+        evidence_cutoff=evidence_cutoff, stock_bar=stock_bar, index_bars=index_bars,
+    )
+    proof = X05OfflineSourceAnalysis(
+        aligned.source_sha256, aligned.candidate_content_hash, "X05-LINK-OFFSETS",
+        (_LOW20_SPAN,), (_MA20_5_SPAN,),
+    )
+    return proof, facts
 
 
 def analyze_x05_weak_source_offline(
