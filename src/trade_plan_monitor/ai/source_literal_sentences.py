@@ -4,6 +4,7 @@ import re
 from dataclasses import dataclass, replace
 from decimal import Decimal
 
+from trade_plan_monitor.ai.source_boundaries import source_partitions
 from trade_plan_monitor.domain.daily_hash import canonical, daily_hash
 from trade_plan_monitor.domain.daily_scope import scope_hash
 
@@ -49,6 +50,14 @@ _HOLDINGS = re.compile(
 )
 _NO_FILL = "提醒及确认收到提醒不代表成交，未登记成交时持仓不变。"
 
+
+_X09_HISTORICAL_BUY_EXCLUSION = re.compile(
+    r"(?m)^B\. 背景说明\r?\n"
+    r"(?P<history>Historical record: bought 100 shares on 2026-08-01\.)\r?\n"
+    r"Account record: current holdings are 0 shares\.\r?\n"
+    r"A规定收盘>=10\.00元；此处只是完全相同条件的说明，不新增条件。"
+    r"(?P<tail>历史100股不是本次库存，也不产生第二条买入。)"
+)
 
 _X09_SOURCE_IDENTITY = re.compile(
     r"\A这是一份独立模拟监控计划，证券(?P<symbol>[0-9]{6}\.(?:SH|SZ|BJ))，"
@@ -196,6 +205,23 @@ class LiteralSentence:
 
     def paths_at(self, start, end):
         return tuple(path for path, begin, stop in self.atoms if begin < end and stop > start)
+
+
+def _x09_historical_buy_exclusion(source, digest):
+    """Recognize only the exclusion tied to the exact earlier BUY record in B."""
+    match = _X09_HISTORICAL_BUY_EXCLUSION.search(source)
+    if match is None:
+        return ()
+    partitions = source_partitions(source)
+    if tuple(label for _, label in partitions) != ("A", "B") or partitions[1][0] != match.start():
+        return ()
+    start, end = match.span("tail")
+    context = "X09_HISTORICAL_BUY_EXCLUSION"
+    group = daily_hash("source-literal-sentence-v1", {
+        "source_hash": digest, "start": start, "end": end, "historical_span": match.span("history"),
+        "expected": (), "context": context, "collection_sizes": [],
+    })
+    return (LiteralSentence(start, end, group, "PLAN", (), (), context=context),)
 
 
 def simulated_plan_preamble(source: str, *, buy_reference_formula: tuple = ()) -> tuple[LiteralSentence, ...]:
@@ -375,4 +401,5 @@ def literal_sentences(source):
                               collection_sizes=(*row.collection_sizes, *sizes))),
                           collection_sizes=(*row.collection_sizes, *sizes))
                   if row.context is None else row for row in result]
+    result.extend(_x09_historical_buy_exclusion(source, digest))
     return tuple(result)

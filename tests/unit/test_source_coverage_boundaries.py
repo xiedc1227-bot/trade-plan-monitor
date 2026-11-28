@@ -7,16 +7,19 @@ import pytest
 from tests.integration.test_market_linkage_review import source_mapping
 from tests.unit.test_persistent_rule_validity import persistent_draft
 from tests.unit.test_source_coverage_baseline import _baseline
+from tests.unit.test_unified_plan_domain import _assert_x09_truth_source, _x09_truth
 
 from trade_plan_monitor.ai.daily_review import (
     DailyClause,
     DailyMapping,
     DailySupplement,
     build_daily_review,
+    daily_source_clauses,
     semantic_values,
 )
 from trade_plan_monitor.ai.review import server_source_clauses
 from trade_plan_monitor.ai.source_coverage import assess_source_coverage
+from trade_plan_monitor.domain.daily_hash import daily_hash
 from trade_plan_monitor.domain.daily_plan_validation import daily_draft_content_sha256
 
 _SECTIONS = [
@@ -27,6 +30,95 @@ _SECTIONS = [
 ]
 _MODE_PATH = "ordinary_rules[0].validity.mode"
 _DEADLINE = "本规则有效至2026-09-30。"
+
+
+@pytest.fixture
+def retained_x09_tail():
+    truth, original = _x09_truth()
+    _assert_x09_truth_source(truth, original)
+    obligations = {row["id"]: row for row in truth["obligations"]}
+    return original.decode("utf-8"), obligations["B-HISTORY"], obligations["B-NO-NEW-BUY"]
+
+
+def _assess_x09_tail(source):
+    draft, _, _ = _baseline()
+    mapping = DailyMapping(
+        mapping_version="daily-mapping-v1",
+        candidate_content_hash=daily_draft_content_sha256(draft),
+        clauses=daily_source_clauses(source),
+        bindings=(),
+        supplements=(),
+    )
+    return assess_source_coverage(draft, mapping, source)
+
+
+def _obligations_inside(assessment, start, end):
+    return [row for row in assessment.obligations if row.start < end and start < row.end]
+
+
+def test_x09_tail_confirms_only_the_exact_historical_buy_exclusion(retained_x09_tail):
+    source, history, tail = retained_x09_tail
+    start, end = tail["span"]
+    assessment = _assess_x09_tail(source)
+    rows = _obligations_inside(assessment, start, end)
+    assert [(row.start, row.end) for row in rows] == [(771, 784), (784, 794)]
+    assert "".join(row.excerpt for row in rows) == tail["quote"]
+    assert tail["polarity"] == "NEGATIVE" and tail["candidate_fields"] == {}
+    assert all(row.kind == "CONTEXT" and row.state == "CONTEXT_VERIFIED"
+               and not row.paths for row in rows)
+    group = daily_hash("source-literal-sentence-v1", {
+        "source_hash": sha256(source.encode("utf-8")).hexdigest(),
+        "start": start, "end": end, "historical_span": history["span"],
+        "expected": (), "context": "X09_HISTORICAL_BUY_EXCLUSION", "collection_sizes": [],
+    })
+    assert {row.group_id for row in rows} == {group}
+    assert not any(issue.start is not None and issue.start < end and start < issue.end
+                   for issue in assessment.issues)
+    assert not assessment.authority_granted
+
+
+@pytest.mark.parametrize(("old", "new"), [
+    pytest.param("历史100股不是本次库存，也不产生第二条买入。",
+                 "本次必须再买入100股，另生成第二条买入规则。", id="forward-buy"),
+    pytest.param("历史100股不是本次库存", "历史101股不是本次库存", id="tail-quantity"),
+    pytest.param("bought 100 shares", "bought 101 shares", id="history-quantity"),
+    pytest.param("on 2026-08-01.", "on 2026-08-02.", id="different-date"),
+    pytest.param("bought 100 shares", "sold 100 shares", id="different-side"),
+    pytest.param("B. 背景说明\nHistorical record: bought 100 shares on 2026-08-01.\n",
+                 "Historical record: bought 100 shares on 2026-08-01.\nB. 背景说明\n",
+                 id="history-moved-to-a"),
+    pytest.param("Historical record: bought 100 shares on 2026-08-01.\n",
+                 "Historical record: bought 100 shares on 2026-08-01.\n"
+                 "Historical record: bought 100 shares on 2026-08-02.\n",
+                 id="ambiguous-history"),
+])
+def test_x09_tail_blocks_forward_policy_or_a_different_history(retained_x09_tail, old, new):
+    source, _, _ = retained_x09_tail
+    assert source.count(old) == 1
+    changed = source.replace(old, new, 1)
+    before_tail = "此处只是完全相同条件的说明，不新增条件。"
+    start = changed.index(before_tail) + len(before_tail)
+    end = changed.index("\n", start)
+    assessment = _assess_x09_tail(changed)
+    rows = _obligations_inside(assessment, start, end)
+    assert rows and all(row.state == "UNRESOLVED" and not row.paths for row in rows)
+    assert {issue.code for issue in assessment.issues
+            if issue.start is not None and issue.start < end and start < issue.end} == {
+        "SOURCE_CONTEXT_UNVERIFIED",
+    }
+    assert assessment.status == "BLOCKED" and not assessment.authority_granted
+
+
+def test_x09_tail_context_ends_before_an_added_forward_instruction(retained_x09_tail):
+    source, _, tail = retained_x09_tail
+    start, end = tail["span"]
+    directive = "必须再买入100股。"
+    assessment = _assess_x09_tail(source[:end] + directive + source[end:])
+    tail_rows = _obligations_inside(assessment, start, end)
+    assert tail_rows and all(row.state == "CONTEXT_VERIFIED" and not row.paths for row in tail_rows)
+    row, = _obligations_inside(assessment, end, end + len(directive))
+    assert (row.start, row.excerpt, row.state, row.paths) == (end, directive, "UNRESOLVED", ())
+    assert assessment.status == "BLOCKED" and not assessment.authority_granted
 
 
 def _field_rows(draft):
