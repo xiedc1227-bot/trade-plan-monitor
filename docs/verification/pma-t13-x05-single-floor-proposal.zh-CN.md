@@ -71,6 +71,7 @@ X05 取整顺序使用确切离线组合 `schema_version=12`、`condition-plan-v
 | `X05-R-WHOLE-FROZEN-ONCE`（仅下一交易所交易日） | `[809,820)`，前置信号冻结证据为 `[802,808)`。 |
 | `X05-R-WHOLE-FROZEN-ONCE`（每个来源机会只用一次） | `[821,838)`，前置信号冻结证据为 `[802,808)`。 |
 | `X05-R-EXCEPTIONS-DISABLED`（仅偏弱最低量例外） | `[919,926)`，共用权限证据为 `[937,946)`，前置 S1 证据为 `[644,720)`。 |
+| `X05-R-EXCEPTIONS-DISABLED`（仅明显破位强势例外） | `[927,937)`，共用权限证据为 `[937,946)`，前置明显破位、相对强势和 S2 证据分别为 `[478,494)`、`[560,611)` 和 `[721,743)`。 |
 
 `analyze_x05_activation_source_offline` 将 `[31,70)` 绑定到同一 Schema12 内容哈希和留存原文哈希。计划级 `DATE_RANGE` 为 `2026-11-02` 至 `2026-12-31`，含首尾两日。人工显式启用是独立的原文要求。两个端点的离线用例仅在启用输入为真时通过。即使该输入为真，`2026-11-01` 和 `2027-01-01` 也无法通过日期检查。改动日期、移除完整日期范围、自动启用、改写原文字节和错绑跨度均被拒绝。用例使用假设的启用状态，无权限。结果保持 `PARTIAL_OFFLINE`。[独立启用关系](../../tests/fixtures/plan_assurance/pma-x05-activation-truth.json) · [启用回归](../../tests/unit/test_pma_x05_activation_source.py)
 
@@ -108,13 +109,15 @@ X05 取整顺序使用确切离线组合 `schema_version=12`、`condition-plan-v
 
 `X05OfflineSourceOpportunityReplay` 将 `[821,838)`、`independent_signal.mode=ONCE_PER_RULE` 与同一 Schema12 候选、留存原文和 BUY 规则绑定。在同一次内存回放中，已冻结的 100 股信号首次符合条件时通过。重复或并发评估均不产生第二次触发。刷新后重算出 200 股或重新生成信号 ID 时，仍不产生第二次触发，并保留原信号 ID 和 100 股计划量。错绑相邻跨度被拒绝。结果保持 `PARTIAL_OFFLINE`，且 `authority_granted=False`。[独立来源机会证据](../../tests/fixtures/plan_assurance/pma-x05-whole-capacity-truth.json) · [来源机会回归](../../tests/unit/test_pma_x05_source_opportunity.py)
 
-`analyze_x05_weak_minimum_disabled_offline` 将 `[919,926)` 和 `[937,946)` 与同一 Schema12 候选、留存原文中的 `weak_minimum=DISABLED` 绑定。偏弱隔离用例采用 `Q0=1000`、500 股普通上限、合成 600/100 网格、已核实的 S1、显式提供的 `STRONG` 和无更高优先级风险。现有选择器仅返回 `EXCEPTION_DISABLED`。独立对照只把权限改为 `PER_OCCURRENCE`，此时例外资格成立，授权量仍为 0 股。Schema12 候选拒绝该权限改动。使用普通 100/100 测试网格时，现有 S1 校验继续给出通过、不成立和 `MISSING_INPUT` 三种结果，无额外相对强势门槛。错绑相邻或混合跨度均被拒绝。结果保持 `PARTIAL_OFFLINE`，且 `authority_granted=False`。明显破位强势例外仍待验收。[独立偏弱最低量证据](../../tests/fixtures/plan_assurance/pma-x05-weak-minimum-disabled-truth.json) · [偏弱最低量回归](../../tests/unit/test_pma_x05_weak_minimum_disabled.py)
+`analyze_x05_weak_minimum_disabled_offline` 将 `[919,926)` 和 `[937,946)` 与同一 Schema12 候选、留存原文中的 `weak_minimum=DISABLED` 绑定。偏弱隔离用例采用 `Q0=1000`、500 股普通上限、合成 600/100 网格、已核实的 S1、显式提供的 `STRONG` 和无更高优先级风险。现有选择器仅返回 `EXCEPTION_DISABLED`。独立对照只把权限改为 `PER_OCCURRENCE`，此时例外资格成立，授权量仍为 0 股。Schema12 候选拒绝该权限改动。使用普通 100/100 测试网格时，现有 S1 校验继续给出通过、不成立和 `MISSING_INPUT` 三种结果，无额外相对强势门槛。错绑相邻或混合跨度均被拒绝。结果保持 `PARTIAL_OFFLINE`，且 `authority_granted=False`。[独立偏弱最低量证据](../../tests/fixtures/plan_assurance/pma-x05-weak-minimum-disabled-truth.json) · [偏弱最低量回归](../../tests/unit/test_pma_x05_weak_minimum_disabled.py)
+
+`analyze_x05_broken_strong_disabled_offline` 将 `[927,937)` 和 `[937,946)` 与同一 Schema12 候选、留存原文中的 `broken_strong=DISABLED` 绑定。同一份已对齐的合成个股与指数快照显示市场为 `BROKEN`，相对强势和 S2 均成立，无更高优先级风险，测试网格为 100/100。现有选择器仅返回 `EXCEPTION_DISABLED`。脱离候选的 `PER_OCCURRENCE` 对照满足例外条件，授权量为 0 股。沿用原候选时，普通 BUY 返回 `MARKET_BROKEN`，确认组和候选量均为空。Schema12 拒绝启用该权限，来源分析拒绝错绑到相邻偏弱最低量跨度 `[919,926)`。结果保持 `PARTIAL_OFFLINE`，且 `authority_granted=False`。[独立明显破位强势证据](../../tests/fixtures/plan_assurance/pma-x05-broken-strong-disabled-truth.json) · [明显破位强势回归](../../tests/unit/test_pma_x05_broken_strong_disabled.py)
 
 X05 待冻结记录仍缺的证据
 
 | 缺口 | 所需证据 |
 | --- | --- |
-| 完整独立真值与来源覆盖 | 留存未冻结提案（`corpus-truth-proposal-semantic-review-unfrozen-20261028.json`，SHA-256 `0f31b793289c24cc123bfffb19326ff1719de2de9b531d3d14ce05b459898c07`）还定义了 `X05-REL-COMPLETE-P0`。核验明显破位强势例外停用。补齐其余原子绑定，包括 QFQ 和公式声明、T+1、最小价格单位及特殊状态、未知账户事实、冲突／优先／失效规则及仅限 TACTICAL 的范围。 |
+| 完整独立真值与来源覆盖 | 留存未冻结提案（`corpus-truth-proposal-semantic-review-unfrozen-20261028.json`，SHA-256 `0f31b793289c24cc123bfffb19326ff1719de2de9b531d3d14ce05b459898c07`）还定义了 `X05-REL-COMPLETE-P0`。补齐其余原子绑定，包括 QFQ 和公式声明、T+1、最小价格单位及特殊状态、未知账户事实、冲突／优先／失效规则及仅限 TACTICAL 的范围。 |
 | 版本表示与准入 | `EVA-S03` 保留 Schema8 v12 基线及原始正例预期。确切的 Schema12 单次取整表示已有离线证据，仍缺获准的版本化抽取表示、可复现的完整来源映射，以及输出和来源审核保留全部必要关系的证据。历史 Schema8 见证和三项 P2 诊断仍作为基线记录。 |
 | 请求和输出预算 | 历史全原文 v12 预检在 50,000 字符上限下测得 52,253 字符，SHA-256 为 `d4f62e47629df396f8e6423b722cf593412b0222dc242c2dd377fab978fc91ec`，发送 0 次。待选定确切版本后，仍须提供全量组装、提示和契约哈希、原上限内的输入字符数，以及同一模型和配置下完整输出与全部必要绑定能放入 4,096 token 的证据。本轮对账未重新测量提示。 |
 | 单例清单证据 | 补齐并独立复核单例条目，登记原文及脱敏哈希（留存提案中两者相同）、全文及边界、允许的默认值和排除范围、人工专属步骤，以及确切提示／Schema／覆盖规则版本、供应商／模型和无密钥资源配置。保留原始 v12 基线和 Schema12 离线结果各自的身份。 |

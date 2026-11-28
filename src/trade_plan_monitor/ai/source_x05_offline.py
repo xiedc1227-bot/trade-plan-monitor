@@ -15,7 +15,10 @@ from trade_plan_monitor.decision.market_exception_policy import (
     select_exception,
 )
 from trade_plan_monitor.decision.market_regime import Truth, all_truth, predicate
-from trade_plan_monitor.decision.relative_strength import evaluate_relative_strength
+from trade_plan_monitor.decision.relative_strength import (
+    evaluate_relative_strength,
+    strength_from_predicates,
+)
 from trade_plan_monitor.decision.unified_conditions import evaluate_unified_condition
 from trade_plan_monitor.domain import market_quantity_rules
 from trade_plan_monitor.domain.daily_plan_models import DailyRangeActivation
@@ -60,6 +63,7 @@ _S1_SPAN = (644, 720)
 _S2_SPAN = (721, 743)
 _S2_CLOSE_MA20_OFFSETS = ((0, 0), (1, 1))
 _WEAK_MINIMUM_EXCEPTION_SPAN = (919, 926)
+_BROKEN_STRONG_EXCEPTION_SPAN = (927, 937)
 _EXCEPTIONS_DISABLED_SPAN = (937, 946)
 _S0_ZONE = {"low_fen": 980, "high_fen": 1020, "include_low": True, "include_high": True}
 _S0_MA20_REFERENCE = {
@@ -218,6 +222,16 @@ class X05OfflineWeakMinimumAnalysis(X05OfflineSourceAnalysis):
     permission: Literal["DISABLED"]
     s1_outcome: Truth
     selection: ExceptionEligibility
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class X05OfflineBrokenStrongAnalysis(X05OfflineSourceAnalysis):
+    permission: Literal["DISABLED"]
+    decision_session: date
+    strength_outcome: Truth
+    s2_outcome: Truth
+    selection: ExceptionEligibility
+    regime: Literal["BROKEN"] = field(default="BROKEN", init=False)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -931,6 +945,61 @@ def analyze_x05_s2_source_offline(
         s1_outcome=s1.outcome, current_ma20_fen=current_ma20, previous_ma20_fen=previous_ma20,
         current_outcome=current_outcome, previous_outcome=previous_outcome,
         outcome=_all_observed(s1.outcome, current_outcome, previous_outcome),
+    )
+
+
+def analyze_x05_broken_strong_disabled_offline(
+    plan: Schema12OfflinePlan,
+    source_bytes: bytes,
+    *,
+    broken_strong_span: tuple[int, int],
+    permission_span: tuple[int, int],
+    decision_session: date,
+    stock_series: DailySeries,
+    index_bars: tuple[MarketIndexBar, ...],
+    higher_priority_risk: Truth,
+    minimum: int | None,
+    increment: int | None,
+) -> X05OfflineBrokenStrongAnalysis:
+    """Check the disabled route using one certified stock and index snapshot."""
+    if ((broken_strong_span, permission_span)
+            != (_BROKEN_STRONG_EXCEPTION_SPAN, _EXCEPTIONS_DISABLED_SPAN)
+            or any(type(bound) is not int for span in (broken_strong_span, permission_span)
+                   for bound in span)):
+        raise ValueError("source analysis needs the retained X05 broken strong exception spans")
+    if type(stock_series) is not DailySeries:
+        raise TypeError("X05 broken strong analysis needs a certified stock daily series")
+    broken = analyze_x05_broken_source_offline(
+        plan, source_bytes, broken_span=_BROKEN_SPAN, operator="ALL",
+        decision_session=decision_session, session_dates=stock_series.session_dates,
+        evidence_cutoff=stock_series.cutoff, stock_bar=stock_series.bars[-1], index_bars=index_bars,
+    )
+    if broken.outcome != "SATISFIED":
+        raise ValueError("source analysis needs a verified broken X05 market state")
+    strength = analyze_x05_relative_strength_offline(
+        plan, source_bytes, strength_span=_RELATIVE_STRENGTH_SPAN, operator="ALL",
+        return_windows=_RELATIVE_STRENGTH_WINDOWS, decision_session=decision_session,
+        session_dates=stock_series.session_dates, evidence_cutoff=stock_series.cutoff,
+        stock_series=stock_series, index_bars=index_bars,
+    )
+    s2 = analyze_x05_s2_source_offline(
+        plan, source_bytes, s2_span=_S2_SPAN, operator="ALL",
+        close_ma20_offsets=_S2_CLOSE_MA20_OFFSETS, decision_session=decision_session,
+        stock_series=stock_series, higher_priority_risk=higher_priority_risk,
+    )
+    rule, = plan.ordinary_rules
+    permissions = rule.market_policy.exception_routes
+    selection = select_exception(
+        regime="BROKEN", strength=strength_from_predicates(strength.outcome),
+        base_quantity=rule.pretrade_policy.sizing.base_qty, minimum=minimum, increment=increment,
+        confirmation=s2.outcome, risk=higher_priority_risk, permissions=permissions,
+    )
+    return X05OfflineBrokenStrongAnalysis(
+        broken.source_sha256, broken.candidate_content_hash, "X05-R-EXCEPTIONS-DISABLED",
+        (_BROKEN_STRONG_EXCEPTION_SPAN,),
+        (_EXCEPTIONS_DISABLED_SPAN,) + broken.spans + strength.spans + s2.spans,
+        permission=permissions.broken_strong, decision_session=broken.decision_session,
+        strength_outcome=strength.outcome, s2_outcome=s2.outcome, selection=selection,
     )
 
 
