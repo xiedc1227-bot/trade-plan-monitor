@@ -3,12 +3,14 @@
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal
+from fractions import Fraction
 from hashlib import sha256
 from typing import Literal
 
 from trade_plan_monitor.decision.confirmation_selection import select_confirmation
 from trade_plan_monitor.decision.market_regime import Truth, all_truth, predicate
 from trade_plan_monitor.decision.relative_strength import evaluate_relative_strength
+from trade_plan_monitor.decision.unified_conditions import evaluate_unified_condition
 from trade_plan_monitor.domain.daily_plan_models import DailyRangeActivation
 from trade_plan_monitor.domain.plan_hash import schema12_plan_content_sha256
 from trade_plan_monitor.domain.plan_models import activation_is_eligible_on
@@ -35,6 +37,13 @@ _MARKET_INPUT_PAUSE_SPAN = (536, 550)
 _RELATIVE_STRENGTH_SPAN = (560, 611)
 _RELATIVE_STRENGTH_WINDOWS = ((5, 5), (20, 20))
 _ORDINARY_STRENGTH_SPAN = (612, 628)
+_S0_SPAN = (860, 883)
+_S0_ZONE_SPAN = (840, 859)
+_S0_ZONE = {"low_fen": 980, "high_fen": 1020, "include_low": True, "include_high": True}
+_S0_MA20_REFERENCE = {
+    "mode": "DYNAMIC", "indicator": "MA20", "formula_version": "daily-ta-v2",
+    "parameters": {"period": 20}, "offset": 0,
+}
 _SIZING_SPANS = ((972, 1009), (1010, 1021), (1025, 1073), (1089, 1118))
 _SIZING_SUPPORT = ((318, 329), (745, 780), (781, 801))
 _PREVIEW_SPANS = ((1163, 1180), (1139, 1162), (1181, 1197), (1212, 1229), (1241, 1257))
@@ -147,6 +156,16 @@ class X05OfflineOrdinaryStrengthIndependence(X05OfflineSourceAnalysis):
     regime: Literal["NORMAL_TRANSITION", "WEAK"]
     strength_outcome: Truth
     confirmation_group: Literal["S0", "S1"]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class X05OfflineS0Analysis(X05OfflineSourceAnalysis):
+    decision_session: date
+    close_fen: Decimal | None
+    ma20_fen: Fraction | None
+    price_outcome: Truth
+    ma20_outcome: Truth
+    outcome: Truth
 
 
 def _retained_x05_candidate_hash(plan: Schema12OfflinePlan, source_bytes: bytes) -> str:
@@ -538,6 +557,64 @@ def analyze_x05_ordinary_strength_independence_offline(
         "X05-R-NO-EXTRA-STRENGTH", (_ORDINARY_STRENGTH_SPAN,),
         decision_session=normal.decision_session, regime=regime, strength_outcome=strength.outcome,
         confirmation_group=selection.group,
+    )
+
+
+def analyze_x05_s0_source_offline(
+    plan: Schema12OfflinePlan,
+    source_bytes: bytes,
+    *,
+    s0_span: tuple[int, int],
+    decision_session: date,
+    stock_series: DailySeries | None,
+) -> X05OfflineS0Analysis:
+    """Bind and evaluate only the two S0 conditions against the official D close."""
+    content_hash = _retained_x05_candidate_hash(plan, source_bytes)
+    if s0_span != _S0_SPAN or any(type(bound) is not int for bound in s0_span):
+        raise ValueError("source analysis needs the retained X05 S0 span")
+    rule, = plan.ordinary_rules
+    root = rule.condition
+    if root.type != "ALL" or len(root.conditions) != 2:
+        raise ValueError("source analysis needs the retained X05 S0 conjunction")
+    leaves = {leaf.type: leaf for leaf in root.conditions}
+    if set(leaves) != {"DAILY_PRICE_IN_RANGE", "DAILY_PRICE_COMPARE"}:
+        raise ValueError("source analysis needs the retained X05 S0 conjunction")
+    if rule.confirmation.kind != "OFFICIAL_DAILY_CLOSE":
+        raise ValueError("source analysis needs the retained X05 S0 official close")
+
+    price_condition = leaves["DAILY_PRICE_IN_RANGE"]
+    if (rule.zone != "LOW_BUY" or plan.levels.low_buy is None
+            or plan.levels.low_buy.model_dump(mode="json") != _S0_ZONE
+            or (price_condition.field, price_condition.offset) != ("close", 0)
+            or price_condition.range.model_dump(mode="json") != _S0_ZONE):
+        raise ValueError("source analysis needs the retained X05 S0 closed range")
+    ma_condition = leaves["DAILY_PRICE_COMPARE"]
+    if ((ma_condition.field, ma_condition.offset, ma_condition.comparator) != ("close", 0, "GTE")
+            or ma_condition.reference.model_dump(mode="json") != _S0_MA20_REFERENCE):
+        raise ValueError("source analysis needs the retained X05 S0 same-day MA20 comparison")
+
+    data = None
+    if stock_series is not None:
+        if type(stock_series) is not DailySeries:
+            raise TypeError("X05 S0 needs a certified stock daily series")
+        checked = DailySeries.model_validate(stock_series.model_dump())
+        if checked.symbol != plan.symbol:
+            raise ValueError("stock series does not match the retained X05 security")
+        if checked.bars[-1].trade_date == decision_session:
+            data = checked
+    price = evaluate_unified_condition(price_condition, data)
+    close_fen = data.bars[-1].close if data is not None else None
+    ma20_fen = None
+    ma20_outcome: Truth = "MISSING_INPUT"
+    if data is not None and len(data.bars) >= 20:
+        # Keep exact fen equality in the offline check without the shared float conversion.
+        ma20_fen = sum(Fraction(bar.close) for bar in data.bars[-20:]) / 20
+        ma20_outcome = "SATISFIED" if Fraction(data.bars[-1].close) >= ma20_fen else "UNSATISFIED"
+    return X05OfflineS0Analysis(
+        _SOURCE_SHA256, content_hash, "X05-R-S0-ALL", (_S0_SPAN,), (_S0_ZONE_SPAN,),
+        decision_session=decision_session, close_fen=close_fen, ma20_fen=ma20_fen,
+        price_outcome=price.outcome, ma20_outcome=ma20_outcome,
+        outcome=_all_observed(price.outcome, ma20_outcome),
     )
 
 

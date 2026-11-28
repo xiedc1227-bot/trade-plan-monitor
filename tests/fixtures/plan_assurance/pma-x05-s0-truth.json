@@ -1,0 +1,41 @@
+{
+  "atom_id": "X05-R-S0-ALL",
+  "parent_relation_id": "X05-REL-COMPLETE-P0",
+  "authority_granted": false,
+  "semantic_assertion": {
+    "op": "ALL",
+    "children": [
+      {
+        "field": "close",
+        "offset": 0,
+        "low_fen": 980,
+        "high_fen": 1020,
+        "include_low": true,
+        "include_high": true
+      },
+      {
+        "field": "close",
+        "offset": 0,
+        "comparator": "GTE",
+        "reference": "MA20",
+        "reference_offset": 0,
+        "period": 20
+      }
+    ],
+    "confirmation": "OFFICIAL_DAILY_CLOSE"
+  },
+  "evidence_span": {
+    "source_ref": "MAIN-X05",
+    "source_sha256": "042a9306390fe19da801115f26e14ebf951c94dae77bc9fb2b84cba7e6b9cb29",
+    "start": 860,
+    "end": 883,
+    "quote": "S0为D官方收盘在该区间且收盘>=D的MA20"
+  },
+  "supporting_span": {
+    "source_ref": "MAIN-X05",
+    "source_sha256": "042a9306390fe19da801115f26e14ebf951c94dae77bc9fb2b84cba7e6b9cb29",
+    "start": 840,
+    "end": 859,
+    "quote": "低吸区9.80至10.20元，两端包含"
+  }
+}
