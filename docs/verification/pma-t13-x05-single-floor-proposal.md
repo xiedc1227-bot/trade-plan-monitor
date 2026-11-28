@@ -261,6 +261,14 @@ Both assemblies pass the existing 50,000-character validator using a disabled sy
 
 The input preflight measures the application message and the complete response structure. A reviewed generative contract still needs to specify semantic groups and equivalent representations independently of the golden case, with the exact model and configuration recorded before token measurement. The 4,096-token result stays unverified and this work remains `PARTIAL_OFFLINE`. [Isolated input regressions](../../tests/unit/test_pma_x05_prompt_readiness.py)
 
+### Offline response semantics scoring
+
+The PLAN_ACTIVE scorer checks the known draft's full and content hashes, exact source SHA-256, and profile before grading. It reads the existing independent crosswalk separately from the submitted response. The 49 source evidence roles are identified by exact spans and the five relations by distinct operators. Candidate references must resolve to their complete actual paths. Obligation IDs are issued from the crosswalk only after all checks pass. The score for a passing response covers 63 obligations and five relations and carries `PARTIAL_OFFLINE`.
+
+The explicit equivalences are object formatting, evidence and relation aliases with consistent references, reordering an evidence row's paths, reordering the enumerated independent conjunction terms or activation prerequisites, and mirroring an index `LT` comparison by swapping both operands and changing it to `GT`. The admitted conjunction lists cover breakdown and weakness comparisons, both false prerequisites of normal, the two strength returns, and the two same-day S2 comparisons. Other arrays keep their semantic positions, including the P0 input convention, market priority, sizing sequence, fee rows and preview inputs.
+
+The ordinary golden response and a reformatted, renamed and reordered response pass the same independent score. Single mutations reject missing signal paths, same-text fee dates at the plan span, swapping operands while keeping the direction, changing strict to inclusive comparison, losing the S1 risk prerequisite, a cross-day S2 reference, unknown market evidence reclassified as normal, changed market priority, premature legal flooring, missing fee or preview dependencies, and a removed `OFFLINE_ONLY` record. The exact historical output reread retains its existing behavior. [Independent offline score](../../tests/unit/test_pma_x05_response_semantics.py)
+
 ### Evidence still needed for the X05 freeze candidate
 
 | Gap | Evidence required |

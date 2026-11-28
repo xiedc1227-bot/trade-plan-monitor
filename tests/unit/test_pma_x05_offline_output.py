@@ -192,7 +192,7 @@ def _expand_paths(document):
     return canonical(sample)
 
 
-def _reread(document, source, review):
+def _read_fixed_output(document, source, review):
     output = _parse_untrusted_output(
         document, prompt_version=_PROFILE, output_model=_Output,
     )
@@ -206,9 +206,12 @@ def _reread(document, source, review):
     if (sha256(wire).hexdigest() != review.get("draft_wire_sha256", _DRAFT_WIRE_SHA256)
             or schema12_plan_content_sha256(output.draft) != review["candidate_content_hash"]):
         raise ValueError("fixed offline candidate mismatch")
+    return output, json.loads(wire)
 
+
+def _reread(document, source, review):
+    output, data = _read_fixed_output(document, source, review)
     # Match exact source slots and explicit data fields, not approximate clause IDs.
-    data = json.loads(wire)
     text = source.decode("utf-8")
     if set(output.evidence) != set(review["evidence"]):
         raise ValueError("missing or unexpected evidence")
