@@ -21,7 +21,7 @@ from trade_plan_monitor.ai.prompts import build_plan_extraction_prompt
 from trade_plan_monitor.ai.provider import PlanExtractionRequest
 from trade_plan_monitor.domain.daily_hash import canonical
 
-_PROMPT_ID = "x05-plan-active-input-preflight-v1"
+_PROMPT_ID = "x05-plan-active-input-preflight-v2"
 _OUTPUT_PROFILE = "x05-plan-active-output-review-v1"
 _CONTEXT = "\nUser-confirmed rule scope:\n"
 _PREFIXES = "\nOrdered path prefixes:\n"
@@ -44,6 +44,19 @@ _INSTRUCTIONS = (
     "remain unknown. Keep any unsupported source obligation visible in unresolved. "
     "Use OFFLINE_ONLY for approval. Never create an actual activation, order, fill or account fact."
 )
+_SEMANTIC_EQUIVALENCE = (
+    "JSON whitespace and object-key order may vary. Use unique evidence and relation labels "
+    "and update their references consistently. Use one row per evidence span and one relation "
+    "per operator. Paths within one evidence row may be reordered without duplicates. "
+    "Keep every exact span and field binding. The only reorderable term lists are the breakdown "
+    "and weakness conjunctions, normal state's false prerequisites, the strength return "
+    "comparisons, the S2 own-session close/MA20 comparisons, and independent activation inputs. "
+    "For the breakdown and weakness index comparisons, a strict LT and its mirrored GT are "
+    "equivalent only when both operands are also swapped. Preserve operand roles, types, "
+    "strictness and dependencies. Keep other lists in order, including policy graph inputs, "
+    "market priority, sizing steps, fee rows and preview inputs. Each reference must resolve "
+    "to the intended evidence. Keep confirmed scope separate from source evidence."
+)
 
 
 def _assemble_offline_prompt(source_bytes, scope):
@@ -55,7 +68,7 @@ def _assemble_offline_prompt(source_bytes, scope):
         "clauses": source_clause_evidence(source),
     })
     return (
-        _INSTRUCTIONS
+        _INSTRUCTIONS + "\n" + _SEMANTIC_EQUIVALENCE
         + _CONTEXT + canonical(interpretation.model_dump(mode="json"))
         + _PREFIXES + canonical(_PATH_PREFIXES)
         + _SCHEMA + canonical(_CompactOutput.model_json_schema())
@@ -86,7 +99,7 @@ def test_x05_full_plan_active_prompt_matches_schema_source_and_budget():
     instructions, context = header.split(_CONTEXT)
     context, prefixes = context.split(_PREFIXES)
     prefixes, serialized_schema = prefixes.split(_SCHEMA)
-    assert instructions == _INSTRUCTIONS
+    assert instructions == _INSTRUCTIONS + "\n" + _SEMANTIC_EQUIVALENCE
     assert json.loads(context) == scope
     assert json.loads(prefixes) == list(_PATH_PREFIXES)
     assert json.loads(serialized_schema) == _CompactOutput.model_json_schema()

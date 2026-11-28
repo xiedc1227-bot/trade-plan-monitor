@@ -271,6 +271,17 @@ The ordinary golden response and a reformatted, renamed and reordered response p
 
 The follow-up feeds expanded compact responses to the same scorer. The equivalent aliased compact response retains the 63/5 result. Duplicate evidence spans, paths, relation operators or activation inputs cannot compensate for missing coverage. Missing evidence and relations, a dangling graph input, a circular S1 dependency, changed P0 input positions, a numeric `0` substituted for a false prerequisite and a valid prefix pointing at the wrong field all fail. Duplicate JSON keys and a forged confirmation origin fail before semantic scoring. [Compact scoring regressions](../../tests/unit/test_pma_x05_response_semantics.py)
 
+### Offline prompt with the admitted equivalences
+
+The `x05-plan-active-input-preflight-v2` draft adds only the admitted response-equivalence rules to the offline instructions. It describes consistent local aliases, nonduplicated path reordering, the closed list of independent conjunctions and activation inputs that can be reordered, and mirrored strict index comparisons. The policy-graph input slots, market priority, sizing steps, fee rows and preview inputs stay ordered. Exact source bindings, the user-confirmed scope and separate independent scoring remain required.
+
+| Projection | Characters | UTF-8 bytes | Remaining under 50,000 | Full prompt SHA-256 |
+| --- | ---: | ---: | ---: | --- |
+| Clean `0ba2f25` plus the v2 prompt test | 46,191 | 49,923 | 3,809 | `43c1e1e60ecae359301c32baa298a3b6b77120e4460538794b7d749217dcb309` |
+| Working-tree diagnostic | 49,403 | 53,135 | 597 | `36789728a9681fd5f3a2fdd0a34db4ba0f215f0f9b9b06623a50dd162d207911` |
+
+The revision adds 945 characters in each projection. The full instructions hash to `de68ff1210bc0b14902f1b739162563c747e86f2214a4534b0aeca83f193a74c`. The exact response schema, the user-confirmed rule context and all 108 canonical source records hash identically to their corresponding v1 projections. Both messages pass the unchanged input cap with the disabled synthetic configuration. The draft remains local, with `PARTIAL_OFFLINE` and no 4,096-token result. [Complete prompt regressions](../../tests/unit/test_pma_x05_prompt_readiness.py)
+
 ### Evidence still needed for the X05 freeze candidate
 
 | Gap | Evidence required |
