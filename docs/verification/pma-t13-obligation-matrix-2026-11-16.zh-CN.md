@@ -222,7 +222,7 @@ Schema11 离线分析对原尾句仍未验证，并在来源哈希校验处拒�
 | H01 | 双语补充/清单准备；确定性原生准确量化日线/分钟条件；PBS来源绑定guard | 完整条款分类及未改正例载体/版本验收；不编阈值，不把所有定性词当用户未答问题。 |
 | H02 | 既有来源绑定supplement/review及获批PBS澄清/起点/恢复 | 回答绑定准确source/content/review，保留raw/assisted区别及变定义重验；定义不能产生SAT事实。准确未满足定性表示无需新数值定义即可推进。 |
 | H03 | T16–T19当前owner/readiness/失数恢复及PBS有界guard采集，区分FALSE/wait/missing | 来源必需日线fact＋guard组合整合；GET不采集/写入，人工不代替可算价格，不重复机会。 |
-| H04 | Schema5普通REVIEWED_FACT/TRADE_DATE正式日线及已测分钟准确目标、原观察重验、T18 selector和有界联合/浏览器检查 | 必需**Schema10普通正式日线REVIEWED_FACT/TRADE_DATE＋guard**兼容未验收。证明公开登记→原owner/review→观察→runtime→signal消费→UI准确链，不能仅放宽`schema_version !=5`；保留分钟/其他owner/scope拒绝。 |
+| H04 | Schema5 准确日线／分钟目标，`d97585a` 的 Schema10 普通正式日线 `REVIEWED_FACT/TRADE_DATE` 加禁买保护隔离路径，以及 `9b9101d` 的确切界面选择器。 | 在必需的真实案例中证明原始 03/04 来源和前驱、当前归属、可信观察及联合验收。保留分钟和其他范围的拒绝。 |
 | H05 | 已有离线/浏览器重复求值和有界流程保留人工批准 | 仍缺固定语料自动/人工/未定义/不支持条件数及实际人工步骤测量；逐项解释介入。不宣称普遍零人工，不新遥测/provider活动。 |
 
 五项H整体均开放。适用人工证据仍需真实准确观察；不同同类首/次笔要求与否定事实不能串用。首次review/activation、适用官方/持仓/成本及每次已许可例外批准仍必要，本片不做这些操作。
@@ -238,6 +238,8 @@ Schema11 离线分析对原尾句仍未验证，并在来源哈希校验处拒�
 | N03 · 有界兼容工程候选 | `src/trade_plan_monitor/web/daily_service.py`；`src/trade_plan_monitor/runtime/daily_service.py`；`src/trade_plan_monitor/decision/unified_lifecycle.py`；**新**`tests/integration/test_buy_suspension_reviewed_fact_selection.py`（4） | 独立验证来源必需Schema10**普通OFFICIAL_DAILY_CLOSE / REVIEWED_FACT / TRADE_DATE only**，实际登记/原owner/观察/runtime/signal链，guard clear/unknown/latched及不同准确要求。旧Schema5/旧facts兼容；Schema10人工分钟及其他scope仍拒绝。不预设需改`state/reviewed_fact_authority.py`。先缺支持行为红灯再最小修复，不用用户DB/provider。来源/owner审计后才放行准确diff，本文不代放行。 |
 | N04 · 依赖前置验收 | UI配套使用准确`web/src/components/plans/reviewedFactSelection.ts`及聚焦既有测试，另冻<=5路径；完整载体、前序重建、oracle/codec/manifest/grader各自另冻<=5路径子片 | 不整套重建UI，不预定无关`PlanSimulationPanel.vue`修改，其Schema5提醒分类不是selector gate。语料验收前冻准确真值、无损codec/input-output及实际前序；保留T14/T15依赖。 |
 | N05 · 后续验收 | 既有T15活动、T21整合、T22最终门禁、T24对账 | T15须T13/T14冻结及实际共享账。PBS后F083未测，历史147不是今天问题数；R140 FAILED与定向修复/PBS通过不是新PMA全量。T20实际事实未收集；用户存储具体只读范围属于独立明确操作决定。 |
+
+N03 实现已进入 `d97585a`，N04 选择器已进入 `9b9101d`。本轮在干净 `71e1f5b` 快照上启用 Windows 本机回环后复跑 N03 集成模块，23 项全部通过，覆盖两套 HTTP profile、禁买保护 clear/unknown/latched、确切归属和观察，以及原有人工分钟及 SIGNAL 拒绝。此前 25 项后端和 75 项前端结果另有记录。H04 整体及原始 03/04 仍待验收。[此前 N03/N04 验收](2026-10-27-plan-monitor-assurance.zh-CN.md#L1269) · [N03 集成](../../tests/integration/test_buy_suspension_reviewed_fact_selection.py)
 
 仅开始N01–N03或保留准确定性人工要求，无需新语义决定。只有**具体变更提案**需要决定：原文没有的数值回踩/站稳/量能/相对算法、第三笔、提醒改自动取消、超出来源必需组合的新manual owner/SIGNAL scope、Schema10公开frozen格式、资源/service/model/budget增加，或实际用户状态操作。已有普通能力＋guard首先是兼容工程问题，不自动是新策略。
 
