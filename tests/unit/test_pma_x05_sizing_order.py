@@ -277,6 +277,85 @@ def test_x05_schema12_preview_unavailable_keeps_the_ordinary_candidate(schema12_
     assert result.authority_granted is False
 
 
+def test_x05_offline_binds_ordinary_routes_to_exact_source_and_candidate(schema12_plan):
+    from tests.unit.test_pma_x05_activation_source import CANDIDATE_SHA256
+
+    from trade_plan_monitor.ai.source_x05_offline import analyze_x05_ordinary_routes_offline
+
+    source = (FIXTURES / "pma-x05-source.txt").read_bytes()
+    truth = json.loads((FIXTURES / "pma-x05-ordinary-routes-truth.json").read_bytes())
+    evidence = truth["evidence_span"]
+    span = (evidence["start"], evidence["end"])
+    assert span == (745, 780)
+    assert source.decode("utf-8")[span[0]:span[1]] == evidence["quote"]
+    proof = analyze_x05_ordinary_routes_offline(schema12_plan, source, routes_span=span)
+    assert proof.source_sha256 == evidence["source_sha256"] == SOURCE_SHA256
+    assert proof.candidate_content_hash == CANDIDATE_SHA256
+    assert proof.relation_id == truth["atom_id"] == "X05-R-ORDINARY-ROUTES"
+    assert proof.spans == (span,)
+    assert proof.status == "PARTIAL_OFFLINE"
+    assert proof.authority_granted is truth["authority_granted"] is False
+
+    normal = _single_floor(schema12_plan, regime="NORMAL_TRANSITION")
+    weak = _single_floor(schema12_plan, regime="WEAK")
+    semantic = truth["semantic_assertion"]
+    rule, = schema12_plan.ordinary_rules
+    assert semantic["exclusive_routes"] == [
+        {"state": "NORMAL_OR_TRANSITION", "condition": f"X05-R-{normal.confirmation_group}-ALL",
+         "multiplier": rule.quantity_policy.normal_factor},
+        {"state": "WEAK", "condition": f"X05-R-{weak.confirmation_group}-ALL",
+         "multiplier": rule.quantity_policy.weak_factor},
+    ]
+    assert rule.quantity_policy.rounding == semantic["quantity_rounding"] == "LEGAL_FLOOR"
+    assert normal.blocker is weak.blocker is None
+    assert (normal.upper_bound, normal.candidate_quantity) == (250, 200)
+    assert (weak.upper_bound, weak.candidate_quantity) == (125, 100)
+
+    for regime, blocker in (("BROKEN", "MARKET_BROKEN"), ("UNKNOWN", "MARKET_INPUT_UNKNOWN")):
+        blocked = _single_floor(schema12_plan, regime=regime)
+        assert blocked.blocker == blocker
+        assert blocked.confirmation_group is blocked.candidate_quantity is None
+    assert semantic["broken_ordinary_path"] is False
+
+
+@pytest.mark.parametrize("span", [(612, 628), (721, 743), (781, 801), (745, 781)])
+def test_x05_offline_ordinary_routes_rejects_misbound_span(schema12_plan, span):
+    from trade_plan_monitor.ai.source_x05_offline import analyze_x05_ordinary_routes_offline
+
+    source = (FIXTURES / "pma-x05-source.txt").read_bytes()
+    with pytest.raises(ValueError, match="retained X05 ordinary routes span"):
+        analyze_x05_ordinary_routes_offline(schema12_plan, source, routes_span=span)
+
+
+def test_x05_offline_ordinary_routes_rejects_changed_branch_in_source(schema12_plan):
+    from trade_plan_monitor.ai.source_x05_offline import analyze_x05_ordinary_routes_offline
+
+    source = (FIXTURES / "pma-x05-source.txt").read_bytes()
+    changed = source.replace("偏弱普通路径用S1".encode(), "偏弱普通路径用S0".encode(), 1)
+    assert changed != source
+    with pytest.raises(ValueError, match="retained X05 source bytes"):
+        analyze_x05_ordinary_routes_offline(schema12_plan, changed, routes_span=(745, 780))
+
+
+@pytest.mark.parametrize(("key", "value"), [
+    ("normal_factor", "0.5"), ("weak_factor", "1"), ("rounding", "ROUND_NEAREST"),
+])
+def test_x05_schema12_rejects_changed_ordinary_route_quantity_policy(schema12_payload, key, value):
+    from pydantic import ValidationError
+
+    from trade_plan_monitor.domain.plan_codec import PlanDocumentError, load_schema12_plan_json
+
+    schema12_payload["ordinary_rules"][0]["quantity_policy"][key] = value
+    with pytest.raises(PlanDocumentError) as error:
+        load_schema12_plan_json(json.dumps(schema12_payload))
+    assert error.value.code == "INVALID_PLAN"
+    cause = error.value.__cause__
+    assert isinstance(cause, ValidationError)
+    assert [item["loc"] for item in cause.errors()] == [
+        ("ordinary_rules", 0, "quantity_policy", key),
+    ]
+
+
 def test_x05_offline_source_binds_single_floor_relation_to_schema12(schema12_plan, x05):
     from trade_plan_monitor.ai.source_x05_offline import analyze_x05_sizing_source_offline
     from trade_plan_monitor.domain.plan_hash import schema12_plan_content_sha256

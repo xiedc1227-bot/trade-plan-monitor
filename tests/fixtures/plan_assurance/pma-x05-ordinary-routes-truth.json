@@ -1,0 +1,19 @@
+{
+  "atom_id": "X05-R-ORDINARY-ROUTES",
+  "authority_granted": false,
+  "semantic_assertion": {
+    "exclusive_routes": [
+      {"state": "NORMAL_OR_TRANSITION", "condition": "X05-R-S0-ALL", "multiplier": "1"},
+      {"state": "WEAK", "condition": "X05-R-S1-ALL", "multiplier": "0.5"}
+    ],
+    "broken_ordinary_path": false,
+    "quantity_rounding": "LEGAL_FLOOR"
+  },
+  "evidence_span": {
+    "source_ref": "MAIN-X05",
+    "source_sha256": "042a9306390fe19da801115f26e14ebf951c94dae77bc9fb2b84cba7e6b9cb29",
+    "start": 745,
+    "end": 780,
+    "quote": "正常或过渡用S0和Q0；偏弱普通路径用S1和合法向下取整的0.5*Q0"
+  }
+}

@@ -87,6 +87,7 @@ _S1_SPAN = (644, 720)
 _S1_RSI14_PERIOD = 14
 _S2_SPAN = (721, 743)
 _S2_CLOSE_MA20_OFFSETS = ((0, 0), (1, 1))
+_ORDINARY_ROUTES_SPAN = (745, 780)
 _WEAK_MINIMUM_EXCEPTION_SPAN = (919, 926)
 _BROKEN_STRONG_EXCEPTION_SPAN = (927, 937)
 _EXCEPTIONS_DISABLED_SPAN = (937, 946)
@@ -96,7 +97,7 @@ _S0_MA20_REFERENCE = {
     "parameters": {"period": 20}, "offset": 0,
 }
 _SIZING_SPANS = ((972, 1009), (1010, 1021), (1025, 1073), (1089, 1118))
-_SIZING_SUPPORT = (_POSITION_CAP_SPAN, (745, 780), _WHOLE_CAPACITY_SPAN)
+_SIZING_SUPPORT = (_POSITION_CAP_SPAN, _ORDINARY_ROUTES_SPAN, _WHOLE_CAPACITY_SPAN)
 _PREVIEW_SPANS = ((1163, 1180), (1139, 1162), (1181, 1197), (1212, 1229), (1241, 1257))
 _FEE_SPANS = ((1279, 1394), (1396, 1520))
 _FEE_SCHEDULE = {
@@ -1671,6 +1672,30 @@ def analyze_x05_next_session_validity_offline(
         signal_id=signal.signal_id, planned_quantity=signal.planned_quantity,
         confirmed_session=confirmed_session,
         valid_session=_certified_next_exchange_session(confirmed_session, calendar, plan.market),
+    )
+
+
+def analyze_x05_ordinary_routes_offline(
+    plan: Schema12OfflinePlan,
+    source_bytes: bytes,
+    *,
+    routes_span: tuple[int, int],
+) -> X05OfflineSourceAnalysis:
+    """Bind the ordinary S0/S1 route and quantity declaration."""
+    content_hash = _retained_x05_candidate_hash(plan, source_bytes)
+    if (routes_span != _ORDINARY_ROUTES_SPAN
+            or any(type(bound) is not int for bound in routes_span)):
+        raise ValueError("source analysis needs the retained X05 ordinary routes span")
+    rule, = plan.ordinary_rules
+    policy = rule.quantity_policy
+    route_parameters = (
+        rule.market_policy.base_confirmation, policy.mode,
+        policy.normal_factor, policy.weak_factor, policy.rounding,
+    )
+    if route_parameters != ("S0", "DERIVED_MARKET_FACTOR", "1", "0.5", "LEGAL_FLOOR"):
+        raise ValueError("candidate does not match the retained X05 ordinary routes")
+    return X05OfflineSourceAnalysis(
+        _SOURCE_SHA256, content_hash, "X05-R-ORDINARY-ROUTES", (_ORDINARY_ROUTES_SPAN,),
     )
 
 
