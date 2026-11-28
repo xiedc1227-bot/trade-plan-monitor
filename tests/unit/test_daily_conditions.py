@@ -466,6 +466,56 @@ def test_x09_alert_price_literal_matches_exact_fen_denomination():
         x09_daily_alert(sub_fen, (0, len(sub_fen)))
 
 
+def test_x09_fractional_fen_alert_roundtrips_and_fails_retained_source_check():
+    from tests.unit.test_unified_plan_domain import (
+        _assert_x09_truth_source,
+        _schema11_x09,
+        _x09_truth,
+    )
+
+    from trade_plan_monitor.ai.source_coverage import analyze_schema11_source_offline
+    from trade_plan_monitor.domain.daily_plan_validation import (
+        dump_schema11_draft_json,
+        load_schema11_draft_json,
+    )
+    from trade_plan_monitor.domain.plan_codec import (
+        dump_schema11_plan_json,
+        load_schema11_plan_json,
+    )
+
+    truth, source = _x09_truth()
+    _assert_x09_truth_source(truth, source)
+    options = {
+        "source_sha256": truth["source"]["sha256"],
+        "relationship_span": (433, 588),
+        "rsi_span": (528, 536),
+        "alert_span": (588, 629),
+    }
+    raw = _schema11_x09()
+    original = load_schema11_draft_json(json.dumps(raw))
+    reference = original.alert_rules[0].condition.reference
+    assert (reference.unit, reference.value) == ("FEN", Decimal(900))
+    result = analyze_schema11_source_offline(original, source, **options)
+    assert result.alert.span == options["alert_span"]
+    assert result.status == "PARTIAL_OFFLINE"
+    assert result.authority_granted is False
+
+    raw["alert_rules"][0]["condition"]["reference"]["value"] = "900.1"
+    payload = json.dumps(raw)
+    plan_json = dump_schema11_plan_json(load_schema11_plan_json(payload))
+    draft_json = dump_schema11_draft_json(load_schema11_draft_json(payload))
+    plan = load_schema11_plan_json(plan_json)
+    draft = load_schema11_draft_json(draft_json)
+    for document, reread in ((plan_json, plan), (draft_json, draft)):
+        reference = reread.alert_rules[0].condition.reference
+        encoded_reference = json.loads(document)["alert_rules"][0]["condition"]["reference"]
+        assert encoded_reference["value"] == "900.1"
+        assert (reference.unit, reference.value) == ("FEN", Decimal("900.1"))
+
+    with pytest.raises(ValueError, match="^candidate does not match the retained X09 daily alert$"):
+        analyze_schema11_source_offline(draft, source, **options)
+
+
 def _x09_buy_grid_evidence():
     from tests.unit.test_unified_plan_domain import (
         _assert_x09_truth_source,
