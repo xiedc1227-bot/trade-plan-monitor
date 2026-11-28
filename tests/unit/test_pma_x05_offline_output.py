@@ -478,3 +478,60 @@ def test_x05_prefix_compaction_rejects_reordered_prefixes(schema12_plan, review)
     sample["path_prefixes"].reverse()
     with pytest.raises(ValueError, match="unexpected path prefixes"):
         _expand_paths(canonical(sample))
+
+
+def test_x05_plan_active_compact_output_keeps_scope_and_window_distinct(
+    schema12_plan, source, review,
+):
+    plan, active_review = _plan_active_case(schema12_plan, review)
+    plain = _encode_sample(plan, active_review)
+    compact = _compact_paths(plain)
+    compact_bytes = compact.encode("utf-8")
+    assert len(compact_bytes) == 10_126
+    assert len(plain.encode("utf-8")) - len(compact_bytes) == 1039
+    assert sha256(compact_bytes).hexdigest() == (
+        "4ec2cfb4f5bce2edcf72fb85947b50f1a32acf2e8af795bc8428737fdef3b83a"
+    )
+    packed = json.loads(compact)
+    assert packed["evidence"]["next_session"]["paths"] == [[5, "execution_window"]]
+    assert packed["relations"]["activation"]["rule_validity"] == json.loads(plain)[
+        "relations"]["activation"]["rule_validity"]
+    restored = _expand_paths(compact)
+    assert restored == plain
+    assert _reread(restored, source, active_review).draft == plan
+    for wire in (plain, compact):
+        with pytest.raises(ValidationError) as legacy:
+            _parse_untrusted_output(wire, prompt_version="plan-extract-v12")
+        assert any(issue["loc"] == ("draft",) and issue["type"] == "union_tag_invalid"
+                   for issue in legacy.value.errors())
+
+
+@pytest.mark.parametrize(("change", "error"), [
+    ("scope_as_window", "candidate path mismatch"),
+    ("fee_as_plan_dates", "source span mismatch"),
+    ("historical_profile", "offline profile mismatch"),
+])
+def test_x05_plan_active_compact_reread_rejects_misbound_evidence(
+    schema12_plan, source, review, change, error,
+):
+    plan, active_review = _plan_active_case(schema12_plan, review)
+    packed = json.loads(_compact_paths(_encode_sample(plan, active_review)))
+    if change == "scope_as_window":
+        packed["evidence"]["next_session"]["paths"] = [[5, "validity.mode"]]
+    elif change == "fee_as_plan_dates":
+        packed["evidence"]["date"]["span"] = [1318, 1342]
+    else:
+        packed["profile"] = _PROFILE
+    with pytest.raises(ValueError, match=error):
+        _reread(_expand_paths(canonical(packed)), source, active_review)
+
+
+def test_x05_plan_active_compact_output_rejects_claiming_source_origin(schema12_plan, review):
+    plan, active_review = _plan_active_case(schema12_plan, review)
+    packed = json.loads(_compact_paths(_encode_sample(plan, active_review)))
+    packed["relations"]["activation"]["rule_validity"]["origin"] = "SOURCE"
+    with pytest.raises(ValidationError) as error:
+        _expand_paths(canonical(packed))
+    assert [issue["loc"] for issue in error.value.errors()] == [
+        ("relations", "activation", "rule_validity", "origin"),
+    ]

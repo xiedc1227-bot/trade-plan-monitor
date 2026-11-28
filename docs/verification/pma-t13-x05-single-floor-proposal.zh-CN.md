@@ -233,6 +233,8 @@ X05 的用户确认口径为普通 BUY 规则仅继承计划有效期。计划�
 
 离线分析器拒绝缺少确认、使用历史规则表示或错绑跨度。同文的费用表日期 `[1318,1342)` 作为计划日期证据时会被拒绝。重读时新旧候选不能互换。两种样本均保持 `PARTIAL_OFFLINE`。实际年末交易所日历、正式提取及 4,096 token 门槛仍待证。[PLAN_ACTIVE 对账输入](../../tests/fixtures/plan_assurance/pma-x05-plan-active-output-review.json) · [离线输出回归](../../tests/unit/test_pma_x05_offline_output.py)
 
+后续紧凑输出继续区分单次信号路径和用户确认口径。规范紧凑载荷为 **10,126 UTF-8 字节**，减少 1,039 字节，SHA-256 为 `4ec2cfb4f5bce2edcf72fb85947b50f1a32acf2e8af795bc8428737fdef3b83a`。展开后逐字节恢复 11,165 字节样本。错用历史样本标签、把 `validity.mode` 绑到信号窗口、错用费用表日期或把用户确认冒充原文证据均被拒绝。v12 默认解析器拒绝两种编码中的 Schema12。输出 token 预算仍待证。[PLAN_ACTIVE 紧凑重读](../../tests/unit/test_pma_x05_offline_output.py)
+
 ### X05 待冻结记录仍缺的证据
 
 | 缺口 | 所需证据 |

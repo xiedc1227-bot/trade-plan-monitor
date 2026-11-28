@@ -233,6 +233,8 @@ The new offline profile `x05-plan-active-output-review-v1` has candidate content
 
 The offline analyzer rejects absent confirmation, the historical rule encoding and misbound spans. The fee schedule's identical date wording at `[1318,1342)` is rejected as plan-date evidence. The retained and new candidates cannot be substituted for one another during reread. Both retain `PARTIAL_OFFLINE`. The actual year-end exchange calendar and the formal extraction and 4,096-token gates remain open. [PLAN_ACTIVE review inputs](../../tests/fixtures/plan_assurance/pma-x05-plan-active-output-review.json) · [Offline output regressions](../../tests/unit/test_pma_x05_offline_output.py)
 
+The follow-up compaction keeps the signal-window path separate from the user-confirmed interpretation. The canonical compact payload is **10,126 UTF-8 bytes**, saving 1,039, with SHA-256 `4ec2cfb4f5bce2edcf72fb85947b50f1a32acf2e8af795bc8428737fdef3b83a`. Expansion restores every byte of the 11,165-byte sample. Wrong candidate profiles, routing `validity.mode` through the signal window, fee-date substitution and claiming the interpretation originated directly in the source are rejected. The default v12 parser rejects Schema12 in both encodings. These sizes keep the output-token result open. [PLAN_ACTIVE compact reread](../../tests/unit/test_pma_x05_offline_output.py)
+
 ### Evidence still needed for the X05 freeze candidate
 
 | Gap | Evidence required |
