@@ -1,0 +1,17 @@
+{
+  "atom_id": "X05-R-SETTING-RSI14",
+  "authority_granted": false,
+  "semantic_assertion": {
+    "setting": "RSI14",
+    "value": 14,
+    "predicate_added": false,
+    "does_not_invent_an_irrelevant_data_gate": true
+  },
+  "evidence_span": {
+    "source_ref": "MAIN-X05",
+    "source_sha256": "042a9306390fe19da801115f26e14ebf951c94dae77bc9fb2b84cba7e6b9cb29",
+    "start": 145,
+    "end": 154,
+    "quote": "RSI14周期14"
+  }
+}

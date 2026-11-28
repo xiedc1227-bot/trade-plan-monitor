@@ -46,6 +46,7 @@ _DAILY_SOURCE_SPAN = (85, 114)
 _FORMULA_VERSION_SPAN = (115, 126)
 _MA20_SETTING_SPAN = (127, 135)
 _MA60_SETTING_SPAN = (136, 144)
+_RSI14_SETTING_SPAN = (145, 154)
 _BUY_GRID_SPAN = (183, 218)
 _POSITION_CAP_SPAN = (318, 329)
 _WHOLE_CAPACITY_SPAN = (781, 801)
@@ -66,6 +67,7 @@ _ORDINARY_STRENGTH_SPAN = (612, 628)
 _S0_SPAN = (860, 883)
 _S0_ZONE_SPAN = (840, 859)
 _S1_SPAN = (644, 720)
+_S1_RSI14_PERIOD = 14
 _S2_SPAN = (721, 743)
 _S2_CLOSE_MA20_OFFSETS = ((0, 0), (1, 1))
 _WEAK_MINIMUM_EXCEPTION_SPAN = (919, 926)
@@ -471,6 +473,24 @@ def analyze_x05_ma60_setting_offline(
     return X05OfflineSourceAnalysis(
         _SOURCE_SHA256, content_hash, "X05-R-SETTING-MA60", (_MA60_SETTING_SPAN,),
         (_FORMULA_VERSION_SPAN, _BROKEN_SPAN),
+    )
+
+
+def analyze_x05_rsi14_setting_offline(
+    plan: Schema12OfflinePlan,
+    source_bytes: bytes,
+    *,
+    rsi14_span: tuple[int, int],
+) -> X05OfflineSourceAnalysis:
+    """Bind the registered daily-ta-v2 RSI14 period to the one used by S1."""
+    content_hash = _retained_x05_candidate_hash(plan, source_bytes)
+    if rsi14_span != _RSI14_SETTING_SPAN or any(type(bound) is not int for bound in rsi14_span):
+        raise ValueError("source analysis needs the retained X05 RSI14 setting span")
+    if PARAMETERS.get("RSI14") != {"period": _S1_RSI14_PERIOD}:
+        raise ValueError("registry does not match the retained X05 S1 RSI14 period")
+    return X05OfflineSourceAnalysis(
+        _SOURCE_SHA256, content_hash, "X05-R-SETTING-RSI14", (_RSI14_SETTING_SPAN,),
+        (_FORMULA_VERSION_SPAN, _S1_SPAN),
     )
 
 
@@ -901,13 +921,15 @@ def _x05_rsi14_pair(bars: tuple[CertifiedDailyBar, ...]) -> tuple[Fraction | Non
     closes = tuple(Fraction(bar.close) for bar in bars[-500:])
     moves = tuple(b - a for a, b in zip(closes[:-1], closes[1:], strict=True))
     zero = Fraction(0)
-    gain = sum(max(move, zero) for move in moves[:14]) / 14
-    loss = sum(max(-move, zero) for move in moves[:14]) / 14
+    period = _S1_RSI14_PERIOD
+    prior_weight = period - 1
+    gain = sum(max(move, zero) for move in moves[:period]) / period
+    loss = sum(max(-move, zero) for move in moves[:period]) / period
     previous = None
     current = 100 * gain / (gain + loss) if gain + loss else None
-    for move in moves[14:]:
-        gain = (13 * gain + max(move, zero)) / 14
-        loss = (13 * loss + max(-move, zero)) / 14
+    for move in moves[period:]:
+        gain = (prior_weight * gain + max(move, zero)) / period
+        loss = (prior_weight * loss + max(-move, zero)) / period
         previous, current = current, 100 * gain / (gain + loss) if gain + loss else None
     return previous, current
 
