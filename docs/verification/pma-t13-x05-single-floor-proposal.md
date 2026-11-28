@@ -248,6 +248,19 @@ The review uses the fixed `PLAN_ACTIVE` candidate and the separate user confirma
 
 The old positive expectation stays `PASS_FOR_HUMAN_REVIEW`, and this work remains `PARTIAL_OFFLINE`. It used zero provider calls. The existing T13 freeze, T14 independent scoring and T15 authorization gates still apply. [Campaign rules](../specifications/monitoring/SPEC-extraction-v12-acceptance.md#eva-s04--versions-attempts-and-external-authorization)
 
+### Complete isolated input preflight
+
+The follow-up `x05-plan-active-input-preflight-v1` assembles all 1,522 source code points and 108 canonical clause records, with their original IDs, offsets and excerpts. The separate trusted block contains only the confirmed BUY rule scope. The message includes the exact, complete compact-response JSON Schema and the ordered path prefixes. Its instructions hash to `4a2f64f1464faa71136ece63ade781f255ff97c26bee14127525262c6670fd03`. The fixed candidate, expected response, independent truth and scoring crosswalk remain outside the input.
+
+| Projection | Characters | UTF-8 bytes | Remaining characters | Prompt SHA-256 | Full output JSON Schema SHA-256 |
+| --- | ---: | ---: | ---: | --- | --- |
+| Clean `3bcc4d9` plus the preflight test | 45,246 | 48,978 | 4,754 | `117264d33922df3cda8f6b9caf5cad5252b74f5ad60c84cf5e821a5888810560` | `169f214a43e0dd3c2a5637119ff003c6b80f5af393f7f7dd0165bceaa18df5e8` |
+| Working-tree diagnostic | 48,458 | 52,190 | 1,542 | `cb62c718b3446e39db48015cb22a0981f4424b8960d1eca82a9e0c4e0e15327e` | `5201b61834dc2b4dff2aca3bd432b92ba3c3f9a178b4722f324d592456153f40` |
+
+Both assemblies pass the existing 50,000-character validator using a disabled synthetic configuration. The pre-existing working-tree extensions add 3,212 characters to the response schema. The isolated prompt keeps the full text, schema constraints and every clause in both projections. Marker text inside the source, raw line endings and a non-BMP code point pass lossless encoding tests. The existing prompt registry rejects this offline identifier.
+
+The input preflight measures the application message and the complete response structure. A reviewed generative contract still needs to specify semantic groups and equivalent representations independently of the golden case, with the exact model and configuration recorded before token measurement. The 4,096-token result stays unverified and this work remains `PARTIAL_OFFLINE`. [Isolated input regressions](../../tests/unit/test_pma_x05_prompt_readiness.py)
+
 ### Evidence still needed for the X05 freeze candidate
 
 | Gap | Evidence required |
