@@ -122,6 +122,22 @@ The in-memory mutation replaced only `[771,794)` with 「本次必须再买入10
 
 Schema11 offline analysis still leaves the original tail unverified and rejects the same-length mutation at the source hash check. Exact `PARTITION_CONFLICT` and X02 output feasibility at 4,096 tokens remain pending. The recheck passed 2 targeted tests on the committed source and 3 on the working tree. It made no provider calls and issued no receipt. The 12-case freeze remains open.
 
+#### X09 exact diagnostic for the A-to-B move
+
+Using committed source `5aa72c7` and the existing working tree, the independent oracle and the Schema11 offline analyzer both confirm that the original floor at `[439,453)` belongs to A. It is the mandatory official daily close ≥ 1,000 fen under the outer `ALL` at `ordinary_rules[0].condition`. The analysis remains `PARTIAL_OFFLINE` with no review or execution authority. [Independent truth](../../tests/fixtures/plan_assurance/pma-x09-truth.json#L439)
+
+The probe moved the complete line `[433,489)` unchanged to B at `[681,737)`. The floor occurs only once after the move, at `[687,701)`. The mutation preserves 795 code points and 1,749 bytes. Its SHA-256 is `f00a5ee512f9c907ccdaa8a5b9de2ac28b1601029ff523571f4213c9fb4beca8`. The generic coverage probe locates no executable path or binding owned by the moved floor.
+
+| Existing offline path | Observed result | Exact `PARTITION_CONFLICT` |
+| --- | --- | --- |
+| Generic source classification with an incomplete Schema5 draft on committed source | `BLOCKED`. The containing span `[681,715)` is `UNRESOLVED` with `SOURCE_CONTEXT_UNVERIFIED`. | Pending |
+| Same probe on the existing working tree | `BLOCKED`. The floor `[687,701)` is `CONFLICT` with `SOURCE_RELATION_MISMATCH`. | Pending |
+| Schema11 offline source analysis on both snapshots | Rejects the moved bytes at the source hash check. Supplying either the original or the mutation hash yields the same rejection. | Pending |
+
+The independent oracle retains `PARTITION_CONFLICT` as the exact expectation. The current diagnostic path does not emit that code for the moved floor. Full acceptance requires a defined offline diagnostic for this B-owned mandatory predicate with the exact code and span alongside the blocked state and empty executable paths. This evidence leaves the trusted original-source hash check and the existing diagnostic contract unchanged. [Generic diagnostic](../../src/trade_plan_monitor/ai/source_coverage_core.py#L464) · [Schema11 source guard](../../src/trade_plan_monitor/ai/source_coverage.py#L286)
+
+The existing targeted tests passed 2 on committed source and 3 on the working tree. The exact-code check remains open. X02 output feasibility at 4,096 tokens and the 12-case freeze remain pending. The recheck made no provider calls and issued no receipt.
+
 ## TOM-06 — Twelve-case preparation and campaign audit
 
 `tests/fixtures/plan_assurance/` and `scripts/run_extraction_acceptance.py` are absent. Prospective filenames/commands in the old task plan are not deliverables. The retained proposal is `manifest_frozen=false`, `semantic_completeness_certified=false`, authority false. Its shapes/witnesses are preparation, not a frozen manifest/grader.

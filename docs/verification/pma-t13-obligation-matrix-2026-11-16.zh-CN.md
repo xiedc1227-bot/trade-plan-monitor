@@ -122,6 +122,22 @@ B 区四个跨度均无可执行绑定。未解决项返回 `SOURCE_CONTEXT_UNVE
 
 Schema11 离线分析对原尾句仍未验证，并在来源哈希校验处拒绝等长改写。确切的 `PARTITION_CONFLICT` 与 X02 的 4,096 token 输出可行性继续待证。本轮在已提交源码通过 2 项定向测试，在工作树通过 3 项。未调用供应商或签发回执，12 例清单仍待冻结。
 
+#### X09 A 区硬条件移入 B 的确切诊断
+
+在已提交源码 `5aa72c7` 和既有工作树中，独立真值与 Schema11 离线分析均确认原文收盘下限 `[439,453)` 归属 A。该条件为正式日收盘 ≥ 1,000 分，位于 `ordinary_rules[0].condition` 的外层 `ALL`。离线结果仍为 `PARTIAL_OFFLINE`，无审核或执行权限。[独立真值](../../tests/fixtures/plan_assurance/pma-x09-truth.json#L439)
+
+探针将完整原行 `[433,489)` 原样移到 B 的 `[681,737)`。移动后，收盘下限仅出现一次，位于 `[687,701)`。变异保留 795 个码点和 1,749 个字节，SHA-256 为 `f00a5ee512f9c907ccdaa8a5b9de2ac28b1601029ff523571f4213c9fb4beca8`。通用来源探针未找到归属该下限的可执行路径或绑定。
+
+| 现有离线路径 | 实测结果 | 确切 `PARTITION_CONFLICT` |
+| --- | --- | --- |
+| 已提交源码，以不完整 Schema5 草稿做通用来源分类 | `BLOCKED`。包含下限的 `[681,715)` 为 `UNRESOLVED`，诊断为 `SOURCE_CONTEXT_UNVERIFIED`。 | 待证 |
+| 使用既有工作树复跑同一探针 | `BLOCKED`。下限 `[687,701)` 为 `CONFLICT`，诊断为 `SOURCE_RELATION_MISMATCH`。 | 待证 |
+| 两套快照的 Schema11 离线来源分析 | 在来源哈希校验时拒绝移动后的字节。传入原文哈希或变异哈希均得到同一拒绝。 | 待证 |
+
+独立真值保留确切的 `PARTITION_CONFLICT` 预期。现行诊断路径没有为移入 B 的收盘下限发出该代码。完整验收还需要离线诊断明确为该 B 区强制谓词返回确切代码和跨度，同时保留阻断和空可执行路径。本次保留受信原文哈希门槛与现有诊断契约。[通用诊断](../../src/trade_plan_monitor/ai/source_coverage_core.py#L464) · [Schema11 来源门槛](../../src/trade_plan_monitor/ai/source_coverage.py#L286)
+
+现有定向测试在已提交源码通过 2 项、在工作树通过 3 项。确切代码验收仍待完成。X02 的 4,096 token 输出可行性与 12 例冻结仍待证。本轮未调用供应商或签发回执。
+
 ## TOM-06 — 12例准备与活动预算核对
 
 `tests/fixtures/plan_assurance/`及`scripts/run_extraction_acceptance.py`不存在。旧任务中拟定命令/文件不是交付。保留提案为`manifest_frozen=false`、`semantic_completeness_certified=false`、authority false；结构/witness仅准备，不是冻结清单或grader。
