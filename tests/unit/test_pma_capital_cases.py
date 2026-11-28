@@ -296,6 +296,24 @@ def test_x08_unknown_inventory_or_quote_is_not_zero(total_qty, price_fen, expect
     ) == expected
 
 
+def test_x08_simulation_account_scope_is_explicit():
+    data = json.loads((FIXTURES / "pma-x08-capital-case.json").read_bytes())
+    relation = data["relation"]
+    assert (1067, 1079, "范围SIMULATION") in {
+        (row["start"], row["end"], row["quote"]) for row in relation["evidence_spans"]
+    }
+
+    plan = capital_case("x08")
+    account_scope = plan.position.limit.capital_policy.account_scope
+    assert account_scope == relation["account_scope"] == "SIMULATION"
+
+    raw = data["engineering_witness"]
+    raw["position"]["limit"]["capital_policy"]["account_scope"] = None
+    draft = load_daily_draft_json(json.dumps(raw))
+    assert draft.position.limit.capital_policy.account_scope is None
+    assert draft.to_executable() is None
+
+
 def test_x08_share_cap_can_block_even_when_market_value_fits():
     plan = capital_case("x08")
     result = assess_capital(
