@@ -79,6 +79,7 @@ _RELATIVE_STRENGTH_WINDOWS = ((5, 5), (20, 20))
 _ORDINARY_STRENGTH_SPAN = (612, 628)
 _S0_SPAN = (860, 883)
 _S0_ZONE_SPAN = (840, 859)
+_TACTICAL_SCOPE_SPAN = (884, 897)
 _S1_SPAN = (644, 720)
 _S1_RSI14_PERIOD = 14
 _S2_SPAN = (721, 743)
@@ -943,6 +944,24 @@ def analyze_x05_s0_source_offline(
         decision_session=decision_session, close_fen=close_fen, ma20_fen=ma20_fen,
         price_outcome=price.outcome, ma20_outcome=ma20_outcome,
         outcome=_all_observed(price.outcome, ma20_outcome),
+    )
+
+
+def analyze_x05_tactical_scope_offline(
+    plan: Schema12OfflinePlan,
+    source_bytes: bytes,
+    *,
+    bucket_span: tuple[int, int],
+) -> X05OfflineSourceAnalysis:
+    """Bind the exact bucket declaration on the retained ordinary BUY."""
+    content_hash = _retained_x05_candidate_hash(plan, source_bytes)
+    if bucket_span != _TACTICAL_SCOPE_SPAN or any(type(bound) is not int for bound in bucket_span):
+        raise ValueError("source analysis needs the retained X05 tactical bucket span")
+    rule, = plan.ordinary_rules
+    if (rule.side, rule.bucket) != ("BUY", "TACTICAL"):
+        raise ValueError("candidate does not match the retained X05 tactical BUY bucket")
+    return X05OfflineSourceAnalysis(
+        _SOURCE_SHA256, content_hash, "X05-R-TACTICAL-ONLY-NO-EXIT", (_TACTICAL_SCOPE_SPAN,),
     )
 
 
