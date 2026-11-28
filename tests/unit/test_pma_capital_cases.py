@@ -19,6 +19,8 @@ from trade_plan_monitor.domain.daily_plan_validation import (
     daily_draft_content_sha256,
     load_daily_draft_json,
 )
+from trade_plan_monitor.domain.market_linkage_models import legal_quantity_floor
+from trade_plan_monitor.domain.market_quantity_rules import official_buy_grid
 
 FIXTURES = Path(__file__).parents[1] / "fixtures/plan_assurance"
 SOURCE_HASHES = {
@@ -131,8 +133,7 @@ def test_x07_partial_sale_releases_only_its_retained_cost():
     )
 
 
-def test_x08_only_admitted_quote_changes_execution_of_same_frozen_signal():
-    plan = capital_case("x08")
+def _confirm_x08_signal(plan, inventory):
     rule, = plan.ordinary_rules
     day, next_day = date(2026, 11, 13), date(2026, 11, 16)
     history = (day - timedelta(days=offset) for offset in range(83, -1, -1))
@@ -149,7 +150,6 @@ def test_x08_only_admitted_quote_changes_execution_of_same_frozen_signal():
         "open": Decimal(1000), "close": Decimal(1000),
         "high": Decimal(1001), "low": Decimal(999),
     }) for bar in stock.bars)})
-    inventory = {"known": True, "total_qty": 900, "revision": 1}
     dates = (*days, next_day)
     result = evaluate_p3_market(
         plan, rule, series=stock, index_bars=index_bars, session_dates=dates,
@@ -159,13 +159,20 @@ def test_x08_only_admitted_quote_changes_execution_of_same_frozen_signal():
         plan, rule, series=stock, facts=(), previous=(), session_dates=dates,
         plan_version_id="synthetic-x08", review_id="synthetic-x08-review", linkage=result.decision,
     )
+    return signal, datetime.combine(next_day, time(10), tz)
+
+
+def test_x08_only_admitted_quote_changes_execution_of_same_frozen_signal():
+    plan = capital_case("x08")
+    inventory = {"known": True, "total_qty": 900, "revision": 1}
+    signal, evaluated_at = _confirm_x08_signal(plan, inventory)
     assert signal["planned_qty"] == 100
     signal_id = signal["signal_id"]
     quotes = ((1000, "READY", 100), (1001, "CONFIRMED", 0), (999, "READY", 100))
     for quote, state, quantity in quotes:
         signal = check_execution(
             plan, signal, inventory=inventory, quote_fen=quote,
-            evaluated_at=datetime.combine(next_day, time(10), tz),
+            evaluated_at=evaluated_at,
             tradable=True, risk_blocked=False, risk_known=True,
         )
         assert (signal["signal_id"], signal["planned_qty"], signal["state"]) == (
@@ -174,6 +181,41 @@ def test_x08_only_admitted_quote_changes_execution_of_same_frozen_signal():
         assert signal["executable_qty"] == quantity
         assert signal["capital_execution"]["after_fen"] == quote * 1000
         assert ("CAPITAL_LIMIT_EXCEEDED" in signal["blockers"]) == (quote == 1001)
+
+
+def test_x08_does_not_derive_quantity_from_market_value_capacity():
+    data = json.loads((FIXTURES / "pma-x08-capital-case.json").read_bytes())
+    relation = data["relation"]
+    assert relation["quantity_from_money"] is False
+    assert (1226, 1235, "也不按金额反推数量") in {
+        (row["start"], row["end"], row["quote"]) for row in relation["evidence_spans"]
+    }
+
+    plan = capital_case("x08")
+    rule, = plan.ordinary_rules
+    assert rule.pretrade_policy.sizing.mode == "FIXED_Q0"
+    inventory = {"known": True, "total_qty": 400, "revision": 1}
+    signal, evaluated_at = _confirm_x08_signal(plan, inventory)
+    assert signal["planned_qty"] == 100
+    signal_id = signal["signal_id"]
+
+    grid = official_buy_grid(plan.symbol, evaluated_at.date())
+    assert grid is not None and (grid.minimum, grid.increment) == (100, 100)
+    limit = plan.position.limit
+    for quote, expected_capacity in ((1000, 600), (1001, 500)):
+        amount_room = limit.capital_policy.cap_fen // quote - inventory["total_qty"]
+        assert legal_quantity_floor(
+            amount_room, minimum=grid.minimum, increment=grid.increment,
+        ) == expected_capacity
+        assert limit.max_qty - inventory["total_qty"] >= expected_capacity
+        signal = check_execution(
+            plan, signal, inventory=inventory, quote_fen=quote,
+            evaluated_at=evaluated_at, tradable=True, risk_blocked=False, risk_known=True,
+        )
+        assert signal["signal_id"] == signal_id
+        assert signal["state"] == "READY"
+        assert signal["planned_qty"] == signal["executable_qty"] == 100
+        assert signal["capital_execution"]["after_fen"] == 500 * quote
 
 
 def test_x08_market_value_cap_does_not_use_historical_cost_or_fee_schedule():
