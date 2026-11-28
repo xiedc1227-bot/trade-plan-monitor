@@ -1,0 +1,17 @@
+{
+  "atom_id": "X05-R-EXCEPTIONS-DISABLED",
+  "authority_granted": false,
+  "semantic_assertion": {
+    "human_parameter_supply_may_enable": false,
+    "generic_reviewed_fact_may_enable": false,
+    "default_quantity_may_enable": false,
+    "occurrence_approval_supplied": false
+  },
+  "evidence_span": {
+    "source_ref": "MAIN-X05",
+    "source_sha256": "042a9306390fe19da801115f26e14ebf951c94dae77bc9fb2b84cba7e6b9cb29",
+    "start": 947,
+    "end": 961,
+    "quote": "不能以人工事实或默认数量绕过"
+  }
+}

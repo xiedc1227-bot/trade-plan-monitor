@@ -92,6 +92,7 @@ X05 取整顺序使用确切离线组合 `schema_version=12`、`condition-plan-v
 | `X05-R-WHOLE-FROZEN-ONCE`（每个来源机会只用一次） | `[821,838)`，前置信号冻结证据为 `[802,808)`。 |
 | `X05-R-EXCEPTIONS-DISABLED`（仅偏弱最低量例外） | `[919,926)`，共用权限证据为 `[937,946)`，前置 S1 证据为 `[644,720)`。 |
 | `X05-R-EXCEPTIONS-DISABLED`（仅明显破位强势例外） | `[927,937)`，共用权限证据为 `[937,946)`，前置明显破位、相对强势和 S2 证据分别为 `[478,494)`、`[560,611)` 和 `[721,743)`。 |
+| `X05-R-EXCEPTIONS-DISABLED`（人工事实或默认数量不得绕过） | `[947,961)`，共享权限为 `[937,946)`。 |
 
 `analyze_x05_activation_source_offline` 将 `[31,70)` 绑定到同一 Schema12 内容哈希和留存原文哈希。计划级 `DATE_RANGE` 为 `2026-11-02` 至 `2026-12-31`，含首尾两日。人工显式启用是独立的原文要求。两个端点的离线用例仅在启用输入为真时通过。即使该输入为真，`2026-11-01` 和 `2027-01-01` 也无法通过日期检查。改动日期、移除完整日期范围、自动启用、改写原文字节和错绑跨度均被拒绝。用例使用假设的启用状态，无权限。结果保持 `PARTIAL_OFFLINE`。[独立启用关系](../../tests/fixtures/plan_assurance/pma-x05-activation-truth.json) · [启用回归](../../tests/unit/test_pma_x05_activation_source.py)
 
@@ -171,15 +172,17 @@ X05 取整顺序使用确切离线组合 `schema_version=12`、`condition-plan-v
 
 `analyze_x05_no_alerts_offline` 将 `[912,917)` 与同一 Schema12 候选及留存原文的 `alert_rules=[]` 绑定。独立真值记录 `alert_count=0`。改写分句或错绑普通 SELL、风险清仓或合并跨度均被拒绝。加入任何提醒规则时 `alert_rules` 返回 `INVALID_PLAN`。结果保持 `PARTIAL_OFFLINE`，且 `authority_granted=False`。[独立无提醒证据](../../tests/fixtures/plan_assurance/pma-x05-no-alerts-truth.json) · [无提醒回归](../../tests/unit/test_pma_x05_no_alerts.py)
 
-本次单例复核使用同一解码候选和同一份留存原文，执行 `X05-R-TACTICAL-ONLY-NO-EXIT` 的四项校验，结果均与上文的原文及候选内容哈希一致。36 份本地 X05 真值夹具的 51 条引文均与 UTF-8 解码原文一致。留存提案列出 63 条义务和 5 条独立关系，其中 4 条关系有局部离线绑定，完整 P0 关系图仍待验收。原始正例预期仍为 `PASS_FOR_HUMAN_REVIEW`。
+本次单例复核使用同一解码候选和同一份留存原文，执行 `X05-R-TACTICAL-ONLY-NO-EXIT` 的四项校验，结果均与上文的原文及候选内容哈希一致。38 份本地 X05 真值夹具的 53 条引文均与 UTF-8 解码原文一致。留存提案列出 63 条义务和 5 条独立关系，其中 4 条关系有局部离线绑定，完整 P0 关系图仍待验收。原始正例预期仍为 `PASS_FOR_HUMAN_REVIEW`。
 
 `analyze_x05_ordinary_routes_offline` 将 `[745,780)` 绑定到同一 Schema12 候选及留存原文。使用合成的 60 分 ATR、1,000 分收盘、100/100 网格及 0 股持仓，现有单次取整在正常或过渡状态选择 S0（系数 1、上限 250 股、合法量 200 股），偏弱状态选择 S1（系数 0.5、上限 125 股、合法量 100 股）。明显破位或市场状态未知时均无普通确认组和数量。改写路径、改动系数或取整规则、错绑相邻跨度均被拒绝。结果保持 `PARTIAL_OFFLINE`，且 `authority_granted=False`。[独立普通路径证据](../../tests/fixtures/plan_assurance/pma-x05-ordinary-routes-truth.json) · [普通路径回归](../../tests/unit/test_pma_x05_sizing_order.py)
+
+`analyze_x05_exception_no_bypass_offline` 以两项原有的 `DISABLED` 权限为依据绑定 `[947,961)`。同一内容哈希的通用已核实技术事实不可用。偏弱路径建议的 600 股和明显破位路径提供的合法 100 股均授权 0 股。明显破位路径无显式数量时返回 `EXCEPTION_QUANTITY_REQUIRED`。两条路径的选择结果仍为 `EXCEPTION_DISABLED`。改写或错绑分句，以及注入人工事实或默认数量字段均被拒绝。证据覆盖离线模型及纯校验，状态为 `PARTIAL_OFFLINE`，且 `authority_granted=False`。[独立禁止绕过证据](../../tests/fixtures/plan_assurance/pma-x05-exception-no-bypass-truth.json) · [禁止绕过回归](../../tests/unit/test_pma_x05_exception_no_bypass.py)
 
 ### X05 待冻结记录仍缺的证据
 
 | 缺口 | 所需证据 |
 | --- | --- |
-| 完整独立真值与来源覆盖 | 留存未冻结提案（`corpus-truth-proposal-semantic-review-unfrozen-20261028.json`，SHA-256 `0f31b793289c24cc123bfffb19326ff1719de2de9b531d3d14ce05b459898c07`）定义了 `X05-REL-COMPLETE-P0` 的 13 项输入，其中 12 项的待核内容可对照到具名的局部证据，已包括普通路径 `[745,780)`。两条例外已核实停用，禁止绕过分句 `[947,961)` 仍需独立绑定。P0 输入之外，全来源对账仍缺证券身份 `[13,30)` 和指数回看窗口 `[458,477)` 的直接证据。 |
+| 完整独立真值与来源覆盖 | 留存未冻结提案（`corpus-truth-proposal-semantic-review-unfrozen-20261028.json`，SHA-256 `0f31b793289c24cc123bfffb19326ff1719de2de9b531d3d14ce05b459898c07`）定义了 `X05-REL-COMPLETE-P0` 的 13 项输入，普通路径 `[745,780)` 和禁止绕过分句 `[947,961)` 验收后，13 项均可对照到具名的局部证据。仍需离线组合核验同一份完整 P0 图。P0 输入之外，全来源对账仍缺证券身份 `[13,30)` 和指数回看窗口 `[458,477)` 的直接证据。 |
 | 版本表示与准入 | `EVA-S03` 保留 Schema8 v12 基线及原始正例预期。确切的 Schema12 单次取整表示已有离线证据，仍缺获准的版本化抽取表示、可复现的完整来源映射，以及输出和来源审核保留全部必要关系的证据。历史 Schema8 见证和三项 P2 诊断仍作为基线记录。 |
 | 请求和输出预算 | 历史全原文 v12 预检在 50,000 字符上限下测得 52,253 字符，SHA-256 为 `d4f62e47629df396f8e6423b722cf593412b0222dc242c2dd377fab978fc91ec`，发送 0 次。待选定确切版本后，仍须提供全量组装、提示和契约哈希、原上限内的输入字符数，以及同一模型和配置下完整输出与全部必要绑定能放入 4,096 token 的证据。本轮对账未重新测量提示。 |
 | 单例清单证据 | 补齐并独立复核单例条目，登记原文及脱敏哈希（留存提案中两者相同）、全文及边界、允许的默认值和排除范围、人工专属步骤，以及确切提示／Schema／覆盖规则版本、供应商／模型和无密钥资源配置。保留原始 v12 基线和 Schema12 离线结果各自的身份。 |

@@ -91,6 +91,7 @@ _ORDINARY_ROUTES_SPAN = (745, 780)
 _WEAK_MINIMUM_EXCEPTION_SPAN = (919, 926)
 _BROKEN_STRONG_EXCEPTION_SPAN = (927, 937)
 _EXCEPTIONS_DISABLED_SPAN = (937, 946)
+_EXCEPTION_NO_BYPASS_SPAN = (947, 961)
 _S0_ZONE = {"low_fen": 980, "high_fen": 1020, "include_low": True, "include_high": True}
 _S0_MA20_REFERENCE = {
     "mode": "DYNAMIC", "indicator": "MA20", "formula_version": "daily-ta-v2",
@@ -1096,6 +1097,27 @@ def analyze_x05_s1_source_offline(
             s0.outcome, previous_close_in_range, nondecreasing_close,
             volume_outcome, rsi_outcome, no_risk,
         ),
+    )
+
+
+def analyze_x05_exception_no_bypass_offline(
+    plan: Schema12OfflinePlan,
+    source_bytes: bytes,
+    *,
+    bypass_span: tuple[int, int],
+) -> X05OfflineSourceAnalysis:
+    """Bind the source prohibition on bypassing either disabled exception."""
+    content_hash = _retained_x05_candidate_hash(plan, source_bytes)
+    if (bypass_span != _EXCEPTION_NO_BYPASS_SPAN
+            or any(type(bound) is not int for bound in bypass_span)):
+        raise ValueError("source analysis needs the retained X05 exception no-bypass span")
+    rule, = plan.ordinary_rules
+    permissions = rule.market_policy.exception_routes
+    if (permissions.weak_minimum, permissions.broken_strong) != ("DISABLED", "DISABLED"):
+        raise ValueError("candidate does not match the retained X05 disabled exceptions")
+    return X05OfflineSourceAnalysis(
+        _SOURCE_SHA256, content_hash, "X05-R-EXCEPTIONS-DISABLED",
+        (_EXCEPTION_NO_BYPASS_SPAN,), (_EXCEPTIONS_DISABLED_SPAN,),
     )
 
 
