@@ -169,6 +169,13 @@ Schema11 离线分析对原尾句仍未验证，并在来源哈希校验处拒�
 | `t13-native-engineering-witness-audit-20261028.json` | `9ea1b0af3d16ccd749b1a5911fb7ba3baeff9e401ee507f5366a393086a9135c`；仅结构/机械检查 |
 | `x12-instrument-provenance-20261028.json` | `1229db3feadb7b7022fe0c4b3127dedb5c185afcf5e8a3669aef64081e87514f`；仅身份私有证明，本文不复制私有locator |
 
+### X10 与 X11 留存响应复核
+
+- **X10。** 测试以 SHA256 固定原始 CRLF 字节和两份留存 Compact 响应。缺少 `position.max_qty` 时返回 `PLAN_PARAMETER_REQUIRED`。新增仓位须提高确认要求的原文位于 `[1402,1421)`，LF 分析中的 `[1359,1374)` 和 `[1374,1380)` 两个原子均为 `UNRESOLVED` 且无路径。L37 的例子保持非穷举。第一份响应误写为三者任一即可，第二份误将强制的非异常放量要求写成可选。两轮均为 `BLOCKED`，没有人工补证或权限。
+- **X11。** 普通风险原句（原始 `[934,961)`）要求第二次正式收盘，未指定退出范围、两个非负目标数量和停牌确认政策。两份留存响应都曾填入 `involves_core=True`，当前展开时清除该推断。所得四项均无值、无绑定、无来源义务路径。范围及两个目标均返回 `PLAN_PARAMETER_REQUIRED`。停牌政策保持缺失，当前留存响应评估没有该项的单独诊断。两轮均为 `BLOCKED`，没有人工补证或权限。
+
+这些内存回归只验证留存响应中的具体缺项。历史 v12 预检失败另计。完整负例和语料仍未冻结。[定向离线回归](../../tests/integration/test_source_confirmation_review.py)
+
 版本/预算义务保持准确：
 
 - 冻结v12 instruction/template/output-schema契约hash、逐例/次完整prompt hash，以及model/service/config/input/output/time/rules/code hash。`plan-extract-v13`/`plan-buy-suspension-extraction-v1`是明确Schema10初始候选；`monitor-loop-update-extract-v2`/`monitor-loop-update-extraction-v2`为独立更新契约。纯v12仅source输入不能偷偷改成更新协议；已有v13不证明完整全部Schema5–9候选codec。

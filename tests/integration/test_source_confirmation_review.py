@@ -15,7 +15,9 @@ from tests.integration.test_plan_preparation_review import collection_review_com
 from tests.unit.test_ai_plan_extraction_v4 import _config
 
 from trade_plan_monitor.ai.loop_plan_extraction import extract_loop_plan
+from trade_plan_monitor.ai.preparation_wire import CompactInitialOutput, expand_compact_output
 from trade_plan_monitor.ai.provider import RawAIResponse
+from trade_plan_monitor.ai.source_coverage import assess_source_coverage
 from trade_plan_monitor.backtest.jobs import BacktestJobRepository
 from trade_plan_monitor.backtest.preparation_current_assurance import (
     read_current_assurance,
@@ -30,6 +32,56 @@ from trade_plan_monitor.backtest.preparation_review_assurance_store import revie
 from trade_plan_monitor.backtest.preparation_service import PreparationService
 from trade_plan_monitor.backtest.preparation_store import PreparationConflictError, PreparationStore
 from trade_plan_monitor.backtest.preparation_worker import PreparationExtractor
+
+
+@pytest.mark.parametrize("round_name", ["", "live-check-"])
+def test_x10_recorded_source_preserves_both_unresolved_requirements(round_name):
+    source, raw = recorded_case(1, round_name)
+    candidate = expand_compact_output(CompactInitialOutput.model_validate_json(raw), source)
+    review = candidate.review(source.text)
+    assessment = assess_source_coverage(candidate.draft, review.mapping, source.text)
+
+    assert candidate.draft.position.max_qty is None
+    assert any(
+        issue.code == "PLAN_PARAMETER_REQUIRED" and issue.path == "position.max_qty"
+        for issue in assessment.issues
+    )
+    assert all(binding.path != "position.max_qty" for binding in review.mapping.bindings)
+    confirmation_spans = {(1359, 1374), (1374, 1380)}
+    assert {
+        (row.start, row.end, row.state, row.paths)
+        for row in assessment.obligations if (row.start, row.end) in confirmation_spans
+    } == {(start, end, "UNRESOLVED", ()) for start, end in confirmation_spans}
+    assert review.mapping.supplements == ()
+    assert assessment.status == "BLOCKED"
+    assert not assessment.coverage_complete and not assessment.authority_granted
+
+
+@pytest.mark.parametrize("round_name", ["", "live-check-"])
+def test_x11_recorded_source_leaves_risk_exit_and_suspension_unanswered(round_name):
+    source, raw = recorded_case(2, round_name)
+    wire = CompactInitialOutput.model_validate_json(raw)
+    assert wire.draft.risk_branches[0].involves_core is True
+    candidate = expand_compact_output(wire, source)
+    review = candidate.review(source.text)
+    assessment = assess_source_coverage(candidate.draft, review.mapping, source.text)
+
+    branch, = candidate.draft.risk_branches
+    assert branch.kind == "ORDINARY_TECHNICAL"
+    assert branch.evidence_mode == "TWO_OFFICIAL_CLOSES"
+    required = ("involves_core", "target_core_qty", "target_tactical_qty")
+    unknown = (*required, "suspension_confirmation_policy")
+    assert all(getattr(branch, field) is None for field in unknown)
+    paths = {f"{prefix}.{field}" for prefix in ("risk_branches.0", "risk_branches[0]")
+             for field in unknown}
+    assert paths.isdisjoint(binding.path for binding in review.mapping.bindings)
+    assert paths.isdisjoint(path for row in assessment.obligations for path in row.paths)
+    assert {f"risk_branches.0.{field}" for field in required} <= {
+        issue.path for issue in assessment.issues if issue.code == "PLAN_PARAMETER_REQUIRED"
+    }
+    assert review.mapping.supplements == ()
+    assert assessment.status == "BLOCKED"
+    assert not assessment.coverage_complete and not assessment.authority_granted
 
 
 @pytest.mark.parametrize("number", [1, 2, 3, 4])

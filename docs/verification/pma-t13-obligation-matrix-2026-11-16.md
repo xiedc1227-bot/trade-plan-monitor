@@ -169,6 +169,13 @@ Retained semantic counterreview found no must-fix in its **new35 main atoms +5 p
 | `t13-native-engineering-witness-audit-20261028.json` | `9ea1b0af3d16ccd749b1a5911fb7ba3baeff9e401ee507f5366a393086a9135c`; shape/mechanical checks only |
 | `x12-instrument-provenance-20261028.json` | `1229db3feadb7b7022fe0c4b3127dedb5c185afcf5e8a3669aef64081e87514f`; identity-only private provenance, no private locators copied here |
 
+### X10 and X11 retained-response checks
+
+- **X10.** The tests pin the original CRLF bytes and both retained Compact responses by SHA256. The missing `position.max_qty` yields `PLAN_PARAMETER_REQUIRED`. The text requiring stricter confirmation for new positions (raw `[1402,1421)`) has two `UNRESOLVED` atoms with no paths in the LF analysis at `[1359,1374)` and `[1374,1380)`. The L37 examples remain open-ended. The first response incorrectly says any one of three examples suffices. The follow-up makes the mandatory abnormal-volume restriction optional. Both replays remain `BLOCKED`, with no supplements or authority.
+- **X11.** The original ordinary-risk sentence (raw `[934,961)`) requires a second official close. It leaves the exit scope, both nonnegative target quantities and the suspension confirmation policy unspecified. Both retained responses originally supplied `involves_core=True`. Current expansion clears it. The resulting four fields have no value, binding or source obligation path. The scope and two targets yield `PLAN_PARAMETER_REQUIRED`. The suspension policy is absent and has no separate diagnostic in the retained-response assessment. Both replays remain `BLOCKED`, with no supplements or authority.
+
+These are in-memory regressions for specific missing evidence in retained responses. The historical v12 preflight failures remain distinct. Neither the full negative cases nor the corpus are frozen. [Targeted offline regressions](../../tests/integration/test_source_confirmation_review.py)
+
 Version/budget obligations remain exact:
 
 - Freeze v12 instruction/template/output-schema contract hash, assembled prompt hash per case/run, model/service/config/input/output/time/rules/code hashes. `plan-extract-v13`/`plan-buy-suspension-extraction-v1` is explicit Schema10 initial candidate; `monitor-loop-update-extract-v2`/`monitor-loop-update-extraction-v2` is a distinct update contract. Pure v12 source-only input is not secretly the update protocol. Existing v13 is not proof of a complete all-Schema5–9 candidate codec.
