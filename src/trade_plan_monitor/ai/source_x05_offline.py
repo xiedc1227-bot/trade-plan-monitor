@@ -8,6 +8,7 @@ from hashlib import sha256
 from typing import Literal, Self
 
 from trade_plan_monitor.decision.confirmation_selection import select_confirmation
+from trade_plan_monitor.decision.daily_lifecycle import next_session
 from trade_plan_monitor.decision.market_regime import Truth, all_truth, predicate
 from trade_plan_monitor.decision.relative_strength import evaluate_relative_strength
 from trade_plan_monitor.decision.unified_conditions import evaluate_unified_condition
@@ -19,6 +20,7 @@ from trade_plan_monitor.domain.plan_hash import schema12_plan_content_sha256
 from trade_plan_monitor.domain.plan_models import activation_is_eligible_on
 from trade_plan_monitor.domain.x05_single_floor_plan import Schema12OfflinePlan
 from trade_plan_monitor.market_data.daily_data import CertifiedDailyBar, DailySeries
+from trade_plan_monitor.market_data.models import TradingDay
 from trade_plan_monitor.market_index.formulas import calculate_linked_index_facts
 from trade_plan_monitor.market_index.identity import resolve_board_reference
 from trade_plan_monitor.market_index.models import (
@@ -34,6 +36,7 @@ _BUY_GRID_SPAN = (183, 218)
 _POSITION_CAP_SPAN = (318, 329)
 _WHOLE_CAPACITY_SPAN = (781, 801)
 _SIGNAL_QUANTITY_FREEZE_SPAN = (802, 808)
+_NEXT_EXCHANGE_SESSION_SPAN = (809, 820)
 _POSITION_LIMIT = 3000
 _BOARD_CLAUSE_SPAN = (331, 413)
 _BOARD_IDENTITY_SPAN = (331, 402)
@@ -238,6 +241,22 @@ class X05OfflineSignalQuantityFreeze(X05OfflineSourceAnalysis):
         if type(recalculated_quantity) is not int or recalculated_quantity <= 0:
             raise ValueError("refresh calculation must supply a positive whole-share quantity")
         return replace(self, recalculated_quantity=recalculated_quantity)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class X05OfflineNextSessionValidity(X05OfflineSourceAnalysis):
+    signal_id: str
+    planned_quantity: int
+    confirmed_session: date
+    valid_session: date | None
+
+    def outcome_on(self, evaluation_session: date) -> Truth:
+        """Check the date against the single certified eligible exchange session."""
+        if type(evaluation_session) is not date:
+            raise TypeError("X05 window analysis needs an evaluation date")
+        if self.valid_session is None:
+            return "MISSING_INPUT"
+        return "SATISFIED" if evaluation_session == self.valid_session else "UNSATISFIED"
 
 
 def _retained_x05_candidate_hash(plan: Schema12OfflinePlan, source_bytes: bytes) -> str:
@@ -909,6 +928,60 @@ def analyze_x05_signal_quantity_freeze_offline(
         capacity.source_sha256, capacity.candidate_content_hash, capacity.relation_id,
         (_SIGNAL_QUANTITY_FREEZE_SPAN,), capacity.spans + capacity.supporting_spans,
         signal_id=signal_id, planned_quantity=capacity.planned_quantity,
+    )
+
+
+def _certified_next_exchange_session(
+    confirmed_session: date, calendar: tuple[TradingDay, ...], exchange: str,
+) -> date | None:
+    rows = sorted(
+        (row for row in calendar if row.exchange == exchange and row.cal_date >= confirmed_session),
+        key=lambda row: row.cal_date,
+    )
+    if not rows or rows[0].cal_date != confirmed_session or not rows[0].is_open:
+        return None
+    successor = next_session(confirmed_session, tuple(row.cal_date for row in rows if row.is_open))
+    if successor is None:
+        return None
+    covered = tuple(row for row in rows if row.cal_date <= successor)
+    expected_days = (successor - confirmed_session).days + 1
+    if (len(covered) != expected_days or len({row.cal_date for row in covered}) != expected_days
+            or any(row.previous_trade_date != confirmed_session for row in covered[1:])):
+        return None
+    return successor
+
+
+def analyze_x05_next_session_validity_offline(
+    plan: Schema12OfflinePlan,
+    source_bytes: bytes,
+    *,
+    window_span: tuple[int, int],
+    signal: X05OfflineSignalQuantityFreeze,
+    confirmed_session: date,
+    calendar: tuple[TradingDay, ...],
+) -> X05OfflineNextSessionValidity:
+    """Bind the supplied original confirmation date and verify the next-day window."""
+    if (window_span != _NEXT_EXCHANGE_SESSION_SPAN
+            or any(type(bound) is not int for bound in window_span)):
+        raise ValueError("source analysis needs the retained X05 next-session span")
+    content_hash = _retained_x05_candidate_hash(plan, source_bytes)
+    if (type(signal) is not X05OfflineSignalQuantityFreeze
+            or signal.source_sha256 != _SOURCE_SHA256
+            or signal.candidate_content_hash != content_hash
+            or signal.spans != (_SIGNAL_QUANTITY_FREEZE_SPAN,)):
+        raise ValueError("source analysis needs the retained X05 frozen signal")
+    if type(confirmed_session) is not date:
+        raise TypeError("X05 window analysis needs the original confirmation date")
+    rule, = plan.ordinary_rules
+    if rule.execution_window != "NEXT_EXCHANGE_SESSION_ONLY":
+        raise ValueError("candidate does not match the retained X05 next-session window")
+
+    return X05OfflineNextSessionValidity(
+        signal.source_sha256, content_hash, signal.relation_id,
+        (_NEXT_EXCHANGE_SESSION_SPAN,), signal.spans,
+        signal_id=signal.signal_id, planned_quantity=signal.planned_quantity,
+        confirmed_session=confirmed_session,
+        valid_session=_certified_next_exchange_session(confirmed_session, calendar, plan.market),
     )
 
 
