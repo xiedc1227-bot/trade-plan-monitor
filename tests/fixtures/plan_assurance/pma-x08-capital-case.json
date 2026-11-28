@@ -73,6 +73,13 @@
       {
         "source_ref": "MAIN-X08",
         "source_sha256": "ce9f24c5870c4310b4b28513b3ac269ece2cb1b501811964d7af796eb4633d47",
+        "start": 1236,
+        "end": 1247,
+        "quote": "未知库存/报价不能当0"
+      },
+      {
+        "source_ref": "MAIN-X08",
+        "source_sha256": "ce9f24c5870c4310b4b28513b3ac269ece2cb1b501811964d7af796eb4633d47",
         "start": 1248,
         "end": 1258,
         "quote": "超额整笔阻断，不裁剪"

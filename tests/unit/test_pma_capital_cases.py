@@ -175,6 +175,34 @@ def test_x08_only_admitted_quote_changes_execution_of_same_frozen_signal():
         assert ("CAPITAL_LIMIT_EXCEEDED" in signal["blockers"]) == (quote == 1001)
 
 
+@pytest.mark.parametrize(("total_qty", "price_fen", "expected"), [
+    (0, 1000, ("PASS", 0, 100000, 900000, ())),
+    (None, 1000, ("UNKNOWN", None, None, None, ("CAPITAL_POSITION_UNKNOWN",))),
+    (900, None, ("UNKNOWN", None, None, None, ("CAPITAL_QUOTE_UNKNOWN",))),
+], ids=["confirmed_empty_inventory", "unknown_inventory", "unknown_quote"])
+def test_x08_unknown_inventory_or_quote_is_not_zero(total_qty, price_fen, expected):
+    data = json.loads((FIXTURES / "pma-x08-capital-case.json").read_bytes())
+    relation = data["relation"]
+    assert relation["unknown_inventory_or_quote_is_zero"] is False
+    assert (1236, 1247, "未知库存/报价不能当0") in {
+        (row["start"], row["end"], row["quote"]) for row in relation["evidence_spans"]
+    }
+
+    plan = capital_case("x08")
+    rule, = plan.ordinary_rules
+    result = assess_capital(
+        plan.position, quantity=rule.quantity_policy.base_quantity,
+        price_fen=price_fen, total_qty=total_qty, retained_basis_fen=None,
+        symbol=plan.symbol, session=date(2026, 11, 13),
+    )
+
+    assert result.quantity == 100
+    assert (result.total_qty, result.price_fen) == (total_qty, price_fen)
+    assert (
+        result.outcome, result.before_fen, result.after_fen, result.remaining_fen, result.blockers
+    ) == expected
+
+
 def test_x08_share_cap_can_block_even_when_market_value_fits():
     plan = capital_case("x08")
     result = assess_capital(
