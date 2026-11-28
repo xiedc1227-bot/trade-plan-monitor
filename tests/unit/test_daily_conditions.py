@@ -4,6 +4,7 @@ import json
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from hashlib import sha256
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -236,6 +237,79 @@ def test_x09_prior_volume_exclusion_of_d_changes_the_normal_path(x09_condition):
     # A wrong 20-session mean including D drops the first bar and wrongly passes.
     wrong_mean = sum(bar.volume_shares for bar in series.bars[-20:]) / 20
     assert wrong_mean == 100 == series.bars[-1].volume_shares
+
+
+@pytest.mark.parametrize(("close", "outcome"), [
+    (2658, "SATISFIED"),
+    (2659, "UNSATISFIED"),
+    (2660, "UNSATISFIED"),
+    (None, "MISSING_INPUT"),
+])
+def test_x01_retained_advisory_uses_only_the_strict_official_close(close, outcome):
+    from trade_plan_monitor.decision.unified_conditions import evaluate_unified_condition
+    from trade_plan_monitor.domain.daily_plan_validation import (
+        daily_draft_content_sha256,
+        load_daily_draft_json,
+    )
+
+    evidence = (Path(__file__).resolve().parents[2] / "docs/verification/evidence"
+                / "2026-10-23-shennong-current-plan")
+    source_bytes = (evidence / "A.txt").read_bytes()
+    assert sha256(source_bytes).hexdigest() == (
+        "f1934fd9fa28b40758172ec199fab8ebae608bbe9deb175fd35546763b8eef1a"
+    )
+    source = source_bytes.decode("utf-8")
+    assert source[303:308] == "无普通规则"
+    assert source[310:315] == "无风险分支"
+    assert source[349:359] == "rule_id=A1"
+    assert source[436:459] == "condition.comparator=LT"
+    assert source[460:498] == "confirmation.kind=OFFICIAL_DAILY_CLOSE"
+    assert source[536:585] == 'mode=FIXED value="2659" unit=FEN as_of=2026-10-15'
+
+    # The archived mapping belongs to a different source. Reuse only the pinned draft.
+    readback = json.loads((evidence / "draft-save/saved-draft-readback.json").read_bytes())
+    draft = load_daily_draft_json(readback["plan_json"])
+    assert daily_draft_content_sha256(draft) == (
+        "f7e3b8c06121667b06af89c1cb3375c2e914c60c0e7275d3e7681ebdf4c96eb6"
+    )
+    assert (draft.symbol, draft.market, draft.activation.mode) == ("605296.SH", "SSE", "MANUAL")
+    assert draft.position.max_qty == 300 and draft.levels is None
+    assert draft.position.core_target_qty is draft.position.tactical_target_qty is None
+    assert draft.ordinary_rules == draft.risk_branches == ()
+    alert, = draft.alert_rules
+    assert (alert.rule_id, alert.kind, alert.confirmation.kind) == (
+        "A1", "RISK_ALERT", "OFFICIAL_DAILY_CLOSE",
+    )
+    condition = alert.condition
+    assert (condition.type, condition.field, condition.offset, condition.comparator) == (
+        "DAILY_PRICE_COMPARE", "close", 0, "LT",
+    )
+    reference = condition.reference
+    assert (reference.mode, reference.value, reference.unit, reference.as_of) == (
+        "FIXED", Decimal(2659), "FEN", date(2026, 10, 15),
+    )
+
+    series = None
+    if close is not None:
+        sample, _ = synthetic_series(1)
+        day = date(2026, 10, 23)
+        stamp = datetime(2026, 10, 23, 16, tzinfo=SH)
+        bar = sample.bars[0].model_dump() | {
+            "symbol": draft.symbol, "trade_date": day, "adjustment_as_of": day,
+            "open": close, "high": close + 1, "low": close - 1, "close": close,
+            "available_at": stamp, "received_at": stamp,
+        }
+        series = DailySeries.model_validate(sample.model_dump() | {
+            "symbol": draft.symbol, "bars": (bar,), "session_dates": (day,),
+            "adjustment_as_of": day, "cutoff": stamp,
+        })
+    result = evaluate_unified_condition(condition, series)
+    assert result.outcome == outcome
+    if series is None:
+        assert result.reason == "PRICE_BASIS_UNVERIFIED" and result.bar_ids == ()
+    else:
+        assert result.bar_ids == (series.bars[0].bar_id,)
+        assert result.operands == (str(close), "2659")
 
 
 @pytest.mark.parametrize(("close", "alert_outcome", "buy_outcome"), [

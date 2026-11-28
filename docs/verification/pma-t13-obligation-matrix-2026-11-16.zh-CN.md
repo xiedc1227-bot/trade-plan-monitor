@@ -169,6 +169,10 @@ Schema11 离线分析对原尾句仍未验证，并在来源哈希校验处拒�
 | `t13-native-engineering-witness-audit-20261028.json` | `9ea1b0af3d16ccd749b1a5911fb7ba3baeff9e401ee507f5366a393086a9135c`；仅结构/机械检查 |
 | `x12-instrument-provenance-20261028.json` | `1229db3feadb7b7022fe0c4b3127dedb5c185afcf5e8a3669aef64081e87514f`；仅身份私有证明，本文不复制私有locator |
 
+### X01 留存提醒复核
+
+离线回归以 SHA256 固定确切的 `FIELD_FORMAT_A` 原文及留存草稿内容。草稿只有须手动激活的 `A1` `RISK_ALERT`，没有普通交易或风险退出规则。当日正式收盘价须严格低于 `2026-10-15` 的固定参考价 2,659 分。已认证格式的合成收盘 2,658 通过。2,659 和 2,660 均不满足，缺日线证据返回 `MISSING_INPUT`。归档映射对应另一份原文字节。紧凑多赋值原文的独立字段绑定和 4,096 token 预算仍待证。X01 保留正例预期，且不计作原始交易计划正例。[定向离线回归](../../tests/unit/test_daily_conditions.py)
+
 ### X10 与 X11 留存响应复核
 
 - **X10。** 测试以 SHA256 固定原始 CRLF 字节和两份留存 Compact 响应。缺少 `position.max_qty` 时返回 `PLAN_PARAMETER_REQUIRED`。新增仓位须提高确认要求的原文位于 `[1402,1421)`，LF 分析中的 `[1359,1374)` 和 `[1374,1380)` 两个原子均为 `UNRESOLVED` 且无路径。L37 的例子保持非穷举。第一份响应误写为三者任一即可，第二份误将强制的非异常放量要求写成可选。两轮均为 `BLOCKED`，没有人工补证或权限。

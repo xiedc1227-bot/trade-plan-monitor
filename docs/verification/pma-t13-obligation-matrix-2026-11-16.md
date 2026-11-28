@@ -169,6 +169,10 @@ Retained semantic counterreview found no must-fix in its **new35 main atoms +5 p
 | `t13-native-engineering-witness-audit-20261028.json` | `9ea1b0af3d16ccd749b1a5911fb7ba3baeff9e401ee507f5366a393086a9135c`; shape/mechanical checks only |
 | `x12-instrument-provenance-20261028.json` | `1229db3feadb7b7022fe0c4b3127dedb5c185afcf5e8a3669aef64081e87514f`; identity-only private provenance, no private locators copied here |
 
+### X01 retained alert check
+
+The offline check pins the exact `FIELD_FORMAT_A` source and retained draft content by SHA256. The draft contains only the manually activated `A1` `RISK_ALERT`, with no ordinary trade or risk exit rules. Its current official daily close must be strictly below the fixed 2,659 fen reference dated `2026-10-15`. A certified synthetic close at 2,658 passes. 2,659 and 2,660 fail, and missing daily evidence returns `MISSING_INPUT`. The archived mapping covers different source bytes. Independent bindings for the compact multi-assignment source and the 4,096-token budget proof remain open. X01 retains its positive expectation and does not count as an original trading-plan positive. [Targeted offline regression](../../tests/unit/test_daily_conditions.py)
+
 ### X10 and X11 retained-response checks
 
 - **X10.** The tests pin the original CRLF bytes and both retained Compact responses by SHA256. The missing `position.max_qty` yields `PLAN_PARAMETER_REQUIRED`. The text requiring stricter confirmation for new positions (raw `[1402,1421)`) has two `UNRESOLVED` atoms with no paths in the LF analysis at `[1359,1374)` and `[1374,1380)`. The L37 examples remain open-ended. The first response incorrectly says any one of three examples suffices. The follow-up makes the mandatory abnormal-volume restriction optional. Both replays remain `BLOCKED`, with no supplements or authority.
