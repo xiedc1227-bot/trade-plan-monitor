@@ -2,11 +2,14 @@
 
 import json
 from copy import deepcopy
+from hashlib import sha256
 
 import pytest
 from pydantic import ValidationError
 from tests.unit.test_pma_x05_offline_output import (
+    _PATH_PREFIXES,
     _compact_paths,
+    _CompactOutput,
     _cover,
     _encode_sample,
     _expand_paths,
@@ -16,10 +19,23 @@ from tests.unit.test_pma_x05_offline_output import (
 )
 from tests.unit.test_pma_x05_offline_output import review as review
 from tests.unit.test_pma_x05_offline_output import source as source
+from tests.unit.test_pma_x05_prompt_readiness import (
+    _CONTEXT,
+    _END,
+    _INSTRUCTIONS,
+    _OUTPUT_PROFILE,
+    _PREFIXES,
+    _SCHEMA,
+    _SEMANTIC_EQUIVALENCE,
+    _START,
+    _assemble_offline_prompt,
+    _confirmed_scope,
+)
 from tests.unit.test_pma_x05_sizing_order import schema12_payload as schema12_payload
 from tests.unit.test_pma_x05_sizing_order import schema12_plan as schema12_plan
 from tests.unit.test_pma_x05_sizing_order import x05 as x05
 
+from trade_plan_monitor.ai.prompt_encoding import source_clause_evidence
 from trade_plan_monitor.ai.source_obligations import MISSING, value_at
 from trade_plan_monitor.domain.daily_hash import canonical
 
@@ -305,3 +321,95 @@ def test_x05_compact_scoring_boundary_rejects_forged_confirmation_origin(plan_ac
     assert [issue["loc"] for issue in error.value.errors()] == [
         ("relations", "activation", "rule_validity", "origin"),
     ]
+
+
+def _score_synthetic_prompt_control(prompt, response, oracle):
+    header, marker, payload = prompt.partition("\n" + _START + "\n")
+    if not marker or not payload.endswith("\n" + _END):
+        raise ValueError("prompt source boundary mismatch")
+    instructions, scope = header.split(_CONTEXT, 1)
+    scope, prefixes = scope.split(_PREFIXES, 1)
+    prefixes, schema = prefixes.split(_SCHEMA, 1)
+    if instructions != _INSTRUCTIONS + "\n" + _SEMANTIC_EQUIVALENCE:
+        raise ValueError("prompt instructions mismatch")
+    if json.loads(prefixes) != list(_PATH_PREFIXES):
+        raise ValueError("prompt path prefixes mismatch")
+    if json.loads(schema) != _CompactOutput.model_json_schema():
+        raise ValueError("prompt response schema mismatch")
+    data = json.loads(payload.removesuffix("\n" + _END))
+    text = data["source_text"]
+    source_bytes = text.encode("utf-8")
+    if (data["source_sha256"] != sha256(source_bytes).hexdigest()
+            or data["source_sha256"] != oracle["source_sha256"]
+            or data["clauses"] != source_clause_evidence(text)):
+        raise ValueError("prompt source evidence mismatch")
+
+    restored = _expand_paths(response)
+    expanded = json.loads(restored)
+    if expanded["profile"] != _OUTPUT_PROFILE:
+        raise ValueError("prompt response profile mismatch")
+    scored = _score_response(restored, source_bytes, oracle)
+    activation, = (
+        relation for relation in expanded["relations"].values()
+        if relation["operator"] == "ALL_INDEPENDENT_BOUNDARIES"
+    )
+    interpretation = activation["rule_validity"]
+    if interpretation != json.loads(scope):
+        raise ValueError("prompt confirmed scope mismatch")
+    return scored
+
+
+def test_x05_prompt_v2_and_independent_scoring_agree_on_a_synthetic_control(
+    plan_active_response, source,
+):
+    sample, oracle = plan_active_response
+    prompt = _assemble_offline_prompt(source, _confirmed_scope())
+    _equivalent_spans_and_relationships(sample)
+    sample["relations"]["activation_a"] = sample["relations"].pop("activation")
+    compact = _compact_paths(canonical(sample))
+    scored = _score_synthetic_prompt_control(prompt, compact, oracle)
+    assert scored == (
+        tuple(row[0] for row in oracle["obligation_index"]), tuple(oracle["relation_index"]),
+    )
+    assert tuple(map(len, scored)) == (63, 5)
+
+
+@pytest.mark.parametrize(("change", "error"), [
+    ("historical_prompt", "prompt instructions mismatch"),
+    ("schema_replaced", "prompt response schema mismatch"),
+    ("source_with_old_hash", "prompt source evidence mismatch"),
+    ("missing_clause", "prompt source evidence mismatch"),
+    ("historical_output_profile", "prompt response profile mismatch"),
+    ("changed_confirmation", "prompt confirmed scope mismatch"),
+    ("reordered_response_prefixes", "unexpected path prefixes"),
+])
+def test_x05_synthetic_prompt_control_rejects_identity_or_contract_mismatches(
+    plan_active_response, source, change, error,
+):
+    sample, oracle = plan_active_response
+    _equivalent_spans_and_relationships(sample)
+    packed = json.loads(_compact_paths(canonical(sample)))
+    prompt = _assemble_offline_prompt(source, _confirmed_scope())
+    header, marker, payload = prompt.partition("\n" + _START + "\n")
+    if change == "historical_prompt":
+        prompt = prompt.replace("input-preflight-v2:", "input-preflight-v1:", 1)
+    elif change == "schema_replaced":
+        before_schema, schema_marker, _ = header.partition(_SCHEMA)
+        prompt = before_schema + schema_marker + "{}" + marker + payload
+    elif change in {"source_with_old_hash", "missing_clause"}:
+        data = json.loads(payload.removesuffix("\n" + _END))
+        if change == "source_with_old_hash":
+            data["source_text"] = data["source_text"].replace("600000.SH", "601288.SH", 1)
+        else:
+            data["clauses"].pop()
+        prompt = header + marker + canonical(data) + "\n" + _END
+    elif change == "historical_output_profile":
+        packed["profile"] = "x05-offline-output-review-v1"
+    elif change == "changed_confirmation":
+        scope = {**_confirmed_scope(), "execution_outside_plan": "ALLOW"}
+        prompt = prompt.replace(canonical(_confirmed_scope()), canonical(scope), 1)
+    else:
+        packed["path_prefixes"].reverse()
+
+    with pytest.raises(ValueError, match=error):
+        _score_synthetic_prompt_control(prompt, canonical(packed), oracle)

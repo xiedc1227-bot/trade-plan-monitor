@@ -282,6 +282,8 @@ The `x05-plan-active-input-preflight-v2` draft adds only the admitted response-e
 
 The revision adds 945 characters in each projection. The full instructions hash to `de68ff1210bc0b14902f1b739162563c747e86f2214a4534b0aeca83f193a74c`. The exact response schema, the user-confirmed rule context and all 108 canonical source records hash identically to their corresponding v1 projections. Both messages pass the unchanged input cap with the disabled synthetic configuration. The draft remains local, with `PARTIAL_OFFLINE` and no 4,096-token result. [Complete prompt regressions](../../tests/unit/test_pma_x05_prompt_readiness.py)
 
+The follow-up pairs the assembled v2 prompt with a separate synthetic compact response. The control matches exact source bytes and SHA-256, all clause records, the response profile and schema, fixed prefix order and the confirmed scope. After lossless expansion, the independent scorer accepts the equivalent response at 63/5. A historical prompt or response profile, a substituted response schema, altered source with the old hash, a missing clause, changed confirmation or reordered response prefixes all fail. This control records local compatibility. Provider generation, usage and the output-token budget remain unverified. [Prompt and scoring control](../../tests/unit/test_pma_x05_response_semantics.py)
+
 ### Evidence still needed for the X05 freeze candidate
 
 | Gap | Evidence required |
