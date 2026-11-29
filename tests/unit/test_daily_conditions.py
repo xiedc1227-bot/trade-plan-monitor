@@ -160,6 +160,7 @@ def test_x09_qfq_daily_admission_adjusts_historical_close_to_current_basis():
         _x09_truth,
     )
 
+    from trade_plan_monitor.decision.daily_conditions import evaluate_schema11_daily_condition
     from trade_plan_monitor.domain.plan_codec import load_schema11_plan_json
     from trade_plan_monitor.market_data.daily_data import DailyAdmissionError, admit_qfq_daily
 
@@ -167,8 +168,13 @@ def test_x09_qfq_daily_admission_adjusts_historical_close_to_current_basis():
     _assert_x09_truth_source(truth, source)
     basis, = (row for row in truth["obligations"] if row["id"] == "P-BASIS")
     assert source.decode("utf-8")[92:95] == "前复权"
+    instrument, = (row for row in truth["obligations"] if row["id"] == "P-INSTRUMENT")
+    assert instrument["span"] == [13, 30]
+    assert source.decode("utf-8")[13:30] == "证券600000.SH，市场SSE"
     plan = load_schema11_plan_json(json.dumps(_schema11_x09()))
     assert plan.monitoring.price_basis == basis["candidate_fields"]["/monitoring/price_basis"] == "QFQ"
+    assert plan.symbol == instrument["candidate_fields"]["/symbol"] == "600000.SH"
+    assert plan.market == instrument["candidate_fields"]["/market"] == "SSE"
 
     prior, day = date(2026, 11, 6), date(2026, 11, 9)
     bars = tuple(
@@ -185,10 +191,22 @@ def test_x09_qfq_daily_admission_adjusts_historical_close_to_current_basis():
         cutoff=bars[-1].received_at,
     )
     factors = {prior: Decimal(1), day: Decimal(2)}
-    historical, current = admit_qfq_daily(factors=factors, **admission).bars
+    series = admit_qfq_daily(factors=factors, **admission)
+    historical, current = series.bars
     assert historical.price_basis == current.price_basis == plan.monitoring.price_basis
     assert historical.close == Decimal(600)
     assert current.close == Decimal(1125)
+    assert historical.symbol == current.symbol == series.symbol == plan.symbol
+    rule, = plan.ordinary_rules
+    evidence = evaluate_schema11_daily_condition(rule.condition, series)
+    assert evidence.children[0].outcome == "SATISFIED"
+
+    other_symbol = DailyBar.model_validate(bars[1].model_dump() | {"symbol": "600001.SH"})
+    mixed = admission | {"raw_bars": (bars[0], other_symbol)}
+    with pytest.raises(DailyAdmissionError) as error:
+        admit_qfq_daily(factors=factors, **mixed)
+    assert error.value.code == "DAILY_SESSION_OR_BASIS_UNVERIFIED"
+    assert "daily series mixes identities or adjustment bases" in str(error.value.__cause__)
 
     del factors[prior]
     with pytest.raises(DailyAdmissionError) as error:
