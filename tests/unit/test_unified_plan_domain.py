@@ -246,6 +246,47 @@ def test_x09_reported_zero_holdings_cannot_supply_opening_inventory():
     validate_opening_evidence(control, control_source)
 
 
+def test_x09_historical_buy_cannot_supply_opening_lot_quantity():
+    from trade_plan_monitor.ai.loop_plan_extraction import (
+        OpeningAccountFacts,
+        validate_opening_evidence,
+    )
+
+    truth, source = _x09_truth()
+    _assert_x09_truth_source(truth, source)
+    text = source.decode("utf-8")
+    history, = (row for row in truth["obligations"] if row["id"] == "B-HISTORY")
+    start, end = history["span"]
+    assert (start, end) == (638, 689)
+    assert history["obligation"] == "NO_FILL_OR_INVENTORY_BINDING"
+
+    plan = plan_codec.load_schema11_plan_json(json.dumps(_schema11_x09()))
+    assert plan.position.core_target_qty is plan.position.tactical_target_qty is None
+
+    claimed = OpeningAccountFacts.model_validate({
+        "inventory_quantity": None,
+        "lots": ({
+            "lot_key": "synthetic-opening-lot",
+            "quantity": {"value": 100, "start": start, "end": end, "excerpt": history["quote"]},
+            "bucket": None,
+            "unit_cost_yuan": None,
+            "acquired_trade_date": None,
+            "sellable_quantity": None,
+        },),
+        "cash_fen": None,
+        "snapshot_at": None,
+    })
+    with pytest.raises(
+        ValueError, match="^account value differs from its explicitly labelled source amount$",
+    ):
+        validate_opening_evidence(claimed, text)
+
+    control_source = "当前持仓100股。"
+    control = claimed.model_dump()
+    control["lots"][0]["quantity"].update(start=0, end=len(control_source), excerpt=control_source)
+    validate_opening_evidence(OpeningAccountFacts.model_validate(control), control_source)
+
+
 @pytest.mark.parametrize("tamper", ["claimed-hash", "source-bytes", "rsi-span"])
 def test_x09_truth_rejects_forged_source_or_span(tamper):
     truth, source = _x09_truth()
