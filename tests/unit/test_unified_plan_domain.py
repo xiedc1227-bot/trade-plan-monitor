@@ -331,6 +331,47 @@ def test_x09_t_plus_one_snapshot_uses_the_next_open_exchange_session():
         assert snapshot["sellable_tactical"] == sellable
 
 
+def test_x09_opening_lot_snapshot_preserves_explicit_sellable_inventory():
+    from datetime import date
+    from types import SimpleNamespace
+
+    from trade_plan_monitor.state.daily_accounting import DailyAccounting
+    from trade_plan_monitor.state.daily_state_models import DailyOpeningSimulationBatch
+    from trade_plan_monitor.state.models import TradingCalendar
+
+    truth, source = _x09_truth()
+    _assert_x09_truth_source(truth, source)
+    settlement, = (row for row in truth["obligations"] if row["id"] == "P-SETTLEMENT")
+    assert settlement["span"] == [219, 231]
+    assert source.decode("utf-8")[226:231] == "和可卖库存"
+    plan = plan_codec.load_schema11_plan_json(json.dumps(_schema11_x09()))
+
+    day = date(2026, 11, 9)
+    calendar = {(plan.market, day): SimpleNamespace(is_open=True)}
+    batch = DailyOpeningSimulationBatch(
+        id="synthetic-opening-lot", origin="monitor-loop-opening-v1", bucket="TACTICAL",
+        quantity=100, acquired_trade_date=None, observed_trade_date=day, sellable_quantity=None,
+    ).model_dump(mode="json")
+    positions = {
+        f"simulation-position-{plan.symbol}": {
+            "revision": 1, "payload": {"batches": [batch]},
+        },
+    }
+
+    def calendar_entry(model, key):
+        assert model is TradingCalendar
+        return calendar.get(key)
+
+    repository = SimpleNamespace(get=positions.get, session=SimpleNamespace(get=calendar_entry))
+    accounting = DailyAccounting(repository)
+    for sellable in (None, 0, 100):
+        batch["sellable_quantity"] = sellable
+        snapshot = accounting.snapshot(plan.symbol, day)
+        assert snapshot["known"] is True
+        assert snapshot["total_qty"] == snapshot["tactical_qty"] == 100
+        assert snapshot["sellable_tactical"] == sellable
+
+
 @pytest.mark.parametrize("tamper", ["claimed-hash", "source-bytes", "rsi-span"])
 def test_x09_truth_rejects_forged_source_or_span(tamper):
     truth, source = _x09_truth()
