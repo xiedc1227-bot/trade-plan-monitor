@@ -158,13 +158,14 @@ def test_x09_official_daily_bar_requires_receipt_at_or_after_close(x09_condition
     from tests.unit.test_unified_plan_domain import _assert_x09_truth_source, _x09_truth
 
     from trade_plan_monitor.decision.daily_conditions import evaluate_schema11_daily_condition
-    from trade_plan_monitor.market_data.daily_data import admit_qfq_daily
+    from trade_plan_monitor.market_data.daily_data import DailyAdmissionError, admit_qfq_daily
 
     truth, source = _x09_truth()
     _assert_x09_truth_source(truth, source)
     floor, = (row for row in truth["obligations"] if row["id"] == "A-FLOOR")
     assert floor["span"] == [439, 453]
     assert source.decode("utf-8")[439:443] == "官方日K"
+    assert source.decode("utf-8")[106:114] == "并与当前报价可比"
 
     day = date(2026, 11, 9)
     close_time = datetime.combine(day, time(15), SH)
@@ -181,6 +182,7 @@ def test_x09_official_daily_bar_requires_receipt_at_or_after_close(x09_condition
     certified, = series.bars
     assert certified.official and certified.price_basis == "QFQ"
     assert certified.received_at == certified.available_at == close_time
+    assert series.quote_comparable is True
     evidence = evaluate_schema11_daily_condition(x09_condition, series)
     assert evidence.children[0].outcome == "SATISFIED"
 
@@ -189,6 +191,11 @@ def test_x09_official_daily_bar_requires_receipt_at_or_after_close(x09_condition
     })
     with pytest.raises(ValidationError, match="daily data predates its official close"):
         admit_qfq_daily(raw_bars=(early,), **admission)
+
+    mismatched_quote = admission | {"quote_basis_factor": Decimal(2)}
+    with pytest.raises(DailyAdmissionError) as error:
+        admit_qfq_daily(raw_bars=(bar,), **mismatched_quote)
+    assert error.value.code == "PRICE_BASIS_UNVERIFIED"
 
 
 @pytest.mark.parametrize("closes,volume,high,rsi,expected", [
