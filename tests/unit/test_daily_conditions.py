@@ -154,6 +154,7 @@ def x09_condition():
 
 
 @pytest.mark.parametrize("closes,volume,high,rsi,expected", [
+    ([1100, 1175] + [1125] * 19, 100, None, "60", "SATISFIED"),
     ([1100, 1175] + [1125] * 19, 101, None, "60", "UNSATISFIED"),
     ([1100, 1175] + [1150] * 19, 101, None, "75", "SATISFIED"),
     ([1050, 1125] + [1100] * 19, 101, 1200, "75", "SATISFIED"),
