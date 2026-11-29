@@ -404,6 +404,40 @@ def test_x09_quote_model_preserves_one_fen_price_steps():
     assert failures == [(("price_fen",), "int_type")]
 
 
+def test_x09_quote_model_requires_explicit_special_state_verification():
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    from trade_plan_monitor.market_data.daily_data import DailyExecutionQuote
+
+    truth, source = _x09_truth()
+    _assert_x09_truth_source(truth, source)
+    special, = (row for row in truth["obligations"] if row["id"] == "P-SPECIAL")
+    assert special["span"] == [241, 252]
+    assert source.decode("utf-8")[241:252] == "特殊状态未核实则阻断。"
+    plan = plan_codec.load_schema11_plan_json(json.dumps(_schema11_x09()))
+    expected = special["candidate_fields"]["/trading_rules/special_state_restrictions"]
+    assert plan.trading_rules.special_state_restrictions == expected == "BLOCK_UNVERIFIED"
+
+    observed = datetime(2026, 11, 9, 9, 31, tzinfo=ZoneInfo("Asia/Shanghai"))
+    quote = dict(
+        symbol=plan.symbol, price_fen=1125, quote_at=observed, available_at=observed,
+        evaluated_at=observed, tradable=True, liquidity_available=True,
+    )
+    for verified in (True, False):
+        parsed = DailyExecutionQuote.model_validate(quote | {"special_state_verified": verified})
+        assert parsed.special_state_verified is verified
+
+    for payload, error_type in (
+        (quote, "missing"),
+        (quote | {"special_state_verified": None}, "bool_type"),
+    ):
+        with pytest.raises(ValidationError) as error:
+            DailyExecutionQuote.model_validate(payload)
+        failures = [(item["loc"], item["type"]) for item in error.value.errors()]
+        assert failures == [(("special_state_verified",), error_type)]
+
+
 @pytest.mark.parametrize("tamper", ["claimed-hash", "source-bytes", "rsi-span"])
 def test_x09_truth_rejects_forged_source_or_span(tamper):
     truth, source = _x09_truth()
