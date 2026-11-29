@@ -153,6 +153,49 @@ def x09_condition():
     return load_schema11_plan_json(json.dumps(_schema11_x09())).ordinary_rules[0].condition
 
 
+def test_x09_qfq_daily_admission_adjusts_historical_close_to_current_basis():
+    from tests.unit.test_unified_plan_domain import (
+        _assert_x09_truth_source,
+        _schema11_x09,
+        _x09_truth,
+    )
+
+    from trade_plan_monitor.domain.plan_codec import load_schema11_plan_json
+    from trade_plan_monitor.market_data.daily_data import DailyAdmissionError, admit_qfq_daily
+
+    truth, source = _x09_truth()
+    _assert_x09_truth_source(truth, source)
+    basis, = (row for row in truth["obligations"] if row["id"] == "P-BASIS")
+    assert source.decode("utf-8")[92:95] == "前复权"
+    plan = load_schema11_plan_json(json.dumps(_schema11_x09()))
+    assert plan.monitoring.price_basis == basis["candidate_fields"]["/monitoring/price_basis"] == "QFQ"
+
+    prior, day = date(2026, 11, 6), date(2026, 11, 9)
+    bars = tuple(
+        DailyBar(
+            symbol=plan.symbol, trade_date=session, open_fen=close, high_fen=close + 2,
+            low_fen=close - 2, close_fen=close, volume_shares=100, amount_yuan=Decimal(0),
+            is_official=True, received_at=datetime.combine(session, time(15), SH),
+        )
+        for session, close in ((prior, 1200), (day, 1125))
+    )
+    admission = dict(
+        raw_bars=bars, adjustment_as_of=day, quote_basis_factor=Decimal(2),
+        provider="x09-local-synthetic", session_dates=(prior, day), suspended_dates=(),
+        cutoff=bars[-1].received_at,
+    )
+    factors = {prior: Decimal(1), day: Decimal(2)}
+    historical, current = admit_qfq_daily(factors=factors, **admission).bars
+    assert historical.price_basis == current.price_basis == plan.monitoring.price_basis
+    assert historical.close == Decimal(600)
+    assert current.close == Decimal(1125)
+
+    del factors[prior]
+    with pytest.raises(DailyAdmissionError) as error:
+        admit_qfq_daily(factors=factors, **admission)
+    assert error.value.code == "PRICE_BASIS_UNVERIFIED"
+
+
 def test_x09_qfq_daily_series_rejects_mixed_providers():
     from pydantic import ValidationError
     from tests.unit.test_unified_plan_domain import (
