@@ -274,6 +274,52 @@ def test_x09_official_daily_bar_requires_receipt_at_or_after_close(x09_condition
     assert error.value.code == "PRICE_BASIS_UNVERIFIED"
 
 
+def test_x09_daily_close_evidence_waits_until_the_evaluation_cutoff_reaches_receipt():
+    from tests.unit.test_unified_plan_domain import (
+        _assert_x09_truth_source,
+        _schema11_x09,
+        _x09_truth,
+    )
+
+    from trade_plan_monitor.decision.daily_conditions import evaluate_schema11_daily_condition
+    from trade_plan_monitor.domain.plan_codec import load_schema11_plan_json
+    from trade_plan_monitor.market_data.daily_data import DailyAdmissionError, admit_qfq_daily
+
+    truth, source = _x09_truth()
+    _assert_x09_truth_source(truth, source)
+    confirmation, = (row for row in truth["obligations"] if row["id"] == "A-NEXT")
+    assert source.decode("utf-8")[389:394] == "日线确认后"
+    plan = load_schema11_plan_json(json.dumps(_schema11_x09()))
+    rule, = plan.ordinary_rules
+    expected = confirmation["candidate_fields"]["/ordinary_rules/0/confirmation/kind"]
+    assert rule.confirmation.kind == expected == "OFFICIAL_DAILY_CLOSE"
+
+    day = date(2026, 11, 9)
+    close_time = datetime.combine(day, time(15), SH)
+    received_at = close_time + timedelta(seconds=1)
+    bar = DailyBar(
+        symbol=plan.symbol, trade_date=day, open_fen=1125, high_fen=1126,
+        low_fen=1124, close_fen=1125, volume_shares=100, amount_yuan=Decimal(0),
+        is_official=True, received_at=received_at,
+    )
+    admission = dict(
+        raw_bars=(bar,), factors={day: Decimal(1)}, adjustment_as_of=day,
+        quote_basis_factor=Decimal(1), provider="x09-local-synthetic",
+        session_dates=(day,), suspended_dates=(),
+    )
+    with pytest.raises(DailyAdmissionError) as error:
+        admit_qfq_daily(cutoff=close_time, **admission)
+    assert error.value.code == "DAILY_SESSION_OR_BASIS_UNVERIFIED"
+    assert "daily data is unavailable at evaluation cutoff" in str(error.value.__cause__)
+
+    series = admit_qfq_daily(cutoff=received_at, **admission)
+    certified, = series.bars
+    assert certified.official and certified.price_basis == "QFQ"
+    assert certified.received_at == certified.available_at == series.cutoff == received_at
+    evidence = evaluate_schema11_daily_condition(rule.condition, series)
+    assert evidence.children[0].outcome == "SATISFIED"
+
+
 @pytest.mark.parametrize("closes,volume,high,rsi,expected", [
     ([1100, 1175] + [1125] * 19, 100, None, "60", "SATISFIED"),
     ([1100, 1175] + [1125] * 19, 101, None, "60", "UNSATISFIED"),
