@@ -181,6 +181,27 @@ def test_x09_truth_matches_complete_native_candidate():
     _assert_x09_truth_candidate(truth, json.loads(plan_codec.dump_schema11_plan_json(plan)))
 
 
+def test_x09_plan_date_eligibility_includes_both_endpoints():
+    from datetime import date
+
+    from trade_plan_monitor.domain.plan_models import activation_is_eligible_on
+
+    truth, source = _x09_truth()
+    _assert_x09_truth_source(truth, source)
+    validity, = (row for row in truth["obligations"] if row["id"] == "P-VALIDITY")
+    assert validity["span"] == [31, 55]
+
+    plan = plan_codec.load_schema11_plan_json(json.dumps(_schema11_x09()))
+    assert plan.activation.model_dump(mode="json") == validity["candidate_fields"]["/activation"]
+    for day, expected in (
+        (date(2026, 11, 1), False),
+        (date(2026, 11, 2), True),
+        (date(2026, 12, 31), True),
+        (date(2027, 1, 1), False),
+    ):
+        assert activation_is_eligible_on(plan.activation, day) is expected, day
+
+
 def test_x09_reported_zero_holdings_cannot_supply_opening_inventory():
     from trade_plan_monitor.ai.loop_plan_extraction import (
         OpeningAccountFacts,
