@@ -438,6 +438,48 @@ def test_x09_quote_model_requires_explicit_special_state_verification():
         assert failures == [(("special_state_verified",), error_type)]
 
 
+def test_x09_unverified_special_state_stops_quote_controls_before_repository_access():
+    from datetime import datetime
+    from types import SimpleNamespace
+    from zoneinfo import ZoneInfo
+
+    from trade_plan_monitor.market_data.daily_data import DailyExecutionQuote
+    from trade_plan_monitor.state.readiness_fact_inputs import recorded_quote_controls_current
+
+    truth, source = _x09_truth()
+    _assert_x09_truth_source(truth, source)
+    special, = (row for row in truth["obligations"] if row["id"] == "P-SPECIAL")
+    assert special["span"] == [241, 252]
+    assert source.decode("utf-8")[241:252] == "特殊状态未核实则阻断。"
+    plan = plan_codec.load_schema11_plan_json(json.dumps(_schema11_x09()))
+    expected = special["candidate_fields"]["/trading_rules/special_state_restrictions"]
+    assert plan.trading_rules.special_state_restrictions == expected == "BLOCK_UNVERIFIED"
+
+    class RepositoryAccessReached(Exception):
+        pass
+
+    class ReadProbe:
+        @property
+        def daily(self):
+            raise RepositoryAccessReached
+
+    observed = datetime(2026, 11, 9, 9, 31, tzinfo=ZoneInfo("Asia/Shanghai"))
+    quote = DailyExecutionQuote(
+        symbol=plan.symbol, price_fen=1125, quote_at=observed, available_at=observed,
+        evaluated_at=observed, tradable=True, special_state_verified=False, liquidity_available=True,
+    )
+    work = ReadProbe()
+    details = SimpleNamespace(symbol=plan.symbol)
+    snapshot = SimpleNamespace(quote=quote, fact_revisions=())
+    assert recorded_quote_controls_current(
+        work, details=details, snapshot=snapshot, now=observed,
+    ) == (False, ())
+
+    snapshot.quote = quote.model_copy(update={"special_state_verified": True})
+    with pytest.raises(RepositoryAccessReached):
+        recorded_quote_controls_current(work, details=details, snapshot=snapshot, now=observed)
+
+
 @pytest.mark.parametrize("tamper", ["claimed-hash", "source-bytes", "rsi-span"])
 def test_x09_truth_rejects_forged_source_or_span(tamper):
     truth, source = _x09_truth()
