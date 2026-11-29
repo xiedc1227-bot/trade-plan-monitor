@@ -352,6 +352,39 @@ def test_x09_ma20_first_value_requires_twenty_certified_daily_observations():
     assert calculated[-1]["MA20"] == Decimal("11.24")
 
 
+def test_x09_ma60_excludes_observations_outside_the_sixty_session_window():
+    from tests.unit.test_unified_plan_domain import (
+        _assert_x09_truth_source,
+        _schema11_x09,
+        _x09_truth,
+    )
+
+    from trade_plan_monitor.domain.plan_codec import load_schema11_plan_json
+    from trade_plan_monitor.market_data.daily_indicators import PARAMETERS
+
+    truth, source = _x09_truth()
+    _assert_x09_truth_source(truth, source)
+    formula, = (row for row in truth["obligations"] if row["id"] == "P-FORMULA")
+    assert source.decode("utf-8")[136:144] == "MA60周期60"
+    plan = load_schema11_plan_json(json.dumps(_schema11_x09()))
+    formula_version = formula["candidate_fields"]["/monitoring/indicator_formula_version"]
+    assert plan.monitoring.indicator_formula_version == formula_version == "daily-ta-v2"
+    assert PARAMETERS["MA60"] == {"period": 60}
+
+    longer = _x09_series([2900, 1700] + [1100] * 59, 100)
+    payload = longer.model_dump()
+    payload["bars"] = payload["bars"][1:]
+    payload["session_dates"] = payload["session_dates"][1:]
+    window = DailySeries.model_validate(payload)
+    assert (len(window.bars), len(longer.bars)) == (60, 61)
+    assert window.bars == longer.bars[1:] and window.symbol == longer.symbol == plan.symbol
+    assert window.suspended_dates == longer.suspended_dates == ()
+    assert longer.bars[0].close == Decimal(2900)
+
+    for series in (window, longer):
+        assert calculate_daily_ta_v2(series)[-1]["MA60"] == Decimal("11.10")
+
+
 def test_x09_rsi14_first_value_requires_fifteen_certified_daily_observations(x09_condition):
     from tests.unit.test_unified_plan_domain import _assert_x09_truth_source, _x09_truth
 
