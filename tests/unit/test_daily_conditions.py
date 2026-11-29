@@ -422,6 +422,52 @@ def test_x09_rsi14_first_value_requires_fifteen_certified_daily_observations(x09
         assert indicator.outcome == exception.outcome == result.outcome == buy_outcome
 
 
+def test_x09_macd_comparison_requires_five_hundred_certified_daily_observations():
+    from tests.unit.test_unified_plan_domain import (
+        _assert_x09_truth_source,
+        _schema11_x09,
+        _x09_truth,
+    )
+
+    from trade_plan_monitor.domain.daily_plan_models import DailyIndicatorCompare, FixedDailyReference
+    from trade_plan_monitor.domain.plan_codec import load_schema11_plan_json
+    from trade_plan_monitor.market_data.daily_indicators import PARAMETERS
+
+    truth, source = _x09_truth()
+    _assert_x09_truth_source(truth, source)
+    formula, = (row for row in truth["obligations"] if row["id"] == "P-FORMULA")
+    assert source.decode("utf-8")[155:166] == "MACD至少500观察"
+    plan = load_schema11_plan_json(json.dumps(_schema11_x09()))
+    minimum = plan.monitoring.macd_min_observations
+    assert minimum == formula["candidate_fields"]["/monitoring/macd_min_observations"] == 500
+
+    full = _x09_series([1125] * 500, 100)
+    payload = full.model_dump()
+    payload["bars"] = payload["bars"][1:]
+    payload["session_dates"] = payload["session_dates"][1:]
+    short = DailySeries.model_validate(payload)
+    assert (len(short.bars), len(full.bars)) == (499, 500)
+    assert short.bars == full.bars[1:] and short.symbol == full.symbol == plan.symbol
+
+    comparison = DailyIndicatorCompare(
+        type="DAILY_INDICATOR_COMPARE", indicator="MACD_DIF",
+        formula_version=plan.monitoring.indicator_formula_version,
+        parameters=PARAMETERS["MACD_DIF"], offset=0, comparator="GTE",
+        reference=FixedDailyReference(
+            mode="FIXED", value=Decimal(0), unit="INDICATOR",
+            as_of=full.bars[-1].trade_date, source="Synthetic zero reference",
+        ),
+    )
+    assert calculate_daily_ta_v2(short)[-1]["MACD_DIF"] == Decimal(0)
+    missing = evaluate_daily_condition(comparison, short, macd_min_observations=minimum)
+    assert missing.outcome == "MISSING_INPUT"
+    assert missing.reason == "INDICATOR_HISTORY_OR_PARAMETERS_UNVERIFIED"
+
+    eligible = evaluate_daily_condition(comparison, full, macd_min_observations=minimum)
+    assert eligible.outcome == "SATISFIED"
+    assert tuple(map(Decimal, eligible.operands)) == (Decimal(0), Decimal(0))
+
+
 def test_x09_rsi_exception_can_satisfy_buy_when_volume_history_is_missing(x09_condition):
     from tests.unit.test_unified_plan_domain import _assert_x09_truth_source, _x09_truth
 
