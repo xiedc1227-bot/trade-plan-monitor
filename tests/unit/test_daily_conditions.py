@@ -318,6 +318,43 @@ def test_schema11_x09_daily_graph_evaluates_certified_price_volume_and_rsi(
         assert indicator.outcome == ("SATISFIED" if Decimal(rsi) > 60 else "UNSATISFIED")
 
 
+def test_x09_rsi14_first_value_requires_fifteen_certified_daily_observations(x09_condition):
+    from tests.unit.test_unified_plan_domain import _assert_x09_truth_source, _x09_truth
+
+    from trade_plan_monitor.decision.daily_conditions import evaluate_schema11_daily_condition
+    from trade_plan_monitor.market_data.daily_indicators import PARAMETERS
+
+    truth, source = _x09_truth()
+    _assert_x09_truth_source(truth, source)
+    formula, = (row for row in truth["obligations"] if row["id"] == "P-FORMULA")
+    assert source.decode("utf-8")[145:154] == "RSI14周期14"
+    formula_version = formula["candidate_fields"]["/monitoring/indicator_formula_version"]
+    assert formula_version == "daily-ta-v2"
+    assert PARAMETERS["RSI14"] == {"period": 14}
+
+    full = _x09_series([1025, 1175] + [1125] * 13, 101, last_high=1200)
+    payload = full.model_dump()
+    payload["bars"] = payload["bars"][1:]
+    payload["session_dates"] = payload["session_dates"][1:]
+    short = DailySeries.model_validate(payload)
+    assert (len(short.bars), len(full.bars)) == (14, 15)
+    assert short.bars == full.bars[1:]
+    assert short.suspended_dates == full.suspended_dates == ()
+
+    for series, rsi, buy_outcome in (
+        (short, None, "MISSING_INPUT"),
+        (full, Decimal(75), "SATISFIED"),
+    ):
+        assert calculate_daily_ta_v2(series)[-1]["RSI14"] == rsi
+        result = evaluate_schema11_daily_condition(x09_condition, series)
+        volume, exception = result.children[2].children
+        indicator = exception.children[1]
+        assert indicator.condition.formula_version == formula_version
+        assert indicator.condition.parameters == PARAMETERS["RSI14"]
+        assert (volume.outcome, volume.reason) == ("MISSING_INPUT", "DAILY_HISTORY_MISSING")
+        assert indicator.outcome == exception.outcome == result.outcome == buy_outcome
+
+
 def test_x09_rsi_exception_can_satisfy_buy_when_volume_history_is_missing(x09_condition):
     from tests.unit.test_unified_plan_domain import _assert_x09_truth_source, _x09_truth
 
