@@ -318,6 +318,40 @@ def test_schema11_x09_daily_graph_evaluates_certified_price_volume_and_rsi(
         assert indicator.outcome == ("SATISFIED" if Decimal(rsi) > 60 else "UNSATISFIED")
 
 
+def test_x09_ma20_first_value_requires_twenty_certified_daily_observations():
+    from tests.unit.test_unified_plan_domain import (
+        _assert_x09_truth_source,
+        _schema11_x09,
+        _x09_truth,
+    )
+
+    from trade_plan_monitor.domain.plan_codec import load_schema11_plan_json
+    from trade_plan_monitor.market_data.daily_indicators import PARAMETERS
+
+    truth, source = _x09_truth()
+    _assert_x09_truth_source(truth, source)
+    formula, = (row for row in truth["obligations"] if row["id"] == "P-FORMULA")
+    assert source.decode("utf-8")[127:135] == "MA20周期20"
+    plan = load_schema11_plan_json(json.dumps(_schema11_x09()))
+    formula_version = formula["candidate_fields"]["/monitoring/indicator_formula_version"]
+    assert plan.monitoring.indicator_formula_version == formula_version == "daily-ta-v2"
+    assert PARAMETERS["MA20"] == {"period": 20}
+
+    full = _x09_series([1105] + [1125] * 19, 100)
+    payload = full.model_dump()
+    payload["bars"] = payload["bars"][1:]
+    payload["session_dates"] = payload["session_dates"][1:]
+    short = DailySeries.model_validate(payload)
+    assert (len(short.bars), len(full.bars)) == (19, 20)
+    assert short.bars == full.bars[1:] and short.symbol == full.symbol == plan.symbol
+    assert short.suspended_dates == full.suspended_dates == ()
+
+    assert calculate_daily_ta_v2(short)[-1]["MA20"] is None
+    calculated = calculate_daily_ta_v2(full)
+    assert all(row["MA20"] is None for row in calculated[:-1])
+    assert calculated[-1]["MA20"] == Decimal("11.24")
+
+
 def test_x09_rsi14_first_value_requires_fifteen_certified_daily_observations(x09_condition):
     from tests.unit.test_unified_plan_domain import _assert_x09_truth_source, _x09_truth
 
