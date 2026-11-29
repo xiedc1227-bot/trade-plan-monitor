@@ -153,6 +153,44 @@ def x09_condition():
     return load_schema11_plan_json(json.dumps(_schema11_x09())).ordinary_rules[0].condition
 
 
+def test_x09_official_daily_bar_requires_receipt_at_or_after_close(x09_condition):
+    from pydantic import ValidationError
+    from tests.unit.test_unified_plan_domain import _assert_x09_truth_source, _x09_truth
+
+    from trade_plan_monitor.decision.daily_conditions import evaluate_schema11_daily_condition
+    from trade_plan_monitor.market_data.daily_data import admit_qfq_daily
+
+    truth, source = _x09_truth()
+    _assert_x09_truth_source(truth, source)
+    floor, = (row for row in truth["obligations"] if row["id"] == "A-FLOOR")
+    assert floor["span"] == [439, 453]
+    assert source.decode("utf-8")[439:443] == "官方日K"
+
+    day = date(2026, 11, 9)
+    close_time = datetime.combine(day, time(15), SH)
+    bar = DailyBar(
+        symbol="600000.SH", trade_date=day, open_fen=1125, high_fen=1126,
+        low_fen=1124, close_fen=1125, volume_shares=100, amount_yuan=Decimal(0),
+        is_official=True, received_at=close_time,
+    )
+    admission = dict(
+        factors={day: Decimal(1)}, adjustment_as_of=day, quote_basis_factor=Decimal(1),
+        provider="x09-local-synthetic", session_dates=(day,), suspended_dates=(), cutoff=close_time,
+    )
+    series = admit_qfq_daily(raw_bars=(bar,), **admission)
+    certified, = series.bars
+    assert certified.official and certified.price_basis == "QFQ"
+    assert certified.received_at == certified.available_at == close_time
+    evidence = evaluate_schema11_daily_condition(x09_condition, series)
+    assert evidence.children[0].outcome == "SATISFIED"
+
+    early = DailyBar.model_validate({
+        **bar.model_dump(), "received_at": close_time - timedelta(seconds=1),
+    })
+    with pytest.raises(ValidationError, match="daily data predates its official close"):
+        admit_qfq_daily(raw_bars=(early,), **admission)
+
+
 @pytest.mark.parametrize("closes,volume,high,rsi,expected", [
     ([1100, 1175] + [1125] * 19, 100, None, "60", "SATISFIED"),
     ([1100, 1175] + [1125] * 19, 101, None, "60", "UNSATISFIED"),
