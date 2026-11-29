@@ -287,6 +287,50 @@ def test_x09_historical_buy_cannot_supply_opening_lot_quantity():
     validate_opening_evidence(OpeningAccountFacts.model_validate(control), control_source)
 
 
+def test_x09_t_plus_one_snapshot_uses_the_next_open_exchange_session():
+    from datetime import date
+    from types import SimpleNamespace
+
+    from trade_plan_monitor.state.daily_accounting import DailyAccounting
+    from trade_plan_monitor.state.models import TradingCalendar
+
+    truth, source = _x09_truth()
+    _assert_x09_truth_source(truth, source)
+    settlement, = (row for row in truth["obligations"] if row["id"] == "P-SETTLEMENT")
+    assert source.decode("utf-8")[219:226] == "卖出遵守T+1"
+    plan = plan_codec.load_schema11_plan_json(json.dumps(_schema11_x09()))
+    expected = settlement["candidate_fields"]["/trading_rules/settlement"]
+    assert plan.trading_rules.settlement == expected == "NEXT_EXCHANGE_SESSION"
+
+    friday, saturday, monday = date(2026, 11, 6), date(2026, 11, 7), date(2026, 11, 9)
+    calendar = {
+        (plan.market, friday): SimpleNamespace(is_open=True),
+        (plan.market, saturday): SimpleNamespace(is_open=False),
+        (plan.market, monday): SimpleNamespace(is_open=True),
+    }
+    positions = {
+        f"simulation-position-{plan.symbol}": {
+            "revision": 1,
+            "payload": {"batches": [{
+                "bucket": "TACTICAL", "quantity": 100,
+                "acquired_trade_date": friday.isoformat(), "baseline": False,
+            }]},
+        },
+    }
+
+    def calendar_entry(model, key):
+        assert model is TradingCalendar
+        return calendar.get(key)
+
+    repository = SimpleNamespace(get=positions.get, session=SimpleNamespace(get=calendar_entry))
+    accounting = DailyAccounting(repository)
+    for session, sellable in ((friday, 0), (saturday, None), (monday, 100)):
+        snapshot = accounting.snapshot(plan.symbol, session)
+        assert snapshot["known"] is True
+        assert snapshot["total_qty"] == snapshot["tactical_qty"] == 100
+        assert snapshot["sellable_tactical"] == sellable
+
+
 @pytest.mark.parametrize("tamper", ["claimed-hash", "source-bytes", "rsi-span"])
 def test_x09_truth_rejects_forged_source_or_span(tamper):
     truth, source = _x09_truth()
