@@ -241,6 +241,7 @@ def test_x09_official_daily_bar_requires_receipt_at_or_after_close(x09_condition
     floor, = (row for row in truth["obligations"] if row["id"] == "A-FLOOR")
     assert floor["span"] == [439, 453]
     assert source.decode("utf-8")[439:443] == "官方日K"
+    assert source.decode("utf-8")[90:92] == "官方"
     assert source.decode("utf-8")[106:114] == "并与当前报价可比"
 
     day = date(2026, 11, 9)
@@ -261,6 +262,11 @@ def test_x09_official_daily_bar_requires_receipt_at_or_after_close(x09_condition
     assert series.quote_comparable is True
     evidence = evaluate_schema11_daily_condition(x09_condition, series)
     assert evidence.children[0].outcome == "SATISFIED"
+
+    provisional = DailyBar.model_validate(bar.model_dump() | {"is_official": False})
+    with pytest.raises(DailyAdmissionError) as error:
+        admit_qfq_daily(raw_bars=(provisional,), **admission)
+    assert error.value.code == "PRICE_BASIS_UNVERIFIED"
 
     early = DailyBar.model_validate({
         **bar.model_dump(), "received_at": close_time - timedelta(seconds=1),
