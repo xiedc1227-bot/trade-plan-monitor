@@ -583,26 +583,49 @@ def test_x09_fixed_buy_quantity_pauses_when_a_grid_rule_is_unknown():
 
 
 def test_x09_next_session_selection_and_separate_offline_expiry_oracle():
-    from tests.unit.test_unified_plan_domain import _schema11_x09, _x09_truth
+    from tests.unit.test_unified_plan_domain import (
+        _assert_x09_truth_source,
+        _schema11_x09,
+        _x09_truth,
+    )
 
     from trade_plan_monitor.decision.daily_lifecycle import next_session
     from trade_plan_monitor.domain.plan_codec import load_schema11_plan_json
+    from trade_plan_monitor.domain.plan_models import activation_is_eligible_on
 
-    truth, _ = _x09_truth()
-    plan = load_schema11_plan_json(json.dumps(_schema11_x09()))
+    truth, source = _x09_truth()
+    _assert_x09_truth_source(truth, source)
+    expiry_obligation, = (row for row in truth["obligations"] if row["id"] == "A-EXPIRY")
+    assert expiry_obligation["span"] == [408, 431]
+
+    candidate = _schema11_x09()
+    plan = load_schema11_plan_json(json.dumps(candidate))
     rule, = plan.ordinary_rules
+    assert rule.side == "BUY"
     expiry = rule.validity.end_date
     assert expiry == plan.activation.end_date
+    assert expiry.isoformat() == expiry_obligation["candidate_fields"]["/ordinary_rules/0/validity/end_date"]
     assert truth["expiry_oracle"] == {
         "next_exchange_session_only": True, "end_inclusive": True,
         "after_end_executable_qty": 0, "missing_next_session_executable_qty": 0,
     }
-    # A local calendar example, not evidence of the actual SSE session schedule.
-    before = expiry - timedelta(days=2)
-    after = expiry + timedelta(days=2)
+    # Synthetic sessions isolate rule date eligibility from actual signal expiry.
+    before = date(2026, 12, 30)
+    after = date(2027, 1, 4)
+    assert expiry == date(2026, 12, 31)
     local_calendar = (before, expiry, after)
-    assert next_session(before, local_calendar) == expiry
-    assert next_session(expiry, local_calendar) == after
+    last_day_execution = next_session(before, local_calendar)
+    assert last_day_execution == expiry
+    assert activation_is_eligible_on(rule.validity, last_day_execution)
+
+    after_end_execution = next_session(expiry, local_calendar)
+    assert after_end_execution == after
+    assert not activation_is_eligible_on(rule.validity, after_end_execution)
     assert next_session(after, local_calendar) is None
-    assert rule.validity.start_date <= expiry < after
-    # next_session selects a date only. The oracle's zero quantity is not runtime evidence.
+
+    candidate["activation"]["end_date"] = after.isoformat()
+    extended_plan = load_schema11_plan_json(json.dumps(candidate))
+    extended_rule, = extended_plan.ordinary_rules
+    assert extended_rule == rule
+    assert activation_is_eligible_on(extended_plan.activation, after_end_execution)
+    assert not activation_is_eligible_on(extended_rule.validity, after_end_execution)
