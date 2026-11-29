@@ -547,6 +547,42 @@ def test_x09_prior_volume_exclusion_of_d_changes_the_normal_path(x09_condition):
     assert wrong_mean == 100 == series.bars[-1].volume_shares
 
 
+def test_x09_current_volume_evaluation_reports_a_zero_baseline_as_missing(x09_condition):
+    from tests.unit.test_unified_plan_domain import _assert_x09_truth_source, _x09_truth
+
+    from trade_plan_monitor.decision.daily_conditions import evaluate_schema11_daily_condition
+
+    truth, source = _x09_truth()
+    _assert_x09_truth_source(truth, source)
+    volume_obligation, = (row for row in truth["obligations"] if row["id"] == "A-VOLUME")
+    assert volume_obligation["span"] == [496, 509]
+
+    raw = _x09_series([1100, 1175] + [1125] * 19, 0, last_high=1200).model_dump()
+    for bar in raw["bars"]:
+        bar["volume_shares"] = 0
+    for oldest_volume, outcome, reason, operands in (
+        (0, "MISSING_INPUT", "ZERO_VOLUME_BASELINE", ()),
+        (20, "SATISFIED", None, (0, 1, 0, 1)),
+    ):
+        raw["bars"][0]["volume_shares"] = oldest_volume
+        series = DailySeries.model_validate(raw)
+        assert len(series.bars) == 21
+        assert tuple(bar.trade_date for bar in series.bars) == series.session_dates
+        assert series.suspended_dates == ()
+        assert series.bars[-1].volume_shares == 0
+
+        result = evaluate_schema11_daily_condition(x09_condition, series)
+        floor, cap, volume_group = result.children
+        volume, exception = volume_group.children
+        assert floor.outcome == cap.outcome == "SATISFIED"
+        assert tuple(map(Decimal, exception.children[1].operands)) == (Decimal(60), Decimal(60))
+        assert exception.outcome == "UNSATISFIED"
+        assert volume.condition.window == 20
+        assert volume.outcome == result.outcome == outcome
+        assert volume.reason == reason
+        assert tuple(map(Decimal, volume.operands)) == operands
+
+
 def _x09_session_volume_payload(sessions):
     day = sessions[-1]
     raw = _x09_series([1000] * len(sessions), 101, last_high=1200).model_dump()
