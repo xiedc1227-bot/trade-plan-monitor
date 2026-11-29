@@ -543,13 +543,14 @@ def _x09_buy_grid_evidence():
     assert grid is not None and (grid.minimum, grid.increment) == (100, 100)
     assert grid.version == "cn-equity-buy-grid-2026-07-06"
     assert grid.content_hash == "1d876e3d60ce25581263c35e9a5037933eff827943b553942aa14dfa3327daf4"
-    return source.decode("utf-8"), buy.quantity, grid
+    return source.decode("utf-8"), plan, grid
 
 
 def test_x09_fixed_buy_quantity_matches_the_buy_grid_intersection():
     from trade_plan_monitor.domain.market_linkage_models import legal_quantity_floor
 
-    source, planned_qty, grid = _x09_buy_grid_evidence()
+    source, plan, grid = _x09_buy_grid_evidence()
+    planned_qty = plan.ordinary_rules[0].quantity
     assert source[180:212] == (
         "交易按已核实官方最小买入量和递增单位，并与正100股模拟网格相交"
     )
@@ -564,7 +565,8 @@ def test_x09_fixed_buy_quantity_matches_the_buy_grid_intersection():
 def test_x09_fixed_buy_quantity_pauses_when_a_grid_rule_is_unknown():
     from trade_plan_monitor.decision.quantity_policy import calculate_quantity
 
-    source, planned_qty, grid = _x09_buy_grid_evidence()
+    source, plan, grid = _x09_buy_grid_evidence()
+    planned_qty = plan.ordinary_rules[0].quantity
     assert source[213:218] == "未知就暂停"
     for minimum, increment, expected in (
         (grid.minimum, grid.increment, (100, 100, ())),
@@ -580,6 +582,32 @@ def test_x09_fixed_buy_quantity_pauses_when_a_grid_rule_is_unknown():
         assert result.base_quantity == planned_qty == 100
         assert (result.minimum, result.increment) == (minimum, increment)
         assert (result.candidate_quantity, result.authorized_quantity, result.blockers) == expected
+
+
+def test_x09_fixed_buy_quantity_requires_full_position_capacity():
+    from trade_plan_monitor.decision.quantity_policy import calculate_quantity
+
+    source, plan, grid = _x09_buy_grid_evidence()
+    assert source[318:330] == "最大计划持仓1000股。"
+    max_qty = plan.position.max_qty
+    assert max_qty == 1000
+    planned_qty = plan.ordinary_rules[0].quantity
+
+    for total_qty, expected_capacity, expected_authorized, expected_blockers in (
+        (900, 100, 100, ()),
+        (901, 99, 0, ("MAX_QUANTITY_CAPACITY",)),
+        (None, None, 0, ("POSITION_UNKNOWN",)),
+    ):
+        capacity = None if total_qty is None else max_qty - total_qty
+        result = calculate_quantity(
+            base_quantity=planned_qty, regime="NORMAL_TRANSITION", minimum=grid.minimum,
+            increment=grid.increment, capacity=capacity, condition="SATISFIED",
+            risk="UNSATISFIED", route_blocker=None,
+        )
+        assert result.base_quantity == result.candidate_quantity == planned_qty == 100
+        assert result.capacity == expected_capacity
+        assert result.authorized_quantity == expected_authorized
+        assert result.blockers == expected_blockers
 
 
 def test_x09_next_session_selection_and_separate_offline_expiry_oracle():
