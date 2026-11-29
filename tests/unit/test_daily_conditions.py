@@ -681,6 +681,59 @@ def test_x09_daily_references_follow_sessions_across_a_weekend(x09_condition):
         DailySeries.model_validate(missing_friday)
 
 
+def test_x09_current_daily_evaluation_uses_the_previous_bar_when_d_is_missing():
+    from tests.unit.test_unified_plan_domain import (
+        _assert_x09_truth_source,
+        _schema11_x09,
+        _x09_truth,
+    )
+
+    from trade_plan_monitor.decision.daily_conditions import evaluate_schema11_daily_condition
+    from trade_plan_monitor.domain.plan_codec import load_schema11_plan_json
+    from trade_plan_monitor.market_data.daily_data import admit_qfq_daily
+
+    truth, source = _x09_truth()
+    _assert_x09_truth_source(truth, source)
+    session_obligation, = (row for row in truth["obligations"] if row["id"] == "P-SESSION")
+    assert session_obligation["span"] == [167, 179]
+    assert source.decode("utf-8")[167:171] == "D是本日"
+    plan = load_schema11_plan_json(json.dumps(_schema11_x09()))
+    rule, = plan.ordinary_rules
+
+    day, previous_session = date(2026, 11, 9), date(2026, 11, 6)
+    dates = tuple(day - timedelta(days=offset) for offset in range(28, -1, -1))
+    sessions = tuple(session for session in dates if session.weekday() < 5)
+    assert len(sessions) == 21 and sessions[-2:] == (previous_session, day)
+    closes = [1025, 1175] + [1125] * 18 + [999]
+    bars = tuple(
+        DailyBar(
+            symbol=plan.symbol, trade_date=session, open_fen=close, high_fen=close + 1,
+            low_fen=close - 1, close_fen=close, volume_shares=100, amount_yuan=Decimal(0),
+            is_official=True, received_at=datetime.combine(session, time(15), SH),
+        )
+        for session, close in zip(sessions, closes, strict=True)
+    )
+    cutoff = bars[-1].received_at
+    admission = dict(
+        factors={session: Decimal(1) for session in sessions}, adjustment_as_of=day,
+        quote_basis_factor=Decimal(1), provider="x09-local-synthetic",
+        session_dates=sessions, suspended_dates=(), cutoff=cutoff,
+    )
+    # Characterize the trailing gap while keeping D in the supplied calendar.
+    for raw_bars, used_session, used_close, outcome in (
+        (bars, day, 999, "UNSATISFIED"),
+        (bars[:-1], previous_session, 1125, "SATISFIED"),
+    ):
+        series = admit_qfq_daily(raw_bars=raw_bars, **admission)
+        assert series.session_dates == sessions and series.cutoff == cutoff
+        result = evaluate_schema11_daily_condition(rule.condition, series)
+        floor = result.children[0]
+        assert floor.session_dates == (used_session,)
+        assert floor.bar_ids == (series.bars[-1].bar_id,)
+        assert tuple(map(Decimal, floor.operands)) == (Decimal(used_close), Decimal(1000))
+        assert floor.outcome == result.outcome == outcome
+
+
 def test_x09_current_volume_window_skips_a_suspended_previous_session(x09_condition):
     from tests.unit.test_unified_plan_domain import _assert_x09_truth_source, _x09_truth
 
