@@ -181,6 +181,50 @@ def test_x09_truth_matches_complete_native_candidate():
     _assert_x09_truth_candidate(truth, json.loads(plan_codec.dump_schema11_plan_json(plan)))
 
 
+def test_x09_reported_zero_holdings_cannot_supply_opening_inventory():
+    from trade_plan_monitor.ai.loop_plan_extraction import (
+        OpeningAccountFacts,
+        validate_opening_evidence,
+    )
+    from trade_plan_monitor.ai.source_resolution import recover_zero_inventory
+
+    truth, source = _x09_truth()
+    _assert_x09_truth_source(truth, source)
+    text = source.decode("utf-8")
+    exclusion, = (row for row in truth["obligations"] if row["id"] == "P-NO-ACCOUNT")
+    assert exclusion["span"] == [253, 277]
+    assert exclusion["obligation"] == "NO_ACCOUNT_INITIALIZATION"
+    reported, = (row for row in truth["obligations"] if row["id"] == "B-HOLDINGS")
+    assert reported["span"] == [690, 736]
+    assert reported["obligation"] == "REPORTED_ZERO_IS_NOT_ACCOUNT_TRUTH"
+
+    plan = plan_codec.load_schema11_plan_json(json.dumps(_schema11_x09()))
+    position = plan.position
+    assert (position.core_target_qty, position.tactical_target_qty) == (None, None)
+    assert position.allocation_provenance is position.allocation_evidence is None
+
+    unknown = OpeningAccountFacts(inventory_quantity=None, lots=(), cash_fen=None, snapshot_at=None)
+    assert recover_zero_inventory(unknown, text) == unknown
+    claimed_zero = OpeningAccountFacts.model_validate({
+        **unknown.model_dump(),
+        "inventory_quantity": {
+            "value": 0, "start": 690, "end": 736, "excerpt": reported["quote"],
+        },
+    })
+    with pytest.raises(
+        ValueError, match="^account value differs from its explicitly labelled source amount$",
+    ):
+        validate_opening_evidence(claimed_zero, text)
+    recovered = recover_zero_inventory(claimed_zero, text)
+    assert recovered == unknown
+    assert recovered.inventory_quantity is recovered.cash_fen is recovered.cost_basis_fen is None
+
+    control_source = "当前持仓0股。"
+    control = recover_zero_inventory(unknown, control_source)
+    assert control.inventory_quantity is not None and control.inventory_quantity.value == 0
+    validate_opening_evidence(control, control_source)
+
+
 @pytest.mark.parametrize("tamper", ["claimed-hash", "source-bytes", "rsi-span"])
 def test_x09_truth_rejects_forged_source_or_span(tamper):
     truth, source = _x09_truth()
