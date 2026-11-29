@@ -153,6 +153,39 @@ def x09_condition():
     return load_schema11_plan_json(json.dumps(_schema11_x09())).ordinary_rules[0].condition
 
 
+def test_x09_qfq_daily_series_rejects_mixed_providers():
+    from pydantic import ValidationError
+    from tests.unit.test_unified_plan_domain import (
+        _assert_x09_truth_source,
+        _schema11_x09,
+        _x09_truth,
+    )
+
+    from trade_plan_monitor.domain.plan_codec import load_schema11_plan_json
+
+    truth, source = _x09_truth()
+    _assert_x09_truth_source(truth, source)
+    basis, = (row for row in truth["obligations"] if row["id"] == "P-BASIS")
+    assert source.decode("utf-8")[98:106] == "同一已核实提供方"
+    plan = load_schema11_plan_json(json.dumps(_schema11_x09()))
+    expected = basis["candidate_fields"]["/monitoring/source_requirement"]
+    assert plan.monitoring.source_requirement == expected == "ONE_VERIFIED_PROVIDER"
+
+    series = _x09_series([1125, 1125], 100)
+    assert series.symbol == plan.symbol
+    assert len(series.bars) == 2
+    assert all(
+        bar.official and bar.price_basis == "QFQ" and bar.provider == series.provider
+        for bar in series.bars
+    )
+    payload = series.model_dump()
+    assert DailySeries.model_validate(payload) == series
+
+    payload["bars"][0]["provider"] = "x09-local-other"
+    with pytest.raises(ValidationError, match="daily series mixes identities or adjustment bases"):
+        DailySeries.model_validate(payload)
+
+
 def test_x09_official_daily_bar_requires_receipt_at_or_after_close(x09_condition):
     from pydantic import ValidationError
     from tests.unit.test_unified_plan_domain import _assert_x09_truth_source, _x09_truth
