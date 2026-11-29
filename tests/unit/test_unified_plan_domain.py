@@ -372,6 +372,38 @@ def test_x09_opening_lot_snapshot_preserves_explicit_sellable_inventory():
         assert snapshot["sellable_tactical"] == sellable
 
 
+def test_x09_quote_model_preserves_one_fen_price_steps():
+    from datetime import datetime
+    from decimal import Decimal
+    from zoneinfo import ZoneInfo
+
+    from trade_plan_monitor.market_data.daily_data import DailyExecutionQuote
+
+    truth, source = _x09_truth()
+    _assert_x09_truth_source(truth, source)
+    tick, = (row for row in truth["obligations"] if row["id"] == "P-PRICE-UNIT")
+    assert tick["span"] == [232, 240]
+    assert source.decode("utf-8")[232:240] == "最小价格单位1分"
+    plan = plan_codec.load_schema11_plan_json(json.dumps(_schema11_x09()))
+    expected = tick["candidate_fields"]["/trading_rules/tick_size_fen"]
+    assert plan.trading_rules.tick_size_fen == expected == 1
+
+    observed = datetime(2026, 11, 9, 9, 31, tzinfo=ZoneInfo("Asia/Shanghai"))
+    quote = dict(
+        symbol=plan.symbol, quote_at=observed, available_at=observed, evaluated_at=observed,
+        tradable=False, special_state_verified=False, liquidity_available=False,
+    )
+    first = DailyExecutionQuote.model_validate(quote | {"price_fen": 1125})
+    next_tick = DailyExecutionQuote.model_validate(quote | {"price_fen": 1126})
+    assert (first.price_fen, next_tick.price_fen) == (1125, 1126)
+    assert next_tick.price_fen - first.price_fen == plan.trading_rules.tick_size_fen
+
+    with pytest.raises(ValidationError) as error:
+        DailyExecutionQuote.model_validate(quote | {"price_fen": Decimal("1125.1")})
+    failures = [(item["loc"], item["type"]) for item in error.value.errors()]
+    assert failures == [(("price_fen",), "int_type")]
+
+
 @pytest.mark.parametrize("tamper", ["claimed-hash", "source-bytes", "rsi-span"])
 def test_x09_truth_rejects_forged_source_or_span(tamper):
     truth, source = _x09_truth()
