@@ -196,6 +196,42 @@ def test_schema11_x09_daily_graph_evaluates_certified_price_volume_and_rsi(
         assert indicator.outcome == ("SATISFIED" if Decimal(rsi) > 60 else "UNSATISFIED")
 
 
+def test_x09_rsi_exception_can_satisfy_buy_when_volume_history_is_missing(x09_condition):
+    from tests.unit.test_unified_plan_domain import _assert_x09_truth_source, _x09_truth
+
+    from trade_plan_monitor.decision.daily_conditions import evaluate_schema11_daily_condition
+
+    truth, source = _x09_truth()
+    _assert_x09_truth_source(truth, source)
+    waiver, = (row for row in truth["obligations"] if row["id"] == "A-WAIVER")
+    assert waiver["span"] == [536, 544]
+
+    raw = _x09_series([1025, 1175] + [1125] * 18, 101, last_high=1200).model_dump()
+    # Share one valid OHLC range for both first closes.
+    raw["bars"][0]["high"] = 1101
+    for first_close, rsi, exception_outcome, buy_outcome in (
+        (1025, 75, "SATISFIED", "SATISFIED"),
+        (1100, 60, "UNSATISFIED", "MISSING_INPUT"),
+    ):
+        raw["bars"][0]["close"] = first_close
+        series = DailySeries.model_validate(raw)
+        assert len(series.bars) == 20
+        assert tuple(bar.trade_date for bar in series.bars) == series.session_dates
+        assert series.suspended_dates == ()
+        day = series.bars[-1]
+        assert (day.close, day.high) == (1125, 1200)
+
+        result = evaluate_schema11_daily_condition(x09_condition, series)
+        floor, cap, volume_group = result.children
+        volume, exception = volume_group.children
+        exception_close, indicator = exception.children
+        assert floor.outcome == cap.outcome == exception_close.outcome == "SATISFIED"
+        assert (volume.outcome, volume.reason) == ("MISSING_INPUT", "DAILY_HISTORY_MISSING")
+        assert tuple(map(Decimal, indicator.operands)) == (Decimal(rsi), Decimal(60))
+        assert exception.outcome == exception_outcome
+        assert result.outcome == buy_outcome
+
+
 def test_schema11_missing_series_is_explicit_and_legacy_evaluator_cannot_opt_in(
     x09_condition, recwarn,
 ):
