@@ -1035,6 +1035,47 @@ def test_x09_daily_alert_condition_is_separate_from_buy(close, alert_outcome, bu
     assert evaluate_schema11_daily_condition(buy.condition, series).outcome == buy_outcome
 
 
+def test_x09_alert_uses_official_close_when_intraday_low_crosses_threshold():
+    from tests.unit.test_unified_plan_domain import (
+        _assert_x09_truth_source,
+        _schema11_x09,
+        _x09_truth,
+    )
+
+    from trade_plan_monitor.decision.daily_conditions import evaluate_schema11_daily_condition
+    from trade_plan_monitor.domain.plan_codec import load_schema11_plan_json
+
+    truth, source = _x09_truth()
+    _assert_x09_truth_source(truth, source)
+    obligation, = (row for row in truth["obligations"] if row["id"] == "A-ALERT")
+    assert obligation["span"] == [588, 629]
+    assert source.decode("utf-8")[588:629].startswith("若官方收盘<9.00元，")
+    fields = obligation["candidate_fields"]
+    threshold = Decimal(fields["/alert_rules/0/condition/reference/value"])
+
+    plan = load_schema11_plan_json(json.dumps(_schema11_x09()))
+    alert, = plan.alert_rules
+    assert alert.confirmation.kind == fields["/alert_rules/0/confirmation/kind"] == "OFFICIAL_DAILY_CLOSE"
+    condition = alert.condition
+    assert condition.field == fields["/alert_rules/0/condition/field"] == "close"
+    assert condition.comparator == fields["/alert_rules/0/condition/comparator"] == "LT"
+    assert condition.reference.value == threshold == Decimal(900)
+
+    raw = _x09_series([900], 100).model_dump()
+    bar = raw["bars"][0]
+    for low, close, outcome in (
+        (900, 900, "UNSATISFIED"),
+        (899, 900, "UNSATISFIED"),
+        (899, 899, "SATISFIED"),
+    ):
+        bar.update(low=Decimal(low), close=Decimal(close))
+        series = DailySeries.model_validate(raw)
+        result = evaluate_schema11_daily_condition(condition, series)
+        assert result.bar_ids == (series.bars[0].bar_id,)
+        assert tuple(map(Decimal, result.operands)) == (Decimal(close), threshold)
+        assert result.outcome == outcome
+
+
 def test_x09_alert_price_literal_matches_exact_fen_denomination():
     from tests.unit.test_unified_plan_domain import (
         _assert_x09_truth_source,
