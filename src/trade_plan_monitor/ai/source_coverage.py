@@ -175,10 +175,13 @@ _X09_RELATIONSHIP = (433, 588)
 _X09_RSI = (528, 536)
 _X09_ALERT = (588, 629)
 _X09_BUY_POLICY_SPANS = ((318, 330), (339, 432))
+_X09_SIMULATION_DECLARATION_SPAN = (4, 12)
 _X09_INSTRUMENT_SPAN = (13, 30)
+_X09_NO_ORDER_SPAN = (64, 70)
 _X09_PRICE_DENOMINATION_SPAN = (71, 84)
 _X09_PREAMBLE_SPANS = ((31, 55), (85, 167))
 _X09_TRADING_RULE_SPANS = ((219, 226), (232, 240), (241, 252))
+_X09_ACCOUNT_INITIALIZATION_EXCLUSION_SPAN = (253, 277)
 _X09_SIGNAL_POLICY_SPANS = ((277, 290), (291, 301), (302, 317))
 _X09_HISTORICAL_BUY_SPAN = (638, 689)
 _X09_REPORTED_ZERO_HOLDINGS_SPAN = (690, 736)
@@ -476,6 +479,25 @@ class Schema11OfflineSourceWithPreambleDeclarations(Schema11OfflineSourceAnalysi
     buy_policy: Schema11OfflineBuyPolicyAnalysis | None
 
 
+@dataclass(frozen=True, slots=True)
+class Schema11OfflinePlanDeclaration:
+    span: tuple[int, int]
+    context: Literal["NO_BROKER_ORDER_AUTHORITY", "SIMULATION_ONLY", "NO_ACCOUNT_INITIALIZATION"]
+    state: Literal["CONTEXT_VERIFIED"] = field(default="CONTEXT_VERIFIED", init=False)
+    paths: tuple[()] = field(default=(), init=False)
+
+
+@dataclass(frozen=True, slots=True)
+class Schema11OfflineSourceWithPlanDeclarations(Schema11OfflineSourceWithPreambleDeclarations):
+    no_order: Schema11OfflinePlanDeclaration | None
+    simulation_declaration: Schema11OfflinePlanDeclaration | None
+
+
+@dataclass(frozen=True, slots=True)
+class Schema11OfflineSourceWithAccountInitializationExclusion(Schema11OfflineSourceWithPlanDeclarations):
+    account_initialization_exclusion: Schema11OfflinePlanDeclaration
+
+
 def analyze_schema11_source_offline(
     draft: Schema11PlanDraft,
     source_bytes: bytes,
@@ -494,6 +516,9 @@ def analyze_schema11_source_offline(
     close_floor_restatement_spans: tuple[tuple[int, int], tuple[int, int]] | None = None,
     instrument_span: tuple[int, int] | None = None,
     price_denomination_span: tuple[int, int] | None = None,
+    no_order_span: tuple[int, int] | None = None,
+    simulation_declaration_span: tuple[int, int] | None = None,
+    account_initialization_exclusion_span: tuple[int, int] | None = None,
 ) -> Schema11OfflineSourceAnalysis:
     """Verify the retained X09 buy relationship and explicitly selected source obligations."""
     if type(source_bytes) is not bytes:
@@ -533,6 +558,32 @@ def analyze_schema11_source_offline(
     if price_denomination_span is not None:
         price_denomination = _analyze_x09_price_denomination(
             source, price_denomination_span, expected["conditions"][0]["reference"],
+        )
+    no_order = None
+    if no_order_span is not None:
+        if (no_order_span != _X09_NO_ORDER_SPAN
+                or any(type(bound) is not int for bound in no_order_span)
+                or source[slice(*no_order_span)] != "不是下单指令"):
+            raise ValueError("offline source analysis needs the exact retained X09 no-order declaration span")
+        no_order = Schema11OfflinePlanDeclaration(no_order_span, "NO_BROKER_ORDER_AUTHORITY")
+    simulation_declaration = None
+    if simulation_declaration_span is not None:
+        if (simulation_declaration_span != _X09_SIMULATION_DECLARATION_SPAN
+                or any(type(bound) is not int for bound in simulation_declaration_span)
+                or source[slice(*simulation_declaration_span)] != "独立模拟监控计划"):
+            raise ValueError("offline source analysis needs the exact retained X09 simulation declaration span")
+        simulation_declaration = Schema11OfflinePlanDeclaration(simulation_declaration_span, "SIMULATION_ONLY")
+    account_initialization_exclusion = None
+    if account_initialization_exclusion_span is not None:
+        if (account_initialization_exclusion_span != _X09_ACCOUNT_INITIALIZATION_EXCLUSION_SPAN
+                or any(type(bound) is not int for bound in account_initialization_exclusion_span)
+                or source[slice(*account_initialization_exclusion_span)]
+                != "本源不确认账户持仓、现金或成本，不能初始化库存。"):
+            raise ValueError(
+                "offline source analysis needs the exact retained X09 account initialization exclusion span"
+            )
+        account_initialization_exclusion = Schema11OfflinePlanDeclaration(
+            account_initialization_exclusion_span, "NO_ACCOUNT_INITIALIZATION",
         )
     preamble = None
     if preamble_spans is not None:
@@ -577,17 +628,30 @@ def analyze_schema11_source_offline(
         unverified_source_spans=_unverified_x09_spans(
             len(source), relationship_span, alert, buy_policy, preamble, trading_rules, signal_policy,
             historical_buy_exclusion, historical_buy, reported_zero_holdings, close_floor_restatement,
-            instrument, price_denomination,
+            instrument, price_denomination, no_order, simulation_declaration, account_initialization_exclusion,
         ),
     )
-    if instrument is not None or price_denomination is not None:
-        return Schema11OfflineSourceWithPreambleDeclarations(
+    has_plan_declaration = any(proof is not None for proof in (
+        no_order, simulation_declaration, account_initialization_exclusion,
+    ))
+    if instrument is not None or price_denomination is not None or has_plan_declaration:
+        preamble_evidence = dict(
             **evidence, instrument=instrument, price_denomination=price_denomination,
             close_floor_restatement=close_floor_restatement, reported_zero_holdings=reported_zero_holdings,
             historical_buy=historical_buy, historical_buy_exclusion=historical_buy_exclusion,
             signal_policy=signal_policy,
             trading_rules=trading_rules, preamble=preamble, alert=alert, buy_policy=buy_policy,
         )
+        if has_plan_declaration:
+            plan_evidence = dict(
+                **preamble_evidence, no_order=no_order, simulation_declaration=simulation_declaration,
+            )
+            if account_initialization_exclusion is not None:
+                return Schema11OfflineSourceWithAccountInitializationExclusion(
+                    **plan_evidence, account_initialization_exclusion=account_initialization_exclusion,
+                )
+            return Schema11OfflineSourceWithPlanDeclarations(**plan_evidence)
+        return Schema11OfflineSourceWithPreambleDeclarations(**preamble_evidence)
     if close_floor_restatement is not None:
         return Schema11OfflineSourceWithCloseFloorRestatement(
             **evidence, close_floor_restatement=close_floor_restatement,
@@ -815,7 +879,7 @@ def _analyze_x09_price_denomination(source, span, parsed_price):
 def _unverified_x09_spans(
     source_length, relationship_span, alert, buy_policy, preamble, trading_rules, signal_policy,
     historical_buy_exclusion, historical_buy, reported_zero_holdings, close_floor_restatement, instrument,
-    price_denomination,
+    price_denomination, no_order, simulation_declaration, account_initialization_exclusion,
 ):
     verified = [relationship_span]
     if alert is not None:
@@ -842,6 +906,12 @@ def _unverified_x09_spans(
         verified.append(instrument.span)
     if price_denomination is not None:
         verified.append(price_denomination.span)
+    if no_order is not None:
+        verified.append(no_order.span)
+    if simulation_declaration is not None:
+        verified.append(simulation_declaration.span)
+    if account_initialization_exclusion is not None:
+        verified.append(account_initialization_exclusion.span)
     cursor = 0
     unresolved = []
     for start, end in sorted(verified):

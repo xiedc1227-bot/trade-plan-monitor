@@ -1663,3 +1663,159 @@ def test_schema11_offline_source_x09_price_denomination_rejects_same_length_chan
     with pytest.raises(ValueError, match="retained X09 UTF-8 source and SHA-256"):
         _analyze_x09_schema11(raw, changed, source_sha256=sha256(changed).hexdigest(),
                               price_denomination_span=(71, 84))
+
+
+def test_schema11_offline_source_x09_verifies_only_the_selected_no_order_declaration(
+    x09_schema11_source_witness,
+):
+    truth, original = _x09_truth()
+    _assert_x09_truth_source(truth, original)
+    raw, source_bytes = x09_schema11_source_witness
+    assert source_bytes == original
+    obligation, = (row for row in truth["obligations"] if row["id"] == "P-NO-ORDER")
+    span = tuple(obligation["span"])
+    assert span == (64, 70) and obligation["candidate_fields"] == {}
+
+    options = dict(instrument_span=(13, 30), price_denomination_span=(71, 84))
+    baseline = _analyze_x09_schema11(raw, source_bytes, **options)
+    result = _analyze_x09_schema11(raw, source_bytes, no_order_span=span, **options)
+    assert not hasattr(baseline, "no_order")
+    proof = result.no_order
+    assert (proof.span, proof.context, proof.state, proof.paths) == (
+        span, obligation["obligation"], "CONTEXT_VERIFIED", (),
+    )
+    assert result.instrument == baseline.instrument
+    assert result.price_denomination == baseline.price_denomination
+    assert (result.source_sha256, result.candidate_content_hash) == (
+        baseline.source_sha256, baseline.candidate_content_hash,
+    )
+    assert result.status == "PARTIAL_OFFLINE" and result.authority_granted is False
+    before = {offset for low, high in baseline.unverified_source_spans for offset in range(low, high)}
+    after = {offset for low, high in result.unverified_source_spans for offset in range(low, high)}
+    assert after == before - set(range(*span))
+
+
+def test_schema11_offline_source_x09_no_order_declaration_rejects_adjacent_span(
+    x09_schema11_source_witness,
+):
+    raw, source_bytes = x09_schema11_source_witness
+    with pytest.raises(ValueError, match="exact retained X09 no-order declaration span"):
+        _analyze_x09_schema11(raw, source_bytes, no_order_span=(56, 63))
+
+
+def test_schema11_offline_source_x09_no_order_declaration_rejects_same_length_change(
+    x09_schema11_source_witness,
+):
+    raw, source_bytes = x09_schema11_source_witness
+    changed = source_bytes.replace("不是下单指令".encode("utf-8"), "这是下单指令".encode("utf-8"), 1)
+    assert changed != source_bytes and len(changed) == len(source_bytes)
+    with pytest.raises(ValueError, match="retained X09 UTF-8 source and SHA-256"):
+        _analyze_x09_schema11(raw, changed, source_sha256=sha256(changed).hexdigest(), no_order_span=(64, 70))
+
+
+@pytest.mark.parametrize("no_order_span", [None, (64, 70)], ids=["simulation-only", "with-no-order"])
+def test_schema11_offline_source_x09_verifies_only_the_selected_simulation_declaration(
+    x09_schema11_source_witness, no_order_span,
+):
+    truth, original = _x09_truth()
+    _assert_x09_truth_source(truth, original)
+    raw, source_bytes = x09_schema11_source_witness
+    assert source_bytes == original
+    obligation, = (row for row in truth["obligations"] if row["id"] == "P-SIM")
+    span = tuple(obligation["span"])
+    assert span == (4, 12) and obligation["candidate_fields"] == {}
+
+    options = dict(instrument_span=(13, 30), price_denomination_span=(71, 84), no_order_span=no_order_span)
+    baseline = _analyze_x09_schema11(raw, source_bytes, **options)
+    result = _analyze_x09_schema11(raw, source_bytes, simulation_declaration_span=span, **options)
+    assert getattr(baseline, "simulation_declaration", None) is None
+    proof = result.simulation_declaration
+    assert (proof.span, proof.context, proof.state, proof.paths) == (
+        span, obligation["obligation"], "CONTEXT_VERIFIED", (),
+    )
+    assert result.no_order == getattr(baseline, "no_order", None)
+    assert result.instrument == baseline.instrument
+    assert result.price_denomination == baseline.price_denomination
+    assert (result.source_sha256, result.candidate_content_hash) == (
+        baseline.source_sha256, baseline.candidate_content_hash,
+    )
+    assert result.status == "PARTIAL_OFFLINE" and result.authority_granted is False
+    before = {offset for low, high in baseline.unverified_source_spans for offset in range(low, high)}
+    after = {offset for low, high in result.unverified_source_spans for offset in range(low, high)}
+    assert after == before - set(range(*span))
+
+
+def test_schema11_offline_source_x09_simulation_declaration_rejects_instrument_span(
+    x09_schema11_source_witness,
+):
+    raw, source_bytes = x09_schema11_source_witness
+    with pytest.raises(ValueError, match="exact retained X09 simulation declaration span"):
+        _analyze_x09_schema11(raw, source_bytes, simulation_declaration_span=(13, 30))
+
+
+def test_schema11_offline_source_x09_simulation_declaration_rejects_same_length_change(
+    x09_schema11_source_witness,
+):
+    raw, source_bytes = x09_schema11_source_witness
+    changed = source_bytes.replace("独立模拟监控计划".encode("utf-8"), "独立实盘监控计划".encode("utf-8"), 1)
+    assert changed != source_bytes and len(changed) == len(source_bytes)
+    with pytest.raises(ValueError, match="retained X09 UTF-8 source and SHA-256"):
+        _analyze_x09_schema11(raw, changed, source_sha256=sha256(changed).hexdigest(),
+                              simulation_declaration_span=(4, 12))
+
+
+def test_schema11_offline_source_x09_verifies_only_the_account_initialization_exclusion(
+    x09_schema11_source_witness,
+):
+    truth, original = _x09_truth()
+    _assert_x09_truth_source(truth, original)
+    raw, source_bytes = x09_schema11_source_witness
+    assert source_bytes == original
+    obligation, = (row for row in truth["obligations"] if row["id"] == "P-NO-ACCOUNT")
+    span = tuple(obligation["span"])
+    assert span == (253, 277) and obligation["candidate_fields"] == {}
+
+    options = dict(no_order_span=(64, 70), simulation_declaration_span=(4, 12),
+                   reported_zero_holdings_span=(690, 736))
+    baseline = _analyze_x09_schema11(raw, source_bytes, **options)
+    result = _analyze_x09_schema11(
+        raw, source_bytes, account_initialization_exclusion_span=span, **options,
+    )
+    assert not hasattr(baseline, "account_initialization_exclusion")
+    proof = result.account_initialization_exclusion
+    assert (proof.span, proof.context, proof.state, proof.paths) == (
+        span, obligation["obligation"], "CONTEXT_VERIFIED", (),
+    )
+    assert result.no_order == baseline.no_order
+    assert result.simulation_declaration == baseline.simulation_declaration
+    assert result.reported_zero_holdings == baseline.reported_zero_holdings
+    assert (result.source_sha256, result.candidate_content_hash) == (
+        baseline.source_sha256, baseline.candidate_content_hash,
+    )
+    assert result.status == "PARTIAL_OFFLINE" and result.authority_granted is False
+    before = {offset for low, high in baseline.unverified_source_spans for offset in range(low, high)}
+    after = {offset for low, high in result.unverified_source_spans for offset in range(low, high)}
+    assert after == before - set(range(*span))
+
+
+def test_schema11_offline_source_x09_account_initialization_exclusion_rejects_holdings_span(
+    x09_schema11_source_witness,
+):
+    raw, source_bytes = x09_schema11_source_witness
+    with pytest.raises(ValueError, match="exact retained X09 account initialization exclusion span"):
+        _analyze_x09_schema11(raw, source_bytes, account_initialization_exclusion_span=(690, 736))
+
+
+@pytest.mark.parametrize(("old", "new"), [
+    ("本源不确认", "本源已确认"),
+    ("不能初始化库存", "可以初始化库存"),
+], ids=["claimed-account-facts", "granted-initialization"])
+def test_schema11_offline_source_x09_account_initialization_exclusion_rejects_same_length_change(
+    x09_schema11_source_witness, old, new,
+):
+    raw, source_bytes = x09_schema11_source_witness
+    changed = source_bytes.replace(old.encode("utf-8"), new.encode("utf-8"), 1)
+    assert changed != source_bytes and len(changed) == len(source_bytes)
+    with pytest.raises(ValueError, match="retained X09 UTF-8 source and SHA-256"):
+        _analyze_x09_schema11(raw, changed, source_sha256=sha256(changed).hexdigest(),
+                              account_initialization_exclusion_span=(253, 277))

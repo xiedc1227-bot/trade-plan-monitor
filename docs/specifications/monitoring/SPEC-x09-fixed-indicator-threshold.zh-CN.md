@@ -60,6 +60,14 @@
 
 `price_denomination_span=(71, 84)` 独立验证原文以人民币元报价、精确到分的声明。分析复用 A 区关系解析的整分换算，记录 `CNY` / `YUAN` / `FEN` 为 `CONTEXT_VERIFIED`，可执行绑定为空。错选市场最小报价单位跨度或将原文从「分」改为「厘」均被拒绝。此选项仅将 `[71,84)` 从待证跨度中移除。两项均保持 `PARTIAL_OFFLINE` 且不授予权限。[定向回归](../../../tests/unit/test_source_coverage_boundaries.py)
 
+对固定的 Schema11 见证，留存 UTF-8 字节的 `source_sha256` 为 `cfe5cc3acdc640f4f3e11c82caa329fb54bffaf6c84b92616fc36b66b23cfcb5`，`plan-review-content-v8` 域的 `candidate_content_hash` 为 `226c133fbe45b1328461dad7025bedc6d5aeb1ed4271299e4996b32a6a5a35c7`。以下每个显式选项均记录 `CONTEXT_VERIFIED`，可执行绑定为空（`paths=()`），且仅从 `unverified_source_spans` 移除自身的跨度。整体结果仍为 `PARTIAL_OFFLINE`，且 `authority_granted=False`。
+
+`no_order_span=(64, 70)` 将「不是下单指令」记录为 `NO_BROKER_ORDER_AUTHORITY`。它拒绝相邻的人工启用跨度 `[56,63)`，也拒绝将原文等长替换为「这是下单指令」，即使重算来源哈希也会拒绝。人工启用声明与实际下单门禁仍需单独证据。[定向回归](../../../tests/unit/test_source_coverage_boundaries.py)
+
+`simulation_declaration_span=(4, 12)` 将「独立模拟监控计划」记录为 `SIMULATION_ONLY`。它拒绝证券及市场跨度 `[13,30)`，也拒绝将原文等长替换为「独立实盘监控计划」，即使重算来源哈希也会拒绝。实际模拟运行仍需单独证据。[定向回归](../../../tests/unit/test_source_coverage_boundaries.py)
+
+`account_initialization_exclusion_span=(253, 277)` 将「本源不确认账户持仓、现金或成本，不能初始化库存。」记录为 `NO_ACCOUNT_INITIALIZATION`。它拒绝 B 区零持仓报告跨度 `[690,736)`，也拒绝将「本源不确认」等长替换为「本源已确认」或将「不能初始化库存」等长替换为「可以初始化库存」，即使重算来源哈希也会拒绝。实际持仓、现金、成本及账户初始化行为仍需单独证据。[定向回归](../../../tests/unit/test_source_coverage_boundaries.py)
+
 ## X09-FT04 — 获批后的最小实施片
 
 1. **原生形状与草案／计划解码，5 个路径。** 使用 `src/trade_plan_monitor/domain/unified_plan_models.py`、`src/trade_plan_monitor/domain/unified_plan_validation.py`、`src/trade_plan_monitor/domain/daily_plan_validation.py` 和 `src/trade_plan_monitor/domain/plan_codec.py`。在 `tests/unit/test_unified_plan_domain.py` 先加入失败的完整关系图和确切版本组合用例，原位复用固定夹具。获准分派验证前，默认读法继续拒绝新组合。

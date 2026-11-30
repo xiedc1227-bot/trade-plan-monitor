@@ -60,6 +60,14 @@ With the pinned Schema11 candidate and retained source, `instrument_span=(13, 30
 
 `price_denomination_span=(71, 84)` independently verifies the declaration that prices are quoted in Chinese yuan with fen precision. The analysis reuses the A relationship parser's conversion to integer fen and records `CNY` / `YUAN` / `FEN` as `CONTEXT_VERIFIED` with empty executable bindings. It rejects the market tick span and a source change from fen to li. This option removes only `[71,84)` from the unverified spans. Both options retain `PARTIAL_OFFLINE` and grant no authority. [Targeted regression](../../../tests/unit/test_source_coverage_boundaries.py)
 
+On the pinned Schema11 witness, `source_sha256` is `cfe5cc3acdc640f4f3e11c82caa329fb54bffaf6c84b92616fc36b66b23cfcb5` for the retained UTF-8 bytes and `candidate_content_hash` is `226c133fbe45b1328461dad7025bedc6d5aeb1ed4271299e4996b32a6a5a35c7` in `plan-review-content-v8`. Each of the following explicit options records `CONTEXT_VERIFIED` with empty executable bindings (`paths=()`) and removes only its own span from `unverified_source_spans`. The enclosing result remains `PARTIAL_OFFLINE` with `authority_granted=False`.
+
+`no_order_span=(64, 70)` records `NO_BROKER_ORDER_AUTHORITY` for `不是下单指令`. It rejects the adjacent manual-activation span `[56,63)` and the same-length replacement `这是下单指令`, even with a recomputed source hash. The manual-activation declaration and the actual order gate require separate evidence. [Targeted regression](../../../tests/unit/test_source_coverage_boundaries.py)
+
+`simulation_declaration_span=(4, 12)` records `SIMULATION_ONLY` for `独立模拟监控计划`. It rejects the instrument span `[13,30)` and the same-length replacement `独立实盘监控计划`, even with a recomputed source hash. Actual simulation operation requires separate evidence. [Targeted regression](../../../tests/unit/test_source_coverage_boundaries.py)
+
+`account_initialization_exclusion_span=(253, 277)` records `NO_ACCOUNT_INITIALIZATION` for `本源不确认账户持仓、现金或成本，不能初始化库存。`. It rejects the B zero-holdings report span `[690,736)` and the same-length replacements `本源不确认` → `本源已确认` and `不能初始化库存` → `可以初始化库存`, even with a recomputed source hash. Actual holdings, cash, cost and account initialization behavior require separate evidence. [Targeted regression](../../../tests/unit/test_source_coverage_boundaries.py)
+
 ## X09-FT04 — Minimum implementation slices after approval
 
 1. **Native shape and draft/plan decoding, 5 paths.** Use `src/trade_plan_monitor/domain/unified_plan_models.py`, `src/trade_plan_monitor/domain/unified_plan_validation.py`, `src/trade_plan_monitor/domain/daily_plan_validation.py` and `src/trade_plan_monitor/domain/plan_codec.py`. Add fail-first full-graph and exact-pair cases in `tests/unit/test_unified_plan_domain.py`, using the pinned fixture in place. Keep default readers rejecting the new pair until the permitted dispatch is verified.
