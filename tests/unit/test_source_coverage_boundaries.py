@@ -1354,3 +1354,56 @@ def test_schema11_offline_source_x09_rejects_changed_historical_buy_exclusion_so
     with pytest.raises(ValueError, match="retained X09 UTF-8 source and SHA-256"):
         _analyze_x09_schema11(raw, changed, source_sha256=sha256(changed).hexdigest(),
                               historical_buy_exclusion_spans=_X09_HISTORICAL_BUY_EXCLUSION_SPANS)
+
+
+@pytest.mark.parametrize("select_tail", [False, True], ids=["history-only", "with-tail"])
+def test_schema11_offline_source_x09_verifies_only_the_selected_historical_buy(
+    x09_schema11_source_witness, select_tail,
+):
+    truth, original = _x09_truth()
+    _assert_x09_truth_source(truth, original)
+    raw, source_bytes = x09_schema11_source_witness
+    assert source_bytes == original
+    history, = (row for row in truth["obligations"] if row["id"] == "B-HISTORY")
+    start, end = history["span"]
+    assert (start, end) == (638, 689) and history["candidate_fields"] == {}
+
+    options = {"historical_buy_exclusion_spans": _X09_HISTORICAL_BUY_EXCLUSION_SPANS} if select_tail else {}
+    baseline = _analyze_x09_schema11(raw, source_bytes, **options)
+    result = _analyze_x09_schema11(raw, source_bytes, historical_buy_span=(start, end), **options)
+    assert not hasattr(baseline, "historical_buy")
+    proof = result.historical_buy
+    assert (proof.span, proof.context, proof.state, proof.paths) == (
+        (start, end), "HISTORICAL_TRADE_EN", "CONTEXT_VERIFIED", (),
+    )
+    assert result.historical_buy_exclusion == getattr(baseline, "historical_buy_exclusion", None)
+    assert (result.source_sha256, result.candidate_content_hash) == (
+        baseline.source_sha256, baseline.candidate_content_hash,
+    )
+    before = {offset for low, high in baseline.unverified_source_spans for offset in range(low, high)}
+    after = {offset for low, high in result.unverified_source_spans for offset in range(low, high)}
+    assert after == before - set(range(start, end))
+    assert result.status == "PARTIAL_OFFLINE" and result.authority_granted is False
+
+
+def test_schema11_offline_source_x09_historical_buy_rejects_adjacent_holdings(
+    x09_schema11_source_witness,
+):
+    raw, source_bytes = x09_schema11_source_witness
+    with pytest.raises(ValueError, match="exact retained X09 historical buy span"):
+        _analyze_x09_schema11(raw, source_bytes, historical_buy_span=(690, 736))
+
+
+@pytest.mark.parametrize(("old", "new"), [
+    (b"2026-08-01", b"2026-08-02"),
+    (b"bought 100 shares", b"bought 101 shares"),
+], ids=["changed-date", "changed-quantity"])
+def test_schema11_offline_source_x09_historical_buy_rejects_changed_original(
+    x09_schema11_source_witness, old, new,
+):
+    raw, source_bytes = x09_schema11_source_witness
+    changed = source_bytes.replace(old, new, 1)
+    assert changed != source_bytes and len(changed) == len(source_bytes)
+    with pytest.raises(ValueError, match="retained X09 UTF-8 source and SHA-256"):
+        _analyze_x09_schema11(raw, changed, source_sha256=sha256(changed).hexdigest(),
+                              historical_buy_span=(638, 689))

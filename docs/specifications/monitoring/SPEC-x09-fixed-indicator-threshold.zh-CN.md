@@ -48,7 +48,9 @@
 
 专用离线分区诊断核对固定原文和两种确切变体。原文收盘下限位于 A 的 `[439,453)`，无冲突。将 `[433,489)` 的完整一行原样移入 B 并放在既有复述之前，下限位于 `[687,701)`，返回 `CONFLICT` 和 `PARTITION_CONFLICT`。在原文末尾追加 `仅当换手率超过3%才允许买入。`，B 区新增的硬买入条件位于 `[795,810)`，返回相同的状态和诊断码。追加句可直接在 EOF 结束，也可带一个 LF，两种字节序列各有独立的来源哈希。所有诊断结果的可执行绑定均为空，且不授予权限。诊断拒绝其他字节改动，包括改动阈值或在追加句后使用 CRLF。Schema11 来源准入仍要求固定原文字节，两类变体均被拒绝。[定向回归](../../../tests/unit/test_source_coverage_boundaries.py)
 
-对固定 Schema11 候选和留存原文，使用 `historical_buy_exclusion_spans=((638, 689), (771, 794))` 显式选择 B 区尾句。`[638,689)` 的历史买入记录仅作尾句的佐证。分析对 `[771,794)` 返回 `CONTEXT_VERIFIED`，可执行绑定为空，且不授予权限。错绑历史记录跨度、改动股数或将尾句改成前向买入指令均被拒绝。只有尾句从待证跨度中移除。包括佐证跨度在内的其余 B 区仍待证，整体结果仍为 `PARTIAL_OFFLINE`。[定向回归](../../../tests/unit/test_source_coverage_boundaries.py)
+对固定 Schema11 候选和留存原文，使用 `historical_buy_exclusion_spans=((638, 689), (771, 794))` 显式选择 B 区尾句。`[638,689)` 的历史买入记录仅作尾句的佐证。分析对 `[771,794)` 返回 `CONTEXT_VERIFIED`，可执行绑定为空，且不授予权限。错绑历史记录跨度、改动股数或将尾句改成前向买入指令均被拒绝。此选项仅将尾句从待证跨度中移除，整体结果仍为 `PARTIAL_OFFLINE`。[定向回归](../../../tests/unit/test_source_coverage_boundaries.py)
+
+对同一候选和原文，使用 `historical_buy_span=(638, 689)` 独立选择历史买入记录。分析在 B 区复用 `HISTORICAL_TRADE_EN`，返回 `CONTEXT_VERIFIED`，可执行绑定为空，且不授予权限。错选相邻零持仓跨度 `[690,736)`、等长改动日期或股数均被拒绝。此选项仅将 `[638,689)` 从待证跨度中移除，可单独使用或与尾句选项组合。整体结果仍为 `PARTIAL_OFFLINE`。[定向回归](../../../tests/unit/test_source_coverage_boundaries.py)
 
 ## X09-FT04 — 获批后的最小实施片
 

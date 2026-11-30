@@ -7,6 +7,7 @@ from typing import Literal
 
 from trade_plan_monitor.ai.daily_review import build_daily_review
 from trade_plan_monitor.ai.source_boundaries import partition_at, source_partitions
+from trade_plan_monitor.ai.source_context import positive_context
 from trade_plan_monitor.ai.source_coverage_core import analyze_source
 from trade_plan_monitor.ai.source_coverage_models import CoverageAssessment, CoverageIssue
 from trade_plan_monitor.ai.source_literal_sentences import (
@@ -177,7 +178,8 @@ _X09_BUY_POLICY_SPANS = ((318, 330), (339, 432))
 _X09_PREAMBLE_SPANS = ((31, 55), (85, 167))
 _X09_TRADING_RULE_SPANS = ((219, 226), (232, 240), (241, 252))
 _X09_SIGNAL_POLICY_SPANS = ((277, 290), (291, 301), (302, 317))
-_X09_HISTORICAL_BUY_EXCLUSION_SPANS = ((638, 689), (771, 794))
+_X09_HISTORICAL_BUY_SPAN = (638, 689)
+_X09_HISTORICAL_BUY_EXCLUSION_SPANS = (_X09_HISTORICAL_BUY_SPAN, (771, 794))
 
 
 @dataclass(frozen=True, slots=True)
@@ -370,6 +372,27 @@ class Schema11OfflineSourceWithHistoricalBuyExclusion(Schema11OfflineSourceAnaly
     buy_policy: Schema11OfflineBuyPolicyAnalysis | None
 
 
+@dataclass(frozen=True, slots=True)
+class Schema11OfflineHistoricalBuy:
+    """Classification of a historical sentence in the retained source."""
+
+    span: tuple[int, int]
+    context: Literal["HISTORICAL_TRADE_EN"] = field(default="HISTORICAL_TRADE_EN", init=False)
+    state: Literal["CONTEXT_VERIFIED"] = field(default="CONTEXT_VERIFIED", init=False)
+    paths: tuple[()] = field(default=(), init=False)
+
+
+@dataclass(frozen=True, slots=True)
+class Schema11OfflineSourceWithHistoricalBuy(Schema11OfflineSourceAnalysis):
+    historical_buy: Schema11OfflineHistoricalBuy
+    historical_buy_exclusion: Schema11OfflineHistoricalBuyExclusion | None
+    signal_policy: Schema11OfflineSignalPolicyAnalysis | None
+    trading_rules: Schema11OfflineTradingRulesAnalysis | None
+    preamble: Schema11OfflinePreambleAnalysis | None
+    alert: Schema11OfflineAlertAnalysis | None
+    buy_policy: Schema11OfflineBuyPolicyAnalysis | None
+
+
 def analyze_schema11_source_offline(
     draft: Schema11PlanDraft,
     source_bytes: bytes,
@@ -383,6 +406,7 @@ def analyze_schema11_source_offline(
     trading_rule_spans: tuple[tuple[int, int], tuple[int, int], tuple[int, int]] | None = None,
     signal_policy_spans: tuple[tuple[int, int], tuple[int, int], tuple[int, int]] | None = None,
     historical_buy_exclusion_spans: tuple[tuple[int, int], tuple[int, int]] | None = None,
+    historical_buy_span: tuple[int, int] | None = None,
 ) -> Schema11OfflineSourceAnalysis:
     """Verify the retained X09 buy relationship and explicitly selected source obligations."""
     if type(source_bytes) is not bytes:
@@ -428,6 +452,9 @@ def analyze_schema11_source_offline(
         historical_buy_exclusion = _analyze_x09_historical_buy_exclusion(
             source, historical_buy_exclusion_spans,
         )
+    historical_buy = None
+    if historical_buy_span is not None:
+        historical_buy = _analyze_x09_historical_buy(source, historical_buy_span)
     evidence = dict(
         source_sha256=_X09_SOURCE_SHA256,
         candidate_content_hash=schema11_plan_content_sha256(plan),
@@ -439,9 +466,15 @@ def analyze_schema11_source_offline(
         condition_path=f"ordinary_rules[{index}].condition",
         unverified_source_spans=_unverified_x09_spans(
             len(source), relationship_span, alert, buy_policy, preamble, trading_rules, signal_policy,
-            historical_buy_exclusion,
+            historical_buy_exclusion, historical_buy,
         ),
     )
+    if historical_buy is not None:
+        return Schema11OfflineSourceWithHistoricalBuy(
+            **evidence, historical_buy=historical_buy, historical_buy_exclusion=historical_buy_exclusion,
+            signal_policy=signal_policy, trading_rules=trading_rules, preamble=preamble,
+            alert=alert, buy_policy=buy_policy,
+        )
     if historical_buy_exclusion is not None:
         return Schema11OfflineSourceWithHistoricalBuyExclusion(
             **evidence, historical_buy_exclusion=historical_buy_exclusion, signal_policy=signal_policy,
@@ -600,9 +633,19 @@ def _analyze_x09_historical_buy_exclusion(source, spans):
     return Schema11OfflineHistoricalBuyExclusion(history_span, tail_span, match.group_id)
 
 
+def _analyze_x09_historical_buy(source, span):
+    if span != _X09_HISTORICAL_BUY_SPAN or any(type(value) is not int for value in span):
+        raise ValueError("offline source analysis needs the exact retained X09 historical buy span")
+    start, end = span
+    if (partition_at(source_partitions(source), start) != "B"
+            or positive_context(source[start:end]) != "HISTORICAL_TRADE_EN"):
+        raise ValueError("retained X09 historical buy was not verified as background context")
+    return Schema11OfflineHistoricalBuy(span)
+
+
 def _unverified_x09_spans(
     source_length, relationship_span, alert, buy_policy, preamble, trading_rules, signal_policy,
-    historical_buy_exclusion,
+    historical_buy_exclusion, historical_buy,
 ):
     verified = [relationship_span]
     if alert is not None:
@@ -619,6 +662,8 @@ def _unverified_x09_spans(
         verified.extend(signal_policy.spans)
     if historical_buy_exclusion is not None:
         verified.append(historical_buy_exclusion.span)
+    if historical_buy is not None:
+        verified.append(historical_buy.span)
     cursor = 0
     unresolved = []
     for start, end in sorted(verified):
