@@ -1266,3 +1266,91 @@ def test_schema11_offline_source_x09_signal_policy_rejects_changed_candidate(
     with pytest.raises(PlanDocumentError) as error:
         _analyze_x09_schema11(changed, source_bytes, signal_policy_spans=_X09_SIGNAL_POLICY_SPANS)
     assert error.value.code == "INVALID_PLAN"
+
+
+_X09_HISTORICAL_BUY_EXCLUSION_SPANS = ((638, 689), (771, 794))
+
+
+@pytest.mark.parametrize("combine", [False, True], ids=["tail-only", "with-existing-options"])
+def test_schema11_offline_source_x09_verifies_only_the_historical_buy_exclusion(
+    x09_schema11_source_witness, combine,
+):
+    from dataclasses import asdict
+
+    from pydantic import ValidationError
+
+    from trade_plan_monitor.ai.source_coverage_models import CoverageAssessment
+
+    truth, original = _x09_truth()
+    _assert_x09_truth_source(truth, original)
+    raw, source_bytes = x09_schema11_source_witness
+    assert source_bytes == original
+    obligations = {row["id"]: row for row in truth["obligations"]}
+    history, tail = obligations["B-HISTORY"], obligations["B-NO-NEW-BUY"]
+    assert (tuple(history["span"]), tuple(tail["span"])) == _X09_HISTORICAL_BUY_EXCLUSION_SPANS
+    assert history["candidate_fields"] == tail["candidate_fields"] == {}
+
+    options = {}
+    if combine:
+        options = dict(
+            alert_span=(588, 629), buy_policy_spans=_X09_BUY_POLICY_SPANS,
+            preamble_spans=_X09_PREAMBLE_SPANS, trading_rule_spans=_X09_TRADING_RULE_SPANS,
+            signal_policy_spans=_X09_SIGNAL_POLICY_SPANS,
+        )
+    baseline = _analyze_x09_schema11(raw, source_bytes, **options)
+    result = _analyze_x09_schema11(
+        raw, source_bytes, historical_buy_exclusion_spans=_X09_HISTORICAL_BUY_EXCLUSION_SPANS,
+        **options,
+    )
+    assert not hasattr(baseline, "historical_buy_exclusion")
+    start, end = tail["span"]
+    proof = result.historical_buy_exclusion
+    assert (proof.history_span, proof.span, proof.state, proof.paths) == (
+        tuple(history["span"]), (start, end), "CONTEXT_VERIFIED", (),
+    )
+    assert proof.group_id == daily_hash("source-literal-sentence-v1", {
+        "source_hash": truth["source"]["sha256"], "start": start, "end": end,
+        "historical_span": history["span"], "expected": (),
+        "context": "X09_HISTORICAL_BUY_EXCLUSION", "collection_sizes": [],
+    })
+    before = asdict(baseline)
+    after = asdict(result)
+    unverified_before = {offset for low, high in before.pop("unverified_source_spans")
+                         for offset in range(low, high)}
+    unverified_after = {offset for low, high in after.pop("unverified_source_spans")
+                        for offset in range(low, high)}
+    assert unverified_after == unverified_before - set(range(start, end))
+    assert (set(range(630, 771)) | {794}) <= unverified_after
+    assert {name: after[name] for name in before} == before
+    assert result.status == "PARTIAL_OFFLINE" and result.authority_granted is False
+    with pytest.raises(ValidationError):
+        CoverageAssessment.model_validate(asdict(result))
+
+
+@pytest.mark.parametrize("spans", [
+    ((690, 736), (771, 794)),
+    ((638, 689), (771, 795)),
+    ((638.0, 689), (771, 794)),
+])
+def test_schema11_offline_source_x09_rejects_wrong_historical_buy_exclusion_spans(
+    x09_schema11_source_witness, spans,
+):
+    raw, source_bytes = x09_schema11_source_witness
+    with pytest.raises(ValueError, match="exact retained X09 historical buy exclusion spans"):
+        _analyze_x09_schema11(raw, source_bytes, historical_buy_exclusion_spans=spans)
+
+
+@pytest.mark.parametrize(("old", "new"), [
+    ("bought 100 shares", "bought 101 shares"),
+    ("历史100股", "历史101股"),
+    ("历史100股不是本次库存，也不产生第二条买入。", "历史100股计为本次库存，且应产生第二条买入。"),
+])
+def test_schema11_offline_source_x09_rejects_changed_historical_buy_exclusion_source(
+    x09_schema11_source_witness, old, new,
+):
+    raw, source_bytes = x09_schema11_source_witness
+    changed = source_bytes.replace(old.encode("utf-8"), new.encode("utf-8"), 1)
+    assert changed != source_bytes and len(changed) == len(source_bytes)
+    with pytest.raises(ValueError, match="retained X09 UTF-8 source and SHA-256"):
+        _analyze_x09_schema11(raw, changed, source_sha256=sha256(changed).hexdigest(),
+                              historical_buy_exclusion_spans=_X09_HISTORICAL_BUY_EXCLUSION_SPANS)
