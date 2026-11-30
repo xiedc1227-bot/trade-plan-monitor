@@ -757,6 +757,37 @@ def test_x09_prior_volume_exclusion_of_d_changes_the_normal_path(x09_condition):
     assert wrong_mean == 100 == series.bars[-1].volume_shares
 
 
+def test_x09_prior_twenty_volume_window_excludes_the_twenty_first_session(x09_condition):
+    from tests.unit.test_unified_plan_domain import _assert_x09_truth_source, _x09_truth
+
+    from trade_plan_monitor.decision.daily_conditions import evaluate_schema11_daily_condition
+
+    truth, source = _x09_truth()
+    _assert_x09_truth_source(truth, source)
+    obligation, = (row for row in truth["obligations"] if row["id"] == "A-VOLUME")
+    assert obligation["span"] == [496, 509]
+    assert source.decode("utf-8")[496:509] == "D成交量<=此前20日均量"
+    window_path = "/ordinary_rules/0/condition/conditions/2/conditions/0/window"
+    window = obligation["candidate_fields"][window_path]
+
+    raw = _x09_series([1150] + [1125] * 21, 101, last_high=1200).model_dump()
+    for outside_volume in (100, 121):
+        raw["bars"][0]["volume_shares"] = outside_volume
+        series = DailySeries.model_validate(raw)
+        assert len(series.bars) == len(series.session_dates) == 22
+        assert series.suspended_dates == ()
+        _, *prior, day = series.bars
+
+        result = evaluate_schema11_daily_condition(x09_condition, series)
+        floor, cap, volume_group = result.children
+        volume, exception = volume_group.children
+        assert floor.outcome == cap.outcome == "SATISFIED"
+        assert exception.outcome == volume.outcome == result.outcome == "UNSATISFIED"
+        assert volume.condition.window == window == len(prior) == 20
+        assert tuple(map(Decimal, volume.operands[:2])) == (Decimal(101), Decimal(100))
+        assert volume.bar_ids == (day.bar_id, *(bar.bar_id for bar in prior))
+
+
 def test_x09_current_volume_evaluation_reports_a_zero_baseline_as_missing(x09_condition):
     from tests.unit.test_unified_plan_domain import _assert_x09_truth_source, _x09_truth
 
