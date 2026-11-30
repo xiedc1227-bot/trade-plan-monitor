@@ -1466,3 +1466,85 @@ def test_schema11_offline_source_x09_zero_holdings_report_rejects_same_length_ch
     with pytest.raises(ValueError, match="retained X09 UTF-8 source and SHA-256"):
         _analyze_x09_schema11(raw, changed, source_sha256=sha256(changed).hexdigest(),
                               reported_zero_holdings_span=(690, 736))
+
+
+_X09_CLOSE_FLOOR_RESTATEMENT_SPANS = ((439, 453), (737, 771))
+
+
+@pytest.mark.parametrize("combine", [False, True], ids=["restatement-only", "with-other-background"])
+def test_schema11_offline_source_x09_verifies_only_the_close_floor_restatement(
+    x09_schema11_source_witness, combine,
+):
+    truth, source = _x09_truth()
+    _assert_x09_truth_source(truth, source)
+    raw, source_bytes = x09_schema11_source_witness
+    assert source_bytes == source
+    obligations = {row["id"]: row for row in truth["obligations"]}
+    floor, repeat = obligations["A-FLOOR"], obligations["B-REPEAT"]
+    assert (floor["partition"], repeat["partition"]) == ("A", "B")
+    assert repeat["candidate_fields"] == {}
+    floor_span, repeat_span = tuple(floor["span"]), tuple(repeat["span"])
+    assert (floor_span, repeat_span) == _X09_CLOSE_FLOOR_RESTATEMENT_SPANS
+    (threshold_fen,) = floor["candidate_fields"].values()
+
+    options = {}
+    if combine:
+        options = dict(
+            historical_buy_span=(638, 689), reported_zero_holdings_span=(690, 736),
+            historical_buy_exclusion_spans=_X09_HISTORICAL_BUY_EXCLUSION_SPANS,
+        )
+    baseline = _analyze_x09_schema11(raw, source_bytes, **options)
+    result = _analyze_x09_schema11(
+        raw, source_bytes, close_floor_restatement_spans=(floor_span, repeat_span), **options,
+    )
+    assert not hasattr(baseline, "close_floor_restatement")
+    proof = result.close_floor_restatement
+    assert (proof.original_floor_span, proof.span) == (floor_span, repeat_span)
+    assert (proof.comparator, proof.floor_fen) == ("GTE", int(threshold_fen)) == ("GTE", 1000)
+    assert (proof.state, proof.paths, result.authority_granted) == ("CONTEXT_VERIFIED", (), False)
+    assert result.status == "PARTIAL_OFFLINE"
+    for name in ("historical_buy", "reported_zero_holdings", "historical_buy_exclusion"):
+        assert getattr(result, name) == getattr(baseline, name, None)
+    assert (result.source_sha256, result.candidate_content_hash) == (
+        baseline.source_sha256, baseline.candidate_content_hash,
+    )
+    before = {offset for low, high in baseline.unverified_source_spans for offset in range(low, high)}
+    after = {offset for low, high in result.unverified_source_spans for offset in range(low, high)}
+    assert after == before - set(range(*repeat_span))
+
+
+def test_schema11_offline_source_x09_close_floor_restatement_rejects_exception_anchor(
+    x09_schema11_source_witness,
+):
+    raw, source_bytes = x09_schema11_source_witness
+    with pytest.raises(ValueError, match="exact retained X09 close floor restatement spans"):
+        _analyze_x09_schema11(raw, source_bytes, close_floor_restatement_spans=((517, 527), (737, 771)))
+
+
+@pytest.mark.parametrize(("old", "new"), [
+    ("A规定收盘>=", "A规定收盘<="),
+    ("A规定收盘>=10.00", "A规定收盘>=11.00"),
+], ids=["changed-comparator", "changed-threshold"])
+def test_schema11_offline_source_x09_close_floor_restatement_rejects_same_length_change(
+    x09_schema11_source_witness, old, new,
+):
+    raw, source_bytes = x09_schema11_source_witness
+    changed = source_bytes.replace(old.encode("utf-8"), new.encode("utf-8"), 1)
+    assert changed != source_bytes and len(changed) == len(source_bytes)
+    with pytest.raises(ValueError, match="retained X09 UTF-8 source and SHA-256"):
+        _analyze_x09_schema11(raw, changed, source_sha256=sha256(changed).hexdigest(),
+                              close_floor_restatement_spans=_X09_CLOSE_FLOOR_RESTATEMENT_SPANS)
+
+
+def test_schema11_offline_source_x09_close_floor_restatement_rejects_candidate_using_exception_floor(
+    x09_schema11_source_witness,
+):
+    from copy import deepcopy
+
+    raw, source_bytes = x09_schema11_source_witness
+    changed = deepcopy(raw)
+    outer_floor, _, volume = changed["ordinary_rules"][0]["condition"]["conditions"]
+    exception_floor = volume["conditions"][1]["conditions"][0]
+    outer_floor["reference"]["value"] = exception_floor["reference"]["value"]
+    with pytest.raises(ValueError, match="candidate does not match the retained X09 daily relationship"):
+        _analyze_x09_schema11(changed, source_bytes, close_floor_restatement_spans=_X09_CLOSE_FLOOR_RESTATEMENT_SPANS)

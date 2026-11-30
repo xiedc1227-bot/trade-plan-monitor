@@ -180,6 +180,7 @@ _X09_TRADING_RULE_SPANS = ((219, 226), (232, 240), (241, 252))
 _X09_SIGNAL_POLICY_SPANS = ((277, 290), (291, 301), (302, 317))
 _X09_HISTORICAL_BUY_SPAN = (638, 689)
 _X09_REPORTED_ZERO_HOLDINGS_SPAN = (690, 736)
+_X09_CLOSE_FLOOR_RESTATEMENT_SPANS = ((439, 453), (737, 771))
 _X09_HISTORICAL_BUY_EXCLUSION_SPANS = (_X09_HISTORICAL_BUY_SPAN, (771, 794))
 
 
@@ -416,6 +417,31 @@ class Schema11OfflineSourceWithReportedZeroHoldings(Schema11OfflineSourceAnalysi
     buy_policy: Schema11OfflineBuyPolicyAnalysis | None
 
 
+@dataclass(frozen=True, slots=True)
+class Schema11OfflineCloseFloorRestatement:
+    """B context tied to the original hard close floor in A."""
+
+    original_floor_span: tuple[int, int]
+    span: tuple[int, int]
+    floor_fen: int
+    comparator: Literal["GTE"] = field(default="GTE", init=False)
+    state: Literal["CONTEXT_VERIFIED"] = field(default="CONTEXT_VERIFIED", init=False)
+    paths: tuple[()] = field(default=(), init=False)
+
+
+@dataclass(frozen=True, slots=True)
+class Schema11OfflineSourceWithCloseFloorRestatement(Schema11OfflineSourceAnalysis):
+    close_floor_restatement: Schema11OfflineCloseFloorRestatement
+    reported_zero_holdings: Schema11OfflineReportedZeroHoldings | None
+    historical_buy: Schema11OfflineHistoricalBuy | None
+    historical_buy_exclusion: Schema11OfflineHistoricalBuyExclusion | None
+    signal_policy: Schema11OfflineSignalPolicyAnalysis | None
+    trading_rules: Schema11OfflineTradingRulesAnalysis | None
+    preamble: Schema11OfflinePreambleAnalysis | None
+    alert: Schema11OfflineAlertAnalysis | None
+    buy_policy: Schema11OfflineBuyPolicyAnalysis | None
+
+
 def analyze_schema11_source_offline(
     draft: Schema11PlanDraft,
     source_bytes: bytes,
@@ -431,6 +457,7 @@ def analyze_schema11_source_offline(
     historical_buy_exclusion_spans: tuple[tuple[int, int], tuple[int, int]] | None = None,
     historical_buy_span: tuple[int, int] | None = None,
     reported_zero_holdings_span: tuple[int, int] | None = None,
+    close_floor_restatement_spans: tuple[tuple[int, int], tuple[int, int]] | None = None,
 ) -> Schema11OfflineSourceAnalysis:
     """Verify the retained X09 buy relationship and explicitly selected source obligations."""
     if type(source_bytes) is not bytes:
@@ -484,6 +511,11 @@ def analyze_schema11_source_offline(
         reported_zero_holdings = _analyze_x09_reported_zero_holdings(
             source, reported_zero_holdings_span,
         )
+    close_floor_restatement = None
+    if close_floor_restatement_spans is not None:
+        close_floor_restatement = _analyze_x09_close_floor_restatement(
+            source, close_floor_restatement_spans, expected["conditions"][0],
+        )
     evidence = dict(
         source_sha256=_X09_SOURCE_SHA256,
         candidate_content_hash=schema11_plan_content_sha256(plan),
@@ -495,9 +527,16 @@ def analyze_schema11_source_offline(
         condition_path=f"ordinary_rules[{index}].condition",
         unverified_source_spans=_unverified_x09_spans(
             len(source), relationship_span, alert, buy_policy, preamble, trading_rules, signal_policy,
-            historical_buy_exclusion, historical_buy, reported_zero_holdings,
+            historical_buy_exclusion, historical_buy, reported_zero_holdings, close_floor_restatement,
         ),
     )
+    if close_floor_restatement is not None:
+        return Schema11OfflineSourceWithCloseFloorRestatement(
+            **evidence, close_floor_restatement=close_floor_restatement,
+            reported_zero_holdings=reported_zero_holdings, historical_buy=historical_buy,
+            historical_buy_exclusion=historical_buy_exclusion, signal_policy=signal_policy,
+            trading_rules=trading_rules, preamble=preamble, alert=alert, buy_policy=buy_policy,
+        )
     if reported_zero_holdings is not None:
         return Schema11OfflineSourceWithReportedZeroHoldings(
             **evidence, reported_zero_holdings=reported_zero_holdings, historical_buy=historical_buy,
@@ -688,9 +727,27 @@ def _analyze_x09_reported_zero_holdings(source, span):
     return Schema11OfflineReportedZeroHoldings(span)
 
 
+def _analyze_x09_close_floor_restatement(source, spans, outer_floor):
+    if (spans != _X09_CLOSE_FLOOR_RESTATEMENT_SPANS
+            or any(type(value) is not int for span in spans for value in span)):
+        raise ValueError("offline source analysis needs the exact retained X09 close floor restatement spans")
+    original_floor_span, span = spans
+    partitions = source_partitions(source)
+    floor_fen = outer_floor["reference"]["value"]
+    yuan, cents = divmod(floor_fen, 100)
+    floor_text = f"收盘>={yuan}.{cents:02d}元"
+    if (outer_floor["comparator"] != "GTE"
+            or partition_at(partitions, original_floor_span[0]) != "A"
+            or partition_at(partitions, span[0]) != "B"
+            or source[slice(*original_floor_span)] != f"官方日K{floor_text}"
+            or source[slice(*span)] != f"A规定{floor_text}；此处只是完全相同条件的说明，不新增条件。"):
+        raise ValueError("retained X09 close floor restatement does not match the A floor")
+    return Schema11OfflineCloseFloorRestatement(original_floor_span, span, floor_fen)
+
+
 def _unverified_x09_spans(
     source_length, relationship_span, alert, buy_policy, preamble, trading_rules, signal_policy,
-    historical_buy_exclusion, historical_buy, reported_zero_holdings,
+    historical_buy_exclusion, historical_buy, reported_zero_holdings, close_floor_restatement,
 ):
     verified = [relationship_span]
     if alert is not None:
@@ -711,6 +768,8 @@ def _unverified_x09_spans(
         verified.append(historical_buy.span)
     if reported_zero_holdings is not None:
         verified.append(reported_zero_holdings.span)
+    if close_floor_restatement is not None:
+        verified.append(close_floor_restatement.span)
     cursor = 0
     unresolved = []
     for start, end in sorted(verified):
