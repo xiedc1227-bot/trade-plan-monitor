@@ -1569,3 +1569,97 @@ def test_schema11_offline_source_x09_close_floor_restatement_rejects_candidate_u
     outer_floor["reference"]["value"] = exception_floor["reference"]["value"]
     with pytest.raises(ValueError, match="candidate does not match the retained X09 daily relationship"):
         _analyze_x09_schema11(changed, source_bytes, close_floor_restatement_spans=_X09_CLOSE_FLOOR_RESTATEMENT_SPANS)
+
+
+def test_schema11_offline_source_x09_verifies_only_the_selected_instrument(
+    x09_schema11_source_witness,
+):
+    truth, original = _x09_truth()
+    _assert_x09_truth_source(truth, original)
+    raw, source_bytes = x09_schema11_source_witness
+    assert source_bytes == original
+    obligation, = (row for row in truth["obligations"] if row["id"] == "P-INSTRUMENT")
+    span = tuple(obligation["span"])
+    assert span == (13, 30)
+
+    options = dict(preamble_spans=_X09_PREAMBLE_SPANS,
+                   close_floor_restatement_spans=_X09_CLOSE_FLOOR_RESTATEMENT_SPANS)
+    baseline = _analyze_x09_schema11(raw, source_bytes, **options)
+    result = _analyze_x09_schema11(raw, source_bytes, instrument_span=span, **options)
+    assert not hasattr(baseline, "instrument")
+    proof = result.instrument
+    assert proof.span == span
+    assert (proof.symbol, proof.market) == (
+        obligation["candidate_fields"]["/symbol"], obligation["candidate_fields"]["/market"],
+    ) == ("600000.SH", "SSE")
+    assert result.preamble == baseline.preamble
+    assert result.close_floor_restatement == baseline.close_floor_restatement
+    assert (result.source_sha256, result.candidate_content_hash) == (
+        baseline.source_sha256, baseline.candidate_content_hash,
+    )
+    assert result.status == "PARTIAL_OFFLINE" and result.authority_granted is False
+    before = {offset for low, high in baseline.unverified_source_spans for offset in range(low, high)}
+    after = {offset for low, high in result.unverified_source_spans for offset in range(low, high)}
+    assert after == before - set(range(*span))
+
+
+@pytest.mark.parametrize("identity", [{"symbol": "600001.SH"}, {"market": "SZSE"}])
+def test_schema11_offline_source_x09_instrument_rejects_identity_mismatch(
+    x09_schema11_source_witness, identity,
+):
+    raw, source_bytes = x09_schema11_source_witness
+    with pytest.raises(ValueError, match="X09 source security and market"):
+        _analyze_x09_schema11({**raw, **identity}, source_bytes, instrument_span=(13, 30))
+
+
+def test_schema11_offline_source_x09_instrument_rejects_adjacent_span(x09_schema11_source_witness):
+    raw, source_bytes = x09_schema11_source_witness
+    with pytest.raises(ValueError, match="exact retained X09 instrument span"):
+        _analyze_x09_schema11(raw, source_bytes, instrument_span=(31, 55))
+
+
+@pytest.mark.parametrize("instrument_span", [None, (13, 30)], ids=["denomination-only", "with-instrument"])
+def test_schema11_offline_source_x09_verifies_only_the_selected_price_denomination(
+    x09_schema11_source_witness, instrument_span,
+):
+    truth, original = _x09_truth()
+    _assert_x09_truth_source(truth, original)
+    raw, source_bytes = x09_schema11_source_witness
+    assert source_bytes == original
+    obligation, = (row for row in truth["obligations"] if row["id"] == "P-DENOMINATION")
+    span = tuple(obligation["span"])
+    assert span == (71, 84) and obligation["obligation"] == "CNY_EXACT_FEN"
+    assert obligation["candidate_fields"] == {}
+
+    baseline = _analyze_x09_schema11(raw, source_bytes, instrument_span=instrument_span)
+    result = _analyze_x09_schema11(raw, source_bytes, instrument_span=instrument_span,
+                                  price_denomination_span=span)
+    proof = result.price_denomination
+    assert proof.span == span
+    assert (proof.currency, proof.source_unit, proof.normalized_unit) == ("CNY", "YUAN", "FEN")
+    assert (proof.state, proof.paths) == ("CONTEXT_VERIFIED", ())
+    assert result.instrument == getattr(baseline, "instrument", None)
+    assert (result.source_sha256, result.candidate_content_hash) == (
+        baseline.source_sha256, baseline.candidate_content_hash,
+    )
+    assert result.status == "PARTIAL_OFFLINE" and result.authority_granted is False
+    before = {offset for low, high in baseline.unverified_source_spans for offset in range(low, high)}
+    after = {offset for low, high in result.unverified_source_spans for offset in range(low, high)}
+    assert after == before - set(range(*span))
+
+
+def test_schema11_offline_source_x09_price_denomination_rejects_tick_span(x09_schema11_source_witness):
+    raw, source_bytes = x09_schema11_source_witness
+    with pytest.raises(ValueError, match="exact retained X09 price denomination span"):
+        _analyze_x09_schema11(raw, source_bytes, price_denomination_span=(232, 240))
+
+
+def test_schema11_offline_source_x09_price_denomination_rejects_same_length_change(
+    x09_schema11_source_witness,
+):
+    raw, source_bytes = x09_schema11_source_witness
+    changed = source_bytes.replace("精确到分".encode("utf-8"), "精确到厘".encode("utf-8"), 1)
+    assert changed != source_bytes and len(changed) == len(source_bytes)
+    with pytest.raises(ValueError, match="retained X09 UTF-8 source and SHA-256"):
+        _analyze_x09_schema11(raw, changed, source_sha256=sha256(changed).hexdigest(),
+                              price_denomination_span=(71, 84))

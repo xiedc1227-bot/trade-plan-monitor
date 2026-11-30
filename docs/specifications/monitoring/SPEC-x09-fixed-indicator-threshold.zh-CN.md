@@ -56,6 +56,10 @@
 
 对同一候选和原文，使用 `close_floor_restatement_spans=((439, 453), (737, 771))` 选择 B 区对 A 区外层收盘下限的复述。分析复用 A 区关系解析，核对外层条件为收盘价 ≥ 1,000 分（`GTE`）。分析对 `[737,771)` 返回 `CONTEXT_VERIFIED`，可执行绑定为空，且不授予权限。错绑 RSI 例外的收盘门槛、改动比较符或阈值均被拒绝。此选项仅将 `[737,771)` 从待证跨度中移除，整体结果仍为 `PARTIAL_OFFLINE`。[定向回归](../../../tests/unit/test_source_coverage_boundaries.py)
 
+对固定 Schema11 候选和留存原文，`instrument_span=(13, 30)` 将现有来源身份校验记录为证券 `600000.SH` 和市场 `SSE` 的离线证据。不同证券、不同市场或错选跨度均被拒绝。此选项仅将 `[13,30)` 从待证跨度中移除。[定向回归](../../../tests/unit/test_source_coverage_boundaries.py)
+
+`price_denomination_span=(71, 84)` 独立验证原文以人民币元报价、精确到分的声明。分析复用 A 区关系解析的整分换算，记录 `CNY` / `YUAN` / `FEN` 为 `CONTEXT_VERIFIED`，可执行绑定为空。错选市场最小报价单位跨度或将原文从「分」改为「厘」均被拒绝。此选项仅将 `[71,84)` 从待证跨度中移除。两项均保持 `PARTIAL_OFFLINE` 且不授予权限。[定向回归](../../../tests/unit/test_source_coverage_boundaries.py)
+
 ## X09-FT04 — 获批后的最小实施片
 
 1. **原生形状与草案／计划解码，5 个路径。** 使用 `src/trade_plan_monitor/domain/unified_plan_models.py`、`src/trade_plan_monitor/domain/unified_plan_validation.py`、`src/trade_plan_monitor/domain/daily_plan_validation.py` 和 `src/trade_plan_monitor/domain/plan_codec.py`。在 `tests/unit/test_unified_plan_domain.py` 先加入失败的完整关系图和确切版本组合用例，原位复用固定夹具。获准分派验证前，默认读法继续拒绝新组合。

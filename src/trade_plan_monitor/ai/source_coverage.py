@@ -175,6 +175,8 @@ _X09_RELATIONSHIP = (433, 588)
 _X09_RSI = (528, 536)
 _X09_ALERT = (588, 629)
 _X09_BUY_POLICY_SPANS = ((318, 330), (339, 432))
+_X09_INSTRUMENT_SPAN = (13, 30)
+_X09_PRICE_DENOMINATION_SPAN = (71, 84)
 _X09_PREAMBLE_SPANS = ((31, 55), (85, 167))
 _X09_TRADING_RULE_SPANS = ((219, 226), (232, 240), (241, 252))
 _X09_SIGNAL_POLICY_SPANS = ((277, 290), (291, 301), (302, 317))
@@ -442,6 +444,38 @@ class Schema11OfflineSourceWithCloseFloorRestatement(Schema11OfflineSourceAnalys
     buy_policy: Schema11OfflineBuyPolicyAnalysis | None
 
 
+@dataclass(frozen=True, slots=True)
+class Schema11OfflineInstrumentAnalysis:
+    span: tuple[int, int]
+    symbol: str
+    market: str
+
+
+@dataclass(frozen=True, slots=True)
+class Schema11OfflinePriceDenomination:
+    span: tuple[int, int]
+    currency: Literal["CNY"] = field(default="CNY", init=False)
+    source_unit: Literal["YUAN"] = field(default="YUAN", init=False)
+    normalized_unit: Literal["FEN"] = field(default="FEN", init=False)
+    state: Literal["CONTEXT_VERIFIED"] = field(default="CONTEXT_VERIFIED", init=False)
+    paths: tuple[()] = field(default=(), init=False)
+
+
+@dataclass(frozen=True, slots=True)
+class Schema11OfflineSourceWithPreambleDeclarations(Schema11OfflineSourceAnalysis):
+    instrument: Schema11OfflineInstrumentAnalysis | None
+    price_denomination: Schema11OfflinePriceDenomination | None
+    close_floor_restatement: Schema11OfflineCloseFloorRestatement | None
+    reported_zero_holdings: Schema11OfflineReportedZeroHoldings | None
+    historical_buy: Schema11OfflineHistoricalBuy | None
+    historical_buy_exclusion: Schema11OfflineHistoricalBuyExclusion | None
+    signal_policy: Schema11OfflineSignalPolicyAnalysis | None
+    trading_rules: Schema11OfflineTradingRulesAnalysis | None
+    preamble: Schema11OfflinePreambleAnalysis | None
+    alert: Schema11OfflineAlertAnalysis | None
+    buy_policy: Schema11OfflineBuyPolicyAnalysis | None
+
+
 def analyze_schema11_source_offline(
     draft: Schema11PlanDraft,
     source_bytes: bytes,
@@ -458,6 +492,8 @@ def analyze_schema11_source_offline(
     historical_buy_span: tuple[int, int] | None = None,
     reported_zero_holdings_span: tuple[int, int] | None = None,
     close_floor_restatement_spans: tuple[tuple[int, int], tuple[int, int]] | None = None,
+    instrument_span: tuple[int, int] | None = None,
+    price_denomination_span: tuple[int, int] | None = None,
 ) -> Schema11OfflineSourceAnalysis:
     """Verify the retained X09 buy relationship and explicitly selected source obligations."""
     if type(source_bytes) is not bytes:
@@ -472,8 +508,16 @@ def analyze_schema11_source_offline(
     source = source_bytes.decode("utf-8")
     expected = x09_daily_relationship(source, relationship_span, rsi_span)
     candidate = load_schema11_draft_json(dump_schema11_draft_json(draft))
-    if (candidate.symbol, candidate.market) != x09_source_identity(source):
+    symbol, market = x09_source_identity(source)
+    if (candidate.symbol, candidate.market) != (symbol, market):
         raise ValueError("candidate does not match the retained X09 source security and market")
+    instrument = None
+    if instrument_span is not None:
+        if (instrument_span != _X09_INSTRUMENT_SPAN
+                or any(type(bound) is not int for bound in instrument_span)
+                or source[slice(*instrument_span)] != f"证券{symbol}，市场{market}"):
+            raise ValueError("offline source analysis needs the exact retained X09 instrument span")
+        instrument = Schema11OfflineInstrumentAnalysis(instrument_span, symbol, market)
     plan = candidate.to_offline_plan()
     if plan is None:
         raise ValueError("X09 daily relationship needs a complete offline Schema11 candidate")
@@ -485,6 +529,11 @@ def analyze_schema11_source_offline(
             or _relationship_values(buy.condition.model_dump(mode="python")) != expected):
         raise ValueError("candidate does not match the retained X09 daily relationship")
 
+    price_denomination = None
+    if price_denomination_span is not None:
+        price_denomination = _analyze_x09_price_denomination(
+            source, price_denomination_span, expected["conditions"][0]["reference"],
+        )
     preamble = None
     if preamble_spans is not None:
         preamble = _analyze_x09_preamble(plan, source, preamble_spans)
@@ -528,8 +577,17 @@ def analyze_schema11_source_offline(
         unverified_source_spans=_unverified_x09_spans(
             len(source), relationship_span, alert, buy_policy, preamble, trading_rules, signal_policy,
             historical_buy_exclusion, historical_buy, reported_zero_holdings, close_floor_restatement,
+            instrument, price_denomination,
         ),
     )
+    if instrument is not None or price_denomination is not None:
+        return Schema11OfflineSourceWithPreambleDeclarations(
+            **evidence, instrument=instrument, price_denomination=price_denomination,
+            close_floor_restatement=close_floor_restatement, reported_zero_holdings=reported_zero_holdings,
+            historical_buy=historical_buy, historical_buy_exclusion=historical_buy_exclusion,
+            signal_policy=signal_policy,
+            trading_rules=trading_rules, preamble=preamble, alert=alert, buy_policy=buy_policy,
+        )
     if close_floor_restatement is not None:
         return Schema11OfflineSourceWithCloseFloorRestatement(
             **evidence, close_floor_restatement=close_floor_restatement,
@@ -745,9 +803,19 @@ def _analyze_x09_close_floor_restatement(source, spans, outer_floor):
     return Schema11OfflineCloseFloorRestatement(original_floor_span, span, floor_fen)
 
 
+def _analyze_x09_price_denomination(source, span, parsed_price):
+    if span != _X09_PRICE_DENOMINATION_SPAN or any(type(bound) is not int for bound in span):
+        raise ValueError("offline source analysis needs the exact retained X09 price denomination span")
+    if (source[slice(*span)] != "价格为人民币元，精确到分。"
+            or parsed_price["unit"] != "FEN" or type(parsed_price["value"]) is not int):
+        raise ValueError("retained X09 price denomination does not match the parsed source price")
+    return Schema11OfflinePriceDenomination(span)
+
+
 def _unverified_x09_spans(
     source_length, relationship_span, alert, buy_policy, preamble, trading_rules, signal_policy,
-    historical_buy_exclusion, historical_buy, reported_zero_holdings, close_floor_restatement,
+    historical_buy_exclusion, historical_buy, reported_zero_holdings, close_floor_restatement, instrument,
+    price_denomination,
 ):
     verified = [relationship_span]
     if alert is not None:
@@ -770,6 +838,10 @@ def _unverified_x09_spans(
         verified.append(reported_zero_holdings.span)
     if close_floor_restatement is not None:
         verified.append(close_floor_restatement.span)
+    if instrument is not None:
+        verified.append(instrument.span)
+    if price_denomination is not None:
+        verified.append(price_denomination.span)
     cursor = 0
     unresolved = []
     for start, end in sorted(verified):
