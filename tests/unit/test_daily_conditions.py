@@ -214,6 +214,60 @@ def test_x09_qfq_daily_admission_adjusts_historical_close_to_current_basis():
     assert error.value.code == "PRICE_BASIS_UNVERIFIED"
 
 
+def test_x09_current_daily_evaluation_accepts_a_homogeneous_foreign_symbol_series():
+    from tests.unit.test_unified_plan_domain import (
+        _assert_x09_truth_source,
+        _schema11_x09,
+        _x09_truth,
+    )
+
+    from trade_plan_monitor.decision.daily_conditions import evaluate_schema11_daily_condition
+    from trade_plan_monitor.domain.plan_codec import load_schema11_plan_json
+    from trade_plan_monitor.market_data.daily_data import admit_qfq_daily
+
+    truth, source = _x09_truth()
+    _assert_x09_truth_source(truth, source)
+    instrument, = (row for row in truth["obligations"] if row["id"] == "P-INSTRUMENT")
+    assert instrument["span"] == [13, 30]
+    assert source.decode("utf-8")[13:30] == "证券600000.SH，市场SSE"
+    plan = load_schema11_plan_json(json.dumps(_schema11_x09()))
+    assert plan.symbol == instrument["candidate_fields"]["/symbol"] == "600000.SH"
+    assert plan.market == instrument["candidate_fields"]["/market"] == "SSE"
+    rule, = plan.ordinary_rules
+
+    day = date(2026, 11, 9)
+    dates = tuple(day - timedelta(days=offset) for offset in range(28, -1, -1))
+    sessions = tuple(session for session in dates if session.weekday() < 5)
+    assert len(sessions) == 21 and sessions[-1] == day
+    bars = tuple(
+        DailyBar(
+            symbol=plan.symbol, trade_date=session, open_fen=1125, high_fen=1126,
+            low_fen=1124, close_fen=1125, volume_shares=100, amount_yuan=Decimal(0),
+            is_official=True, received_at=datetime.combine(session, time(15), SH),
+        )
+        for session in sessions
+    )
+    admission = dict(
+        factors={session: Decimal(1) for session in sessions}, adjustment_as_of=day,
+        quote_basis_factor=Decimal(1), provider="x09-local-synthetic",
+        session_dates=sessions, suspended_dates=(), cutoff=bars[-1].received_at,
+    )
+    foreign_symbol = "600001.SH"
+    foreign_bars = tuple(
+        DailyBar.model_validate(bar.model_dump() | {"symbol": foreign_symbol}) for bar in bars
+    )
+
+    # The offline evaluator receives the condition and series without the owning plan.
+    for raw_bars, symbol in ((bars, plan.symbol), (foreign_bars, foreign_symbol)):
+        series = admit_qfq_daily(raw_bars=raw_bars, **admission)
+        assert series.symbol == symbol and all(bar.symbol == symbol for bar in series.bars)
+        evidence = evaluate_schema11_daily_condition(rule.condition, series)
+        floor = evidence.children[0]
+        assert floor.bar_ids == (series.bars[-1].bar_id,)
+        assert tuple(map(Decimal, floor.operands)) == (Decimal(1125), Decimal(1000))
+        assert evidence.outcome == "SATISFIED"
+
+
 def test_x09_qfq_daily_series_rejects_mixed_providers():
     from pydantic import ValidationError
     from tests.unit.test_unified_plan_domain import (
@@ -598,6 +652,92 @@ def test_schema11_missing_series_is_explicit_and_legacy_evaluator_cannot_opt_in(
         with pytest.raises(TypeError, match="Schema11"):
             evaluate_daily_condition(condition, None, evidence_model=permissive_evidence)
     assert not recwarn
+
+
+def test_x09_outer_close_floor_includes_one_thousand_fen(x09_condition):
+    from tests.unit.test_unified_plan_domain import _assert_x09_truth_source, _x09_truth
+
+    from trade_plan_monitor.decision.daily_conditions import evaluate_schema11_daily_condition
+
+    truth, source = _x09_truth()
+    _assert_x09_truth_source(truth, source)
+    obligation, = (row for row in truth["obligations"] if row["id"] == "A-FLOOR")
+    assert obligation["span"] == [439, 453]
+    assert source.decode("utf-8")[439:453] == "官方日K收盘>=10.00元"
+    close_path = "/ordinary_rules/0/condition/conditions/0/reference/value"
+    threshold = Decimal(obligation["candidate_fields"][close_path])
+    assert threshold == Decimal(1000)
+
+    raw = _x09_series([1100, 1050] + [1000] * 19, 100, last_high=1200).model_dump()
+    for close, outcome in ((1000, "SATISFIED"), (999, "UNSATISFIED")):
+        raw["bars"][-1]["close"] = Decimal(close)
+        series = DailySeries.model_validate(raw)
+        result = evaluate_schema11_daily_condition(x09_condition, series)
+        floor, cap, volume_group = result.children
+        volume, exception = volume_group.children
+        assert cap.outcome == volume.outcome == volume_group.outcome == "SATISFIED"
+        assert exception.outcome == "UNSATISFIED"
+        assert floor.condition.comparator == "GTE"
+        assert tuple(map(Decimal, floor.operands)) == (Decimal(close), threshold)
+        assert floor.outcome == result.outcome == outcome
+
+
+def test_x09_outer_intraday_high_cap_applies_to_rsi_exception(x09_condition):
+    from tests.unit.test_unified_plan_domain import _assert_x09_truth_source, _x09_truth
+
+    from trade_plan_monitor.decision.daily_conditions import evaluate_schema11_daily_condition
+
+    truth, source = _x09_truth()
+    _assert_x09_truth_source(truth, source)
+    obligation, = (row for row in truth["obligations"] if row["id"] == "A-HIGH")
+    assert obligation["span"] == [454, 466]
+    assert source.decode("utf-8")[454:466] == "日内最高<=12.00元"
+    high_path = "/ordinary_rules/0/condition/conditions/1/reference/value"
+    threshold = Decimal(obligation["candidate_fields"][high_path])
+    assert threshold == Decimal(1200)
+
+    raw = _x09_series([1025, 1175] + [1125] * 19, 101, last_high=1200).model_dump()
+    for high, outcome in ((1200, "SATISFIED"), (1201, "UNSATISFIED")):
+        raw["bars"][-1]["high"] = Decimal(high)
+        series = DailySeries.model_validate(raw)
+        result = evaluate_schema11_daily_condition(x09_condition, series)
+        floor, cap, volume_group = result.children
+        volume, exception = volume_group.children
+        assert floor.outcome == exception.outcome == volume_group.outcome == "SATISFIED"
+        assert volume.outcome == "UNSATISFIED"
+        assert cap.condition.comparator == "LTE"
+        assert tuple(map(Decimal, cap.operands)) == (Decimal(high), threshold)
+        assert cap.outcome == result.outcome == outcome
+
+
+def test_x09_volume_exception_requires_its_inclusive_close_floor(x09_condition):
+    from tests.unit.test_unified_plan_domain import _assert_x09_truth_source, _x09_truth
+
+    from trade_plan_monitor.decision.daily_conditions import evaluate_schema11_daily_condition
+
+    truth, source = _x09_truth()
+    _assert_x09_truth_source(truth, source)
+    obligation, = (row for row in truth["obligations"] if row["id"] == "A-EXCEPTION-CLOSE")
+    assert obligation["span"] == [517, 527]
+    assert source.decode("utf-8")[517:527] == "收盘>=11.00元"
+    close_path = "/ordinary_rules/0/condition/conditions/2/conditions/1/conditions/0/reference/value"
+    threshold = Decimal(obligation["candidate_fields"][close_path])
+    assert threshold == Decimal(1100)
+
+    raw = _x09_series([1050, 1125] + [1100] * 19, 101, last_high=1200).model_dump()
+    for close, outcome in ((1100, "SATISFIED"), (1099, "UNSATISFIED")):
+        raw["bars"][-1]["close"] = Decimal(close)
+        series = DailySeries.model_validate(raw)
+        result = evaluate_schema11_daily_condition(x09_condition, series)
+        floor, cap, volume_group = result.children
+        volume, exception = volume_group.children
+        exception_close, rsi = exception.children
+        assert floor.outcome == cap.outcome == rsi.outcome == "SATISFIED"
+        assert volume.outcome == "UNSATISFIED"
+        assert tuple(map(Decimal, volume.operands[:2])) == (Decimal(101), Decimal(100))
+        assert exception_close.condition.comparator == "GTE"
+        assert tuple(map(Decimal, exception_close.operands)) == (Decimal(close), threshold)
+        assert exception_close.outcome == exception.outcome == result.outcome == outcome
 
 
 def test_x09_prior_volume_exclusion_of_d_changes_the_normal_path(x09_condition):
