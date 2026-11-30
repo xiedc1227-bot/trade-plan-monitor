@@ -1512,6 +1512,27 @@ def test_schema11_offline_source_x09_verifies_only_the_close_floor_restatement(
     after = {offset for low, high in result.unverified_source_spans for offset in range(low, high)}
     assert after == before - set(range(*repeat_span))
 
+    if combine:
+        background_proofs = {
+            "B-HISTORY": result.historical_buy,
+            "B-HOLDINGS": result.reported_zero_holdings,
+            "B-REPEAT": result.close_floor_restatement,
+            "B-NO-NEW-BUY": result.historical_buy_exclusion,
+        }
+        for obligation_id, background_proof in background_proofs.items():
+            assert background_proof.span == tuple(obligations[obligation_id]["span"])
+            assert (background_proof.state, background_proof.paths) == ("CONTEXT_VERIFIED", ())
+
+        b_start, b_end = truth["source"]["partitions"]["B"]
+        remaining = tuple(
+            (max(low, b_start), min(high, b_end))
+            for low, high in result.unverified_source_spans
+            if low < b_end and b_start < high
+        )
+        assert remaining == ((630, 638), (689, 690), (736, 737), (794, 795))
+        text = source.decode("utf-8")
+        assert tuple(text[low:high] for low, high in remaining) == ("B. 背景说明\n", "\n", "\n", "\n")
+
 
 def test_schema11_offline_source_x09_close_floor_restatement_rejects_exception_anchor(
     x09_schema11_source_witness,
