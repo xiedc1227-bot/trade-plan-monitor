@@ -1407,3 +1407,62 @@ def test_schema11_offline_source_x09_historical_buy_rejects_changed_original(
     with pytest.raises(ValueError, match="retained X09 UTF-8 source and SHA-256"):
         _analyze_x09_schema11(raw, changed, source_sha256=sha256(changed).hexdigest(),
                               historical_buy_span=(638, 689))
+
+
+@pytest.mark.parametrize("combine", [False, True], ids=["report-only", "with-history-and-tail"])
+def test_schema11_offline_source_x09_verifies_only_the_selected_zero_holdings_report(
+    x09_schema11_source_witness, combine,
+):
+    from dataclasses import asdict
+
+    truth, original = _x09_truth()
+    _assert_x09_truth_source(truth, original)
+    raw, source_bytes = x09_schema11_source_witness
+    assert source_bytes == original
+    report, = (row for row in truth["obligations"] if row["id"] == "B-HOLDINGS")
+    start, end = report["span"]
+    assert (start, end) == (690, 736) and report["candidate_fields"] == {}
+    assert report["obligation"] == "REPORTED_ZERO_IS_NOT_ACCOUNT_TRUTH"
+
+    options = {}
+    if combine:
+        options = dict(
+            historical_buy_span=(638, 689),
+            historical_buy_exclusion_spans=_X09_HISTORICAL_BUY_EXCLUSION_SPANS,
+        )
+    baseline = _analyze_x09_schema11(raw, source_bytes, **options)
+    result = _analyze_x09_schema11(
+        raw, source_bytes, reported_zero_holdings_span=(start, end), **options,
+    )
+    assert not hasattr(baseline, "reported_zero_holdings")
+    assert asdict(result.reported_zero_holdings) == {
+        "span": (start, end), "context": "ACCOUNT_ZERO_EN", "state": "CONTEXT_VERIFIED", "paths": (),
+    }
+    assert result.historical_buy == getattr(baseline, "historical_buy", None)
+    assert result.historical_buy_exclusion == getattr(baseline, "historical_buy_exclusion", None)
+    assert (result.source_sha256, result.candidate_content_hash) == (
+        baseline.source_sha256, baseline.candidate_content_hash,
+    )
+    before = {offset for low, high in baseline.unverified_source_spans for offset in range(low, high)}
+    after = {offset for low, high in result.unverified_source_spans for offset in range(low, high)}
+    assert after == before - set(range(start, end))
+    assert result.status == "PARTIAL_OFFLINE" and result.authority_granted is False
+
+
+def test_schema11_offline_source_x09_zero_holdings_report_rejects_adjacent_history(
+    x09_schema11_source_witness,
+):
+    raw, source_bytes = x09_schema11_source_witness
+    with pytest.raises(ValueError, match="exact retained X09 reported zero holdings span"):
+        _analyze_x09_schema11(raw, source_bytes, reported_zero_holdings_span=(638, 689))
+
+
+def test_schema11_offline_source_x09_zero_holdings_report_rejects_same_length_change(
+    x09_schema11_source_witness,
+):
+    raw, source_bytes = x09_schema11_source_witness
+    changed = source_bytes.replace(b"current holdings are 0 shares", b"current holdings are 1 shares", 1)
+    assert changed != source_bytes and len(changed) == len(source_bytes)
+    with pytest.raises(ValueError, match="retained X09 UTF-8 source and SHA-256"):
+        _analyze_x09_schema11(raw, changed, source_sha256=sha256(changed).hexdigest(),
+                              reported_zero_holdings_span=(690, 736))

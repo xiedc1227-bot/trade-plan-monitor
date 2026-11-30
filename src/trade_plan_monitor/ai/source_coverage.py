@@ -179,6 +179,7 @@ _X09_PREAMBLE_SPANS = ((31, 55), (85, 167))
 _X09_TRADING_RULE_SPANS = ((219, 226), (232, 240), (241, 252))
 _X09_SIGNAL_POLICY_SPANS = ((277, 290), (291, 301), (302, 317))
 _X09_HISTORICAL_BUY_SPAN = (638, 689)
+_X09_REPORTED_ZERO_HOLDINGS_SPAN = (690, 736)
 _X09_HISTORICAL_BUY_EXCLUSION_SPANS = (_X09_HISTORICAL_BUY_SPAN, (771, 794))
 
 
@@ -393,6 +394,28 @@ class Schema11OfflineSourceWithHistoricalBuy(Schema11OfflineSourceAnalysis):
     buy_policy: Schema11OfflineBuyPolicyAnalysis | None
 
 
+@dataclass(frozen=True, slots=True)
+class Schema11OfflineReportedZeroHoldings:
+    """Classification of the retained report, without an account snapshot."""
+
+    span: tuple[int, int]
+    context: Literal["ACCOUNT_ZERO_EN"] = field(default="ACCOUNT_ZERO_EN", init=False)
+    state: Literal["CONTEXT_VERIFIED"] = field(default="CONTEXT_VERIFIED", init=False)
+    paths: tuple[()] = field(default=(), init=False)
+
+
+@dataclass(frozen=True, slots=True)
+class Schema11OfflineSourceWithReportedZeroHoldings(Schema11OfflineSourceAnalysis):
+    reported_zero_holdings: Schema11OfflineReportedZeroHoldings
+    historical_buy: Schema11OfflineHistoricalBuy | None
+    historical_buy_exclusion: Schema11OfflineHistoricalBuyExclusion | None
+    signal_policy: Schema11OfflineSignalPolicyAnalysis | None
+    trading_rules: Schema11OfflineTradingRulesAnalysis | None
+    preamble: Schema11OfflinePreambleAnalysis | None
+    alert: Schema11OfflineAlertAnalysis | None
+    buy_policy: Schema11OfflineBuyPolicyAnalysis | None
+
+
 def analyze_schema11_source_offline(
     draft: Schema11PlanDraft,
     source_bytes: bytes,
@@ -407,6 +430,7 @@ def analyze_schema11_source_offline(
     signal_policy_spans: tuple[tuple[int, int], tuple[int, int], tuple[int, int]] | None = None,
     historical_buy_exclusion_spans: tuple[tuple[int, int], tuple[int, int]] | None = None,
     historical_buy_span: tuple[int, int] | None = None,
+    reported_zero_holdings_span: tuple[int, int] | None = None,
 ) -> Schema11OfflineSourceAnalysis:
     """Verify the retained X09 buy relationship and explicitly selected source obligations."""
     if type(source_bytes) is not bytes:
@@ -455,6 +479,11 @@ def analyze_schema11_source_offline(
     historical_buy = None
     if historical_buy_span is not None:
         historical_buy = _analyze_x09_historical_buy(source, historical_buy_span)
+    reported_zero_holdings = None
+    if reported_zero_holdings_span is not None:
+        reported_zero_holdings = _analyze_x09_reported_zero_holdings(
+            source, reported_zero_holdings_span,
+        )
     evidence = dict(
         source_sha256=_X09_SOURCE_SHA256,
         candidate_content_hash=schema11_plan_content_sha256(plan),
@@ -466,9 +495,15 @@ def analyze_schema11_source_offline(
         condition_path=f"ordinary_rules[{index}].condition",
         unverified_source_spans=_unverified_x09_spans(
             len(source), relationship_span, alert, buy_policy, preamble, trading_rules, signal_policy,
-            historical_buy_exclusion, historical_buy,
+            historical_buy_exclusion, historical_buy, reported_zero_holdings,
         ),
     )
+    if reported_zero_holdings is not None:
+        return Schema11OfflineSourceWithReportedZeroHoldings(
+            **evidence, reported_zero_holdings=reported_zero_holdings, historical_buy=historical_buy,
+            historical_buy_exclusion=historical_buy_exclusion, signal_policy=signal_policy,
+            trading_rules=trading_rules, preamble=preamble, alert=alert, buy_policy=buy_policy,
+        )
     if historical_buy is not None:
         return Schema11OfflineSourceWithHistoricalBuy(
             **evidence, historical_buy=historical_buy, historical_buy_exclusion=historical_buy_exclusion,
@@ -643,9 +678,19 @@ def _analyze_x09_historical_buy(source, span):
     return Schema11OfflineHistoricalBuy(span)
 
 
+def _analyze_x09_reported_zero_holdings(source, span):
+    if span != _X09_REPORTED_ZERO_HOLDINGS_SPAN or any(type(value) is not int for value in span):
+        raise ValueError("offline source analysis needs the exact retained X09 reported zero holdings span")
+    start, end = span
+    if (partition_at(source_partitions(source), start) != "B"
+            or positive_context(source[start:end]) != "ACCOUNT_ZERO_EN"):
+        raise ValueError("retained X09 zero holdings report was not verified as background context")
+    return Schema11OfflineReportedZeroHoldings(span)
+
+
 def _unverified_x09_spans(
     source_length, relationship_span, alert, buy_policy, preamble, trading_rules, signal_policy,
-    historical_buy_exclusion, historical_buy,
+    historical_buy_exclusion, historical_buy, reported_zero_holdings,
 ):
     verified = [relationship_span]
     if alert is not None:
@@ -664,6 +709,8 @@ def _unverified_x09_spans(
         verified.append(historical_buy_exclusion.span)
     if historical_buy is not None:
         verified.append(historical_buy.span)
+    if reported_zero_holdings is not None:
+        verified.append(reported_zero_holdings.span)
     cursor = 0
     unresolved = []
     for start, end in sorted(verified):
