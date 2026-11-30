@@ -403,6 +403,35 @@ def test_x09_partition_diagnostic_blocks_the_exact_move_without_a_binding(
         _analyze_x09_schema11(raw, moved, source_sha256=result.source_sha256)
 
 
+@pytest.mark.parametrize("ending", (b"", b"\n"), ids=("eof", "trailing-lf"))
+def test_x09_partition_diagnostic_blocks_the_exact_added_hard_condition(
+    x09_partition_diagnostic_sources, x09_schema11_source_witness, ending,
+):
+    from trade_plan_monitor.ai.source_coverage import diagnose_x09_partition_offline
+
+    truth, original, _ = x09_partition_diagnostic_sources
+    directive = "仅当换手率超过3%才允许买入。"
+    appended = original + directive.encode("utf-8") + ending
+    assert appended.decode("utf-8")[795:810] == directive
+
+    result = diagnose_x09_partition_offline(original, appended)
+    assert (result.partition, result.span, result.state) == ("B", (795, 810), "CONFLICT")
+    assert (result.paths, result.authority_granted) == ((), False)
+    assert result.issue is not None
+    assert result.issue.code == truth["partition_mutations"]["add_b_hard_condition"]
+    assert (result.issue.start, result.issue.end) == result.span
+    assert result.source_sha256 == sha256(appended).hexdigest()
+
+    raw, retained = x09_schema11_source_witness
+    assert retained == original
+    with pytest.raises(ValueError, match="retained X09 UTF-8 source and SHA-256"):
+        _analyze_x09_schema11(raw, appended, source_sha256=result.source_sha256)
+    with pytest.raises(ValueError, match="exact X09 floor relocation"):
+        diagnose_x09_partition_offline(original, appended.replace(b"3%", b"4%"))
+    with pytest.raises(ValueError, match="exact X09 floor relocation"):
+        diagnose_x09_partition_offline(original, appended.removesuffix(b"\n") + b"\r\n")
+
+
 def test_x09_partition_diagnostic_rejects_untrusted_sources(x09_partition_diagnostic_sources):
     from trade_plan_monitor.ai.source_coverage import diagnose_x09_partition_offline
 

@@ -180,7 +180,7 @@ _X09_SIGNAL_POLICY_SPANS = ((277, 290), (291, 301), (302, 317))
 
 @dataclass(frozen=True, slots=True)
 class X09OfflinePartitionDiagnostic:
-    """The isolated X09 floor diagnosis carries no executable bindings."""
+    """An isolated X09 partition diagnosis carries no executable bindings."""
 
     source_sha256: str
     span: tuple[int, int]
@@ -194,13 +194,26 @@ class X09OfflinePartitionDiagnostic:
 def diagnose_x09_partition_offline(
     retained_source: bytes, source_bytes: bytes,
 ) -> X09OfflinePartitionDiagnostic:
-    """Classify the original floor or its exact whole-line relocation into B."""
+    """Classify the original source and the two exact X09 partition mutations."""
     if type(retained_source) is not bytes or type(source_bytes) is not bytes:
         raise TypeError("X09 partition diagnosis needs UTF-8 bytes")
     if sha256(retained_source).hexdigest() != _X09_SOURCE_SHA256:
         raise ValueError("partition diagnosis needs the retained X09 source bytes")
 
     retained = retained_source.decode("utf-8")
+    appended_condition = "仅当换手率超过3%才允许买入。"
+    appended = retained_source + appended_condition.encode("utf-8")
+    if source_bytes in (appended, appended + b"\n"):
+        start = len(retained)
+        end = start + len(appended_condition)
+        issue = CoverageIssue(
+            code="PARTITION_CONFLICT", start=start, end=end,
+            message="A mandatory X09 buy condition was added to B.",
+        )
+        return X09OfflinePartitionDiagnostic(
+            sha256(source_bytes).hexdigest(), (start, end), "B", "CONFLICT", issue,
+        )
+
     line_start = _X09_RELATIONSHIP[0]
     line_end = retained.index("\n", line_start, _X09_RELATIONSHIP[1]) + 1
     condition = retained[line_start:line_end]
@@ -210,7 +223,9 @@ def diagnose_x09_partition_offline(
         retained[:line_start] + retained[line_end:insert_at] + condition + retained[insert_at:]
     )
     if source_bytes not in (retained_source, relocated.encode("utf-8")):
-        raise ValueError("partition diagnosis needs the exact X09 floor relocation or original")
+        raise ValueError(
+            "partition diagnosis needs the original X09 source, exact X09 floor relocation, or exact B addition"
+        )
 
     source = source_bytes.decode("utf-8")
     floor = "官方日K收盘>=10.00元"
