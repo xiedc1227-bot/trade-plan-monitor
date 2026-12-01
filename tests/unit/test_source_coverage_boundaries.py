@@ -1819,3 +1819,71 @@ def test_schema11_offline_source_x09_account_initialization_exclusion_rejects_sa
     with pytest.raises(ValueError, match="retained X09 UTF-8 source and SHA-256"):
         _analyze_x09_schema11(raw, changed, source_sha256=sha256(changed).hexdigest(),
                               account_initialization_exclusion_span=(253, 277))
+
+
+@pytest.mark.parametrize(("options", "legacy_result"), [
+    ({}, "Schema11OfflineSourceAnalysis"),
+    ({"no_order_span": (64, 70)}, "Schema11OfflineSourceWithPlanDeclarations"),
+    ({"simulation_declaration_span": (4, 12)}, "Schema11OfflineSourceWithPlanDeclarations"),
+    ({"account_initialization_exclusion_span": (253, 277)},
+     "Schema11OfflineSourceWithAccountInitializationExclusion"),
+    ({"no_order_span": (64, 70), "simulation_declaration_span": (4, 12),
+      "account_initialization_exclusion_span": (253, 277)},
+     "Schema11OfflineSourceWithAccountInitializationExclusion"),
+], ids=["only-enablement", "with-no-order", "with-simulation", "with-account-exclusion",
+        "with-all-plan-declarations"])
+def test_schema11_offline_source_x09_verifies_only_selected_human_enablement(
+    x09_schema11_source_witness, options, legacy_result,
+):
+    from dataclasses import fields
+
+    truth, original = _x09_truth()
+    _assert_x09_truth_source(truth, original)
+    raw, source_bytes = x09_schema11_source_witness
+    assert source_bytes == original
+    obligation, = (row for row in truth["obligations"] if row["id"] == "P-ENABLE")
+    span = tuple(obligation["span"])
+    assert span == (56, 63) and obligation["candidate_fields"] == {}
+
+    baseline = _analyze_x09_schema11(raw, source_bytes, **options)
+    assert type(baseline).__name__ == legacy_result
+    assert not hasattr(baseline, "human_enablement")
+    result = _analyze_x09_schema11(raw, source_bytes, human_enablement_span=span, **options)
+    unselected = _analyze_x09_schema11(raw, source_bytes, human_enablement_span=None, **options)
+    assert type(unselected) is type(baseline) and unselected == baseline
+    proof = result.human_enablement
+    assert (proof.span, proof.context, proof.state, proof.paths) == (
+        span, obligation["obligation"], "CONTEXT_VERIFIED", (),
+    )
+    for item in fields(baseline):
+        if item.name != "unverified_source_spans":
+            assert getattr(result, item.name) == getattr(baseline, item.name)
+    assert (result.schema_version, result.execution_version) == (11, "condition-plan-v7")
+    assert result.source_sha256 == truth["source"]["sha256"]
+    assert result.status == "PARTIAL_OFFLINE" and result.authority_granted is False
+    before = {offset for low, high in baseline.unverified_source_spans for offset in range(low, high)}
+    after = {offset for low, high in result.unverified_source_spans for offset in range(low, high)}
+    assert after == before - set(range(*span))
+    assert set(range(31, 55)) <= after
+
+
+@pytest.mark.parametrize("span", [(31, 55), (64, 70), (56.0, 63), (56, 63.0)],
+                         ids=["plan-date", "no-order", "float-start", "float-end"])
+def test_schema11_offline_source_x09_human_enablement_rejects_wrong_span(
+    x09_schema11_source_witness, span,
+):
+    raw, source_bytes = x09_schema11_source_witness
+    with pytest.raises(ValueError, match="exact retained X09 human enablement declaration span"):
+        _analyze_x09_schema11(raw, source_bytes, human_enablement_span=span)
+
+
+def test_schema11_offline_source_x09_human_enablement_rejects_same_length_change(
+    x09_schema11_source_witness,
+):
+    raw, source_bytes = x09_schema11_source_witness
+    changed = source_bytes.replace("须人工显式启用".encode(), "可人工显式启用".encode(), 1)
+    assert changed != source_bytes and len(changed) == len(source_bytes)
+    with pytest.raises(ValueError, match="retained X09 UTF-8 source and SHA-256"):
+        _analyze_x09_schema11(
+            raw, changed, source_sha256=sha256(changed).hexdigest(), human_enablement_span=(56, 63),
+        )
