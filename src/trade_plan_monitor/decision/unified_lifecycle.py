@@ -3,13 +3,16 @@
 from datetime import datetime, time
 
 from trade_plan_monitor.decision.daily_lifecycle import expire_daily_signal, next_session
+from trade_plan_monitor.decision.first_buy_pullback import first_buy_execution_end
 from trade_plan_monitor.decision.unified_conditions import (
+    UnifiedConditionEvidence,
     evaluate_unified_condition,
     requires_daily,
     requires_minutes,
 )
 from trade_plan_monitor.domain.unified_plan_models import (
     AfterRuleCompleted,
+    MinuteFirstBuyPullback,
     OncePerRule,
     UnifiedResetPolicy,
     condition_leaves,
@@ -40,6 +43,8 @@ def confirm_signal(
     bars=(),
     target=None,
     trading_calendar=(),
+    first_buy_board_bars=(),
+    evaluated_at=None,
     linkage=None,
     candidate_only=False,
     _condition_facts=None,
@@ -174,11 +179,17 @@ def confirm_signal(
         bars=bars,
         target=target,
         trading_calendar=trading_calendar,
+        first_buy_board_bars=first_buy_board_bars,
+        evaluated_at=evaluated_at,
         **fact_context,
     )
     if _evaluation_observer is not None:
         _evaluation_observer(evidence)
     if evidence.outcome != "SATISFIED":
+        return None
+    timed_pullback = any(isinstance(leaf, MinuteFirstBuyPullback)
+                         for leaf in condition_leaves(rule.condition))
+    if timed_pullback and evidence.execution_expires_at is None:
         return None
     if rule.zone is not None:
         zone = getattr(plan.levels, "low_buy" if rule.zone == "LOW_BUY" else "pressure")
@@ -224,6 +235,8 @@ def confirm_signal(
         },
     )
     return {
+        **({"execution_expires_at": evidence.execution_expires_at.isoformat()}
+           if evidence.execution_expires_at is not None else {}),
         **({"pretrade": pretrade.model_dump(mode="json")} if pretrade is not None else {}),
         **({"occurrence_mode": rule.independent_signal.mode} if staged else {}),
         "signal_id": identity,
@@ -287,6 +300,29 @@ def check_execution(
         )
     ):
         blockers.append("OUTSIDE_PRICE_ZONE")
+    pullbacks = () if rule is None else tuple(leaf for leaf in condition_leaves(rule.condition)
+                                              if isinstance(leaf, MinuteFirstBuyPullback))
+    if pullbacks:
+        confirmed = signal.get("confirmed_at")
+        target = datetime.fromisoformat(confirmed) if confirmed else None
+        expected_end = first_buy_execution_end(target) if target is not None else None
+        if expected_end is None or signal.get("execution_expires_at") != expected_end.isoformat():
+            blockers.append("FIRST_BUY_EXECUTION_WINDOW_UNVERIFIED")
+        elif evaluated_at < target:
+            blockers.append("OUTSIDE_EXECUTION_SESSION")
+        if any(leaf.board_gate is not None for leaf in pullbacks):
+            roots = signal.get("evidence", ())
+            try:
+                root = UnifiedConditionEvidence.model_validate(roots[0]) if len(roots) == 1 else None
+            except ValueError:
+                root = None
+            fingerprint = daily_hash("condition-signal-evidence-v1", roots)
+            if (root is None or root.condition != rule.condition or root.outcome != "SATISFIED"
+                    or tuple(child.condition for child in root.children) != rule.condition.conditions
+                    or fingerprint != signal.get("evidence_fingerprint")
+                    or not any(child.outcome == "SATISFIED" and child.board_known_at is not None
+                               and child.board_known_at <= evaluated_at for child in root.children)):
+                blockers.append("BK0968_UNVERIFIED")
     if risk_blocked:
         blockers.append("HIGHER_PRIORITY_RISK")
     if signal.get("risk_invalidated"):

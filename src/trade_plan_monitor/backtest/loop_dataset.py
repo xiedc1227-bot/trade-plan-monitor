@@ -40,7 +40,11 @@ from trade_plan_monitor.backtest.plan_schedule import (
 from trade_plan_monitor.backtest.research_input import ResearchValue
 from trade_plan_monitor.backtest.time import SHANGHAI
 from trade_plan_monitor.domain.daily_plan_models import required_daily_observations
-from trade_plan_monitor.domain.unified_plan_models import UnifiedTradePlan, condition_leaves
+from trade_plan_monitor.domain.unified_plan_models import (
+    MinuteFirstBuyPullback,
+    UnifiedTradePlan,
+    condition_leaves,
+)
 from trade_plan_monitor.market_data.models import DailyBar, DailyLimit, MinuteBar, TradingDay
 from trade_plan_monitor.market_data.sessions import expected_minute_ends
 
@@ -63,9 +67,10 @@ def loop_dataset_requirements(plan: UnifiedTradePlan) -> LoopDatasetRequirements
         if reset is not None:
             roots.append(reset)
     leaves = [leaf for root in roots for leaf in condition_leaves(root)]
+    first_buy = any(isinstance(leaf, MinuteFirstBuyPullback) for leaf in leaves)
     identified = (*plan.ordinary_rules, *plan.alert_rules)
     daily = (
-        bool(plan.risk_branches)
+        first_buy or bool(plan.risk_branches)
         or any(rule.confirmation.kind == "OFFICIAL_DAILY_CLOSE" for rule in identified)
         or any(leaf.type.startswith("DAILY_") for leaf in leaves)
     )
@@ -86,6 +91,11 @@ def loop_dataset_requirements(plan: UnifiedTradePlan) -> LoopDatasetRequirements
         (leaf.window_bars + 1 for leaf in leaves if leaf.type == "MINUTE_VOLUME_TO_MEAN_GTE"),
         default=1 if minutes else 0,
     )
+    if first_buy:
+        from trade_plan_monitor.decision.first_buy_pullback import EMA_OBSERVATIONS, MINUTE_WARMUP
+
+        daily_count = max(daily_count, EMA_OBSERVATIONS)
+        minute_count = max(minute_count, MINUTE_WARMUP)
     return LoopDatasetRequirements(
         requires_minutes=minutes,
         requires_daily=daily,

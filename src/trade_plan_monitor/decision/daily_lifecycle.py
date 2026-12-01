@@ -1,6 +1,6 @@
 """One daily confirmation grants one immutable quantity for the next session."""
 
-from datetime import date, time
+from datetime import date, datetime, time
 
 from trade_plan_monitor.decision.daily_conditions import evaluate_daily_condition
 from trade_plan_monitor.domain.daily_plan_models import DailyEnabledRule, DailyResetPolicy
@@ -15,12 +15,15 @@ def next_session(day: date, session_dates: tuple[date, ...]) -> date | None:
 def expire_daily_signal(signal, evaluated_at):
     """Maintain historical authority without ever granting execution under a successor."""
     day = signal.get("execution_date")
-    if day is not None and (
+    intraday_end = signal.get("execution_expires_at")
+    intraday_expired = intraday_end is not None and evaluated_at >= datetime.fromisoformat(intraday_end)
+    session_expired = day is not None and (
         str(evaluated_at.date()) > day
         or (
             str(evaluated_at.date()) == day and evaluated_at.time().replace(tzinfo=None) >= time(15)
         )
-    ):
+    )
+    if intraday_expired or session_expired:
         state = signal["state"]
         if state not in {"SIMULATED", "INVALIDATED"}:
             state = "EXPIRED"

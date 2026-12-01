@@ -2,6 +2,8 @@
 
 from typing import Literal
 
+from pydantic import Field
+
 from trade_plan_monitor.decision.daily_conditions import evaluate_daily_condition
 from trade_plan_monitor.decision.explicit_conditions import evaluate_explicit_condition
 from trade_plan_monitor.domain.daily_plan_models import DailyValue
@@ -11,7 +13,8 @@ from trade_plan_monitor.domain.plan_models import (
     VolumeToMeanGteCondition,
 )
 from trade_plan_monitor.domain.reviewed_fact_targets import matches_reviewed_fact_condition
-from trade_plan_monitor.domain.unified_plan_models import UnifiedCondition
+from trade_plan_monitor.domain.unified_plan_models import MinuteFirstBuyPullback, UnifiedCondition
+from trade_plan_monitor.market_data.models import ShanghaiDatetime
 
 
 class UnifiedConditionEvidence(DailyValue):
@@ -24,7 +27,8 @@ class UnifiedConditionEvidence(DailyValue):
     fact_ids: tuple[str, ...] = ()
     reason: str | None = None
     children: tuple[UnifiedConditionEvidence, ...] = ()
-
+    execution_expires_at: ShanghaiDatetime | None = Field(default=None, exclude_if=lambda v: v is None)
+    board_known_at: ShanghaiDatetime | None = Field(default=None, exclude_if=lambda v: v is None)
 
 def evaluate_unified_condition(
     condition,
@@ -36,6 +40,8 @@ def evaluate_unified_condition(
     bars=(),
     target=None,
     trading_calendar=(),
+    first_buy_board_bars=(),
+    evaluated_at=None,
     _fact_owner=None,
     _condition_path=None,
 ):
@@ -52,6 +58,8 @@ def evaluate_unified_condition(
                 bars=bars,
                 target=target,
                 trading_calendar=trading_calendar,
+                first_buy_board_bars=first_buy_board_bars,
+                evaluated_at=evaluated_at,
                 _fact_owner=_fact_owner,
                 _condition_path=(None if _condition_path is None else
                                  f"{_condition_path}.conditions[{index}]"),
@@ -67,7 +75,10 @@ def evaluate_unified_condition(
             if decisive in statuses
             else ("MISSING_INPUT" if "MISSING_INPUT" in statuses else otherwise)
         )
-        return UnifiedConditionEvidence(outcome=outcome, condition=condition, children=children)
+        deadline = min((c.execution_expires_at for c in children if c.outcome == "SATISFIED"
+                        and c.execution_expires_at is not None), default=None)
+        return UnifiedConditionEvidence(outcome=outcome, condition=condition, children=children,
+                                        execution_expires_at=deadline if outcome == "SATISFIED" else None)
     if tag == "REVIEWED_FACT":
         day = target.date() if target is not None else (
             None if series is None else series.bars[-1].trade_date)
@@ -97,6 +108,13 @@ def evaluate_unified_condition(
                 "CONFLICTING_REVIEWED_FACT" if len(outcomes) != 1 else None))
     if tag == "DAILY_PRIOR_CLOSE":
         return _prior_close(condition, series)
+    if isinstance(condition, MinuteFirstBuyPullback):
+        from trade_plan_monitor.decision.first_buy_pullback import evaluate_first_buy_pullback
+
+        return UnifiedConditionEvidence(**evaluate_first_buy_pullback(
+            condition, series, bars=bars, target=target, trading_calendar=trading_calendar,
+            first_buy_board_bars=first_buy_board_bars, evaluated_at=evaluated_at,
+        ))
     if not tag.startswith("MINUTE_"):
         evidence = evaluate_daily_condition(
             condition,
@@ -142,7 +160,9 @@ def evaluate_unified_condition(
 def requires_daily(root):
     if root.type in {"ALL", "ANY"}:
         return any(requires_daily(c) for c in root.conditions)
-    return root.type != "REVIEWED_FACT" and not root.type.startswith("MINUTE_")
+    return isinstance(root, MinuteFirstBuyPullback) or (
+        root.type != "REVIEWED_FACT" and not root.type.startswith("MINUTE_")
+    )
 
 
 def _prior_close(condition, series):

@@ -1,7 +1,7 @@
 """Current condition-driven plan contract; historical schemas retain their exact codecs."""
 
 import re
-from datetime import date
+from datetime import date, time
 from decimal import Decimal
 from typing import Annotated, Literal, Self
 
@@ -85,6 +85,59 @@ class MinuteVolumeToMeanGte(DailyValue):
     history_scope: Literal["CONTIGUOUS_TRADING_BARS"]
 
 
+class FirstBuyBoardGate(DailyValue):
+    """Reviewed board threshold and route-specific execution calendar."""
+
+    index_code: Literal["90.BK0968"]
+    return_limit: Decimal = Field(gt=-1, le=0, allow_inf_nan=False)
+    selloff_volume_gte: Decimal | None = Field(default=None, ge=1, le=10, allow_inf_nan=False,
+                                                exclude_if=lambda value: value is None)
+    expires_at: ShanghaiDatetime
+    retest_dates: tuple[date, ...] = Field(default=(), max_length=3, exclude_if=lambda value: not value)
+
+
+class MinuteFirstBuyPullback(DailyValue):
+    """Technical evidence for one route of a staged first purchase."""
+
+    type: Literal["MINUTE_FIRST_BUY_PULLBACK"]
+    timeframe_minutes: Literal[5]
+    route: Literal["A", "B"]
+    effective_from: ShanghaiDatetime
+    zone: DailyZone
+    a_entry_zone: DailyZone
+    lower_wick_ratio: Decimal = Field(gt=0, le=1, allow_inf_nan=False)
+    reclaim_fen: Fen
+    ema_tolerance_fen: Fen
+    a_volume_lt: Decimal = Field(gt=0, le=1, allow_inf_nan=False)
+    a_decline_volume_gt: Decimal = Field(ge=1, le=10, allow_inf_nan=False)
+    b_retest_volume_lte: Decimal = Field(gt=0, le=1, allow_inf_nan=False)
+    breakout_fen: Fen
+    breakout_volume_gte: Decimal = Field(ge=1, le=10, allow_inf_nan=False)
+    board_gate: FirstBuyBoardGate | None = Field(default=None, exclude_if=lambda value: value is None)
+
+    @model_validator(mode="after")
+    def route_bounds(self):
+        if not (self.zone.include_low and self.zone.include_high
+                and self.a_entry_zone.include_low and self.a_entry_zone.include_high):
+            raise ValueError("first-buy entry and retest ranges include both endpoints")
+        if self.route == "A" and self.zone != self.a_entry_zone:
+            raise ValueError("route A must use the same range for its own entry and the B gate")
+        if self.board_gate is not None:
+            gate = self.board_gate
+            start = self.effective_from.date()
+            if (self.effective_from.time() != time(9, 30) or gate.expires_at.time() != time(15)
+                    or gate.expires_at <= self.effective_from):
+                raise ValueError("dated first-buy requires the session opening and exclusive close")
+            if self.route == "A" and (gate.retest_dates or gate.expires_at.date() != start
+                                     or gate.selloff_volume_gte is None):
+                raise ValueError("route A requires the opening session and a board volume limit")
+            if self.route == "B" and (gate.selloff_volume_gte is not None or len(gate.retest_dates) != 3
+                                     or not start < gate.retest_dates[0] < gate.retest_dates[1]
+                                     < gate.retest_dates[2] == gate.expires_at.date()):
+                raise ValueError("route B requires three ordered retest dates and no board volume limit")
+        return self
+
+
 class UnifiedAll(DailyValue):
     type: Literal["ALL"]
     conditions: tuple[UnifiedCondition, ...] = Field(min_length=1, max_length=50)
@@ -125,6 +178,7 @@ UnifiedCondition = Annotated[
     | MinuteCloseInRange
     | MinuteCloseBelow
     | MinuteVolumeToMeanGte
+    | MinuteFirstBuyPullback
     | UnifiedAll
     | UnifiedAny,
     Field(discriminator="type"),
@@ -137,6 +191,16 @@ def condition_leaves(condition):
     if isinstance(condition, UnifiedAll | UnifiedAny | Schema11All | Schema11Any):
         return tuple(leaf for child in condition.conditions for leaf in condition_leaves(child))
     return (condition,)
+
+
+def plan_condition_leaves(plan):
+    roots = [branch.condition for branch in plan.risk_branches if branch.condition is not None]
+    roots.extend(rule.condition for rule in plan.alert_rules)
+    for rule in plan.ordinary_rules:
+        roots.append(rule.condition)
+        if isinstance(rule.independent_signal, UnifiedResetPolicy):
+            roots.append(rule.independent_signal.reset_condition)
+    return (leaf for root in roots for leaf in condition_leaves(root))
 
 
 class OfficialDailyConfirmation(DailyValue):
@@ -362,6 +426,28 @@ class UnifiedTradePlan(DailyTradePlan):
                     raise ValueError("tranche predecessor must be a distinct once-only rule")
             if rule.zone and getattr(self.levels, rule.zone.lower()) is None:
                 raise ValueError("an executable rule cannot reference an inactive observation zone")
+        pullbacks = tuple(leaf for leaf in plan_condition_leaves(self)
+                          if isinstance(leaf, MinuteFirstBuyPullback))
+        if pullbacks:
+            allowed = (self.schema_version == 10 and self.ordinary_rules
+                       and self.ordinary_rules[0].side == "BUY"
+                       and self.ordinary_rules[0].confirmation.kind == "COMPLETED_BAR_CLOSE"
+                       and self.ordinary_rules[0].zone is None
+                       and isinstance(self.ordinary_rules[0].independent_signal, OncePerRule))
+            if not allowed or pullbacks != tuple(leaf for leaf in condition_leaves(self.ordinary_rules[0].condition)
+                                                 if isinstance(leaf, MinuteFirstBuyPullback)):
+                raise ValueError("first-buy pullback belongs only to the first one-shot Schema10 BUY")
+            if (tuple(leaf.route for leaf in pullbacks) != ("A", "B")
+                    or pullbacks[0].effective_from != pullbacks[1].effective_from
+                    or pullbacks[0].a_entry_zone != pullbacks[1].a_entry_zone):
+                raise ValueError("first-buy routes must share the same activation and route A entry range")
+            if self.monitoring is None:
+                raise ValueError("first-buy pullback requires reviewed daily market settings")
+            if any(leaf.board_gate is not None for leaf in pullbacks):
+                root = self.ordinary_rules[0].condition
+                if (not all(leaf.board_gate is not None for leaf in pullbacks)
+                        or not isinstance(root, UnifiedAny) or root.conditions != pullbacks):
+                    raise ValueError("dated first-buy requires exactly the two gated routes")
         if any(r.kind == "ORDINARY_TECHNICAL" and r.risk_line_fen is None
                for r in self.risk_branches) and (
             self.levels.risk_line_fen is None or self.levels.risk_comparison is None
@@ -374,21 +460,14 @@ class UnifiedTradePlan(DailyTradePlan):
                 and branch.target_core_qty != self.position.core_target_qty
             ):
                 raise ValueError("protected CORE target must be retained")
-        roots = [branch.condition for branch in self.risk_branches if branch.condition is not None]
-        roots.extend(rule.condition for rule in self.alert_rules)
-        for rule in self.ordinary_rules:
-            roots.append(rule.condition)
-            if isinstance(rule.independent_signal, UnifiedResetPolicy):
-                roots.append(rule.independent_signal.reset_condition)
-        for root in roots:
-            for leaf in condition_leaves(root):
-                if leaf.type.startswith("DAILY_"):
-                    if self.monitoring is None:
-                        raise ValueError("daily conditions require reviewed data settings")
-                    needed = (leaf.offset + 15 if isinstance(leaf, Schema11IndicatorCompare)
-                              else required_daily_observations(leaf, self.monitoring.macd_min_observations))
-                    if needed > 500:
-                        raise ValueError("daily condition history exceeds 500 observations")
+        for leaf in plan_condition_leaves(self):
+            if leaf.type.startswith("DAILY_"):
+                if self.monitoring is None:
+                    raise ValueError("daily conditions require reviewed data settings")
+                needed = (leaf.offset + 15 if isinstance(leaf, Schema11IndicatorCompare)
+                          else required_daily_observations(leaf, self.monitoring.macd_min_observations))
+                if needed > 500:
+                    raise ValueError("daily condition history exceeds 500 observations")
         return self
 
 
