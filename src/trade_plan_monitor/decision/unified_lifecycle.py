@@ -172,6 +172,22 @@ def confirm_signal(
     timed_pullback = any(
         isinstance(leaf, MinuteFirstBuyPullback) for leaf in condition_leaves(rule.condition)
     )
+    first_rule = (
+        plan.ordinary_rules[0] if plan.schema_version == 10 and plan.ordinary_rules else None
+    )
+    # A same-ID replacement can also remove the A/B conditions entirely.
+    if rule != first_rule and (
+        timed_pullback
+        or (
+            first_rule is not None
+            and rule.rule_id == first_rule.rule_id
+            and any(
+                isinstance(leaf, MinuteFirstBuyPullback)
+                for leaf in condition_leaves(first_rule.condition)
+            )
+        )
+    ):
+        return None
     if timed_pullback and series is not None and series.symbol != plan.symbol:
         return None
     evidence = evaluate_unified_condition(

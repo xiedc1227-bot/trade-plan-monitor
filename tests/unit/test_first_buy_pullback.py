@@ -193,6 +193,16 @@ def test_first_buy_flows_through_plan_codec_signal_confirmation_and_execution():
     wrong_bars = tuple(bar.model_copy(update={"symbol": wrong_symbol}) for bar in bars)
     wrong_inputs = {**args, "series": wrong_series, "bars": wrong_bars}
     assert confirm_signal(plan, plan.ordinary_rules[0], previous=(), **wrong_inputs) is None
+
+    for change in (
+        {"quantity": 200},
+        {"condition": {"type": "MINUTE_CLOSE_BELOW", "timeframe_minutes": 5, "price_fen": 2200}},
+    ):
+        foreign = BuySuspensionTradePlan.model_validate({
+            **raw, "plan_id": "foreign-first-buy", "ordinary_rules": [{**rule, **change}],
+        })
+        assert confirm_signal(plan, foreign.ordinary_rules[0], previous=(), **args) is None, change
+
     inputs = dict(inventory={"known": True, "total_qty": 100}, quote_fen=2018,
                   tradable=True, risk_blocked=False, risk_known=True)
     assert check_execution(plan, signal, evaluated_at=at(FRIDAY, 9, 49), **inputs)["executable_qty"] == 100
