@@ -235,6 +235,11 @@ def test_first_buy_flows_through_plan_codec_signal_confirmation_and_execution():
     execution_at = at(FRIDAY, 9, 49)
     ready = check_execution(plan, signal, evaluated_at=execution_at, **inputs)
     assert ready["executable_qty"] == 100
+    wrong_day = {**signal, "confirmed_trade_date": (FRIDAY - timedelta(days=1)).isoformat()}
+    mismatched_day = check_execution(plan, wrong_day, evaluated_at=execution_at, **inputs)
+    assert mismatched_day["executable_qty"] == 0
+    assert mismatched_day["blockers"] == ["FIRST_BUY_EXECUTION_WINDOW_UNVERIFIED"]
+
     for replacement in ({"planned_qty": 200}, {"side": "SELL"}):
         mismatched = check_execution(
             plan, {**signal, **replacement}, evaluated_at=execution_at, **inputs,

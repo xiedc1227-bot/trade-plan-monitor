@@ -327,11 +327,12 @@ def check_execution(
         confirmed = signal.get("confirmed_at")
         target = datetime.fromisoformat(confirmed) if confirmed else None
         expected_end = first_buy_execution_end(target) if target is not None else None
-        expiry_matches = (
+        window_matches = (
             expected_end is not None
+            and str(target.date()) == signal.get("confirmed_trade_date") == signal["execution_date"]
             and signal.get("execution_expires_at") == expected_end.isoformat()
         )
-        if not expiry_matches:
+        if not window_matches:
             blockers.append("FIRST_BUY_EXECUTION_WINDOW_UNVERIFIED")
         elif evaluated_at < target:
             blockers.append("OUTSIDE_EXECUTION_SESSION")
@@ -348,7 +349,7 @@ def check_execution(
                     or not any(child.outcome == "SATISFIED" and child.board_known_at is not None
                                and child.board_known_at <= evaluated_at for child in root.children)):
                 blockers.append("BK0968_UNVERIFIED")
-            elif expiry_matches and root.execution_expires_at != expected_end:
+            elif window_matches and root.execution_expires_at != expected_end:
                 blockers.append("FIRST_BUY_EXECUTION_WINDOW_UNVERIFIED")
     if risk_blocked:
         blockers.append("HIGHER_PRIORITY_RISK")
