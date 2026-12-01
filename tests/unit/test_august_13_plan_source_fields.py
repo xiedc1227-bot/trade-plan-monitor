@@ -366,6 +366,48 @@ def test_archived_route_a_stock_block_is_independent_of_bk0968(
     assert (result.outcome, result.reason) == expected
 
 
+def test_archived_route_a_volume_veto_does_not_release_route_b(august_13_archive):
+    from tests.unit.test_first_buy_board_gate import board_bar
+    from tests.unit.test_first_buy_pullback import MONDAY
+
+    source, draft, archived, approval, _, _ = august_13_archive
+    _offline_a_volume_binding(source, draft, archived, approval, path=_ROUTE_A_PATH)
+    route_a, route_b = draft.ordinary_rules[0].condition.conditions
+
+    # Synthetic prices and volumes isolate the approved order of the two paths.
+    veto_target = at(FRIDAY, 9, 45)
+    vetoed_a = {
+        at(FRIDAY, 9, 35): (2030, 2035, 2005, 2018, 100),
+        at(FRIDAY, 9, 40): (2018, 2019, 2007, 2010, 131),
+        veto_target: (2010, 2020, 2007, 2020, 99),
+    }
+    series, bars, calendar = market(veto_target, changes=vetoed_a)
+    veto = evaluate_unified_condition(
+        route_a, series, bars=bars, target=veto_target, trading_calendar=calendar,
+    )
+    assert (veto.outcome, veto.reason) == ("UNSATISFIED", "A_DECLINING_WITH_VOLUME")
+
+    retest = at(MONDAY, 9, 40)
+    retest_bar = {retest: (2100, 2101, 2075, 2095, 80)}
+    board = (
+        board_bar(at(FRIDAY, 15), interval="OFFICIAL_DAILY"),
+        board_bar(at(MONDAY, 9, 35)),
+        board_bar(retest),
+    )
+    for past_bars, expected in (
+        ({}, ("SATISFIED", None)),
+        (vetoed_a, ("UNSATISFIED", "B_BLOCKED_BY_A_ENTRY")),
+    ):
+        series, bars, calendar = market(
+            retest, daily_changes={FRIDAY: (2096, 150)}, changes={**retest_bar, **past_bars},
+        )
+        result = evaluate_unified_condition(
+            route_b, series, bars=bars, target=retest, trading_calendar=calendar,
+            first_buy_board_bars=board,
+        )
+        assert (result.outcome, result.reason) == expected
+
+
 def coverage(source=SOURCE, *, quantities=(100, 200), max_qty=400, omitted=(),
              first_condition=None, evidence_source=None):
     rule = dict(status=None, side="BUY", rule_id=None, bucket=None, condition=None,
