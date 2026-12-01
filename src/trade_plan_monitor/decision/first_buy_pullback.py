@@ -296,7 +296,11 @@ def evaluate_first_buy_pullback(condition, series, *, bars, target, trading_cale
         if condition.route == "A":
             reason = _a_confirmation(condition, episode, previous, minute_ratio, daily_history)
         else:
-            if gate is not None and breakout.received_at > episode[0].bar_end - _FIVE_MINUTES:
+            retest_start = episode[0].bar_end - _FIVE_MINUTES
+            # Breakout proof includes the official close and its five volume baseline bars.
+            if gate is not None and any(
+                bar.received_at > retest_start for bar in used_daily.values()
+            ):
                 return evidence("MISSING_INPUT", "FIRST_BUY_BREAKOUT_NOT_YET_KNOWN_AT_RETEST")
             if any(bar.low_fen < condition.zone.low_fen for bar in episode):
                 return evidence("UNSATISFIED", "B_RETEST_BROKEN")

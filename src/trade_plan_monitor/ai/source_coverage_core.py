@@ -6,7 +6,11 @@ from dataclasses import dataclass, replace
 from typing import Literal
 
 from trade_plan_monitor.ai.daily_review import DailyMapping, semantic_values
-from trade_plan_monitor.ai.source_august_13_position_update import august_13_report_fields
+from trade_plan_monitor.ai.source_august_13_position_update import (
+    B_RETEST_STOCK_OBLIGATION_ID,
+    august_13_report_fields,
+    bound_august_13_b_retest_supplements,
+)
 from trade_plan_monitor.ai.source_boundaries import (
     partition_at,
     repeats_executable,
@@ -497,6 +501,9 @@ def analyze_source(draft, mapping, source, *, normalization=None, controls=None,
                 total_expanded += len(expanded)
 
     if allow_buy_suspension_clarifications:
+        retest_supplements = bound_august_13_b_retest_supplements(draft, source, mapping)
+        if retest_supplements:
+            issues = _apply_august_13_b_retest(obligations, issues, retest_supplements)
         pending_approvals = {path for path in values if is_first_buy_board_path(path)}
         for supplement in mapping.supplements:
             if not is_first_buy_board_path(supplement.path) or not any(
@@ -538,3 +545,32 @@ def analyze_source(draft, mapping, source, *, normalization=None, controls=None,
     return SourceAnalysis(mapping=mapping, source_hash=source_hash,
         normalization_hash=normalization_hash, obligations=tuple(obligations), issues=tuple(issues),
         proven_paths={path: frozenset(ids) for path, ids in proven_paths.items()})
+
+
+def _apply_august_13_b_retest(obligations, issues, supplements):
+    for index, original in enumerate(obligations):
+        if (original.obligation_id != B_RETEST_STOCK_OBLIGATION_ID
+                or original.state != "UNRESOLVED" or original.paths):
+            continue
+        obligations[index] = SourceObligation.build(
+            source_hash=original.source_hash, clause_id=original.clause_id,
+            start=original.start, end=original.end, excerpt=original.excerpt,
+            kind="PREDICATE", scope="BUY", state="MAPPED_WITH_REGISTERED_SUPPLEMENT",
+            paths=tuple(row.path for row in supplements),
+            semantics_json=canonical({
+                "treatment": "REGISTERED_AUGUST_13_B_RETEST_STOCK",
+                "original_obligation_id": original.obligation_id,
+                "rule_id": "yuegui-0813-first-buy",
+                "all": {
+                    "episode_low_fen_gte": 2075,
+                    "confirmation": {"any": ["LOWER_WICK_GTE_0.50", "STABILIZATION_BULLISH"]},
+                    "confirmation_volume_ratio_lte": "0.80",
+                    "volume_baseline": "PRIOR_FIVE_TRADING_SESSIONS_SAME_FIVE_MINUTE_SLOT",
+                },
+            }),
+        )
+        return [issue for issue in issues
+                if (issue.code, issue.path, issue.start, issue.end)
+                != ("SOURCE_CONTEXT_UNVERIFIED", "source." + original.clause_id,
+                    original.start, original.end)]
+    return issues

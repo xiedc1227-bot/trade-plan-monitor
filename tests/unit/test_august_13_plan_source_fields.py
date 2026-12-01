@@ -8,6 +8,7 @@ from hashlib import sha256
 from pathlib import Path
 
 import pytest
+from tests.integration.test_source_coverage_authority_save import state as state
 from tests.unit.test_first_buy_pullback import FRIDAY, at, market
 from tests.unit.test_first_buy_pullback import condition as first_buy_condition
 
@@ -205,6 +206,61 @@ def august_13_archive():
         json.loads(registration),
         DailyMapping.model_validate_json(mapping),
     )
+
+
+def test_archived_route_b_breakout_approval_leaves_the_l96_relation_unresolved(august_13_archive):
+    source, draft, archived, approval, registration, mapping = august_13_archive
+    assert sha256(source).hexdigest() == registration["source_sha256"] == _V3_SOURCE
+    assert daily_draft_content_sha256(draft) == registration["v3_content_hash"] == _V3_CONTENT
+    assert (draft.plan_id, draft.version, registration["v3_version_id"]) == (
+        "yuegui-0813-source-review", 3, "3e32013c-29eb-466a-a302-a3e4a234773f",
+    )
+    assert archived.evidence_hash == registration["coverage_evidence_hash"] == _V3_COVERAGE
+    payload = {key: value for key, value in approval.items()
+               if key not in {"confirmation_record_sha256", "recorded_at"}}
+    assert daily_hash("yuegui-0813-ab-confirmation-v1", payload) == (
+        approval["confirmation_record_sha256"]
+    ) == _AB_APPROVAL
+
+    confirmation, = (item for item in approval["confirmed_items"] if item["id"] == "B_BREAKOUT")
+    assert confirmation["status"] == "CONFIRMED_BY_USER"
+    assert confirmation["source_sha256"] == _V3_SOURCE
+    assert confirmation["candidate_content_hash"] == approval["candidate_content_hash"]
+    assert confirmation["candidate_content_hash"] != _V3_CONTENT
+    original, = (row for row in archived.obligations if (row.start, row.end) == (1453, 1464))
+    approved, = (row for row in confirmation["original_spans"] if row["line"] == 96)
+    assert (approved["start"], approved["end"], approved["excerpt"], approved["clause_ids"]) == (
+        original.start, original.end, B_BREAKOUT_TEXT, [original.clause_id],
+    )
+    assert original.state == "UNRESOLVED"
+    assert source[3155:3178].decode() == original.excerpt == B_BREAKOUT_TEXT
+
+    rule = draft.ordinary_rules[0]
+    route = rule.condition.conditions[1]
+    assert (rule.rule_id, rule.side, rule.condition.type, route.route) == (
+        "yuegui-0813-first-buy", "BUY", "ANY", "B",
+    )
+    assert (route.breakout_fen, route.breakout_volume_gte, VOLUME_SESSIONS) == (
+        2095, Decimal("1.50"), 5,
+    )
+    for path, expected in (
+        (B_BREAKOUT_PATH, 2095),
+        ("ordinary_rules[0].condition.conditions[1].breakout_volume_gte", "1.50"),
+    ):
+        supplement, = (row for row in mapping.supplements if row.path == path)
+        assert (supplement.value, supplement.source_hash, supplement.obligation_id) == (
+            expected, None, None,
+        )
+
+    current = assess_source_coverage(draft, mapping, source.decode(), origin="HUMAN")
+    rows = [row for row in current.obligations if 1453 <= row.start < 1464]
+    assert [(row.start, row.end, row.state, row.paths) for row in rows] == [
+        (1453, 1459, "UNRESOLVED", ()),
+        (1459, 1464, "MAPPED", (B_BREAKOUT_PATH,)),
+    ]
+    assert rows[0].excerpt + rows[1].excerpt == B_BREAKOUT_TEXT
+    assert current.status == "BLOCKED" and not current.authority_granted
+    assert registration["review_receipt_id"] is None
 
 
 def test_archived_route_a_volume_binding_is_offline_and_excludes_line_154(august_13_archive):
@@ -560,3 +616,171 @@ def test_august_13_rejects_quantity_note_evidence_from_another_source():
     source = B_QUANTITY_SOURCE.replace("即使突破20.95", "即使突破20.96")
     with pytest.raises(ValueError, match="source clause differs from exact original source"):
         b_zone_coverage(source, evidence_source=B_QUANTITY_SOURCE)
+
+
+_B_RETEST_SPAN = (1500, 1516)
+_B_RETEST_ID = "3c19c1fe9afe2fc64a6f11b7179523553f93ec4c98519c21184f514d6bc3b1e1"
+_B_RETEST_PATHS = tuple(f"ordinary_rules[0].condition.conditions[1].{name}" for name in (
+    "zone.low_fen", "lower_wick_ratio", "b_retest_volume_lte",
+))
+
+
+def _with_retest_supplements(mapping, paths):
+    return mapping.model_copy(update={"supplements": tuple(
+        row.model_copy(update={"source_hash": _V3_SOURCE, "obligation_id": _B_RETEST_ID})
+        if row.path in paths else row
+        for row in mapping.supplements
+    )})
+
+
+def test_archived_route_b_retest_covers_only_the_exact_source_obligation(august_13_archive):
+    from trade_plan_monitor.state.source_coverage_authority import (
+        validate_source_bound_clarifications,
+    )
+
+    source, draft, _, _, _, mapping = august_13_archive
+    text = source.decode()
+    baseline = assess_source_coverage(draft, mapping, text, origin="HUMAN")
+    assert baseline.evidence_hash == (
+        "029b2ee940b8c8a3bff20f6ef0b2cbe932ec7e0291fceb3a92608cbc9e616147"
+    )
+    confirmed = _with_retest_supplements(mapping, _B_RETEST_PATHS)
+    validate_source_bound_clarifications(draft, confirmed.supplements, text)
+    current = assess_source_coverage(draft, confirmed, text, origin="HUMAN")
+    restored = CoverageAssessment.model_validate_json(current.model_dump_json())
+    assert restored == current
+    before = {(row.start, row.end): row for row in baseline.obligations}
+    after = {(row.start, row.end): row for row in current.obligations}
+    original = before.pop(_B_RETEST_SPAN)
+    proved = after.pop(_B_RETEST_SPAN)
+    assert original.obligation_id == _B_RETEST_ID
+    assert (original.state, original.paths) == ("UNRESOLVED", ())
+    assert (proved.kind, proved.scope, proved.state, proved.paths) == (
+        "PREDICATE", "BUY", "MAPPED_WITH_REGISTERED_SUPPLEMENT", _B_RETEST_PATHS,
+    )
+    meaning = json.loads(proved.semantics_json)
+    assert meaning["original_obligation_id"] == original.obligation_id
+    assert meaning["all"] == {
+        "episode_low_fen_gte": 2075,
+        "confirmation": {"any": ["LOWER_WICK_GTE_0.50", "STABILIZATION_BULLISH"]},
+        "confirmation_volume_ratio_lte": "0.80",
+        "volume_baseline": "PRIOR_FIVE_TRADING_SESSIONS_SAME_FIVE_MINUTE_SLOT",
+    }
+    assert before == after
+    source_path = "source." + original.clause_id
+    assert [row.code for row in baseline.issues if row.path == source_path] == [
+        "SOURCE_CONTEXT_UNVERIFIED", "DAILY_SOURCE_CLAUSE_REQUIRED",
+    ]
+    assert tuple(row for row in baseline.issues if row.path != source_path) == current.issues
+    assert current.status == "BLOCKED" and not current.authority_granted
+
+
+@pytest.mark.parametrize("invalid", (
+    "one-field", "two-fields", "source", "version", "wrong-obligation",
+    "field-unbound", "duplicate-binding", "duplicate-supplement-id",
+))
+def test_archived_route_b_retest_rejects_incomplete_or_substituted_proof(
+    august_13_archive, invalid,
+):
+    from trade_plan_monitor.state.source_coverage_authority import (
+        validate_source_bound_clarifications,
+    )
+
+    source, draft, _, _, _, mapping = august_13_archive
+    text = source.decode()
+    count = {"one-field": 1, "two-fields": 2}.get(invalid, 3)
+    selected = _with_retest_supplements(mapping, _B_RETEST_PATHS[-count:])
+    if invalid == "source":
+        text = "X" + text[1:]
+    elif invalid == "version":
+        draft = draft.model_copy(update={"version": 2})
+    elif invalid == "wrong-obligation":
+        selected = selected.model_copy(update={"supplements": tuple(
+            row.model_copy(update={"obligation_id": "0" * 64})
+            if row.path == _B_RETEST_PATHS[0] else row
+            for row in selected.supplements
+        )})
+    elif invalid == "field-unbound":
+        selected = selected.model_copy(update={"bindings": tuple(
+            binding for binding in selected.bindings if binding.path != _B_RETEST_PATHS[0]
+        )})
+    elif invalid == "duplicate-binding":
+        duplicated = next(row for row in selected.bindings if row.path == _B_RETEST_PATHS[0])
+        selected = selected.model_copy(update={"bindings": (*selected.bindings, duplicated)})
+    elif invalid == "duplicate-supplement-id":
+        field = next(row for row in selected.supplements if row.path == _B_RETEST_PATHS[0])
+        selected = selected.model_copy(update={"supplements": (*selected.supplements, field)})
+    if invalid not in {"field-unbound", "duplicate-binding"}:
+        with pytest.raises(ValueError):
+            validate_source_bound_clarifications(draft, selected.supplements, text)
+    if invalid == "source":
+        # The ordinary mapping already rejects different source bytes.
+        return
+    current = assess_source_coverage(draft, selected, text, origin="HUMAN")
+    obligation, = (row for row in current.obligations if (row.start, row.end) == _B_RETEST_SPAN)
+    assert obligation.state == "UNRESOLVED"
+    assert current.status == "BLOCKED" and not current.authority_granted
+
+
+def test_archived_route_b_retest_requires_registered_proof_on_draft_save(state, august_13_archive):
+    from tests.integration.test_source_coverage_authority_save import _NOW
+
+    from trade_plan_monitor.state.daily_review_store import save_daily_draft
+    from trade_plan_monitor.state.source_coverage_authority import (
+        SourceCoverageAuthorityError,
+        read_version_coverage,
+        require_current_coverage,
+    )
+    from trade_plan_monitor.state.source_coverage_store import SourceCoverageStore
+
+    source, draft, _, _, _, archived_mapping = august_13_archive
+    source = source.decode()
+    mapping = _with_retest_supplements(archived_mapping, _B_RETEST_PATHS)
+    with pytest.raises(ValueError, match="separate registered human operation"):
+        with state.work() as work:
+            save_daily_draft(work, draft, mapping=mapping, source_text=source, clock=lambda: _NOW)
+    digest = daily_draft_content_sha256(draft)
+    registry_id = daily_hash(
+        "daily-human-supplements-v1", {"symbol": draft.symbol, "content_hash": digest},
+    )
+    with state.work() as work:
+        work.daily.save(
+            registry_id, kind="DRAFT", symbol=draft.symbol, lineage=digest, expected_revision=0,
+            payload={"source": "EXPLICIT_HUMAN_OPERATION", "content_hash": digest,
+                     "supplements": [row.model_dump(mode="json") for row in mapping.supplements]},
+        )
+        identity = save_daily_draft(
+            work, draft, mapping=mapping, source_text=source, clock=lambda: _NOW,
+        )
+        work.commit()
+    with state.work() as work:
+        details = work.plans.get_version_details(identity)
+        proof = read_version_coverage(work, details)
+        verified, = (row for row in proof.assessment.obligations
+                     if (row.start, row.end) == _B_RETEST_SPAN)
+        assert verified.state == "MAPPED_WITH_REGISTERED_SUPPLEMENT"
+        assert proof.assessment.status == "BLOCKED" and not proof.assessment.authority_granted
+        assert details.status == "DRAFT" and details.review_id is None
+        with pytest.raises(SourceCoverageAuthorityError, match="SOURCE_COVERAGE_REQUIRED"):
+            require_current_coverage(work, details)
+
+    with state.work() as work:
+        registered = work.daily.get(registry_id)
+        work.daily.save(
+            registry_id, kind="DRAFT", symbol=draft.symbol, lineage=digest,
+            expected_revision=registered["revision"],
+            payload={**registered["payload"], "supplements": [
+                row.model_dump(mode="json") for row in archived_mapping.supplements
+            ]},
+        )
+        work.commit()
+
+    with state.work() as work:
+        details = work.plans.get_version_details(identity)
+        conn = work.daily.session.connection()
+        before_read = conn.exec_driver_sql("SELECT total_changes()").scalar_one()
+        with pytest.raises(SourceCoverageAuthorityError, match="^SOURCE_COVERAGE_REQUIRED$"):
+            read_version_coverage(work, details)
+        assert SourceCoverageStore(work.daily.session).latest(identity) == proof
+        assert details.status == "DRAFT" and details.review_id is None
+        assert conn.exec_driver_sql("SELECT total_changes()").scalar_one() == before_read

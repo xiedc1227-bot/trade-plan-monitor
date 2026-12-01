@@ -183,6 +183,74 @@ def test_b_cannot_reuse_a_breakout_received_after_the_retest_started():
     )
 
 
+@pytest.mark.parametrize(
+    ("trade_date", "lag_seconds", "expected"),
+    [
+        (date(2026, 8, 13), 0, ("SATISFIED", None)),
+        (
+            date(2026, 8, 13),
+            1,
+            ("MISSING_INPUT", "FIRST_BUY_BREAKOUT_NOT_YET_KNOWN_AT_RETEST"),
+        ),
+        (date(2026, 8, 6), 1, ("SATISFIED", None)),
+    ],
+)
+def test_b_uses_only_breakout_volume_evidence_known_at_retest_start(
+    trade_date, lag_seconds, expected,
+):
+    retest_start = at(MONDAY, 9, 35)
+    target = at(MONDAY, 9, 40)
+    series, bars, calendar = market(
+        target,
+        daily_changes={FRIDAY: (2096, 150)},
+        changes={target: (2100, 2101, 2075, 2095, 80)},
+    )
+    delayed = retest_start + timedelta(seconds=lag_seconds)
+    series = series.model_copy(update={"bars": tuple(
+        bar.model_copy(update={"received_at": delayed}) if bar.trade_date == trade_date else bar
+        for bar in series.bars
+    )})
+    board = (
+        board_bar(at(FRIDAY, 15), interval="OFFICIAL_DAILY"),
+        board_bar(retest_start),
+        board_bar(target),
+    )
+    result = evaluate_unified_condition(
+        gated("B"),
+        series,
+        bars=bars,
+        target=target,
+        trading_calendar=calendar,
+        first_buy_board_bars=board,
+    )
+    assert (result.outcome, result.reason) == expected
+
+
+@pytest.mark.parametrize(
+    ("friday_close", "expected"),
+    [
+        (None, ("MISSING_INPUT", "FIRST_BUY_DAILY_HISTORY_REQUIRED")),
+        (2095, ("UNSATISFIED", "B_PRIOR_BREAKOUT_NOT_CONFIRMED")),
+        (2096, ("MISSING_INPUT", "FIRST_BUY_DAILY_HISTORY_REQUIRED")),
+    ],
+)
+def test_b_price_can_rule_out_a_breakout_before_volume_history_is_available(
+    friday_close, expected,
+):
+    target = at(MONDAY, 9, 40)
+    series, bars, calendar = market(
+        target, daily_changes={FRIDAY: (friday_close or 2095, 150)},
+    )
+    assert series.bars[-1].trade_date == FRIDAY
+    # Only a single certified close is available, never the five-day volume baseline.
+    known_close = series.bars[-2] if friday_close is None else series.bars[-1]
+    series = series.model_copy(update={"bars": (known_close,)})
+    result = evaluate_unified_condition(
+        gated("B"), series, bars=bars, target=target, trading_calendar=calendar,
+    )
+    assert (result.outcome, result.reason) == expected
+
+
 def test_b_missing_board_volume_or_timing_stays_unverified_after_the_breakout():
     target = at(MONDAY, 9, 40)
     series, bars, calendar = market(

@@ -149,6 +149,10 @@ def validate_source_bound_clarifications(draft, supplements, source_text):
     import json
 
     from trade_plan_monitor.ai.daily_review import DailyMapping, daily_source_clauses
+    from trade_plan_monitor.ai.source_august_13_position_update import (
+        is_august_13_b_retest_stock_path,
+        verified_august_13_b_retest_supplements,
+    )
     from trade_plan_monitor.ai.source_coverage_core import analyze_source
     from trade_plan_monitor.ai.source_first_buy_board import (
         first_buy_board_obligations,
@@ -170,7 +174,12 @@ def validate_source_bound_clarifications(draft, supplements, source_text):
     parsed = declarations(source_text)
     allowed = {"buy_suspension.condition.type", "buy_suspension.condition.timeframe_minutes",
                "buy_suspension.condition.price_fen", "buy_suspension.effective_from"}
+    retest = verified_august_13_b_retest_supplements(draft, source_text, scoped)
     for supplement in scoped:
+        if is_august_13_b_retest_stock_path(supplement.path):
+            if supplement not in retest:
+                raise ValueError("August 13 B retest requires the complete stock source binding")
+            continue
         if is_first_buy_board_path(supplement.path):
             if not first_buy_board_obligations(draft, source_text, raw.obligations, supplement):
                 raise ValueError("dated first-buy gate differs from its exact source or route")
