@@ -30,6 +30,19 @@ def supports_ordinary_condition_facts(plan, rule):
     return scopes == {"TRADE_DATE"}
 
 
+def _signal_occurrence_id(plan, rule, independent=None):
+    return daily_hash(
+        "condition-signal-occurrence-v1",
+        {
+            "lineage": plan.plan_id,
+            "symbol": plan.symbol,
+            "rule_id": rule.rule_id,
+            "side": rule.side,
+            "independent": independent or "FIRST",
+        },
+    )
+
+
 def confirm_signal(
     plan,
     rule,
@@ -243,16 +256,7 @@ def confirm_signal(
             independent = event["id"]
     execution = next_session(day, session_dates) if daily else day
     packed = [evidence.model_dump(mode="json")]
-    identity = daily_hash(
-        "condition-signal-occurrence-v1",
-        {
-            "lineage": plan.plan_id,
-            "symbol": plan.symbol,
-            "rule_id": rule.rule_id,
-            "side": rule.side,
-            "independent": independent or "FIRST",
-        },
-    )
+    identity = _signal_occurrence_id(plan, rule, independent)
     return {
         **({"execution_expires_at": evidence.execution_expires_at.isoformat()}
            if evidence.execution_expires_at is not None else {}),
@@ -324,6 +328,7 @@ def check_execution(
     if pullbacks:
         if (
             signal.get("lineage") != plan.plan_id
+            or signal.get("signal_id") != _signal_occurrence_id(plan, rule)
             or (signal["side"], signal["planned_qty"]) != (rule.side, rule.quantity)
         ):
             blockers.append("SIGNAL_RULE_REPLACED")
