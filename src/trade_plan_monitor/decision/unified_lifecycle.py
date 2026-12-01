@@ -322,7 +322,10 @@ def check_execution(
     pullbacks = () if rule is None else tuple(leaf for leaf in condition_leaves(rule.condition)
                                               if isinstance(leaf, MinuteFirstBuyPullback))
     if pullbacks:
-        if (signal["side"], signal["planned_qty"]) != (rule.side, rule.quantity):
+        if (
+            signal.get("lineage") != plan.plan_id
+            or (signal["side"], signal["planned_qty"]) != (rule.side, rule.quantity)
+        ):
             blockers.append("SIGNAL_RULE_REPLACED")
         confirmed = signal.get("confirmed_at")
         target = datetime.fromisoformat(confirmed) if confirmed else None

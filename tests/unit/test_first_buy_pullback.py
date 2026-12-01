@@ -235,6 +235,12 @@ def test_first_buy_flows_through_plan_codec_signal_confirmation_and_execution():
     execution_at = at(FRIDAY, 9, 49)
     ready = check_execution(plan, signal, evaluated_at=execution_at, **inputs)
     assert ready["executable_qty"] == 100
+
+    other_plan = BuySuspensionTradePlan.model_validate({**raw, "plan_id": "other-first-buy"})
+    foreign_signal = check_execution(other_plan, signal, evaluated_at=execution_at, **inputs)
+    assert foreign_signal["executable_qty"] == 0
+    assert foreign_signal["blockers"] == ["SIGNAL_RULE_REPLACED"]
+
     wrong_day = {**signal, "confirmed_trade_date": (FRIDAY - timedelta(days=1)).isoformat()}
     mismatched_day = check_execution(plan, wrong_day, evaluated_at=execution_at, **inputs)
     assert mismatched_day["executable_qty"] == 0
