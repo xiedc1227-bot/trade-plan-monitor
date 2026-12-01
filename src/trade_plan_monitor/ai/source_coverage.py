@@ -185,7 +185,7 @@ _X09_PRICE_DENOMINATION_SPAN = (71, 84)
 _X09_PREAMBLE_SPANS = ((31, 55), (85, 167))
 _X09_SESSION_OFFSETS_SPAN = (167, 179)
 _X09_BUY_GRID_SPAN = (180, 219)
-_X09_BUY_GRID_CANDIDATE_HASH = "226c133fbe45b1328461dad7025bedc6d5aeb1ed4271299e4996b32a6a5a35c7"
+_X09_PINNED_CANDIDATE_HASH = "226c133fbe45b1328461dad7025bedc6d5aeb1ed4271299e4996b32a6a5a35c7"
 _X09_TRADING_RULE_SPANS = ((219, 226), (232, 240), (241, 252))
 _X09_ACCOUNT_INITIALIZATION_EXCLUSION_SPAN = (253, 277)
 _X09_SIGNAL_POLICY_SPANS = ((277, 290), (291, 301), (302, 317))
@@ -786,7 +786,7 @@ def analyze_x09_buy_grid_offline(
         relationship_span=_X09_RELATIONSHIP, rsi_span=_X09_RSI,
         buy_policy_spans=_X09_BUY_POLICY_SPANS,
     )
-    if proof.candidate_content_hash != _X09_BUY_GRID_CANDIDATE_HASH:
+    if proof.candidate_content_hash != _X09_PINNED_CANDIDATE_HASH:
         raise ValueError(
             "offline source analysis needs the exact retained X09 candidate content hash"
         )
