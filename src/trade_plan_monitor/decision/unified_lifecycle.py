@@ -169,6 +169,11 @@ def confirm_signal(
             return None
         condition_facts = _condition_facts
         fact_context = {"_fact_owner": _fact_owner, "_condition_path": "condition"}
+    timed_pullback = any(
+        isinstance(leaf, MinuteFirstBuyPullback) for leaf in condition_leaves(rule.condition)
+    )
+    if timed_pullback and series is not None and series.symbol != plan.symbol:
+        return None
     evidence = evaluate_unified_condition(
         rule.condition,
         series,
@@ -187,8 +192,6 @@ def confirm_signal(
         _evaluation_observer(evidence)
     if evidence.outcome != "SATISFIED":
         return None
-    timed_pullback = any(isinstance(leaf, MinuteFirstBuyPullback)
-                         for leaf in condition_leaves(rule.condition))
     if timed_pullback and evidence.execution_expires_at is None:
         return None
     if rule.zone is not None:

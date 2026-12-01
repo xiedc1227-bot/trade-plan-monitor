@@ -184,6 +184,15 @@ def test_first_buy_flows_through_plan_codec_signal_confirmation_and_execution():
     signal = confirm_signal(plan, plan.ordinary_rules[0], previous=(), **args)
     assert signal["execution_expires_at"] == at(FRIDAY, 9, 50).isoformat()
     assert confirm_signal(plan, plan.ordinary_rules[0], previous=(signal,), **args) is None
+
+    wrong_symbol = "000001.SZ"
+    wrong_series = series.model_copy(update={
+        "symbol": wrong_symbol,
+        "bars": tuple(bar.model_copy(update={"symbol": wrong_symbol}) for bar in series.bars),
+    })
+    wrong_bars = tuple(bar.model_copy(update={"symbol": wrong_symbol}) for bar in bars)
+    wrong_inputs = {**args, "series": wrong_series, "bars": wrong_bars}
+    assert confirm_signal(plan, plan.ordinary_rules[0], previous=(), **wrong_inputs) is None
     inputs = dict(inventory={"known": True, "total_qty": 100}, quote_fen=2018,
                   tradable=True, risk_blocked=False, risk_known=True)
     assert check_execution(plan, signal, evaluated_at=at(FRIDAY, 9, 49), **inputs)["executable_qty"] == 100
