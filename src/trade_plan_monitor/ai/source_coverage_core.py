@@ -6,6 +6,7 @@ from dataclasses import dataclass, replace
 from typing import Literal
 
 from trade_plan_monitor.ai.daily_review import DailyMapping, semantic_values
+from trade_plan_monitor.ai.source_august_13_position_update import august_13_report_fields
 from trade_plan_monitor.ai.source_boundaries import (
     partition_at,
     repeats_executable,
@@ -17,6 +18,10 @@ from trade_plan_monitor.ai.source_coverage_models import (
     COMPLETE_STATES,
     CoverageIssue,
     SourceObligation,
+)
+from trade_plan_monitor.ai.source_first_buy_board import (
+    first_buy_board_obligations,
+    is_first_buy_board_path,
 )
 from trade_plan_monitor.ai.source_literal_sentences import (
     literal_sentences,
@@ -178,6 +183,8 @@ def analyze_source(draft, mapping, source, *, normalization=None, controls=None,
                  *buy_declaration, *x02_buy_execution_sentence(draft, source, source_hash),
                  *x02_risk_confirmation_sentence(draft, source, source_hash), *ordinary_conflict)
     parsed = declarations(source)
+    report_fields = august_13_report_fields(source) if draft.schema_version == 10 else ()
+    sentences = (*sentences, *report_fields)
     human_sides = {}
     for declaration in parsed:
         if declaration.path.endswith(".side"):
@@ -189,7 +196,7 @@ def analyze_source(draft, mapping, source, *, normalization=None, controls=None,
     proven_paths = {}
     obligations, issues = [], []
     parts = _risk_parts(source, buy_suspension_parts(source, source_parts(source, clauses)),
-                        (*all_risks, *preamble, *ordinary_conflict, *buy_declaration))
+                        (*all_risks, *preamble, *report_fields, *ordinary_conflict, *buy_declaration))
     base_counts = Counter(row.clause_id for row in parts)
     expanded_counts = Counter()
     atom_cache, total_expanded = {}, 0
@@ -489,6 +496,35 @@ def analyze_source(draft, mapping, source, *, normalization=None, controls=None,
                 expanded_counts[clause.clause_id] += len(expanded)
                 total_expanded += len(expanded)
 
+    if allow_buy_suspension_clarifications:
+        pending_approvals = {path for path in values if is_first_buy_board_path(path)}
+        for supplement in mapping.supplements:
+            if not is_first_buy_board_path(supplement.path) or not any(
+                binding.path == supplement.path and binding.origin == "HUMAN_SUPPLEMENT"
+                and not binding.clause_ids and binding.supplement_id == supplement.supplement_id
+                and binding.value == supplement.value for binding in mapping.bindings
+            ):
+                continue
+            confirmed = first_buy_board_obligations(draft, source, obligations, supplement)
+            if not confirmed:
+                continue
+            ids = {row.obligation_id for row in confirmed}
+            spans = {("source." + row.clause_id, row.start, row.end) for row in confirmed}
+            obligations = [
+                row.model_copy(update={
+                    "state": "MAPPED_WITH_REGISTERED_SUPPLEMENT", "paths": (supplement.path,),
+                }) if row.obligation_id in ids else row for row in obligations
+            ]
+            issues = [issue for issue in issues if not (
+                issue.code == "SOURCE_COVERAGE_REQUIRED"
+                and (issue.path, issue.start, issue.end) in spans
+            )]
+            pending_approvals.discard(supplement.path)
+        for path in sorted(pending_approvals):
+            issues.append(CoverageIssue(
+                code="SOURCE_COVERAGE_REQUIRED", path=path,
+                message="Dated first-buy board gate requires approval of the exact source and route.",
+            ))
     native_issues = native_support_issues(payload, source, parsed)
     issues.extend(native_issues)
     if native_issues:

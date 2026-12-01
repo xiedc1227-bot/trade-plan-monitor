@@ -110,8 +110,9 @@ def _read_version_coverage(session, details, *, clock):
         return None
     draft = load_daily_draft_json(details.payload_json)
     _verify_supplements(session, draft, details.daily_mapping, clock=clock)
-    validate_buy_suspension_clarifications(draft, details.daily_mapping.supplements,
-                                          details.source_text)
+    validate_source_bound_clarifications(
+        draft, details.daily_mapping.supplements, details.source_text,
+    )
     _verify_buy_suspension_replacement_intent(session, details, draft, clock=clock)
     if stored.assessment.source_hash != scope_hash(details.source_text):
         raise SourceCoverageAuthorityError("SOURCE_COVERAGE_STALE")
@@ -143,12 +144,16 @@ def _verify_supplements(session, draft, mapping, *, clock):
         raise SourceCoverageAuthorityError()
 
 
-def validate_buy_suspension_clarifications(draft, supplements, source_text):
+def validate_source_bound_clarifications(draft, supplements, source_text):
     """Resolve every claimed obligation from the actual source, never a client ID list."""
     import json
 
     from trade_plan_monitor.ai.daily_review import DailyMapping, daily_source_clauses
     from trade_plan_monitor.ai.source_coverage_core import analyze_source
+    from trade_plan_monitor.ai.source_first_buy_board import (
+        first_buy_board_obligations,
+        is_first_buy_board_path,
+    )
     from trade_plan_monitor.ai.source_obligations import MISSING, declarations, declared_value_at
 
     scoped = tuple(s for s in supplements if s.source_hash is not None)
@@ -166,6 +171,10 @@ def validate_buy_suspension_clarifications(draft, supplements, source_text):
     allowed = {"buy_suspension.condition.type", "buy_suspension.condition.timeframe_minutes",
                "buy_suspension.condition.price_fen", "buy_suspension.effective_from"}
     for supplement in scoped:
+        if is_first_buy_board_path(supplement.path):
+            if not first_buy_board_obligations(draft, source_text, raw.obligations, supplement):
+                raise ValueError("dated first-buy gate differs from its exact source or route")
+            continue
         obligation = obligations.get(supplement.obligation_id)
         if (supplement.source_hash != scope_hash(source_text) or obligation is None
                 or supplement.candidate_content_hash != digest or supplement.path not in allowed):
@@ -180,6 +189,9 @@ def validate_buy_suspension_clarifications(draft, supplements, source_text):
         if known is not MISSING and known is not None and canonical(known) != canonical(
                 supplement.value):
             raise ValueError("clarification cannot override an explicit source value")
+
+
+validate_buy_suspension_clarifications = validate_source_bound_clarifications
 
 
 def validate_buy_suspension_replacement_intent(draft, intent, source_text):

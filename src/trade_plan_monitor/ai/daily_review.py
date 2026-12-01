@@ -184,7 +184,10 @@ class DailySupplement(DailyValue):
         if (self.source_hash is None) != (self.obligation_id is None):
             raise ValueError("source clarification requires both source hash and obligation")
         if self.source_hash is not None and not self.path.startswith("buy_suspension."):
-            raise ValueError("source-bound clarification is limited to persistent BUY guard fields")
+            from trade_plan_monitor.ai.source_first_buy_board import is_first_buy_board_path
+
+            if not is_first_buy_board_path(self.path):
+                raise ValueError("source-bound clarification needs a supported BUY restriction")
         if self.buy_suspension_clarification is not None and (
                 self.source_hash is None or not self.path.startswith("buy_suspension.")):
             raise ValueError("persistent BUY clarification requires its exact source obligation")
@@ -227,6 +230,8 @@ class DailyReviewSnapshot(DailyValue):
 
 def semantic_values(draft):
     """All non-null policy leaves and ALL/ANY structure; identity/display are separate."""
+    from trade_plan_monitor.ai.source_first_buy_board import is_first_buy_board_path
+
     data = draft.executable_payload()
     for key in ("plan_id", "version", "name", "metadata"):
         data.pop(key)
@@ -234,6 +239,9 @@ def semantic_values(draft):
 
     def visit(value, path):
         if isinstance(value, dict):
+            if is_first_buy_board_path(path):
+                values[path] = value
+                return
             if value.get("type") in {"ALL", "ANY"}:
                 values[path] = value["type"]
             for key, child in value.items():
