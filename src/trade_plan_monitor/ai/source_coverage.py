@@ -21,6 +21,7 @@ from trade_plan_monitor.ai.source_literal_sentences import (
 )
 from trade_plan_monitor.ai.source_obligations import MAX_SOURCE_CODEPOINTS
 from trade_plan_monitor.ai.source_x02_risk_offline import x02_risk_scope_binding_matches
+from trade_plan_monitor.domain import market_quantity_rules
 from trade_plan_monitor.domain.daily_hash import daily_hash
 from trade_plan_monitor.domain.daily_plan_validation import (
     daily_draft_content_sha256,
@@ -28,6 +29,7 @@ from trade_plan_monitor.domain.daily_plan_validation import (
     load_schema11_draft_json,
 )
 from trade_plan_monitor.domain.daily_scope import scope_hash
+from trade_plan_monitor.domain.market_linkage_models import legal_quantity_floor
 from trade_plan_monitor.domain.plan_hash import schema11_plan_content_sha256
 from trade_plan_monitor.domain.unified_plan_validation import Schema11PlanDraft
 
@@ -182,6 +184,8 @@ _X09_NO_ORDER_SPAN = (64, 70)
 _X09_PRICE_DENOMINATION_SPAN = (71, 84)
 _X09_PREAMBLE_SPANS = ((31, 55), (85, 167))
 _X09_SESSION_OFFSETS_SPAN = (167, 179)
+_X09_BUY_GRID_SPAN = (180, 219)
+_X09_BUY_GRID_CANDIDATE_HASH = "226c133fbe45b1328461dad7025bedc6d5aeb1ed4271299e4996b32a6a5a35c7"
 _X09_TRADING_RULE_SPANS = ((219, 226), (232, 240), (241, 252))
 _X09_ACCOUNT_INITIALIZATION_EXCLUSION_SPAN = (253, 277)
 _X09_SIGNAL_POLICY_SPANS = ((277, 290), (291, 301), (302, 317))
@@ -306,6 +310,19 @@ class Schema11OfflineBuyPolicyAnalysis:
 class Schema11OfflineSourceWithBuyPolicy(Schema11OfflineSourceAnalysis):
     buy_policy: Schema11OfflineBuyPolicyAnalysis
     alert: Schema11OfflineAlertAnalysis | None
+
+
+@dataclass(frozen=True, slots=True)
+class Schema11OfflineBuyGridAnalysis:
+    source_sha256: str
+    candidate_content_hash: str
+    grid_span: tuple[int, int]
+    rule_date: date
+    planned_quantity: int
+    market_rules: market_quantity_rules.MarketQuantityRules | None
+    outcome: Literal["SATISFIED", "UNSATISFIED", "MISSING_INPUT"]
+    status: Literal["PARTIAL_OFFLINE"] = field(default="PARTIAL_OFFLINE", init=False)
+    authority_granted: Literal[False] = field(default=False, init=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -622,7 +639,8 @@ def analyze_schema11_source_offline(
                 or any(type(bound) is not int for bound in session_offsets_span)
                 or source[slice(*session_offsets_span)] != "D是本日，D-1是前日。"):
             raise ValueError(
-                "offline source analysis needs the exact retained X09 session offsets declaration span"
+                "offline source analysis needs the exact retained X09 "
+                "session offsets declaration span"
             )
         session_offsets = Schema11OfflinePlanDeclaration(
             session_offsets_span, "EXCHANGE_SESSION_OFFSETS",
@@ -675,7 +693,8 @@ def analyze_schema11_source_offline(
         ),
     )
     has_plan_declaration = any(proof is not None for proof in (
-        no_order, simulation_declaration, account_initialization_exclusion, human_enablement, session_offsets,
+        no_order, simulation_declaration, account_initialization_exclusion,
+        human_enablement, session_offsets,
     ))
     if instrument is not None or price_denomination is not None or has_plan_declaration:
         preamble_evidence = dict(
@@ -749,6 +768,43 @@ def analyze_schema11_source_offline(
     if alert is not None:
         return Schema11OfflineSourceWithAlert(**evidence, alert=alert)
     return Schema11OfflineSourceAnalysis(**evidence)
+
+
+def analyze_x09_buy_grid_offline(
+    draft: Schema11PlanDraft,
+    source_bytes: bytes,
+    *,
+    source_sha256: str,
+    grid_span: tuple[int, int],
+    rule_date: date,
+) -> Schema11OfflineBuyGridAnalysis:
+    """Check the fixed X09 BUY quantity on a dated grid without resizing it."""
+    if grid_span != _X09_BUY_GRID_SPAN or any(type(bound) is not int for bound in grid_span):
+        raise ValueError("offline source analysis needs the exact retained X09 buy grid span")
+    proof = analyze_schema11_source_offline(
+        draft, source_bytes, source_sha256=source_sha256,
+        relationship_span=_X09_RELATIONSHIP, rsi_span=_X09_RSI,
+        buy_policy_spans=_X09_BUY_POLICY_SPANS,
+    )
+    if proof.candidate_content_hash != _X09_BUY_GRID_CANDIDATE_HASH:
+        raise ValueError(
+            "offline source analysis needs the exact retained X09 candidate content hash"
+        )
+
+    source = source_bytes.decode("utf-8")
+    _, buy = x09_buy_policy(source, *_X09_BUY_POLICY_SPANS)
+    quantity = int(buy["quantity"])
+    market_rules = market_quantity_rules.official_buy_grid(draft.symbol, rule_date)
+    outcome: Literal["SATISFIED", "UNSATISFIED", "MISSING_INPUT"] = "MISSING_INPUT"
+    if market_rules is not None:
+        floor = legal_quantity_floor(
+            quantity, minimum=market_rules.minimum, increment=market_rules.increment,
+        )
+        outcome = "SATISFIED" if floor == quantity else "UNSATISFIED"
+    return Schema11OfflineBuyGridAnalysis(
+        proof.source_sha256, proof.candidate_content_hash, grid_span, rule_date,
+        quantity, market_rules, outcome,
+    )
 
 
 def _analyze_x09_alert(plan, source, alert_span):

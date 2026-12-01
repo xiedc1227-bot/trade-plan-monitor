@@ -74,6 +74,8 @@
 
 本片记录原文声明。运行时 `D`／`D-1` 选择、交易所日历、停牌和缺失观测仍需独立证据。相邻的合成求值回归覆盖从周五跨到周一，以及缺少周五观测时拒绝输入。测试也表明，当前求值器在缺少本日日线棒时可能使用前一棒。[日线条件回归](../../../tests/unit/test_daily_conditions.py)
 
+离线 `analyze_x09_buy_grid_offline` 检查将 `[180,219)` 绑定到留存原文和确切的 `plan-review-content-v8` 候选哈希。它核对候选固定的 100 股是否落在规则库中指定日期的最小买入量及递增单位与正 100 股模拟整手的交集中。结果保留规则日期、规则版本和计划数量。数量不符时返回 `UNSATISFIED`，指定日期的规则不可用时返回 `MISSING_INPUT`。计划数量保持固定，结果仍为 `PARTIAL_OFFLINE`，且 `authority_granted=False`。实际可交易性以及网格规则未知时的运行暂停仍需单独证据。[买入网格回归](../../../tests/unit/test_x09_buy_grid_source.py)
+
 ## X09-FT04 — 获批后的最小实施片
 
 1. **原生形状与草案／计划解码，5 个路径。** 使用 `src/trade_plan_monitor/domain/unified_plan_models.py`、`src/trade_plan_monitor/domain/unified_plan_validation.py`、`src/trade_plan_monitor/domain/daily_plan_validation.py` 和 `src/trade_plan_monitor/domain/plan_codec.py`。在 `tests/unit/test_unified_plan_domain.py` 先加入失败的完整关系图和确切版本组合用例，原位复用固定夹具。获准分派验证前，默认读法继续拒绝新组合。
