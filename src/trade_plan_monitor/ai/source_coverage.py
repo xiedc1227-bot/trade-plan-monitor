@@ -181,6 +181,7 @@ _X09_HUMAN_ENABLEMENT_SPAN = (56, 63)
 _X09_NO_ORDER_SPAN = (64, 70)
 _X09_PRICE_DENOMINATION_SPAN = (71, 84)
 _X09_PREAMBLE_SPANS = ((31, 55), (85, 167))
+_X09_SESSION_OFFSETS_SPAN = (167, 179)
 _X09_TRADING_RULE_SPANS = ((219, 226), (232, 240), (241, 252))
 _X09_ACCOUNT_INITIALIZATION_EXCLUSION_SPAN = (253, 277)
 _X09_SIGNAL_POLICY_SPANS = ((277, 290), (291, 301), (302, 317))
@@ -485,7 +486,7 @@ class Schema11OfflinePlanDeclaration:
     span: tuple[int, int]
     context: Literal[
         "NO_BROKER_ORDER_AUTHORITY", "SIMULATION_ONLY", "NO_ACCOUNT_INITIALIZATION",
-        "HUMAN_ENABLEMENT_REQUIRED",
+        "HUMAN_ENABLEMENT_REQUIRED", "EXCHANGE_SESSION_OFFSETS",
     ]
     state: Literal["CONTEXT_VERIFIED"] = field(default="CONTEXT_VERIFIED", init=False)
     paths: tuple[()] = field(default=(), init=False)
@@ -506,6 +507,13 @@ class Schema11OfflineSourceWithAccountInitializationExclusion(Schema11OfflineSou
 class Schema11OfflineSourceWithHumanEnablement(Schema11OfflineSourceWithPlanDeclarations):
     human_enablement: Schema11OfflinePlanDeclaration
     account_initialization_exclusion: Schema11OfflinePlanDeclaration | None
+
+
+@dataclass(frozen=True, slots=True)
+class Schema11OfflineSourceWithSessionOffsets(Schema11OfflineSourceWithPlanDeclarations):
+    session_offsets: Schema11OfflinePlanDeclaration
+    account_initialization_exclusion: Schema11OfflinePlanDeclaration | None
+    human_enablement: Schema11OfflinePlanDeclaration | None
 
 
 def analyze_schema11_source_offline(
@@ -530,6 +538,7 @@ def analyze_schema11_source_offline(
     simulation_declaration_span: tuple[int, int] | None = None,
     account_initialization_exclusion_span: tuple[int, int] | None = None,
     human_enablement_span: tuple[int, int] | None = None,
+    session_offsets_span: tuple[int, int] | None = None,
 ) -> Schema11OfflineSourceAnalysis:
     """Verify the retained X09 buy relationship and explicitly selected source obligations."""
     if type(source_bytes) is not bytes:
@@ -607,6 +616,17 @@ def analyze_schema11_source_offline(
         account_initialization_exclusion = Schema11OfflinePlanDeclaration(
             account_initialization_exclusion_span, "NO_ACCOUNT_INITIALIZATION",
         )
+    session_offsets = None
+    if session_offsets_span is not None:
+        if (session_offsets_span != _X09_SESSION_OFFSETS_SPAN
+                or any(type(bound) is not int for bound in session_offsets_span)
+                or source[slice(*session_offsets_span)] != "D是本日，D-1是前日。"):
+            raise ValueError(
+                "offline source analysis needs the exact retained X09 session offsets declaration span"
+            )
+        session_offsets = Schema11OfflinePlanDeclaration(
+            session_offsets_span, "EXCHANGE_SESSION_OFFSETS",
+        )
     preamble = None
     if preamble_spans is not None:
         preamble = _analyze_x09_preamble(plan, source, preamble_spans)
@@ -651,11 +671,11 @@ def analyze_schema11_source_offline(
             len(source), relationship_span, alert, buy_policy, preamble, trading_rules, signal_policy,
             historical_buy_exclusion, historical_buy, reported_zero_holdings, close_floor_restatement,
             instrument, price_denomination, no_order, simulation_declaration,
-            account_initialization_exclusion, human_enablement,
+            account_initialization_exclusion, human_enablement, session_offsets,
         ),
     )
     has_plan_declaration = any(proof is not None for proof in (
-        no_order, simulation_declaration, account_initialization_exclusion, human_enablement,
+        no_order, simulation_declaration, account_initialization_exclusion, human_enablement, session_offsets,
     ))
     if instrument is not None or price_denomination is not None or has_plan_declaration:
         preamble_evidence = dict(
@@ -669,6 +689,12 @@ def analyze_schema11_source_offline(
             plan_evidence = dict(
                 **preamble_evidence, no_order=no_order, simulation_declaration=simulation_declaration,
             )
+            if session_offsets is not None:
+                return Schema11OfflineSourceWithSessionOffsets(
+                    **plan_evidence, session_offsets=session_offsets,
+                    account_initialization_exclusion=account_initialization_exclusion,
+                    human_enablement=human_enablement,
+                )
             if human_enablement is not None:
                 return Schema11OfflineSourceWithHumanEnablement(
                     **plan_evidence, human_enablement=human_enablement,
@@ -908,6 +934,7 @@ def _unverified_x09_spans(
     source_length, relationship_span, alert, buy_policy, preamble, trading_rules, signal_policy,
     historical_buy_exclusion, historical_buy, reported_zero_holdings, close_floor_restatement, instrument,
     price_denomination, no_order, simulation_declaration, account_initialization_exclusion, human_enablement,
+    session_offsets,
 ):
     verified = [relationship_span]
     if alert is not None:
@@ -942,6 +969,8 @@ def _unverified_x09_spans(
         verified.append(account_initialization_exclusion.span)
     if human_enablement is not None:
         verified.append(human_enablement.span)
+    if session_offsets is not None:
+        verified.append(session_offsets.span)
     cursor = 0
     unresolved = []
     for start, end in sorted(verified):

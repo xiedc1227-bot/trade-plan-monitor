@@ -31,7 +31,7 @@
 
 显式传入 `buy_policy_spans=((318,330),(339,432))` 时，核对 1,000 股持仓上限和唯一一条已启用的 `TACTICAL BUY` 100 股。核对 `ONCE_PER_RULE`、`OFFICIAL_DAILY_CLOSE`、`NEXT_EXCHANGE_SESSION_ONLY`、`ONE_PLANNED_QUANTITY`，以及候选计划和规则的日期范围均持续到 2026-12-31 当日。候选无普通 SELL 或清仓分支。以上核对原文及候选声明。实际整笔执行、交易所日历、到期行为和账户影响需要单独证据。该选项可与提醒选项同时启用，并保留提醒用途的待证状态。 [来源边界回归](../../../tests/unit/test_source_coverage_boundaries.py)
 
-显式传入 `preamble_spans=((31,55),(85,167))` 时，核对计划的 `DATE_RANGE` 为 2026-11-02 至 2026-12-31 当日，以及日线监测声明。核对 `QFQ`、`ONE_VERIFIED_PROVIDER`、`CURRENT_QUOTE_BASIS`、`daily-ta-v2`、MACD 的 500 条最低观测要求，以及 MA20、MA60 和 RSI14 在注册表中的 20、60 和 14 周期。结果仍为 `PARTIAL_OFFLINE`。规则起始日继承、实际行情准入、实际人工启用、`D-1`、交易单位、账户影响和提醒用途仍需单独证据。
+显式传入 `preamble_spans=((31,55),(85,167))` 时，核对计划的 `DATE_RANGE` 为 2026-11-02 至 2026-12-31 当日，以及日线监测声明。核对 `QFQ`、`ONE_VERIFIED_PROVIDER`、`CURRENT_QUOTE_BASIS`、`daily-ta-v2`、MACD 的 500 条最低观测要求，以及 MA20、MA60 和 RSI14 在注册表中的 20、60 和 14 周期。结果仍为 `PARTIAL_OFFLINE`。规则起始日继承、实际行情准入、实际人工启用、运行时 `D`／`D-1` 选择、交易单位、账户影响和提醒用途仍需单独证据。
 
 显式选项 `trading_rule_spans=((219,226),(232,240),(241,252))` 核对 T+1 声明、1 分价格步长与特殊交易状态未核实则阻断。它将这些原文片段与规范化候选的 `trading_rules` 对照，仍绑定同一原文字节及 v8 候选哈希。后接的可卖库存片段 `[226,231)`、实际交易网格、实际结算和运行阻断仍需独立证据。结果保持 `PARTIAL_OFFLINE`。
 
@@ -69,6 +69,10 @@
 `account_initialization_exclusion_span=(253, 277)` 将「本源不确认账户持仓、现金或成本，不能初始化库存。」记录为 `NO_ACCOUNT_INITIALIZATION`。它拒绝 B 区零持仓报告跨度 `[690,736)`，也拒绝将「本源不确认」等长替换为「本源已确认」或将「不能初始化库存」等长替换为「可以初始化库存」，即使重算来源哈希也会拒绝。实际持仓、现金、成本及账户初始化行为仍需单独证据。[定向回归](../../../tests/unit/test_source_coverage_boundaries.py)
 
 `human_enablement_span=(56, 63)` 在同一固定原文和 `plan-review-content-v8` 候选哈希下，将「须人工显式启用」记录为 `HUMAN_ENABLEMENT_REQUIRED`。它返回 `CONTEXT_VERIFIED`，`paths=()`，且只从 `unverified_source_spans` 移除 `[56,63)`。它拒绝计划日期跨度 `[31,55)`、相邻的无下单指令跨度 `[64,70)` 和非整数端点，也拒绝将原文等长替换为「可人工显式启用」后重算来源哈希的输入。此选项可单独使用，也可与另外三项声明选项组合。省略此选项时，既有返回类型和字段保持不变。结果仍为 `PARTIAL_OFFLINE`，且 `authority_granted=False`。日期范围有独立选项，实际人工启用仍需单独证据。[定向回归](../../../tests/unit/test_source_coverage_boundaries.py)
+
+`session_offsets_span=(167, 179)` 在同一固定 UTF-8 原文和 `plan-review-content-v8` 候选哈希下，将 `P-SESSION`「D是本日，D-1是前日。」记录为 `EXCHANGE_SESSION_OFFSETS`。它返回 `CONTEXT_VERIFIED`，`paths=()`，且只从 `unverified_source_spans` 移除 `[167,179)`。它拒绝计划日期 `[31,55)`、日线监测 `[85,167)`、买入网格 `[180,219)` 和非整数端点，也拒绝将原文等长替换为「D-1是次日」后重算来源哈希的输入。此选项可单独使用，也可与前言和其他声明选项组合。省略此选项时，既有返回类型和字段保持不变。结果仍为 `PARTIAL_OFFLINE`，且 `authority_granted=False`。[来源定向回归](../../../tests/unit/test_source_coverage_boundaries.py)
+
+本片记录原文声明。运行时 `D`／`D-1` 选择、交易所日历、停牌和缺失观测仍需独立证据。相邻的合成求值回归覆盖从周五跨到周一，以及缺少周五观测时拒绝输入。测试也表明，当前求值器在缺少本日日线棒时可能使用前一棒。[日线条件回归](../../../tests/unit/test_daily_conditions.py)
 
 ## X09-FT04 — 获批后的最小实施片
 
