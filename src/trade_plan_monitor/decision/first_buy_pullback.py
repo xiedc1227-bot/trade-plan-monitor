@@ -250,6 +250,14 @@ def evaluate_first_buy_pullback(condition, series, *, bars, target, trading_cale
     if (not sessions or sessions[-1] != target.date() or condition.effective_from.date() not in sessions
             or calendar_gap):
         return evidence("MISSING_INPUT", "FIRST_BUY_CALENDAR_HISTORY_REQUIRED")
+    overlap_start = max(sessions[0], series.session_dates[0])
+    overlap_end = min(sessions[-1], series.session_dates[-1])
+    exchange_history = tuple(day for day in sessions if overlap_start <= day <= overlap_end)
+    series_history = tuple(
+        day for day in series.session_dates if overlap_start <= day <= overlap_end
+    )
+    if exchange_history != series_history:
+        return evidence("MISSING_INPUT", "FIRST_BUY_CALENDAR_HISTORY_REQUIRED")
     if gate is not None and condition.route == "B" and tuple(
             day for day in sessions if day > condition.effective_from.date()
     ) != tuple(day for day in gate.retest_dates if day <= target.date()):

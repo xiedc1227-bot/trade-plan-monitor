@@ -408,6 +408,67 @@ def test_archived_route_a_volume_veto_does_not_release_route_b(august_13_archive
         assert (result.outcome, result.reason) == expected
 
 
+@pytest.mark.parametrize(
+    ("breakout_volume", "calendar_conflict", "stock_suspended", "expected"),
+    [
+        (149, False, False, ("UNSATISFIED", "B_PRIOR_BREAKOUT_NOT_CONFIRMED")),
+        (149, True, False, ("MISSING_INPUT", "FIRST_BUY_CALENDAR_HISTORY_REQUIRED")),
+        (150, False, True, ("SATISFIED", None)),
+    ],
+    ids=("matching-volume-below-threshold", "conflicting-open-date", "matching-with-suspension"),
+)
+def test_archived_route_b_requires_agreeing_historical_calendars(
+    august_13_archive, breakout_volume, calendar_conflict, stock_suspended, expected,
+):
+    from tests.unit.test_first_buy_board_gate import board_bar
+    from tests.unit.test_first_buy_pullback import MONDAY
+
+    _, draft, *_ = august_13_archive
+    assert daily_draft_content_sha256(draft) == _V3_CONTENT
+    route_b = draft.ordinary_rules[0].condition.conditions[1]
+    target = at(MONDAY, 9, 40)
+    low_volume_day = date(2026, 8, 6)
+    disputed_day = date(2026, 8, 13)
+    suspended_day = date(2026, 8, 5)
+    # All market observations are synthetic. Dropping August 13 would insert the
+    # lower-volume August 6 into the breakout's five-session baseline.
+    series, bars, calendar = market(
+        target, daily_changes={FRIDAY: (2096, breakout_volume), low_volume_day: (2010, 50)},
+        changes={target: (2100, 2101, 2075, 2095, 80)},
+    )
+    series = type(series).model_validate({
+        **series.model_dump(),
+        "session_dates": tuple(day for day in series.session_dates if day <= FRIDAY),
+        "suspended_dates": (suspended_day,) if stock_suspended else (),
+        "bars": tuple(bar for bar in series.bars
+                      if not stock_suspended or bar.trade_date != suspended_day),
+    })
+    assert series.session_dates[-1] == series.bars[-1].trade_date == FRIDAY
+    assert disputed_day in series.session_dates
+    if stock_suspended:
+        assert suspended_day in series.session_dates
+        assert any(row.cal_date == suspended_day and row.is_open for row in calendar)
+    if calendar_conflict:
+        changes = {
+            disputed_day: {"is_open": False},
+            FRIDAY: {"previous_trade_date": date(2026, 8, 12)},
+        }
+        calendar = tuple(
+            row.model_copy(update=changes[row.cal_date]) if row.cal_date in changes else row
+            for row in calendar
+        )
+    board = (
+        board_bar(at(FRIDAY, 15), interval="OFFICIAL_DAILY"),
+        board_bar(at(MONDAY, 9, 35)),
+        board_bar(target),
+    )
+    result = evaluate_unified_condition(
+        route_b, series, bars=bars, target=target, trading_calendar=calendar,
+        first_buy_board_bars=board,
+    )
+    assert (result.outcome, result.reason) == expected
+
+
 def coverage(source=SOURCE, *, quantities=(100, 200), max_qty=400, omitted=(),
              first_condition=None, evidence_source=None):
     rule = dict(status=None, side="BUY", rule_id=None, bucket=None, condition=None,
