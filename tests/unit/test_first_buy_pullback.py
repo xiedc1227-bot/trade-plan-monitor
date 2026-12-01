@@ -255,7 +255,11 @@ def test_first_buy_flows_through_plan_codec_signal_confirmation_and_execution():
     assert mismatched_day["executable_qty"] == 0
     assert mismatched_day["blockers"] == ["FIRST_BUY_EXECUTION_WINDOW_UNVERIFIED"]
 
-    for replacement in ({"planned_qty": 200}, {"side": "SELL"}):
+    for replacement in (
+        {"planned_qty": 200},
+        {"side": "SELL"},
+        {"confirmation_kind": "OFFICIAL_DAILY_CLOSE"},
+    ):
         mismatched = check_execution(
             plan, {**signal, **replacement}, evaluated_at=execution_at, **inputs,
         )

@@ -329,6 +329,7 @@ def check_execution(
         if (
             signal.get("lineage") != plan.plan_id
             or signal.get("signal_id") != _signal_occurrence_id(plan, rule)
+            or signal.get("confirmation_kind") != rule.confirmation.kind
             or (signal["side"], signal["planned_qty"]) != (rule.side, rule.quantity)
         ):
             blockers.append("SIGNAL_RULE_REPLACED")
