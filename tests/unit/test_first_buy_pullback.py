@@ -228,9 +228,19 @@ def test_first_buy_flows_through_plan_codec_signal_confirmation_and_execution():
         })
         assert confirm_signal(plan, foreign.ordinary_rules[0], previous=(), **args) is None, change
 
-    inputs = dict(inventory={"known": True, "total_qty": 100}, quote_fen=2018,
-                  tradable=True, risk_blocked=False, risk_known=True)
-    assert check_execution(plan, signal, evaluated_at=at(FRIDAY, 9, 49), **inputs)["executable_qty"] == 100
+    inputs = dict(
+        inventory={"known": True, "total_qty": 100, "tactical_qty": 100, "sellable_tactical": 100},
+        quote_fen=2018, tradable=True, risk_blocked=False, risk_known=True,
+    )
+    execution_at = at(FRIDAY, 9, 49)
+    ready = check_execution(plan, signal, evaluated_at=execution_at, **inputs)
+    assert ready["executable_qty"] == 100
+    for replacement in ({"planned_qty": 200}, {"side": "SELL"}):
+        mismatched = check_execution(
+            plan, {**signal, **replacement}, evaluated_at=execution_at, **inputs,
+        )
+        assert mismatched["executable_qty"] == 0, replacement
+        assert mismatched["blockers"] == ["SIGNAL_RULE_REPLACED"]
     assert check_execution(plan, signal, evaluated_at=at(FRIDAY, 9, 50), **inputs)["executable_qty"] == 0
     changed = {**signal, "execution_expires_at": at(FRIDAY, 10).isoformat()}
     assert check_execution(plan, changed, evaluated_at=at(FRIDAY, 9, 51), **inputs)["executable_qty"] == 0
