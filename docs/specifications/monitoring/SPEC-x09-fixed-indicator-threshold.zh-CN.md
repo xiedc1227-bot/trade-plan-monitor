@@ -80,6 +80,8 @@
 
 独立的 `analyze_x09_alert_purpose_offline` 核验将 `[602,608)`「取消买入计划」绑定到留存 UTF-8 原文、固定的 `plan-review-content-v8` 候选及其 `alert_rules[0]` 的 `RISK_ALERT`。它复用 `alert_span=(588,629)` 对正式日线收盘严格低于 900 分和仅提醒范围的核对。结果将确切用途引文记为 `CONTEXT_VERIFIED`，`paths=()`，保持 `PARTIAL_OFFLINE` 且 `authority_granted=False`。错选相邻跨度、非整数端点、等长改写后重算来源哈希以及改变候选均被拒绝。组合来源结果仍保留该用途的待证跨度。实际通知文案、送达和取消仍需单独证据。[提醒用途回归](../../../tests/unit/test_x09_alert_purpose_source.py)
 
+独立的 `evaluate_x09_buy_on_session_offline` 核验将留存的 D 声明 `[167,179)` 和日线 BUY 关系 `[433,588)` 绑定至确切原文和候选哈希。它接收显式目标交易日 `D` 和上海时区截止时点。认证日线序列须以 D 为末棒，使用 D 的复权基准，且所有观测在截止时点前或当时已可用、已接收。D 缺棒、未确认或停牌、观测晚于截止时点，或末棒属于其他交易日时，返回 `MISSING_INPUT`。D 证据有效时，复用已有五叶 BUY 求值，历史停牌和成交量窗口行为沿用既有求值器。结果仍为 `PARTIAL_OFFLINE`，且 `authority_granted=False`。实际运行准入、提醒送达和取消仍需独立证据。[指定交易日回归](../../../tests/unit/test_x09_buy_daily_offline.py)
+
 ## X09-FT04 — 获批后的最小实施片
 
 1. **原生形状与草案／计划解码，5 个路径。** 使用 `src/trade_plan_monitor/domain/unified_plan_models.py`、`src/trade_plan_monitor/domain/unified_plan_validation.py`、`src/trade_plan_monitor/domain/daily_plan_validation.py` 和 `src/trade_plan_monitor/domain/plan_codec.py`。在 `tests/unit/test_unified_plan_domain.py` 先加入失败的完整关系图和确切版本组合用例，原位复用固定夹具。获准分派验证前，默认读法继续拒绝新组合。
