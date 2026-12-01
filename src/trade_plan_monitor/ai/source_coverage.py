@@ -176,6 +176,7 @@ _X09_SOURCE_SHA256 = "cfe5cc3acdc640f4f3e11c82caa329fb54bffaf6c84b92616fc36b66b2
 _X09_RELATIONSHIP = (433, 588)
 _X09_RSI = (528, 536)
 _X09_ALERT = (588, 629)
+_X09_ALERT_PURPOSE_SPAN = (602, 608)
 _X09_BUY_POLICY_SPANS = ((318, 330), (339, 432))
 _X09_SIMULATION_DECLARATION_SPAN = (4, 12)
 _X09_INSTRUMENT_SPAN = (13, 30)
@@ -292,6 +293,19 @@ class Schema11OfflineAlertAnalysis:
 @dataclass(frozen=True, slots=True)
 class Schema11OfflineSourceWithAlert(Schema11OfflineSourceAnalysis):
     alert: Schema11OfflineAlertAnalysis
+
+
+@dataclass(frozen=True, slots=True)
+class X09OfflineAlertPurposeAnalysis:
+    """Source context for the exact X09 reminder and its quoted purpose."""
+
+    source_sha256: str
+    candidate_content_hash: str
+    alert: Schema11OfflineAlertAnalysis
+    state: Literal["CONTEXT_VERIFIED"] = field(default="CONTEXT_VERIFIED", init=False)
+    paths: tuple[()] = field(default=(), init=False)
+    status: Literal["PARTIAL_OFFLINE"] = field(default="PARTIAL_OFFLINE", init=False)
+    authority_granted: Literal[False] = field(default=False, init=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -768,6 +782,32 @@ def analyze_schema11_source_offline(
     if alert is not None:
         return Schema11OfflineSourceWithAlert(**evidence, alert=alert)
     return Schema11OfflineSourceAnalysis(**evidence)
+
+
+def analyze_x09_alert_purpose_offline(
+    draft: Schema11PlanDraft,
+    source_bytes: bytes,
+    *,
+    source_sha256: str,
+    purpose_span: tuple[int, int],
+) -> X09OfflineAlertPurposeAnalysis:
+    """Bind the exact source purpose to the retained advisory reminder."""
+    if purpose_span != _X09_ALERT_PURPOSE_SPAN or any(type(v) is not int for v in purpose_span):
+        raise ValueError("offline source analysis needs the exact retained X09 alert purpose span")
+    proof = analyze_schema11_source_offline(
+        draft, source_bytes, source_sha256=source_sha256,
+        relationship_span=_X09_RELATIONSHIP, rsi_span=_X09_RSI, alert_span=_X09_ALERT,
+    )
+    if proof.candidate_content_hash != _X09_PINNED_CANDIDATE_HASH:
+        raise ValueError(
+            "offline source analysis needs the exact retained X09 candidate content hash"
+        )
+    if not isinstance(proof, Schema11OfflineSourceWithAlert) or (
+        (proof.alert.purpose_span, proof.alert.purpose_excerpt) != (purpose_span, "取消买入计划")
+    ):
+        raise ValueError("offline source analysis needs the exact retained X09 alert purpose")
+    return X09OfflineAlertPurposeAnalysis(proof.source_sha256, proof.candidate_content_hash,
+                                          proof.alert)
 
 
 def analyze_x09_buy_grid_offline(

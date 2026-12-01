@@ -27,15 +27,15 @@
 
 用户也于 2026-11-25 批准 Schema11 纯离线来源分析。首片核对确切留存 X09 在 `[433,588)` 的日线关系，包括 `[528,536)` 的阈值。证明绑定至留存 UTF-8 原文字节及候选的 `plan-review-content-v8` 内容哈希。以原文逐项核对所支持关系的结构和值。独立真值继续作为测试输入。其他来源义务仍须各自核对。分析使用独立结果类型，不能用作存储覆盖、审核回执或回放准入。
 
-显式传入 `alert_span=(588,629)` 时，还会核对候选仅有一条正式日线收盘严格低于 900 分的 `RISK_ALERT`，且无普通 SELL 或清仓分支。离线求值在 899 分时满足、900 分时不满足，缺少正式行情时返回 `MISSING_INPUT`。`[602,608)` 中取消买入计划的用途原文保留在证据中，其含义仍待核对。`[302,317)` 的信号失效及实际提醒送达需要单独证据。结果仍为 `PARTIAL_OFFLINE`。 [来源分析](../../../src/trade_plan_monitor/ai/source_coverage.py) · [条件回归](../../../tests/unit/test_daily_conditions.py)
+显式传入 `alert_span=(588,629)` 时，还会核对候选仅有一条正式日线收盘严格低于 900 分的 `RISK_ALERT`，且无普通 SELL 或清仓分支。离线求值在 899 分时满足、900 分时不满足，缺少正式行情时返回 `MISSING_INPUT`。组合结果将 `[602,608)` 的用途引文保留为待证，下文的独立用途核验可核对其原文。`[302,317)` 的信号失效及实际提醒送达需要单独证据。结果仍为 `PARTIAL_OFFLINE`。 [来源分析](../../../src/trade_plan_monitor/ai/source_coverage.py) · [条件回归](../../../tests/unit/test_daily_conditions.py)
 
 显式传入 `buy_policy_spans=((318,330),(339,432))` 时，核对 1,000 股持仓上限和唯一一条已启用的 `TACTICAL BUY` 100 股。核对 `ONCE_PER_RULE`、`OFFICIAL_DAILY_CLOSE`、`NEXT_EXCHANGE_SESSION_ONLY`、`ONE_PLANNED_QUANTITY`，以及候选计划和规则的日期范围均持续到 2026-12-31 当日。候选无普通 SELL 或清仓分支。以上核对原文及候选声明。实际整笔执行、交易所日历、到期行为和账户影响需要单独证据。该选项可与提醒选项同时启用，并保留提醒用途的待证状态。 [来源边界回归](../../../tests/unit/test_source_coverage_boundaries.py)
 
-显式传入 `preamble_spans=((31,55),(85,167))` 时，核对计划的 `DATE_RANGE` 为 2026-11-02 至 2026-12-31 当日，以及日线监测声明。核对 `QFQ`、`ONE_VERIFIED_PROVIDER`、`CURRENT_QUOTE_BASIS`、`daily-ta-v2`、MACD 的 500 条最低观测要求，以及 MA20、MA60 和 RSI14 在注册表中的 20、60 和 14 周期。结果仍为 `PARTIAL_OFFLINE`。规则起始日继承、实际行情准入、实际人工启用、运行时 `D`／`D-1` 选择、交易单位、账户影响和提醒用途仍需单独证据。
+显式传入 `preamble_spans=((31,55),(85,167))` 时，核对计划的 `DATE_RANGE` 为 2026-11-02 至 2026-12-31 当日，以及日线监测声明。核对 `QFQ`、`ONE_VERIFIED_PROVIDER`、`CURRENT_QUOTE_BASIS`、`daily-ta-v2`、MACD 的 500 条最低观测要求，以及 MA20、MA60 和 RSI14 在注册表中的 20、60 和 14 周期。结果仍为 `PARTIAL_OFFLINE`。规则起始日继承、实际行情准入、实际人工启用、运行时 `D`／`D-1` 选择、交易单位、账户影响和实际提醒送达仍需单独证据。
 
 显式选项 `trading_rule_spans=((219,226),(232,240),(241,252))` 核对 T+1 声明、1 分价格步长与特殊交易状态未核实则阻断。它将这些原文片段与规范化候选的 `trading_rules` 对照，仍绑定同一原文字节及 v8 候选哈希。后接的可卖库存片段 `[226,231)` 有独立的合成批次核验。实际交易网格、实际结算、账户可卖量和运行阻断仍需独立证据。结果保持 `PARTIAL_OFFLINE`。
 
-在 `1de27e5` 显式传入 `signal_policy_spans=((277,290),(291,301),(302,317))` 时，核对普通买卖冲突双边阻断、严重风险优先，以及风险或复核失效取消唯一待执行 BUY。离线结果将三条原文绑定至同一原文和 v8 候选哈希下的 `BLOCK_BOTH`、`SEVERE_THEN_ORDINARY` 和 `RISK_OR_REVIEWED_INVALIDATION`。区间偏移、原文改写或候选改值均被拒绝。结果仍为 `PARTIAL_OFFLINE`。实际取消、可观察的冲突处理和提醒用途仍需单独证据。干净快照通过 192 项定向测试。[来源边界回归](../../../tests/unit/test_source_coverage_boundaries.py)
+在 `1de27e5` 显式传入 `signal_policy_spans=((277,290),(291,301),(302,317))` 时，核对普通买卖冲突双边阻断、严重风险优先，以及风险或复核失效取消唯一待执行 BUY。离线结果将三条原文绑定至同一原文和 v8 候选哈希下的 `BLOCK_BOTH`、`SEVERE_THEN_ORDINARY` 和 `RISK_OR_REVIEWED_INVALIDATION`。区间偏移、原文改写或候选改值均被拒绝。结果仍为 `PARTIAL_OFFLINE`。实际取消、可观察的冲突处理和提醒送达仍需单独证据。干净快照通过 192 项定向测试。[来源边界回归](../../../tests/unit/test_source_coverage_boundaries.py)
 
 ## X09-FT03 — 验收用例
 
@@ -77,6 +77,8 @@
 离线 `analyze_x09_buy_grid_offline` 检查将 `[180,219)` 绑定到留存原文和确切的 `plan-review-content-v8` 候选哈希。它核对候选固定的 100 股是否落在规则库中指定日期的最小买入量及递增单位与正 100 股模拟整手的交集中。结果保留规则日期、规则版本和计划数量。数量不符时返回 `UNSATISFIED`，指定日期的规则不可用时返回 `MISSING_INPUT`。计划数量保持固定，结果仍为 `PARTIAL_OFFLINE`，且 `authority_granted=False`。实际可交易性以及网格规则未知时的运行暂停仍需单独证据。[买入网格回归](../../../tests/unit/test_x09_buy_grid_source.py)
 
 独立的 `analyze_x09_sellable_inventory_offline` 核验将 `[226,231)`「和可卖库存」、T+1 锚点 `[219,226)`、留存 UTF-8 原文和固定的 `plan-review-content-v8` 候选绑定到一个传入的合成批次。它重新校验开仓批次和正整手请求量，并核对取得日和观测日的交易所开放日历记录。核实的报告量低于请求量时（含零）返回 `UNSATISFIED`，恰好足额时返回 `SATISFIED`。观测当日取得的批次不能具有正可卖量。缺少或不一致的日历证据，以及缺少必要的批次或请求事实，均返回 `MISSING_INPUT`。错绑跨度、改写原文和改变候选均被拒绝。独立结果保持 `PARTIAL_OFFLINE`，且 `authority_granted=False`。实际账户可卖量和提醒取消行为继续待证。[可卖库存回归](../../../tests/unit/test_x09_sellable_inventory_source.py)
+
+独立的 `analyze_x09_alert_purpose_offline` 核验将 `[602,608)`「取消买入计划」绑定到留存 UTF-8 原文、固定的 `plan-review-content-v8` 候选及其 `alert_rules[0]` 的 `RISK_ALERT`。它复用 `alert_span=(588,629)` 对正式日线收盘严格低于 900 分和仅提醒范围的核对。结果将确切用途引文记为 `CONTEXT_VERIFIED`，`paths=()`，保持 `PARTIAL_OFFLINE` 且 `authority_granted=False`。错选相邻跨度、非整数端点、等长改写后重算来源哈希以及改变候选均被拒绝。组合来源结果仍保留该用途的待证跨度。实际通知文案、送达和取消仍需单独证据。[提醒用途回归](../../../tests/unit/test_x09_alert_purpose_source.py)
 
 ## X09-FT04 — 获批后的最小实施片
 
