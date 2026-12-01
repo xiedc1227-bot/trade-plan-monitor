@@ -235,7 +235,11 @@ def evaluate_first_buy_pullback(condition, series, *, bars, target, trading_cale
         return evidence("MISSING_INPUT", "COMPLETE_5M_BAR_WINDOW")
     if not _after_activation(target, condition.effective_from):
         return evidence("UNSATISFIED", "FIRST_BUY_NOT_EFFECTIVE")
-    if series is None or any(bar.symbol != series.symbol for bar in bars):
+    if (
+        series is None
+        or series.adjustment_as_of > target.date()
+        or any(bar.symbol != series.symbol for bar in bars)
+    ):
         return evidence("MISSING_INPUT", "PRICE_BASIS_UNVERIFIED")
     exchange = {"SZ": "SZSE", "SH": "SSE", "BJ": "BSE"}.get(series.symbol[-2:])
     open_days = sorted((row for row in trading_calendar if row.exchange == exchange and row.is_open

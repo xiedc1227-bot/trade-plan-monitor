@@ -11,6 +11,7 @@ from trade_plan_monitor.decision.unified_conditions import evaluate_unified_cond
 from trade_plan_monitor.decision.unified_lifecycle import check_execution, confirm_signal
 from trade_plan_monitor.domain.plan_codec import dump_plan_json, load_plan_json
 from trade_plan_monitor.domain.unified_plan_models import BuySuspensionTradePlan
+from trade_plan_monitor.market_data.daily_data import DailySeries
 from trade_plan_monitor.market_data.first_buy_board import FirstBuyBoardBar
 from trade_plan_monitor.market_data.sessions import expected_minute_ends
 
@@ -152,6 +153,37 @@ def test_b_only_uses_the_bound_friday_breakout_and_requires_both_board_compariso
         first_buy_board_bars=board,
     )
     assert result.outcome == expected
+
+
+@pytest.mark.parametrize(
+    ("route", "day", "future_basis"),
+    [("A", FRIDAY, MONDAY), ("B", MONDAY, date(2026, 8, 18))],
+)
+def test_first_buy_rejects_future_adjustment_basis(route, day, future_basis):
+    target = at(day, 9, 40)
+    if route == "A":
+        series, bars, calendar, board = a_market(target)
+    else:
+        series, bars, calendar = market(
+            target, daily_changes={FRIDAY: (2096, 150)},
+            changes={target: (2100, 2101, 2075, 2095, 80)},
+        )
+        board = (
+            board_bar(at(FRIDAY, 15), interval="OFFICIAL_DAILY"),
+            board_bar(at(day, 9, 35)),
+            board_bar(target),
+        )
+    inputs = dict(
+        bars=bars, target=target, trading_calendar=calendar, first_buy_board_bars=tuple(board),
+    )
+    assert evaluate_unified_condition(gated(route), series, **inputs).outcome == "SATISFIED"
+
+    later = series.model_dump()
+    later.update(adjustment_as_of=future_basis, cutoff=at(future_basis, 9, 40))
+    for daily_bar in later["bars"]:
+        daily_bar["adjustment_as_of"] = future_basis
+    result = evaluate_unified_condition(gated(route), DailySeries.model_validate(later), **inputs)
+    assert (result.outcome, result.reason) == ("MISSING_INPUT", "PRICE_BASIS_UNVERIFIED")
 
 
 @pytest.mark.parametrize(("route", "day"), [("A", FRIDAY), ("B", WEDNESDAY)])
