@@ -153,6 +153,27 @@ def test_b_binds_price_and_volume_to_friday_breakout_and_monday_retest(breakout,
         assert evaluate(target, "B", bars=bars, series=series, calendar=calendar).outcome == "UNSATISFIED"
 
 
+@pytest.mark.parametrize(("route", "day"), [("A", FRIDAY), ("B", MONDAY)])
+def test_first_buy_rejects_evaluation_before_the_target_bucket_closes(route, day):
+    target = at(day, 9, 40)
+    if route == "A":
+        series, bars, calendar = market(target, changes=a_day())
+    else:
+        series, bars, calendar = market(
+            target, daily_changes={FRIDAY: (2096, 150)},
+            changes={target: (2100, 2101, 2075, 2095, 80)},
+        )
+    inputs = dict(bars=bars, target=target, trading_calendar=calendar)
+    assert (
+        evaluate_unified_condition(condition(route), series, evaluated_at=target, **inputs).outcome
+        == "SATISFIED"
+    )
+    early = evaluate_unified_condition(
+        condition(route), series, evaluated_at=target - timedelta(seconds=1), **inputs,
+    )
+    assert (early.outcome, early.reason) == ("MISSING_INPUT", "COMPLETE_5M_BAR_WINDOW")
+
+
 def test_signal_with_native_two_interval_cutoff_expires_inside_trading_day():
     assert first_buy_execution_end(at(FRIDAY, 11, 25)) == at(FRIDAY, 13, 5)
     assert first_buy_execution_end(at(FRIDAY, 14, 55)) == at(FRIDAY, 15)
@@ -181,7 +202,11 @@ def test_first_buy_flows_through_plan_codec_signal_confirmation_and_execution():
     series, bars, calendar = market(target, changes=a_day())
     args = dict(series=series, facts=(), session_dates=series.session_dates, plan_version_id="fixture",
                 review_id="fixture", bars=bars, target=target, trading_calendar=calendar)
-    signal = confirm_signal(plan, plan.ordinary_rules[0], previous=(), **args)
+    assert confirm_signal(
+        plan, plan.ordinary_rules[0], previous=(),
+        evaluated_at=target - timedelta(seconds=1), **args,
+    ) is None
+    signal = confirm_signal(plan, plan.ordinary_rules[0], previous=(), evaluated_at=target, **args)
     assert signal["execution_expires_at"] == at(FRIDAY, 9, 50).isoformat()
     assert confirm_signal(plan, plan.ordinary_rules[0], previous=(signal,), **args) is None
 

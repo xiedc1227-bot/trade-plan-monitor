@@ -229,8 +229,8 @@ def evaluate_first_buy_pullback(condition, series, *, bars, target, trading_cale
         if (target.date() not in permitted or cutoff >= gate.expires_at
                 or cutoff.date() != target.date()):
             return evidence("UNSATISFIED", "FIRST_BUY_OUTSIDE_REVIEWED_WINDOW")
-        if cutoff < target:
-            return evidence("MISSING_INPUT", "COMPLETE_5M_BAR_WINDOW")
+    if cutoff < target:
+        return evidence("MISSING_INPUT", "COMPLETE_5M_BAR_WINDOW")
     if not bars:
         return evidence("MISSING_INPUT", "COMPLETE_5M_BAR_WINDOW")
     if not _after_activation(target, condition.effective_from):
