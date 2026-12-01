@@ -391,3 +391,17 @@ def test_coded_first_buy_cannot_confirm_or_execute_before_board_proof_arrives():
         check_execution(plan, signal, evaluated_at=at(FRIDAY, 9, 50), **execution)["executable_qty"]
         == 0
     )
+
+    shifted = {
+        **signal,
+        "confirmed_at": at(FRIDAY, 9, 45).isoformat(),
+        "execution_expires_at": at(FRIDAY, 9, 55).isoformat(),
+    }
+    late = check_execution(plan, shifted, evaluated_at=at(FRIDAY, 9, 51), **execution)
+    assert late["executable_qty"] == 0
+    assert late["blockers"] == ["FIRST_BUY_EXECUTION_WINDOW_UNVERIFIED"]
+
+    shifted["execution_expires_at"] = signal["execution_expires_at"]
+    inconsistent = check_execution(plan, shifted, evaluated_at=at(FRIDAY, 9, 49), **execution)
+    assert inconsistent["executable_qty"] == 0
+    assert inconsistent["blockers"] == ["FIRST_BUY_EXECUTION_WINDOW_UNVERIFIED"]
