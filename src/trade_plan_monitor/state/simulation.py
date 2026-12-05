@@ -1,4 +1,4 @@
-"""Transport-independent whole-quantity simulation in caller-owned transactions."""
+"""Register a fill against an executable signal or risk exit in the caller-owned transaction."""
 
 from datetime import datetime
 from typing import Literal
@@ -12,7 +12,11 @@ from trade_plan_monitor.domain.risk_scope import blocks_new_entry, risk_fulfille
 from trade_plan_monitor.domain.unified_plan_models import UnifiedTradePlan
 from trade_plan_monitor.market_data.models import ShanghaiDatetime
 from trade_plan_monitor.state.daily_accounting import DailyAccounting
-from trade_plan_monitor.state.daily_state_models import DailyInventoryView, RiskLotAllocation
+from trade_plan_monitor.state.daily_state_models import (
+    DailyInventoryView,
+    RiskLotAllocation,
+    permits_partial_signal_fill,
+)
 from trade_plan_monitor.state.repositories import PlanVersionNotFoundError, RevisionConflictError
 
 
@@ -25,12 +29,16 @@ class _SimulationValue(BaseModel):
         return type(self).model_validate({**self.model_dump(mode="python"), **update})
 
 
-class SimulationCommand(_SimulationValue):
+class SignalExecutionCommand(_SimulationValue):
     plan_version_id: UUID
     cause_id: str = Field(min_length=1, max_length=128)
     expected_cause_revision: Qty
     expected_inventory_revision: Qty
     quantity: PositiveWholeQty
+
+
+class SimulationCommand(SignalExecutionCommand):
+    actual_price_fen: int | None = Field(default=None, gt=0, exclude_if=lambda value: value is None)
 
 
 class SimulationReceipt(_SimulationValue):
@@ -175,6 +183,9 @@ def simulate_inventory(
         )
     except ValueError:
         _reject("DAILY_SIMULATION_CURRENT_QUOTE_REQUIRED")
+    price_fen = quote.price_fen if command.actual_price_fen is None else command.actual_price_fen
+    if not 7 * quote.price_fen <= 10 * price_fen <= 13 * quote.price_fen:
+        _reject("DAILY_SIMULATION_ACTUAL_PRICE_IMPLAUSIBLE")
     current_day = work.daily.session.get(TradingCalendar, (plan.market, now.date()))
     clock = now.time().replace(tzinfo=None)
     tradable = (
@@ -250,6 +261,9 @@ def simulate_inventory(
         ):
             _reject("DAILY_SIMULATION_SIGNAL_NOT_EXECUTABLE")
         quantity, side = checked["executable_qty"], checked["side"]
+        if (command.quantity <= quantity
+                and permits_partial_signal_fill(plan.schema_version, signal)):
+            quantity = command.quantity
         quantities = {"TACTICAL": quantity}
         signal_id = cause["id"]
     else:
@@ -275,6 +289,18 @@ def simulate_inventory(
         capital = checked["capital_execution"]
         if capital["outcome"] != "PASS" or capital["quantity"] != quantity:
             _reject("CAPITAL_EXECUTION_REQUIRED")
+        if capital["mode"] == "OPEN_COST_CAP" and command.actual_price_fen is not None:
+            from trade_plan_monitor.decision.p3_capital import assess_capital
+
+            settlement = assess_capital(
+                plan.position, quantity=quantity, price_fen=price_fen,
+                total_qty=inventory["total_qty"],
+                symbol=symbol, session=now.date(), inventory_revision=inventory["revision"],
+                phase="EXECUTION", filled=True, **capital_arguments["capital_inputs"],
+            )
+            if settlement.outcome != "PASS":
+                _reject(settlement.blockers[0])
+            capital = settlement.model_dump(mode="json")
         capital_details = capital
         if capital["mode"] == "OPEN_COST_CAP":
             capital_debit = capital["buy_debit"]["debit_fen"]
@@ -345,7 +371,7 @@ def simulate_inventory(
         simulation_id=identity,
         side=side,
         quantity=quantity,
-        price_fen=quote.price_fen,
+        price_fen=price_fen,
         simulated_at=now,
         inventory_revision=position["revision"],
         inventory=DailyInventoryView.model_validate(inventory),
@@ -366,7 +392,7 @@ def simulate_inventory(
             "cause_revision": cause["revision"],
             "side": side,
             "quantity": quantity,
-            "price_fen": quote.price_fen,
+            "price_fen": price_fen,
             "simulated_at": now.isoformat(),
             "inventory_revision": position["revision"],
             "inventory": inventory,

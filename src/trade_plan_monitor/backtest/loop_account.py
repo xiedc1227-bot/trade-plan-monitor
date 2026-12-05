@@ -20,10 +20,11 @@ from trade_plan_monitor.backtest.research_input import ResearchValue
 from trade_plan_monitor.backtest.run_input import MAX_SAFE_INTEGER
 from trade_plan_monitor.runtime.daily_service import minute_source_current
 from trade_plan_monitor.state.simulation import (
-    SimulationCommand,
+    SignalExecutionCommand,
     SimulationReceipt,
     simulate_inventory,
 )
+from trade_plan_monitor.state.simulation import SimulationCommand as FillCommand
 
 SignedFen = Annotated[int, Field(ge=-MAX_SAFE_INTEGER, le=MAX_SAFE_INTEGER)]
 _REQUEST_KEY = TypeAdapter(StableIdentifier)
@@ -154,6 +155,11 @@ class LoopAccountState(ResearchValue):
         return sum(lot.cost_basis_fen for lot in self.lots)
 
 
+# Historical loop receipts expose this quote-based five-field contract.
+class SimulationCommand(SignalExecutionCommand):
+    pass
+
+
 class LoopAccountReceipt(ResearchValue):
     request_key: StableIdentifier
     command: SimulationCommand
@@ -267,7 +273,8 @@ class LoopAccountParticipant:
         if old_quantities != {(lot.lot_key, lot.bucket): lot.quantity for lot in before.lots}:
             raise ValueError("LOOP_MONEY_INVENTORY_MISMATCH")
         authority = simulate_inventory(
-            self.work, command, now=now, identity_factory=identity_factory,
+            self.work, FillCommand.model_validate(command.model_dump()), now=now,
+            identity_factory=identity_factory,
             _source_authority_reader=_source_authority_reader,
         )
         position = self.work.daily.get("simulation-position-" + details.symbol)

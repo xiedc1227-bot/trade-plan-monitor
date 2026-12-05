@@ -392,7 +392,7 @@ def _execution(value, kind, identity, side, rule, now, *, inputs_ready, observe,
             or signal.confirmed_at is not None and signal.confirmed_at > now
             or signal.confirmed_trade_date > now.date()):
         return unknown
-    consumed = signal.simulated_qty == signal.planned_qty
+    consumed = signal.state == "SIMULATED"
     clock = now.time().replace(tzinfo=None)
     window = ("UNKNOWN" if signal.execution_date is None or value.calendar_open is None else "OPEN"
         if signal.execution_date == now.date()

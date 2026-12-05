@@ -2361,6 +2361,7 @@ export type DailySignalState = {
 };
 
 export type DailySimulationCommand = {
+  actualPriceFen?: (number) | (null);
   causeId: string;
   expectedCauseRevision: number;
   expectedInventoryRevision: number;

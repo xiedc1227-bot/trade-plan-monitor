@@ -70,7 +70,8 @@ def share_capacity(position, total_qty):
 
 
 def assess_capital(position, *, quantity, price_fen, total_qty, retained_basis_fen,
-                   symbol, session, inventory_revision=None, book_revision=None, phase="CURRENT"):
+                   symbol, session, inventory_revision=None, book_revision=None, phase="CURRENT",
+                   filled=False):
     policy = position.limit.capital_policy
     capacity = share_capacity(position, total_qty)
     raw = dict(mode=policy.mode, phase=phase,
@@ -102,7 +103,7 @@ def assess_capital(position, *, quantity, price_fen, total_qty, retained_basis_f
         if not safe_integer(retained_basis_fen):
             return result("UNKNOWN", ("CAPITAL_BASE_UNKNOWN",))
         buy = calculate_buy_debit(policy.buy_cost_schedule, quantity=quantity,
-            entry_fen=price_fen, symbol=symbol, session=session)
+            entry_fen=price_fen, symbol=symbol, session=session, filled=filled)
         if buy.outcome != "PASS":
             return result("UNKNOWN", (("CAPITAL_OVERFLOW" if buy.reason == "ECONOMICS_OVERFLOW"
                                        else buy.reason),), buy_debit=buy)

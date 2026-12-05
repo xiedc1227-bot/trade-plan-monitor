@@ -16327,6 +16327,18 @@
       "DailySimulationCommand": {
         "additionalProperties": false,
         "properties": {
+          "actualPriceFen": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actualpricefen"
+          },
           "causeId": {
             "maxLength": 128,
             "minLength": 1,

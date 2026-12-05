@@ -350,6 +350,8 @@ class DailySimulationCommand(ApiValue):
     expected_cause_revision: Qty
     expected_inventory_revision: Qty
     quantity: PositiveWholeQty
+    actual_price_fen: int | None = Field(default=None, strict=True, gt=0,
+                                         exclude_if=lambda value: value is None)
 
 
 class DailyRiskReassessmentCommand(ApiValue):

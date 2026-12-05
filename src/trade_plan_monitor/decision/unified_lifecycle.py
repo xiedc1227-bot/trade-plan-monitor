@@ -1,4 +1,4 @@
-"""One reviewed signal grants one full simulation quantity in its explicit window."""
+"""Each reviewed signal can register a single fill within its explicit window."""
 
 from datetime import datetime, time
 
@@ -18,6 +18,7 @@ from trade_plan_monitor.domain.unified_plan_models import (
     condition_leaves,
 )
 from trade_plan_monitor.state.daily_repository import daily_hash
+from trade_plan_monitor.state.daily_state_models import permits_partial_signal_fill
 
 
 def supports_ordinary_condition_facts(plan, rule):
@@ -292,9 +293,16 @@ def check_execution(
     plan, signal, *, inventory, quote_fen, evaluated_at, tradable, risk_blocked, risk_known,
     capital_inputs=None, buy_suspension_allowed=None, buy_suspension_latched=False,
 ):
-    remaining = signal["planned_qty"] - signal["simulated_qty"]
+    simulated = signal["simulated_qty"]
+    remaining = signal["planned_qty"] - simulated
     if remaining not in {0, signal["planned_qty"]}:
-        raise ValueError("signal consumption must be atomic")
+        if not (
+            signal["state"] == "SIMULATED" and signal["executable_qty"] == 0
+            and type(simulated) is int and 0 < simulated < signal["planned_qty"]
+            and simulated % 100 == 0 and permits_partial_signal_fill(plan.schema_version, signal)
+        ):
+            raise ValueError("signal consumption must be atomic")
+        remaining = 0
     signal = expire_daily_signal(signal, evaluated_at)
     state, blockers = signal["state"], []
     if signal["side"] == "BUY" and (buy_suspension_allowed is False or (

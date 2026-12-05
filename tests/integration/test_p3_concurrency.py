@@ -81,3 +81,48 @@ def test_capital_exception_retries_races_and_atomic_failure(p3_chain, monkeypatc
         historical.test_revocation_and_execution_race_has_one_winner(p3_chain)
     else:
         historical.test_failure_after_inventory_write_rolls_back_every_effect(p3_chain, monkeypatch)
+
+
+@pytest.mark.parametrize("p3_chain", [("OPEN_COST_CAP", False, "ORDINARY", 53000)], indirect=True)
+def test_actual_fill_debits_the_capital_book_and_preserves_the_execution_quote(p3_chain):
+    from trade_plan_monitor.domain.daily_hash import daily_hash
+
+    chain = p3_chain
+    chain.runtime.run_inputs(plan=chain.plan, inputs=exception_inputs(chain))
+    chain.now = datetime.combine(TUESDAY, time(9, 35), SH)
+    signal = chain.runtime.run_inputs(plan=chain.plan, inputs=exception_inputs(chain)).snapshot[
+        "signals"][0]
+    assert signal["executable_qty"] == 200
+    quote_evidence = signal["capital_execution"]
+    assert quote_evidence["price_fen"] == 161
+    assert quote_evidence["after_fen"] == 52700  # Opening 20000 + 200 * 161 + 500 fee.
+
+    # This price is plausible but would exceed the approved cost cap of 53000.
+    chain.simulate(signal, quantity=200, actual_price_fen=169, status=409)
+    with chain.plans._unit_of_work() as work:
+        book = CapitalRepository(work.daily.session).get(chain.plan.symbol)
+        assert book.retained_basis_fen == 20000
+        assert not work.daily.list(symbol=chain.plan.symbol, kind="SIMULATION")
+
+    # Inspect the exact committed execution evidence before a subsequent Web reevaluation.
+    command = SimulationCommand(plan_version_id=UUID(chain.version["id"]),
+        cause_id=signal["signal_id"], expected_cause_revision=signal["revision"],
+        expected_inventory_revision=1, quantity=200, actual_price_fen=160)
+    with chain.plans._unit_of_work() as work:
+        receipt = simulate_inventory(work, command, chain.now)
+        work.commit()
+    assert (receipt.price_fen, receipt.quantity, receipt.inventory.total_qty) == (160, 200, 300)
+    with chain.plans._unit_of_work() as work:
+        capital = CapitalRepository(work.daily.session)
+        book = capital.get(chain.plan.symbol)
+        assert book.retained_basis_fen == 52500
+        (bought,) = [lot for lot in book.lots if lot.provenance_ref == receipt.simulation_id]
+        assert (bought.quantity, bought.retained_basis_fen) == (200, 32500)
+        event = capital.event(daily_hash("capital-simulation-command-v1", {
+            "simulation_id": receipt.simulation_id, "symbol": chain.plan.symbol,
+        }))
+        assert event.details["debit_fen"] == 32500
+        assert event.details["policy"]["price_fen"] == 160
+        consumed = work.daily.get(signal["signal_id"])["payload"]
+        assert consumed["state"] == "SIMULATED"
+        assert consumed["capital_execution"] == quote_evidence

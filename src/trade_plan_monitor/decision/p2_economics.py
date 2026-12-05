@@ -46,7 +46,7 @@ def _fees(schedule, side, notional):
     return result
 
 
-def calculate_buy_debit(schedule, *, quantity, entry_fen, symbol, session):
+def calculate_buy_debit(schedule, *, quantity, entry_fen, symbol, session, filled=False):
     """Budget occupancy uses the same exact fee engine without inventing sale levels."""
     def unknown(reason):
         return BuyDebitResult(outcome="UNKNOWN", reason=reason)
@@ -57,7 +57,7 @@ def calculate_buy_debit(schedule, *, quantity, entry_fen, symbol, session):
     if (type(quantity) is not int or not 0 < quantity <= MAX_SAFE or quantity % 100
             or type(entry_fen) is not int or not 0 < entry_fen <= MAX_SAFE):
         return unknown("ECONOMICS_INPUT_UNKNOWN")
-    notional = quantity * (entry_fen + schedule.buy_slippage_fen)
+    notional = quantity * (entry_fen if filled else entry_fen + schedule.buy_slippage_fen)
     fees = _fees(schedule, "BUY", notional)
     total = sum(fees.values())
     debit = notional + total

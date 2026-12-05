@@ -1,5 +1,6 @@
 """Closed persistent daily state graphs; quantities and provenance survive validation."""
 
+from collections.abc import Mapping
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from typing import Literal
@@ -314,6 +315,18 @@ class DailyFactState(DailyValue):
         return self
 
 
+_QUANTITY_POLICY_BINDINGS = (
+    "market_linkage", "pretrade", "pretrade_execution", "capital_execution",
+)
+
+
+def permits_partial_signal_fill(schema_version: int, signal: Mapping[str, object]) -> bool:
+    """Only ordinary-plan signals without frozen sizing evidence may discard a remainder."""
+    return schema_version in {4, 5, 10} and all(
+        signal.get(field) is None for field in _QUANTITY_POLICY_BINDINGS
+    )
+
+
 class DailySignalState(DailyValue):
     capital_execution: CapitalAssessment | None = Field(
         default=None, exclude_if=lambda v: v is None)
@@ -379,9 +392,11 @@ class DailySignalState(DailyValue):
         ):
             raise ValueError("linked signal differs from frozen calculation")
         if (
-            self.simulated_qty not in {0, self.planned_qty}
+            self.simulated_qty > self.planned_qty
+            or (0 < self.simulated_qty < self.planned_qty
+                and any(getattr(self, field) is not None for field in _QUANTITY_POLICY_BINDINGS))
             or self.executable_qty not in {0, self.planned_qty}
-            or (self.state == "SIMULATED") != (self.simulated_qty == self.planned_qty)
+            or (self.state == "SIMULATED") != (self.simulated_qty > 0)
             or self.risk_invalidated
             and self.executable_qty != 0
             or self.state in {"EXPIRED", "INVALIDATED", "SIMULATED"}

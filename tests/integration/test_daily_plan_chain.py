@@ -237,14 +237,16 @@ class Chain:
         return self.post("daily-position-confirmations", {"symbol": SYMBOL,
             "coreQty": core, "tacticalQty": tactical, "expectedRevision": 0})
 
-    def simulate(self, signal, quantity=None, *, key=None, status=200):
+    def simulate(self, signal, quantity=None, *, actual_price_fen=None, key=None, status=200):
         inventory = self.client.get("/api/v1/simulation-position-inventory",
             params={"symbol": SYMBOL, "asOfTradeDate": str(self.now.date())}).json()["snapshot"]
         return self.post("daily-simulated-trades", {"planVersionId": self.version["id"],
             "causeId": signal.get("signal_id", signal.get("cause_id")),
             "expectedCauseRevision": signal.get("revision", signal.get("cause_revision")),
             "expectedInventoryRevision": inventory["revision"],
-            "quantity": signal.get("executable_qty", 0) if quantity is None else quantity},
+            "quantity": signal.get("executable_qty", 0) if quantity is None else quantity,
+            **({"actualPriceFen": actual_price_fen} if actual_price_fen is not None else {}),
+        },
             key=key, status=status)
 
     def facts(self):
@@ -605,3 +607,87 @@ def test_late_runtime_admission_failure_rolls_back_staged_signal_and_complete_da
     retried = guarded.run_inputs(plan=chain.plan, inputs=inputs)
     assert not retried.duplicate
     assert retried.snapshot["signals"][0]["executable_qty"] == 0
+
+
+def test_actual_price_is_recorded_in_receipt_and_inventory(chain):
+    _, ready = ready_chain(chain)
+    signal = ready.snapshot["signals"][0]
+    receipt = chain.simulate(signal, actual_price_fen=3965)
+    assert receipt["priceFen"] == 3965
+    assert receipt["inventory"]["totalQty"] == 200
+    assert receipt["inventory"]["sellableTactical"] == 0
+    with chain.plans._unit_of_work() as work:
+        stored = work.daily.get(receipt["simulationId"])["payload"]
+        assert (stored["price_fen"], stored["quantity"]) == (3965, 100)
+        assert stored["inventory"]["tactical_qty"] == 100
+
+
+def test_actual_price_outside_plausible_band_is_rejected(chain):
+    _, ready = ready_chain(chain)
+    signal = ready.snapshot["signals"][0]
+    rejected = chain.simulate(signal, actual_price_fen=39700, status=409)
+    assert "DAILY_SIMULATION_ACTUAL_PRICE_IMPLAUSIBLE" in {
+        detail["code"] for detail in rejected["error"]["details"]
+    }
+    with chain.plans._unit_of_work() as work:
+        assert work.daily.get(signal["signal_id"])["payload"]["state"] == "READY"
+        assert work.daily.list(symbol=SYMBOL, kind="SIMULATION") == ()
+
+
+def test_partial_quantity_bounds(chain):
+    from tests.integration.test_daily_simulation import reviewed_ready
+
+    _, ready = reviewed_ready(chain, planned=300, core=0)
+    signal = ready.snapshot["signals"][0]
+    assert signal["executable_qty"] == 300
+    for quantity in (150, 400):
+        chain.simulate(signal, quantity, status=422)
+    receipt = chain.simulate(signal, 200)
+    assert receipt["quantity"] == 200
+    assert receipt["inventory"]["totalQty"] == 200
+    with chain.plans._unit_of_work() as work:
+        after = work.daily.get(signal["signal_id"])["payload"]
+        assert (after["state"], after["simulated_qty"], after["executable_qty"]) == (
+            "SIMULATED", 200, 0
+        )
+        assert len(work.daily.list(symbol=SYMBOL, kind="SIMULATION")) == 1
+
+
+def test_partial_registration_is_idempotent(chain):
+    from tests.integration.test_daily_simulation import command, inventory, reviewed_ready
+
+    _, ready = reviewed_ready(chain, planned=300, core=0)
+    signal = ready.snapshot["signals"][0]
+    payload = {**command(chain, signal, 200), "actualPriceFen": 3965}
+    receipt = chain.post("simulated-trades", payload, key="partial-once")
+    assert receipt["quantity"] == 200
+    assert chain.post("simulated-trades", payload, key="partial-once") == receipt
+    chain.post("simulated-trades", {**payload, "actualPriceFen": 3966},
+               key="partial-once", status=409)
+    assert chain.post("simulated-trades", payload, key="partial-once") == receipt
+    assert inventory(chain)["totalQty"] == 200
+    with chain.plans._unit_of_work() as work:
+        assert len(work.daily.list(symbol=SYMBOL, kind="SIMULATION")) == 1
+
+
+def test_risk_exit_still_requires_complete_quantity(chain):
+    from tests.integration.test_daily_simulation import inventory
+
+    chain.evaluate(series=chain.series(close=3800), official=FRIDAY)
+    chain.now = datetime(2026, 9, 22, 16, tzinfo=SH)
+    series = chain.series(TUESDAY, close=3810)
+    chain.evaluate(series=series, official=TUESDAY)
+    chain.now = datetime(2026, 9, 23, 10, tzinfo=SH)
+    chain.position(core=100, tactical=100)
+    action = chain.evaluate(series=series, price=3800).snapshot["risk_action"]
+    assert (action["status"], action["core_qty"], action["tactical_qty"]) == (
+        "RISK_EXIT", 100, 100
+    )
+    before = inventory(chain)
+    chain.simulate(action, 100, status=422)
+    assert inventory(chain) == before
+    with chain.plans._unit_of_work() as work:
+        assert work.daily.list(symbol=SYMBOL, kind="SIMULATION") == ()
+    receipt = chain.simulate(action, 200)
+    assert receipt["side"] == "SELL"
+    assert receipt["inventory"]["totalQty"] == 0

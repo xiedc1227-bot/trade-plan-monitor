@@ -36,6 +36,14 @@ def minimal_closed_loop_projection(document):
         node["enum"].remove("source-coverage-rules-v2")
         # Pydantic rendered the original single literal as a JSON Schema const.
         node["const"], = node.pop("enum")
+
+    command = schemas["DailySimulationCommand"]
+    assert "actualPriceFen" not in command["required"]
+    assert command["properties"]["actualPriceFen"] == {
+        "anyOf": [{"exclusiveMinimum": 0.0, "type": "integer"}, {"type": "null"}],
+        "title": "Actualpricefen",
+    }
+    del command["properties"]["actualPriceFen"]
     return result
 
 

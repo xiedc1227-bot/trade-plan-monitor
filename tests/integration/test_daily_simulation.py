@@ -281,16 +281,23 @@ def reviewed_ready(chain, *, planned=100, core=100, tactical=0):
     return series, chain.evaluate(series=series, price=3970)
 
 
-def test_planned200_partial100_is_rejected_with_zero_mutation(chain):
-    _, ready = reviewed_ready(chain, planned=200)
+def test_planned200_partial100_consumes_signal_and_discards_remainder(chain):
+    series, ready = reviewed_ready(chain, planned=200)
     signal = ready.snapshot["signals"][0]
     assert signal["executable_qty"] == 200
     before = inventory(chain)
-    chain.post("simulated-trades", command(chain, signal, 100), status=422)
-    assert inventory(chain) == before
+    receipt = chain.post("simulated-trades", command(chain, signal, 100))
+    assert receipt["quantity"] == 100
+    assert inventory(chain)["totalQty"] == before["totalQty"] + 100
+    chain.now += timedelta(seconds=1)
+    after = chain.evaluate(series=series, price=3970).snapshot["signals"][0]
+    assert after["signal_id"] == signal["signal_id"]
+    assert (after["state"], after["planned_qty"], after["simulated_qty"],
+            after["executable_qty"]) == ("SIMULATED", 200, 100, 0)
+    chain.simulate(after, 100, status=409)
     with chain.plans._unit_of_work() as work:
-        assert work.daily.get(signal["signal_id"])["payload"]["simulated_qty"] == 0
-        assert work.daily.list(symbol=SYMBOL, kind="SIMULATION") == ()
+        assert len(work.daily.list(symbol=SYMBOL, kind="SIMULATION")) == 1
+    assert inventory(chain)["totalQty"] == receipt["inventory"]["totalQty"]
 
 
 def test_current200_plus_buy100_reaches_max300_and_blocks_independent_new_buy(chain):
