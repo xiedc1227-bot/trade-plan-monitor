@@ -1,5 +1,6 @@
 """Public API keeps sizing authority on the server and reads without mutations."""
 
+from copy import deepcopy
 from datetime import datetime, time, timedelta
 
 import pytest
@@ -13,11 +14,36 @@ from tests.integration.test_market_linkage_runtime import (
 linked_chain = linkage_fixture.linked_chain
 
 
+def minimal_closed_loop_projection(document):
+    """Restore only the approved additive contracts before historical comparisons."""
+    result = deepcopy(document)
+    schemas = result["components"]["schemas"]
+    origin = schemas["DailyFieldBinding"]["properties"]["origin"]
+    assert origin == {"type": "string", "title": "Origin", "enum": [
+        "SOURCE", "SOURCE_INTERPRETATION", "SOURCE_SEMANTIC", "HUMAN_SUPPLEMENT",
+        "PRODUCT_CONTRACT", "AI_PROPOSED",
+    ]}
+    origin["enum"].remove("AI_PROPOSED")
+
+    rules = ["source-coverage-rules-v1", "source-coverage-rules-v2"]
+    summary = schemas["SourceCoverageSummaryView"]["properties"]["rulesVersion"]
+    obligation = schemas["SourceObligationView"]["properties"]["rulesVersion"]
+    assert summary == {"title": "Rulesversion", "anyOf": [
+        {"type": "string", "enum": rules}, {"type": "null"},
+    ]}
+    assert obligation == {"title": "Rulesversion", "type": "string", "enum": rules}
+    for node in (summary["anyOf"][0], obligation):
+        node["enum"].remove("source-coverage-rules-v2")
+        # Pydantic rendered the original single literal as a JSON Schema const.
+        node["const"], = node.pop("enum")
+    return result
+
+
 def schema5_projection(document):
     """Remove only the approved additive fields/union variants for legacy comparisons."""
     from tests.contract.test_source_coverage_api_projection import source_coverage_projection
 
-    result = source_coverage_projection(document)
+    result = source_coverage_projection(minimal_closed_loop_projection(document))
     schemas = result["components"]["schemas"]
     additions = {
         "DailyEditorSchemaView": (

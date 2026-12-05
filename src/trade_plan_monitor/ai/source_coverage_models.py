@@ -42,6 +42,11 @@ class CoverageIssue(DailyValue):
     end: Codepoint | None = None
     message: str = Field(min_length=1, max_length=512)
 
+    @classmethod
+    def proposal_requires_v2(cls, path):
+        return cls(code="AI_PROPOSED_REQUIRES_V2", path=path,
+                   message="AI-proposed parameters require source coverage rules v2.")
+
     @model_validator(mode="after")
     def span(self):
         if (self.start is None) != (self.end is None) or (

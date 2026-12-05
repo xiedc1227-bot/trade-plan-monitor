@@ -568,8 +568,7 @@ def analyze_source(draft, mapping, source, *, normalization=None, controls=None,
     for binding in mapping.bindings:
         if binding.origin == "AI_PROPOSED":
             if not accept_ai_treatments:
-                issues.append(CoverageIssue(code="AI_PROPOSED_REQUIRES_V2", path=binding.path,
-                    message="AI-proposed parameters require source coverage rules v2."))
+                issues.append(CoverageIssue.proposal_requires_v2(binding.path))
             elif not all((binding.path, c) in accepted_proposals for c in binding.clause_ids):
                 issues.append(CoverageIssue(code="SOURCE_COVERAGE_REQUIRED", path=binding.path,
                     message="Every proposal citation requires a verified quantification clause."))

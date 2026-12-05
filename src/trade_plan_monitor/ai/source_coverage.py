@@ -172,6 +172,9 @@ def _source_work_limit(draft, mapping, source, *, origin, rules_version):
                 "no source obligations or automatic fidelity have been verified."),
         *(CoverageIssue(code=row.code, path=row.path[:512] or "draft", message=row.reason[:512])
           for row in native.issues))
+    if rules_version == "source-coverage-rules-v1":
+        issues += tuple(CoverageIssue.proposal_requires_v2(binding.path)
+                        for binding in native.mapping.bindings if binding.origin == "AI_PROPOSED")
     return CoverageAssessment.build(source_hash=scope_hash(source), rules_version=rules_version,
         content_hash=daily_draft_content_sha256(draft),
         mapping_hash=daily_hash("source-coverage-mapping-v1",

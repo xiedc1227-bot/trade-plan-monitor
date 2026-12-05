@@ -224,3 +224,18 @@ def test_source_interpretation_gate_unchanged(proposal_case, version):
     assert any(i.code == "SOURCE_RELATION_MISMATCH" and i.path == _VOLUME_PREFIX + "window"
                for i in result.issues)
 
+
+def test_oversized_v1_source_preserves_limit_and_each_proposal_diagnostic(proposal_case):
+    from trade_plan_monitor.domain.daily_scope import scope_hash
+
+    draft, source, mapping = proposal_case
+    # Whitespace counts toward the exact-source budget and leaves every original citation intact.
+    oversized = source.ljust(200_017)
+    result = assess_source_coverage(draft, mapping, oversized)
+    assert result.status == "BLOCKED" and not result.authority_granted
+    assert not result.automatic_fidelity_verified and result.obligations == ()
+    assert result.source_hash == scope_hash(oversized)
+    assert result.issues[0].code == "SOURCE_COVERAGE_LIMIT_EXCEEDED"
+    assert {row.path for row in result.issues if row.code == "AI_PROPOSED_REQUIRES_V2"} == {
+        binding.path for binding in mapping.bindings if binding.origin == "AI_PROPOSED"
+    }
