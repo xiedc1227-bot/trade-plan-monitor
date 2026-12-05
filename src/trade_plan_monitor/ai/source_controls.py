@@ -162,7 +162,7 @@ def _units(source):
         # Complete declaration/context lines are atomic. An unfinished natural
         # preamble still owns subsequent lines, including otherwise valid JSON.
         if pending is None and not quotes and (literal.startswith("operations[")
-                or declarations(literal) or positive_context(literal)):
+                or declarations(literal) or positive_context(literal, include_report_forms=False)):
             yield start, end
             continue
         cursor = start

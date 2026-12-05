@@ -188,7 +188,8 @@ def analyze_source(draft, mapping, source, *, normalization=None, controls=None,
     ) if draft.schema_version == 5 else ()
     buy_declaration = x02_buy_declaration_sentence(draft, source, source_hash)
     ordinary_conflict = x02_ordinary_conflict_sentence(draft, source, source_hash)
-    sentences = (*literal_sentences(source), *preamble,
+    include_report_forms = draft.schema_version == 10
+    sentences = (*literal_sentences(source, include_report_forms=include_report_forms), *preamble,
                  *x02_sell_sentence(draft, source, source_hash),
                  *buy_declaration, *x02_buy_execution_sentence(draft, source, source_hash),
                  *x02_risk_confirmation_sentence(draft, source, source_hash), *ordinary_conflict)
@@ -346,7 +347,8 @@ def analyze_source(draft, mapping, source, *, normalization=None, controls=None,
                 actual = value_at(metadata, declaration.path)
             if identity:
                 literal = declaration.path + " = " + canonical(declaration.value)
-                matched = bool(positive_context(literal, metadata=metadata))
+                matched = bool(positive_context(literal, metadata=metadata,
+                                                include_report_forms=include_report_forms))
             else:
                 matched = equal_declaration(declaration, values, payload)
             supplement = None if identity else missing_value_supplement(declaration, draft, mapping)
@@ -398,6 +400,13 @@ def analyze_source(draft, mapping, source, *, normalization=None, controls=None,
                 issues.append(CoverageIssue(code="SOURCE_RELATION_MISMATCH",
                     path=declaration.path, start=clause.start, end=clause.end,
                     message="The complete source declaration differs from the candidate."))
+        elif sentence is not None and sentence.constraint is not None:
+            kind, scope, state = "RELATION", sentence.scope, "UNRESOLVED"
+            group, relations = sentence.group_id, (sentence.group_id,)
+            meaning = sentence.constraint.semantics_json
+            issues.append(CoverageIssue(code="SOURCE_COVERAGE_REQUIRED",
+                path="source." + clause.clause_id, start=clause.start, end=clause.end,
+                message=sentence.constraint.reason))
         elif sentence is not None:
             matched = sentence.matched(payload, metadata)
             context = sentence.context is not None
@@ -429,7 +438,8 @@ def analyze_source(draft, mapping, source, *, normalization=None, controls=None,
             meaning = canonical(dict(treatment="REGISTERED_DEADLINE_CONVERSION",
                 supplement=deadline.model_dump(mode="json")))
         else:
-            treatment = positive_context(clause.excerpt, metadata=metadata)
+            treatment = positive_context(clause.excerpt, metadata=metadata,
+                                         include_report_forms=include_report_forms)
             kind, scope = ("CONTEXT", "PLAN") if treatment else ("UNKNOWN", "UNKNOWN")
             state = "CONTEXT_VERIFIED" if treatment else "UNRESOLVED"
             meaning = None if treatment is None else canonical(dict(treatment=treatment))

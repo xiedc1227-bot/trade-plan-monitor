@@ -37,6 +37,7 @@ _ACCOUNT_SNAPSHOT = re.compile(
 )
 _ACCOUNT_ACQUIRED_DATE = re.compile(r"持仓取得日期(?P<day>[0-9]{4}-[0-9]{2}-[0-9]{2})。")
 _ACCOUNT_SELLABLE = re.compile(r"持仓可卖(?P<quantity>0|[1-9][0-9]{0,15})股。")
+_CITATION_MARKER = re.compile(r':chatgpt-content-reference\{index="(?:0|[1-9][0-9]{0,5})"\}')
 _EXACT_CONTEXT = {
     "# Trade plan": "TITLE_EN",
     "# 交易计划": "TITLE_ZH",
@@ -116,7 +117,9 @@ def _matching_metadata(text: str, metadata: Mapping[str, object] | None) -> bool
         return False
 
 
-def positive_context(text: str, *, metadata: Mapping[str, object] | None = None) -> str | None:
+def positive_context(
+    text: str, *, metadata: Mapping[str, object] | None = None, include_report_forms: bool = True,
+) -> str | None:
     """Return a registry ID only for a fully consumed positive non-policy form.
 
     ``metadata`` is the validated candidate's JSON-mode full dump. Historical
@@ -131,6 +134,11 @@ def positive_context(text: str, *, metadata: Mapping[str, object] | None = None)
         return "PARTITION_MARKER_" + PARTITION_MARKERS[text]
     if identity := _EXACT_CONTEXT.get(text):
         return identity
+    if include_report_forms:
+        if text == "**":
+            return "MARKDOWN_EMPHASIS_MARKER"
+        if _CITATION_MARKER.fullmatch(text):
+            return "CITATION_MARKER"
     if identity := _historical_record(text):
         return identity
     if identity := _account_record(text):

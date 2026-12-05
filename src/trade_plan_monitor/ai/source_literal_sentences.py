@@ -10,6 +10,7 @@ from trade_plan_monitor.domain.daily_scope import scope_hash
 
 _N = r"[1-9][0-9]{0,8}"
 _P = r"[0-9]{1,9}(?:\.[0-9]{1,2})?"
+_DAY = r"(?:[1-9]|[12][0-9]|3[01])日"
 _RANGE = (
     rf"当(?P<one>一根)?已完成的?(?P<tf>{_N})分钟K线收盘价"
     rf"(?P<range>处于)(?P<low>{_P})至(?P<high>{_P})元之间，\s*"
@@ -44,11 +45,22 @@ _SIMULATED_TRADING_RULES = re.compile(
     r"(?P<settlement>sales obey T\+1) and sellableinventory\.(?=\r?\n|\Z)"
 )
 _CAP = re.compile(rf"最大计划持仓(?P<qty>{_N})股。")
+_DAILY_NO_CHASE = re.compile(
+    rf"^(?P<range>3\. 如果直接反弹至\*\*(?P<low>{_P})—(?P<high>{_P})\*\*，)"
+    rf"(?P<no_chase>\*\*不追\*\*；)这是{_DAY}跌破后的反压区域。(?=\r?$)",
+    re.MULTILINE,
+)
 _HOLDINGS = re.compile(
     rf"(?P<symbol>[0-9]{{6}}\.(?:SZ|SH|BJ))当前持仓{_N}股，"
     r"均为测试日前已持有且当日可卖；"
 )
 _NO_FILL = "提醒及确认收到提醒不代表成交，未登记成交时持仓不变。"
+
+
+_REPORT_HEADING = re.compile(
+    rf"(?m)^(?P<heading>## [1-9][0-9]?\. (?:{_DAY}行情与结论|三个位置更新|"
+    rf"{_DAY}有没有买点/卖点|更新后的交易计划))(?=\r?$)"
+)
 
 
 _X09_HISTORICAL_BUY_EXCLUSION = re.compile(
@@ -183,6 +195,12 @@ def x09_daily_relationship(source, relationship_span, rsi_span):
 
 
 @dataclass(frozen=True, slots=True)
+class EntryConstraint:
+    semantics_json: str
+    reason: str
+
+
+@dataclass(frozen=True, slots=True)
 class LiteralSentence:
     start: int
     end: int
@@ -193,6 +211,7 @@ class LiteralSentence:
     context: str | None = None
     collection_sizes: tuple = ()
     workflow: str | None = None
+    constraint: EntryConstraint | None = None
 
     def matched(self, payload, metadata):
         from trade_plan_monitor.ai.source_obligations import MISSING, value_at
@@ -205,6 +224,38 @@ class LiteralSentence:
 
     def paths_at(self, start, end):
         return tuple(path for path, begin, stop in self.atoms if begin < end and stop > start)
+
+
+def _report_context(source, digest):
+    for match in _REPORT_HEADING.finditer(source):
+        start, end = match.span("heading")
+        treatment = "REPORT_SECTION_HEADING"
+        group = daily_hash("source-literal-sentence-v1", dict(
+            source_hash=digest, start=start, end=end, expected=(),
+            context=treatment, collection_sizes=[],
+        ))
+        yield LiteralSentence(start, end, group, "PLAN", (), (), context=treatment)
+
+
+def _entry_constraints(source, digest):
+    """Retain exact non-authorizing BUY constraints until their owners are proved."""
+    def parts(match, names, meaning, reason, *, scope="BUY"):
+        semantics = canonical(meaning)
+        group_id = daily_hash("source-entry-constraint-v1", dict(
+            source_hash=digest, start=match.start(), end=match.end(), semantics=semantics,
+        ))
+        constraint = EntryConstraint(semantics, reason)
+        for name in names:
+            start, end = match.span(name)
+            yield LiteralSentence(start, end, group_id, scope, (), (), constraint=constraint)
+
+    for match in _DAILY_NO_CHASE.finditer(source):
+        low, high = (int(Decimal(match[key]) * 100) for key in ("low", "high"))
+        if 0 < low < high:
+            meaning = dict(treatment="PRESSURE_NO_CHASE", outcome="DO_NOT_CHASE",
+                           range_fen=[low, high], include_low=None, include_high=None)
+            yield from parts(match, ("range", "no_chase"), meaning,
+                             "No-chase needs reviewed pressure boundaries and trigger scope.")
 
 
 def _x09_historical_buy_exclusion(source, digest):
@@ -319,7 +370,7 @@ def simulated_plan_preamble(source: str, *, buy_reference_formula: tuple = ()) -
     return (*proven, LiteralSentence(start, end, group, "PLAN", (), (), context=context))
 
 
-def literal_sentences(source):
+def literal_sentences(source, *, include_report_forms=True):
     """Unrecognized sentences and every unknown suffix remain outside this registry."""
     result, ordinary_index, alert_index = [], 0, 0
     digest = scope_hash(source)
@@ -402,4 +453,8 @@ def literal_sentences(source):
                           collection_sizes=(*row.collection_sizes, *sizes))
                   if row.context is None else row for row in result]
     result.extend(_x09_historical_buy_exclusion(source, digest))
-    return tuple(result)
+    if not include_report_forms:
+        return tuple(result)
+    result.extend(_report_context(source, digest))
+    result.extend(_entry_constraints(source, digest))
+    return tuple(sorted(result, key=lambda row: row.start))
