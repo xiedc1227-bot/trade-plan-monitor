@@ -239,6 +239,48 @@ def test_deactivation_and_replacement_end_original_signal_authority(tmp_path):
     )
 
 
+def test_research_rejects_partial_signal_then_consumes_the_same_whole_offer(tmp_path):
+    store, dataset_hash, plan, frozen = fixture(tmp_path)
+    rule = plan.ordinary_rules[0].model_copy(update={"quantity": 300})
+    plan = plan.model_copy(update={"ordinary_rules": (rule,)})
+    partial = ResearchSimulation(
+        kind="SIMULATE",
+        operation_id="request-one-lot",
+        order=0,
+        at=frozen.started_at.replace(hour=9, minute=35, second=12),
+        rule_id=rule.rule_id,
+        occurrence=1,
+        quantity=100,
+    )
+    whole = partial.model_copy(update={
+        "operation_id": "request-all-three-lots", "at": partial.at.replace(minute=40),
+        "quantity": 300,
+    })
+    initial_cash = 4_000_000
+    report = OfflineBacktestRunner(store).run(
+        plan=plan, dataset_hash=dataset_hash, initial_cash_fen=initial_cash,
+        execution_config=_execution_config(), manual_event_risk=False,
+        research_input=research_input(plan).model_copy(update={
+            "started_at": frozen.started_at, "operations": (partial, whole),
+        }),
+    )
+    rejected, applied = report.operations
+    assert rejected.status == "BLOCKED" and rejected.blockers == ("FULL_QUANTITY_REQUIRED",)
+    assert rejected.simulation_id is None and rejected.valuation is None
+    assert rejected.inventory_before == rejected.inventory_after
+    at_rejection = next(event for event in report.current_events if event.at == partial.at)
+    signal = at_rejection.resulting_signals[0]
+    assert (signal.planned_qty, signal.executable_qty, signal.simulated_qty) == (300, 300, 0)
+    assert applied.status == "APPLIED" and applied.simulation_id
+    assert applied.cause_id == rejected.cause_id == signal.signal_id
+    assert applied.inventory_before == rejected.inventory_after
+    assert applied.quantity == applied.inventory_after.total_qty == 300
+    assert report.final_inventory.total_qty == 300
+    assert report.metrics.trade_count == 1
+    assert applied.valuation.status == "PROJECTED"
+    assert report.metrics.final_cash_fen == initial_cash + applied.valuation.cash_delta_fen
+
+
 def test_explicit_simulation_consumes_complete_occurrence_once_and_stop_blocks(tmp_path):
     store, dataset_hash, plan, frozen = fixture(tmp_path)
     simulation = ResearchSimulation(

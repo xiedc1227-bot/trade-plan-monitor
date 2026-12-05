@@ -166,6 +166,7 @@ def mutate_daily(lifecycle, *, operation_name, command, context, request_hash):
                         SimulationCommand.model_validate(command.model_dump(mode="python")),
                         now,
                         buy_suspension_current=lifecycle._buy_suspension_current,
+                        allow_partial_signal_fill=True,
                     )
                 except SimulationAuthorityError as error:
                     _conflict(error.reason)

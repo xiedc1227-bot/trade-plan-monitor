@@ -84,6 +84,7 @@ def simulate_inventory(
     identity_factory=None,
     _source_authority_reader=None,
     buy_suspension_current=None,
+    allow_partial_signal_fill: bool = False,
 ) -> SimulationReceipt:
     """Recheck and write effects in the caller-owned UOW, without committing it."""
     from datetime import time
@@ -261,7 +262,7 @@ def simulate_inventory(
         ):
             _reject("DAILY_SIMULATION_SIGNAL_NOT_EXECUTABLE")
         quantity, side = checked["executable_qty"], checked["side"]
-        if (command.quantity <= quantity
+        if (allow_partial_signal_fill and command.quantity < quantity
                 and permits_partial_signal_fill(plan.schema_version, signal)):
             quantity = command.quantity
         quantities = {"TACTICAL": quantity}

@@ -26,6 +26,37 @@ def command(loop):
         )
 
 
+def test_loop_rejects_partial_signal_without_changing_cash_inventory_or_receipt(tmp_path):
+    from tests.unit.test_monitor_loop_schedule import row, version
+    from tests.unit.test_unified_replay_input import research_plan
+
+    from trade_plan_monitor.backtest.loop_session import LoopSession
+    from trade_plan_monitor.backtest.plan_schedule import LoopSchedule
+
+    plan = research_plan()
+    rule = plan.ordinary_rules[0].model_copy(update={"quantity": 300})
+    plan = plan.model_copy(update={"ordinary_rules": (rule,)})
+    opening = account(cash=KnownLoopCash(balance_fen=2_000_000))
+    program = frozen(schedule=LoopSchedule(entries=(row(value=version(plan=plan)),)),
+                     initial_account=opening)
+    with LoopSession(tmp_path, program, calendar()) as loop:
+        partial = command(loop)
+        before_cash, before_inventory = loop.account(), loop.inventory()
+        with pytest.raises(ValueError, match="complete offered quantity"):
+            loop.execute(partial, request_key="explicit-whole")
+        assert loop.account() == before_cash and loop.inventory() == before_inventory
+        with loop.work() as work:
+            cause = work.daily.get(partial.cause_id)
+            assert cause["revision"] == partial.expected_cause_revision
+            assert cause["payload"]["executable_qty"] == 300
+            assert work.daily.list(symbol=plan.symbol, kind="SIMULATION") == ()
+        whole = partial.model_copy(update={"quantity": 300})
+        receipt = loop.execute(whole, request_key="explicit-whole")
+        assert receipt.authority_receipt.quantity == 300
+        assert loop.account().cash.balance_fen < before_cash.cash.balance_fen
+        assert loop.execute(whole, request_key="explicit-whole") == receipt
+
+
 def test_funded_buy_preserves_opening_cost_and_commits_all_states_once(tmp_path):
     from trade_plan_monitor.backtest.loop_session import LoopSession
 
