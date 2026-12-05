@@ -7,7 +7,12 @@ _QUANTIFIABLE = frozenset({
     "DAILY_VOLUME_RATIO", "DAILY_CANDLE_RATIO", "DAILY_CLOSE_SEQUENCE",
     "MINUTE_VOLUME_TO_MEAN_GTE", "DAILY_INDICATOR_COMPARE",
 })
-_DIRECTIVE = re.compile("买入|卖出|加仓|减仓|止损|清仓|追买|不买|禁止|不得|再考虑")
+_DIRECTIVE = re.compile(
+    r"买入|卖[出掉光]|抛售|加仓|减仓|止损|清仓|平仓|追买|不买|禁止|不得|再考虑|"
+    r"(?:逢高|择机|分批|先|才|全)卖|卖\s*(?:全部|所有|一半|半仓|[0-9一二两三四五六七八九十百千]+\s*[股手成])|"
+    r"\b(?:buy|sell)\b(?![- ]side\b)",
+    re.IGNORECASE,
+)
 _NUMBER = re.compile(r"(?<![\d.\-])\d+(?:\.\d+)?(?![\d.])")
 
 

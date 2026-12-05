@@ -50,6 +50,23 @@ def test_trading_directive_cannot_become_context(text):
     assert result.status == "BLOCKED"
 
 
+@pytest.mark.parametrize("text", [
+    "次日逢高卖掉全部持仓。", "反弹后分批卖。", "尾盘卖100股。", "收盘前平仓。",
+    "Sell half the position on the next rally.", "Only buy when turnover exceeds 3 percent.",
+])
+def test_v2_keeps_misclassified_execution_instructions_blocked(text):
+    result = with_commentary(text)
+    assert result.obligations[-1].state == "UNRESOLVED"
+    assert result.status == "BLOCKED"
+
+
+@pytest.mark.parametrize("text", ["昨日卖方研究观点分歧。", "Sell-side commentary was cautious."])
+def test_v2_allows_sell_side_background(text):
+    result = with_commentary(text)
+    assert result.status == "COMPLETE"
+    assert json.loads(result.obligations[-1].semantics_json)["treatment"] == "AI_ACCEPTED_CONTEXT"
+
+
 def policy_assessment(historical, prose, *, contradict=False):
     raw = historical.draft.model_dump(mode="json")
     prefix = "alert_rules[0].condition.reference."
