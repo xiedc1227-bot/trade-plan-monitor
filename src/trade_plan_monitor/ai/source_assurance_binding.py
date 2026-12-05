@@ -1,10 +1,8 @@
 """Exact server-owned identity shared by initial, change and aggregate evidence."""
 
-from typing import Literal
-
 from pydantic import Field
 
-from trade_plan_monitor.ai.source_coverage_models import Hash
+from trade_plan_monitor.ai.source_coverage_models import Hash, RulesVersion
 from trade_plan_monitor.domain.daily_plan_models import DailyValue, Identifier
 
 
@@ -20,4 +18,4 @@ class CandidateBinding(DailyValue):
     attempt_id: Identifier | None
     inputs_hash: Hash | None
     independent: bool = Field(strict=True)
-    rules_version: Literal["source-coverage-rules-v1"] = "source-coverage-rules-v1"
+    rules_version: RulesVersion = "source-coverage-rules-v1"

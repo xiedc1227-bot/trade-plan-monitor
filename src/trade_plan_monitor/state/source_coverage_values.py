@@ -11,6 +11,7 @@ from trade_plan_monitor.ai.source_coverage_models import (
     CoverageIssue,
     Hash,
     NormalizationTrace,
+    RulesVersion,
 )
 from trade_plan_monitor.ai.source_derivation import SourceDerivationEvidence
 from trade_plan_monitor.domain.daily_hash import canonical, daily_hash
@@ -122,7 +123,7 @@ class CoverageReviewReceipt(_Signed):
     coverage_revision: int = Field(strict=True, gt=0, le=9_007_199_254_740_991)
     coverage_evidence_hash: Hash
     coverage_bundle_hash: Hash
-    coverage_rules_version: Literal["source-coverage-rules-v1"] = "source-coverage-rules-v1"
+    coverage_rules_version: RulesVersion = "source-coverage-rules-v1"
     source_hash: Hash
     content_hash: Hash
     mapping_hash: Hash

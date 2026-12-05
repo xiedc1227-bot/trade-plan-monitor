@@ -12,6 +12,7 @@ from trade_plan_monitor.ai.source_coverage_models import (
     CoverageIssue,
     Hash,
     Path,
+    RulesVersion,
     SourceObligation,
 )
 from trade_plan_monitor.domain.daily_hash import canonical, daily_hash
@@ -43,7 +44,7 @@ class SourceOperationProof(DailyValue):
 
 class SourceChangeAssessment(DailyValue):
     version: Literal["source-change-coverage-v1"] = "source-change-coverage-v1"
-    rules_version: Literal["source-coverage-rules-v1"] = "source-coverage-rules-v1"
+    rules_version: RulesVersion = "source-coverage-rules-v1"
     origin: Literal["AI_DERIVED"] = "AI_DERIVED"
     binding: CandidateBinding
     source_hash: Hash

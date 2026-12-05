@@ -5,6 +5,7 @@ from collections import Counter
 from dataclasses import dataclass, replace
 from typing import Literal
 
+from trade_plan_monitor.ai.ai_treatment_guards import binding_supported, trading_directive
 from trade_plan_monitor.ai.daily_review import DailyMapping, semantic_values
 from trade_plan_monitor.ai.source_august_13_position_update import (
     B_RETEST_STOCK_OBLIGATION_ID,
@@ -21,6 +22,7 @@ from trade_plan_monitor.ai.source_control_models import SourceControlAnalysis
 from trade_plan_monitor.ai.source_coverage_models import (
     COMPLETE_STATES,
     CoverageIssue,
+    RulesVersion,
     SourceObligation,
 )
 from trade_plan_monitor.ai.source_first_buy_board import (
@@ -85,6 +87,7 @@ class SourceAnalysis:
     issues: tuple[CoverageIssue, ...]
     proven_paths: dict[str, frozenset[str]]
     authority_granted: Literal[False] = False
+    rules_version: RulesVersion = "source-coverage-rules-v1"
 
 
 def _integrity(draft, mapping, clauses):
@@ -136,12 +139,15 @@ def _cross_control_conflicts(controls, risk_controls):
 
 
 def analyze_source(draft, mapping, source, *, normalization=None, controls=None,
+                   accept_ai_treatments: bool = False,
                    risk_controls: SourceRiskControlAnalysis | None = None,
                    risk_tables: RiskTableCoverage | None = None,
                    allow_buy_suspension_clarifications=True):
     """Classify every canonical span using server grammar, not AI background labels."""
     clauses = bounded_clauses(source)
     mapping = _integrity(draft, mapping, clauses)
+    mapped_clauses = {c.clause_id: c for c in mapping.clauses} if accept_ai_treatments else {}
+    bindings = {b.path: b for b in mapping.bindings} if accept_ai_treatments else {}
     source_hash = scope_hash(source)
     from trade_plan_monitor.ai.source_treatments import buy_suspension_replacement_proposal
 
@@ -199,6 +205,7 @@ def analyze_source(draft, mapping, source, *, normalization=None, controls=None,
     groups = relation_groups(parsed, source_hash)
     proven_paths = {}
     obligations, issues = [], []
+    accepted_proposals = set()
     parts = _risk_parts(source, buy_suspension_parts(source, source_parts(source, clauses)),
                         (*all_risks, *preamble, *report_fields, *ordinary_conflict, *buy_declaration))
     base_counts = Counter(row.clause_id for row in parts)
@@ -274,6 +281,7 @@ def analyze_source(draft, mapping, source, *, normalization=None, controls=None,
                             if d.start <= clause.start < clause.end <= d.end), None)
         sentence = next((row for row in sentences
                          if row.start <= clause.start < clause.end <= row.end), None)
+        mapped = mapped_clauses.get(clause.clause_id)
         path, group, meaning, relations = (), None, None, ()
         deadline = deadline_supplement(clause.excerpt, draft, mapping)
         if clause.excluded or clause.limited:
@@ -351,7 +359,10 @@ def analyze_source(draft, mapping, source, *, normalization=None, controls=None,
             state = ("CONTEXT_VERIFIED" if identity else "MAPPED") if matched else "CONFLICT"
             if supplement is not None:
                 state = "MAPPED_WITH_REGISTERED_SUPPLEMENT"
-            if not text_supported:
+            ai_binding = (mapped is not None and matched and not text_supported
+                          and supplement is None and binding_supported(
+                              mapped, bindings, values, declared_paths(declaration, values)))
+            if not text_supported and not ai_binding:
                 state = "UNRESOLVED" if matched else "CONFLICT"
                 scope = "UNKNOWN"
                 issues.append(CoverageIssue(code="SOURCE_CONTEXT_UNVERIFIED",
@@ -374,7 +385,11 @@ def analyze_source(draft, mapping, source, *, normalization=None, controls=None,
             if supplement is not None:
                 meaning = canonical(dict(path=declaration.path, value=declaration.value,
                     supplement=supplement.model_dump(mode="json")))
-            if matched and text_supported and not identity and not partition_conflict:
+            if ai_binding and not partition_conflict:
+                meaning = canonical(dict(path=declaration.path, treatment="AI_ACCEPTED_BINDING",
+                                         reason=mapped.reason))
+            if (matched and (text_supported or ai_binding)
+                    and not identity and not partition_conflict):
                 for proven in declared_paths(declaration, values):
                     proven_paths.setdefault(proven, set()).add(clause.clause_id)
             if not matched:
@@ -416,7 +431,25 @@ def analyze_source(draft, mapping, source, *, normalization=None, controls=None,
             kind, scope = ("CONTEXT", "PLAN") if treatment else ("UNKNOWN", "UNKNOWN")
             state = "CONTEXT_VERIFIED" if treatment else "UNRESOLVED"
             meaning = None if treatment is None else canonical(dict(treatment=treatment))
-            if not treatment:
+            if (not treatment and mapped is not None and mapped.disposition == "CONTEXT"
+                    and mapped.semantic_role in {"HISTORICAL", "ACCOUNT", "COMMENTARY"}
+                    and not mapped.paths and mapped.reason and mapped.reason.strip()
+                    and not trading_directive(mapped.excerpt)):
+                kind, scope, state = "CONTEXT", "PLAN", "CONTEXT_VERIFIED"
+                meaning = canonical(dict(treatment="AI_ACCEPTED_CONTEXT",
+                                         role=mapped.semantic_role, reason=mapped.reason))
+            elif (not treatment and mapped is not None and clause.excerpt == mapped.excerpt
+                  and partition_at(partitions, clause.start) != "B"
+                  and binding_supported(mapped, bindings, values, mapped.paths,
+                                        quantification=True)):
+                path = mapped.paths
+                scopes = {source_scope(p, payload, parsed, human_sides, values) for p in path}
+                scope = scopes.pop() if len(scopes) == 1 else "UNKNOWN"
+                kind, state = "PREDICATE", "MAPPED"
+                meaning = canonical(dict(treatment="AI_PROPOSED_QUANTIFICATION",
+                                         reason=mapped.reason))
+                accepted_proposals.update((p, mapped.clause_id) for p in path)
+            elif not treatment:
                 issues.append(CoverageIssue(code="SOURCE_CONTEXT_UNVERIFIED",
                     path="source." + clause.clause_id, start=clause.start, end=clause.end,
                     message="This source span has no proven complete policy or context treatment."))
@@ -532,6 +565,14 @@ def analyze_source(draft, mapping, source, *, normalization=None, controls=None,
                 code="SOURCE_COVERAGE_REQUIRED", path=path,
                 message="Dated first-buy board gate requires approval of the exact source and route.",
             ))
+    for binding in mapping.bindings:
+        if binding.origin == "AI_PROPOSED":
+            if not accept_ai_treatments:
+                issues.append(CoverageIssue(code="AI_PROPOSED_REQUIRES_V2", path=binding.path,
+                    message="AI-proposed parameters require source coverage rules v2."))
+            elif not all((binding.path, c) in accepted_proposals for c in binding.clause_ids):
+                issues.append(CoverageIssue(code="SOURCE_COVERAGE_REQUIRED", path=binding.path,
+                    message="Every proposal citation requires a verified quantification clause."))
     native_issues = native_support_issues(payload, source, parsed)
     issues.extend(native_issues)
     if native_issues:
@@ -542,7 +583,15 @@ def analyze_source(draft, mapping, source, *, normalization=None, controls=None,
                 for path in row.paths for issue in native_issues
             )
         ) else row for row in obligations]
-    return SourceAnalysis(mapping=mapping, source_hash=source_hash,
+    rules_version: RulesVersion = (
+        "source-coverage-rules-v2" if accept_ai_treatments else "source-coverage-rules-v1"
+    )
+    if accept_ai_treatments:
+        obligations = [SourceObligation.build(
+            **row.model_dump(exclude={"obligation_id", "rules_version"}),
+            rules_version=rules_version,
+        ) for row in obligations]
+    return SourceAnalysis(mapping=mapping, source_hash=source_hash, rules_version=rules_version,
         normalization_hash=normalization_hash, obligations=tuple(obligations), issues=tuple(issues),
         proven_paths={path: frozenset(ids) for path, ids in proven_paths.items()})
 

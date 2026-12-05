@@ -7,6 +7,7 @@ from typing import Literal
 
 from pydantic import Field, JsonValue, model_validator
 
+from trade_plan_monitor.ai.ai_treatment_guards import proposal_allowed
 from trade_plan_monitor.ai.review import MappingValidationError, server_source_clauses
 from trade_plan_monitor.domain.daily_hash import daily_hash
 from trade_plan_monitor.domain.daily_plan_models import DailyValue, Identifier, Text
@@ -201,7 +202,8 @@ class DailyFieldBinding(DailyValue):
     path: str = Field(min_length=1, max_length=512)
     value: JsonValue
     origin: Literal[
-        "SOURCE", "SOURCE_INTERPRETATION", "SOURCE_SEMANTIC", "HUMAN_SUPPLEMENT", "PRODUCT_CONTRACT"
+        "SOURCE", "SOURCE_INTERPRETATION", "SOURCE_SEMANTIC", "HUMAN_SUPPLEMENT",
+        "PRODUCT_CONTRACT", "AI_PROPOSED",
     ]
     unit: Literal["JSON", "FEN_FROM_YUAN", "SHARES", "RATIO", "TEXT", "STRUCTURE"]
     clause_ids: tuple[Identifier, ...] = Field(max_length=50)
@@ -583,6 +585,11 @@ def build_daily_review(draft, mapping, source_text):
             raise MappingValidationError(
                 "binding value differs from current candidate", diagnostic_path + ".value"
             )
+        if binding.origin == "AI_PROPOSED" and (
+            not binding.clause_ids or not set(binding.clause_ids) <= clauses.keys()
+            or not proposal_allowed(binding.path, values)
+        ):
+            raise ValueError("AI proposal outside its permitted scope")
         if binding.origin == "PRODUCT_CONTRACT":
             if (
                 binding.clause_ids
@@ -645,6 +652,10 @@ def build_daily_review(draft, mapping, source_text):
 
                 if not capital_source_matches(binding.path, actual, excerpt):
                     raise ValueError("capital policy differs from explicit source meaning")
+            if binding.origin == "AI_PROPOSED":
+                # The exact clause membership and proposal scope were verified above.
+                bound.add(binding.path)
+                continue
             if binding.origin == "SOURCE_SEMANTIC":
                 from trade_plan_monitor.ai.semantic_validation import (
                     semantic_interpretation_matches,

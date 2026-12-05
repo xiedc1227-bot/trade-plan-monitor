@@ -12,6 +12,7 @@ from trade_plan_monitor.domain.daily_plan_models import DailyValue, Identifier
 Hash = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 Path = Annotated[str, Field(min_length=1, max_length=512)]
 Codepoint = Annotated[int, Field(strict=True, ge=0, le=150_000)]
+RulesVersion = Literal["source-coverage-rules-v1", "source-coverage-rules-v2"]
 CoverageState = Literal[
     "MAPPED", "MAPPED_WITH_REGISTERED_SUPPLEMENT", "CONTEXT_VERIFIED", "SCOPE_EXCLUDED",
     "UNRESOLVED", "UNSUPPORTED", "CONFLICT",
@@ -54,7 +55,7 @@ class SourceObligation(DailyValue):
     model_config = ConfigDict(extra="forbid", frozen=True, str_strip_whitespace=False)
 
     version: Literal["source-obligation-v1"] = "source-obligation-v1"
-    rules_version: Literal["source-coverage-rules-v1"] = "source-coverage-rules-v1"
+    rules_version: RulesVersion = "source-coverage-rules-v1"
     source_hash: Hash
     clause_id: Identifier
     start: Codepoint
@@ -131,7 +132,7 @@ class NormalizationTrace(DailyValue):
 
 class CoverageAssessment(DailyValue):
     version: Literal["source-coverage-v1"] = "source-coverage-v1"
-    rules_version: Literal["source-coverage-rules-v1"] = "source-coverage-rules-v1"
+    rules_version: RulesVersion = "source-coverage-rules-v1"
     source_hash: Hash
     content_hash: Hash
     mapping_hash: Hash
@@ -160,6 +161,8 @@ class CoverageAssessment(DailyValue):
             raise ValueError("duplicate source obligation")
         if any(count > 64 for count in Counter(o.clause_id for o in self.obligations).values()):
             raise ValueError("SOURCE_COVERAGE_LIMIT_EXCEEDED")
+        if any(o.rules_version != self.rules_version for o in self.obligations):
+            raise ValueError("obligation belongs to another coverage rules version")
         if any(o.source_hash != self.source_hash for o in self.obligations):
             raise ValueError("obligation belongs to another source")
         complete = bool(self.obligations) and not self.issues and all(

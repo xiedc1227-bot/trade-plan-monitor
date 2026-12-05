@@ -1,0 +1,2855 @@
+.venv/Scripts/python.exe -m pytest -q -p no:cacheprovider
+
+=================================== ERRORS ====================================
+________ ERROR collecting tests/unit/test_backtest_service_contract.py ________
+import file mismatch:
+imported module 'test_backtest_service_contract' has this __file__ attribute:
+  D:\Workspace\Projects\ai-quant-pilot\trade-plan-monitor\tests\integration\test_backtest_service_contract.py
+which is not the same as the test file we want to collect:
+  D:\Workspace\Projects\ai-quant-pilot\trade-plan-monitor\tests\unit\test_backtest_service_contract.py
+HINT: remove __pycache__ / .pyc files and/or use a unique basename for your test file modules
+============================== warnings summary ===============================
+.venv\Lib\site-packages\fastapi\testclient.py:1
+  D:\Workspace\Projects\ai-quant-pilot\trade-plan-monitor\.venv\Lib\site-packages\fastapi\testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ===========================
+ERROR tests/unit/test_backtest_service_contract.py
+!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!
+1 warning, 1 error in 9.03s
+exit=2
+.venv/Scripts/python.exe -m ruff check --no-cache src tests
+I001 [*] Import block is un-sorted or un-formatted
+ --> src\trade_plan_monitor\ai\source_august_13_position_update.py:3:1
+  |
+1 |   """Independent field spans for the archived Yuegui August 13 report format."""
+2 |
+3 | / import re
+4 | | from decimal import Decimal
+5 | |
+6 | | from trade_plan_monitor.ai.source_literal_sentences import LiteralSentence
+7 | | from trade_plan_monitor.domain.daily_hash import daily_hash
+8 | | from trade_plan_monitor.domain.daily_scope import scope_hash
+  | |____________________________________________________________^
+help: Organize imports
+   |
+9  |
+   -
+10 | _QTY = r"[1-9][0-9]{0,6}"
+   |
+
+E501 Line too long (101 > 100)
+  --> src\trade_plan_monitor\ai\source_august_13_position_update.py:46:92
+   |
+44 | _BUY_A = re.compile(rf"(?m)^→ 买回(?P<qty>{_QTY})股。(?=\r?$)")
+45 | _BUY_B = re.compile(rf"(?m)^(?P<buy>→ 买(?P<qty>{_QTY})股)，恢复{_QTY}股。(?=\r?$)")
+46 | _FINAL_BUY = re.compile(rf"(?m)^(?P<buy>→ 最后买(?P<qty>{_QTY})股)，{_QTY} → {_QTY}股满仓。(?=\r?$)")
+   |                                                                                                     ^
+47 | _CLOSE_CANCEL = re.compile(rf"(?m)(?:^|；)收盘跌破(?P<price>{_PRICE})则全部加仓计划取消。(?=\r?$)")
+   |
+
+B905 `zip()` without an explicit `strict=` parameter
+  --> src\trade_plan_monitor\ai\source_august_13_position_update.py:66:56
+   |
+64 |     ordered = (title, basis, levels, position, first, final, execution)
+65 |     if any(row is None for row in ordered) or any(
+66 |         left.end() >= right.start() for left, right in zip(ordered, ordered[1:])
+   |                                                        ^^^^^^^^^^^^^^^^^^^^^^^^^
+67 |     ):
+68 |         return ()
+   |
+help: Add explicit value for parameter `strict=`
+
+E501 Line too long (107 > 100)
+  --> src\trade_plan_monitor\ai\source_august_13_position_update.py:95:101
+   |
+93 |             low, high = (_fen(table[name]) for name in (low_name, high_name))
+94 |             if 0 < low <= high:
+95 |                 add(table.span(role), ((f"levels.{role}.low_fen", low), (f"levels.{role}.high_fen", high)))
+   |                                                                                                     ^^^^^^^
+96 |         risk_price = _fen(table["risk_price"])
+97 |         if risk_price > 0:
+   |
+
+E501 Line too long (113 > 100)
+   --> src\trade_plan_monitor\ai\source_august_13_position_update.py:100:101
+    |
+ 98 |             add(table.span("risk"), (("levels.risk_line_fen", risk_price),), "RISK")
+ 99 |             if cancellation:
+100 |                 add(cancellation.span("price"), (("levels.risk_line_fen", _fen(cancellation["price"])),), "RISK")
+    |                                                                                                     ^^^^^^^^^^^^^
+101 |
+102 |     route_a = _unique(_ROUTE_A, source, first.end(), final.start())
+    |
+
+E501 Line too long (110 > 100)
+   --> src\trade_plan_monitor\ai\source_august_13_position_update.py:139:101
+    |
+137 |                                                         int(note["qty"])),), "BUY", owner=owner)
+138 |         if buy_a and buy_b and buy_a["qty"] == buy_b["qty"] == first["qty"]:
+139 |             first_buy = (("ordinary_rules[0].side", "BUY"), ("ordinary_rules[0].quantity", int(first["qty"])))
+    |                                                                                                     ^^^^^^^^^^
+140 |             add(buy_a.span(), first_buy, "BUY")
+141 |             add(buy_b.span("buy"), first_buy, "BUY")
+    |
+
+E501 Line too long (103 > 100)
+  --> src\trade_plan_monitor\ai\source_carried_levels.py:55:101
+   |
+53 |         return {}, ()
+54 |     intro, levels, recap, plan = (matches[0] for matches in headings)
+55 |     if not intro.end() < levels.start() < recap.start() < plan.start() or intro["day"] != recap["day"]:
+   |                                                                                                     ^^^
+56 |         return {}, ()
+57 |     table = _TABLE.match(source, levels.end(), recap.start())
+   |
+
+E501 Line too long (107 > 100)
+  --> src\trade_plan_monitor\ai\source_carried_levels.py:69:74
+   |
+67 |         (rf"^(?P<weekday>9月{closed}日没有A股行情：20[0-9]{{2}}年9月{closed}日是星期六，)"
+68 |          rf"(?P<latest>盛新锂能的历史行情截至该日期时最新一根日K仍是9月{_DAY}日，)"
+69 |          rf"(?P<no_bar>因此{closed}日不存在新的开高低收，)也不存在新的日线买点或卖点。", 0, intro.start()),
+   |                                                                                                     ^^^^^^^
+70 |         (rf"^(?P<close>{_DAY}日盛新锂能收{_PRICE}元，)"
+71 |          rf"(?P<ohl>开{_PRICE}、高{_PRICE}、低{_PRICE}，)(?P<change>跌{_PRICE}%，)"
+   |
+
+E501 Line too long (104 > 100)
+   --> src\trade_plan_monitor\ai\source_carried_levels.py:107:81
+    |
+105 |         add(match, "cap", (("position.max_qty", int(match["qty"])),), "PLAN")
+106 |     sale = re.compile(rf"^{_DAY}日确实出现了{_PRICE}—{_PRICE}压力区冲高回落，"
+107 |                       r"(?P<account>但你已经空仓，)(?P<sale>因此实际卖出数量仍然是0股。)(?=\r?$)", re.M)
+    |                                                                                                     ^^^^
+108 |     for match in sale.finditer(source, recap.end(), plan.start()):
+109 |         context.update((match.span(group), _ACCOUNT) for group in ("account", "sale"))
+    |
+
+E501 Line too long (102 > 100)
+   --> src\trade_plan_monitor\ai\source_coverage.py:146:101
+    |
+144 |         owners = proven_paths.get(binding.path, frozenset())
+145 |         if (not owners or not set(binding.clause_ids) <= owners
+146 |                 or not x02_risk_scope_binding_matches(source_hash, binding, owners, mapping.clauses)):
+    |                                                                                                     ^^
+147 |             issues.append(CoverageIssue(code="SOURCE_RELATION_MISMATCH", path=binding.path,
+148 |                 message="Candidate policy lacks an independent complete source derivation."))
+    |
+
+E501 Line too long (112 > 100)
+   --> src\trade_plan_monitor\ai\source_coverage.py:260:101
+    |
+258 |     if source_bytes not in (retained_source, relocated.encode("utf-8")):
+259 |         raise ValueError(
+260 |             "partition diagnosis needs the original X09 source, exact X09 floor relocation, or exact B addition"
+    |                                                                                                     ^^^^^^^^^^^^
+261 |         )
+    |
+
+E501 Line too long (105 > 100)
+   --> src\trade_plan_monitor\ai\source_coverage.py:548:101
+    |
+547 | @dataclass(frozen=True, slots=True)
+548 | class Schema11OfflineSourceWithAccountInitializationExclusion(Schema11OfflineSourceWithPlanDeclarations):
+    |                                                                                                     ^^^^^
+549 |     account_initialization_exclusion: Schema11OfflinePlanDeclaration
+    |
+
+E501 Line too long (104 > 100)
+   --> src\trade_plan_monitor\ai\source_coverage.py:634:101
+    |
+632 |                 or source[slice(*human_enablement_span)] != "须人工显式启用"):
+633 |             raise ValueError(
+634 |                 "offline source analysis needs the exact retained X09 human enablement declaration span"
+    |                                                                                                     ^^^^
+635 |             )
+636 |         human_enablement = Schema11OfflinePlanDeclaration(
+    |
+
+E501 Line too long (110 > 100)
+   --> src\trade_plan_monitor\ai\source_coverage.py:644:101
+    |
+642 |                 or any(type(bound) is not int for bound in no_order_span)
+643 |                 or source[slice(*no_order_span)] != "不是下单指令"):
+644 |             raise ValueError("offline source analysis needs the exact retained X09 no-order declaration span")
+    |                                                                                                     ^^^^^^^^^^
+645 |         no_order = Schema11OfflinePlanDeclaration(no_order_span, "NO_BROKER_ORDER_AUTHORITY")
+646 |     simulation_declaration = None
+    |
+
+E501 Line too long (112 > 100)
+   --> src\trade_plan_monitor\ai\source_coverage.py:651:101
+    |
+649 |                 or any(type(bound) is not int for bound in simulation_declaration_span)
+650 |                 or source[slice(*simulation_declaration_span)] != "独立模拟监控计划"):
+651 |             raise ValueError("offline source analysis needs the exact retained X09 simulation declaration span")
+    |                                                                                                     ^^^^^^^^^^^^
+652 |         simulation_declaration = Schema11OfflinePlanDeclaration(simulation_declaration_span, "SIMULATION_ONLY")
+653 |     account_initialization_exclusion = None
+    |
+
+E501 Line too long (111 > 100)
+   --> src\trade_plan_monitor\ai\source_coverage.py:652:101
+    |
+650 |                 or source[slice(*simulation_declaration_span)] != "独立模拟监控计划"):
+651 |             raise ValueError("offline source analysis needs the exact retained X09 simulation declaration span")
+652 |         simulation_declaration = Schema11OfflinePlanDeclaration(simulation_declaration_span, "SIMULATION_ONLY")
+    |                                                                                                     ^^^^^^^^^^^
+653 |     account_initialization_exclusion = None
+654 |     if account_initialization_exclusion_span is not None:
+    |
+
+E501 Line too long (108 > 100)
+   --> src\trade_plan_monitor\ai\source_coverage.py:660:101
+    |
+658 |                 != "本源不确认账户持仓、现金或成本，不能初始化库存。"):
+659 |             raise ValueError(
+660 |                 "offline source analysis needs the exact retained X09 account initialization exclusion span"
+    |                                                                                                     ^^^^^^^^
+661 |             )
+662 |         account_initialization_exclusion = Schema11OfflinePlanDeclaration(
+    |
+
+E501 Line too long (102 > 100)
+   --> src\trade_plan_monitor\ai\source_coverage.py:718:101
+    |
+716 |         condition_path=f"ordinary_rules[{index}].condition",
+717 |         unverified_source_spans=_unverified_x09_spans(
+718 |             len(source), relationship_span, alert, buy_policy, preamble, trading_rules, signal_policy,
+    |                                                                                                     ^^
+719 |             historical_buy_exclusion, historical_buy, reported_zero_holdings, close_floor_restatement,
+720 |             instrument, price_denomination, no_order, simulation_declaration,
+    |
+
+E501 Line too long (102 > 100)
+   --> src\trade_plan_monitor\ai\source_coverage.py:719:101
+    |
+717 |         unverified_source_spans=_unverified_x09_spans(
+718 |             len(source), relationship_span, alert, buy_policy, preamble, trading_rules, signal_policy,
+719 |             historical_buy_exclusion, historical_buy, reported_zero_holdings, close_floor_restatement,
+    |                                                                                                     ^^
+720 |             instrument, price_denomination, no_order, simulation_declaration,
+721 |             account_initialization_exclusion, human_enablement, session_offsets,
+    |
+
+E501 Line too long (107 > 100)
+   --> src\trade_plan_monitor\ai\source_coverage.py:731:101
+    |
+729 |         preamble_evidence = dict(
+730 |             **evidence, instrument=instrument, price_denomination=price_denomination,
+731 |             close_floor_restatement=close_floor_restatement, reported_zero_holdings=reported_zero_holdings,
+    |                                                                                                     ^^^^^^^
+732 |             historical_buy=historical_buy, historical_buy_exclusion=historical_buy_exclusion,
+733 |             signal_policy=signal_policy,
+    |
+
+E501 Line too long (102 > 100)
+   --> src\trade_plan_monitor\ai\source_coverage.py:738:101
+    |
+736 |         if has_plan_declaration:
+737 |             plan_evidence = dict(
+738 |                 **preamble_evidence, no_order=no_order, simulation_declaration=simulation_declaration,
+    |                                                                                                     ^^
+739 |             )
+740 |             if session_offsets is not None:
+    |
+
+E501 Line too long (103 > 100)
+   --> src\trade_plan_monitor\ai\source_coverage.py:753:101
+    |
+751 |             if account_initialization_exclusion is not None:
+752 |                 return Schema11OfflineSourceWithAccountInitializationExclusion(
+753 |                     **plan_evidence, account_initialization_exclusion=account_initialization_exclusion,
+    |                                                                                                     ^^^
+754 |                 )
+755 |             return Schema11OfflineSourceWithPlanDeclarations(**plan_evidence)
+    |
+
+E501 Line too long (101 > 100)
+   --> src\trade_plan_monitor\ai\source_coverage.py:766:101
+    |
+764 |     if reported_zero_holdings is not None:
+765 |         return Schema11OfflineSourceWithReportedZeroHoldings(
+766 |             **evidence, reported_zero_holdings=reported_zero_holdings, historical_buy=historical_buy,
+    |                                                                                                     ^
+767 |             historical_buy_exclusion=historical_buy_exclusion, signal_policy=signal_policy,
+768 |             trading_rules=trading_rules, preamble=preamble, alert=alert, buy_policy=buy_policy,
+    |
+
+E501 Line too long (105 > 100)
+   --> src\trade_plan_monitor\ai\source_coverage.py:772:101
+    |
+770 |     if historical_buy is not None:
+771 |         return Schema11OfflineSourceWithHistoricalBuy(
+772 |             **evidence, historical_buy=historical_buy, historical_buy_exclusion=historical_buy_exclusion,
+    |                                                                                                     ^^^^^
+773 |             signal_policy=signal_policy, trading_rules=trading_rules, preamble=preamble,
+774 |             alert=alert, buy_policy=buy_policy,
+    |
+
+E501 Line too long (103 > 100)
+   --> src\trade_plan_monitor\ai\source_coverage.py:778:101
+    |
+776 |     if historical_buy_exclusion is not None:
+777 |         return Schema11OfflineSourceWithHistoricalBuyExclusion(
+778 |             **evidence, historical_buy_exclusion=historical_buy_exclusion, signal_policy=signal_policy,
+    |                                                                                                     ^^^
+779 |             trading_rules=trading_rules, preamble=preamble, alert=alert, buy_policy=buy_policy,
+780 |         )
+    |
+
+E501 Line too long (108 > 100)
+   --> src\trade_plan_monitor\ai\source_coverage.py:965:101
+    |
+964 | def _analyze_x09_signal_policy(plan, buy, index, source, spans):
+965 |     if spans != _X09_SIGNAL_POLICY_SPANS or any(type(value) is not int for span in spans for value in span):
+    |                                                                                                     ^^^^^^^^
+966 |         raise ValueError("offline source analysis needs the exact retained X09 signal policy spans")
+967 |     if tuple(source[start:end] for start, end in spans) != (
+    |
+
+E501 Line too long (108 > 100)
+   --> src\trade_plan_monitor\ai\source_coverage.py:971:101
+    |
+969 |     ):
+970 |         raise ValueError("retained X09 signal policy text differs")
+971 |     if (plan.execution_policy.ordinary_conflict, plan.execution_policy.risk_priority, buy.invalidation) != (
+    |                                                                                                     ^^^^^^^^
+972 |         "BLOCK_BOTH", "SEVERE_THEN_ORDINARY", "RISK_OR_REVIEWED_INVALIDATION",
+973 |     ):
+    |
+
+E501 Line too long (111 > 100)
+   --> src\trade_plan_monitor\ai\source_coverage.py:985:101
+    |
+983 |     if (spans != _X09_HISTORICAL_BUY_EXCLUSION_SPANS
+984 |             or any(type(value) is not int for span in spans for value in span)):
+985 |         raise ValueError("offline source analysis needs the exact retained X09 historical buy exclusion spans")
+    |                                                                                                     ^^^^^^^^^^^
+986 |     history_span, tail_span = spans
+987 |     matches = _x09_historical_buy_exclusion(source, _X09_SOURCE_SHA256)
+    |
+
+E501 Line too long (108 > 100)
+    --> src\trade_plan_monitor\ai\source_coverage.py:1009:101
+     |
+1007 | def _analyze_x09_reported_zero_holdings(source, span):
+1008 |     if span != _X09_REPORTED_ZERO_HOLDINGS_SPAN or any(type(value) is not int for value in span):
+1009 |         raise ValueError("offline source analysis needs the exact retained X09 reported zero holdings span")
+     |                                                                                                     ^^^^^^^^
+1010 |     start, end = span
+1011 |     if (partition_at(source_partitions(source), start) != "B"
+     |
+
+E501 Line too long (110 > 100)
+    --> src\trade_plan_monitor\ai\source_coverage.py:1020:101
+     |
+1018 |     if (spans != _X09_CLOSE_FLOOR_RESTATEMENT_SPANS
+1019 |             or any(type(value) is not int for span in spans for value in span)):
+1020 |         raise ValueError("offline source analysis needs the exact retained X09 close floor restatement spans")
+     |                                                                                                     ^^^^^^^^^^
+1021 |     original_floor_span, span = spans
+1022 |     partitions = source_partitions(source)
+     |
+
+E501 Line too long (103 > 100)
+    --> src\trade_plan_monitor\ai\source_coverage.py:1030:78
+     |
+1028 |             or partition_at(partitions, span[0]) != "B"
+1029 |             or source[slice(*original_floor_span)] != f"官方日K{floor_text}"
+1030 |             or source[slice(*span)] != f"A规定{floor_text}；此处只是完全相同条件的说明，不新增条件。"):
+     |                                                                                                     ^^^
+1031 |         raise ValueError("retained X09 close floor restatement does not match the A floor")
+1032 |     return Schema11OfflineCloseFloorRestatement(original_floor_span, span, floor_fen)
+     |
+
+E501 Line too long (104 > 100)
+    --> src\trade_plan_monitor\ai\source_coverage.py:1037:101
+     |
+1035 | def _analyze_x09_price_denomination(source, span, parsed_price):
+1036 |     if span != _X09_PRICE_DENOMINATION_SPAN or any(type(bound) is not int for bound in span):
+1037 |         raise ValueError("offline source analysis needs the exact retained X09 price denomination span")
+     |                                                                                                     ^^^^
+1038 |     if (source[slice(*span)] != "价格为人民币元，精确到分。"
+1039 |             or parsed_price["unit"] != "FEN" or type(parsed_price["value"]) is not int):
+     |
+
+E501 Line too long (106 > 100)
+    --> src\trade_plan_monitor\ai\source_coverage.py:1046:101
+     |
+1044 | def _unverified_x09_spans(
+1045 |     source_length, relationship_span, alert, buy_policy, preamble, trading_rules, signal_policy,
+1046 |     historical_buy_exclusion, historical_buy, reported_zero_holdings, close_floor_restatement, instrument,
+     |                                                                                                     ^^^^^^
+1047 |     price_denomination, no_order, simulation_declaration, account_initialization_exclusion, human_enablement,
+1048 |     session_offsets,
+     |
+
+E501 Line too long (109 > 100)
+    --> src\trade_plan_monitor\ai\source_coverage.py:1047:101
+     |
+1045 |     source_length, relationship_span, alert, buy_policy, preamble, trading_rules, signal_policy,
+1046 |     historical_buy_exclusion, historical_buy, reported_zero_holdings, close_floor_restatement, instrument,
+1047 |     price_denomination, no_order, simulation_declaration, account_initialization_exclusion, human_enablement,
+     |                                                                                                     ^^^^^^^^^
+1048 |     session_offsets,
+1049 | ):
+     |
+
+E501 Line too long (105 > 100)
+   --> src\trade_plan_monitor\ai\source_coverage_core.py:583:101
+    |
+581 |             issues = _apply_august_13_b_retest(obligations, issues, retest_supplements)
+582 |         pending_approvals = {path for path in values
+583 |                              if is_official_close_revocation_path(path) or is_first_buy_board_path(path)}
+    |                                                                                                     ^^^^^
+584 |         treatment_paths = (
+585 |             (is_pressure_no_chase_path, pressure_no_chase_obligations),
+    |
+
+E501 Line too long (101 > 100)
+   --> src\trade_plan_monitor\ai\source_coverage_core.py:617:101
+    |
+615 |                        if is_first_buy_board_path(path)
+616 |                        else "Rule revocation requires registered approval of the complete source.")
+617 |             issues.append(CoverageIssue(code="SOURCE_COVERAGE_REQUIRED", path=path, message=message))
+    |                                                                                                     ^
+618 |     native_issues = native_support_issues(payload, source, parsed)
+619 |     issues.extend(native_issues)
+    |
+
+E501 Line too long (102 > 100)
+  --> src\trade_plan_monitor\ai\source_literal_sentences.py:39:101
+   |
+37 | _SIMULATED_TRADING_RULES = re.compile(
+38 |     r"(?P<tick>All prices are yuan with one-fen ticks\.)"
+39 |     r"(?P<daily_source> Daily conditions use complete official QFQ bars from one verified provider,) "
+   |                                                                                                     ^^
+40 |     r"(?P<monitoring>comparable to the current quote\. Use daily-ta-v2,) "
+41 |     r"MA20 period 20, (?P<ma60>MA60 period 60,) "
+   |
+
+E501 Line too long (110 > 100)
+   --> src\trade_plan_monitor\ai\source_literal_sentences.py:615:101
+    |
+615 | def simulated_plan_preamble(source: str, *, buy_reference_formula: tuple = ()) -> tuple[LiteralSentence, ...]:
+    |                                                                                                     ^^^^^^^^^^
+616 |     """Recognize finite plan declarations without assuming current market facts."""
+617 |     match = _SIMULATED_PLAN_PREAMBLE.match(source)
+    |
+
+E501 Line too long (104 > 100)
+   --> src\trade_plan_monitor\ai\source_literal_sentences.py:674:101
+    |
+672 |         if PARAMETERS.get(indicator) == {"period": period}:
+673 |             proven = (*proven, fragment(
+674 |                 trading, part, (*identity, ("monitoring.indicator_formula_version", "daily-ta-v2")), (),
+    |                                                                                                     ^^^^
+675 |                 workflow=f"RETAINED_X02_{indicator}_FORMULA_DECLARATION",
+676 |             ))
+    |
+
+E501 Line too long (105 > 100)
+   --> src\trade_plan_monitor\ai\source_x02_buy_offline.py:234:101
+    |
+232 |     expected = (*((path, value) for path, value, _ in fields), *condition_fields)
+233 |     atoms = (
+234 |         *((path, base + declared.start(group), base + declared.end(group)) for path, _, group in fields),
+    |                                                                                                     ^^^^^
+235 |         *((path, left, base + declared.start("low")) for path, _ in condition_fields),
+236 |     )
+    |
+
+E501 Line too long (106 > 100)
+   --> src\trade_plan_monitor\ai\source_x02_buy_offline.py:257:101
+    |
+257 | def _buy_ma_comparison_sentence(index, buy, declared, source, source_hash) -> tuple[LiteralSentence, ...]:
+    |                                                                                                     ^^^^^^
+258 |     comparison = _buy_alternative(buy, UnifiedPriceCompare)
+259 |     if comparison is None:
+    |
+
+E501 Line too long (101 > 100)
+   --> src\trade_plan_monitor\ai\source_x02_buy_offline.py:308:101
+    |
+308 | def _buy_trigger_sentences(index, buy, declared, source, source_hash) -> tuple[LiteralSentence, ...]:
+    |                                                                                                     ^
+309 |     formula = _FORMULA.fullmatch(source[slice(*_FORMULA_SPAN)])
+310 |     if formula is None:
+    |
+
+E501 Line too long (103 > 100)
+   --> src\trade_plan_monitor\ai\source_x02_buy_offline.py:399:101
+    |
+397 |         return ()
+398 |     try:
+399 |         proof = analyze_x02_buy_source_offline(plan, source.encode("utf-8"), source_sha256=source_hash)
+    |                                                                                                     ^^^
+400 |     except (TypeError, ValueError):
+401 |         return ()
+    |
+
+E501 Line too long (104 > 100)
+   --> src\trade_plan_monitor\ai\source_x02_risk_offline.py:203:101
+    |
+201 |         evidence_mode,
+202 |     )
+203 |     expected = ((proof.declared_risk_line_path, plan.levels.risk_line_fen), *pair_fields, *scope_fields)
+    |                                                                                                     ^^^^
+204 |     atoms = ((proof.declared_risk_line_path, start, proof.levels_span[1]),
+205 |              *((path, *proof.close_pair_span) for path, _ in pair_fields), *scope_atoms)
+    |
+
+E501 Line too long (110 > 100)
+   --> src\trade_plan_monitor\ai\source_x02_risk_offline.py:226:101
+    |
+224 |     ))
+225 |     exit_session = LiteralSentence(
+226 |         left, right, group_id, "RISK", expected, ((core_scope, left, right), *scope_atoms), workflow=workflow,
+    |                                                                                                     ^^^^^^^^^^
+227 |     )
+    |
+
+E501 Line too long (102 > 100)
+   --> src\trade_plan_monitor\backtest\schema10_initial_derivation.py:183:101
+    |
+181 |     assessment = assess_source_coverage(result.draft, result.daily_mapping, item.source.text,
+182 |         normalization=evidence.inputs.normalization, origin="AI_NEW")
+183 |     return _initial_assurance_from_verified_coverage(item, evidence, result.daily_mapping, assessment)
+    |                                                                                                     ^^
+
+E501 Line too long (104 > 100)
+  --> src\trade_plan_monitor\decision\daily_lifecycle.py:19:101
+   |
+17 |     day = signal.get("execution_date")
+18 |     intraday_end = signal.get("execution_expires_at")
+19 |     intraday_expired = intraday_end is not None and evaluated_at >= datetime.fromisoformat(intraday_end)
+   |                                                                                                     ^^^^
+20 |     session_expired = day is not None and (
+21 |         str(evaluated_at.date()) > day
+   |
+
+E501 Line too long (122 > 100)
+  --> src\trade_plan_monitor\decision\first_buy_pullback.py:42:101
+   |
+41 | def _entered(zone, bar, previous):
+42 |     return (previous.close_fen if previous is not None else bar.open_fen) > zone.high_fen and zone.contains(bar.close_fen)
+   |                                                                                                     ^^^^^^^^^^^^^^^^^^^^^^
+
+E501 Line too long (101 > 100)
+  --> src\trade_plan_monitor\decision\first_buy_pullback.py:61:101
+   |
+59 |     span = bar.high_fen - bar.low_fen
+60 |     wick = min(bar.open_fen, bar.close_fen) - bar.low_fen
+61 |     if previous is not None and bar.close_fen > bar.open_fen and bar.close_fen >= previous.close_fen:
+   |                                                                                                     ^
+62 |         return True
+63 |     return Fraction(wick, span) >= Fraction(ratio) if span else None
+   |
+
+E501 Line too long (103 > 100)
+   --> src\trade_plan_monitor\decision\first_buy_pullback.py:159:101
+    |
+157 |     for bar in market:
+158 |         known = bar.known_at
+159 |         if bar.index_code == condition.board_gate.index_code and known is not None and known <= cutoff:
+    |                                                                                                     ^^^
+160 |             visible.setdefault((bar.interval, bar.bar_end), []).append(bar)
+161 |     used = {}
+    |
+
+UP034 [*] Avoid extraneous parentheses
+   --> src\trade_plan_monitor\decision\first_buy_pullback.py:195:25
+    |
+193 |         for end in observed:
+194 |             size = day_ends.index(end) + 1
+195 |             total = sum((Fraction(bar.volume) for day in previous for bar in day[:size]))
+    |                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+196 |             if not total:
+197 |                 raise _Unavailable("BK0968_UNVERIFIED")
+    |
+help: Remove extraneous parentheses
+    |
+194 |             size = day_ends.index(end) + 1
+    -             total = sum((Fraction(bar.volume) for day in previous for bar in day[:size]))
+195 +             total = sum(Fraction(bar.volume) for day in previous for bar in day[:size])
+196 |             if not total:
+    |
+
+E501 Line too long (103 > 100)
+   --> src\trade_plan_monitor\decision\first_buy_pullback.py:228:101
+    |
+226 |     cutoff = target if evaluated_at is None else evaluated_at
+227 |     if gate is not None:
+228 |         permitted = (condition.effective_from.date(),) if condition.route == "A" else gate.retest_dates
+    |                                                                                                     ^^^
+229 |         if (target.date() not in permitted or cutoff >= gate.expires_at
+230 |                 or cutoff.date() != target.date()):
+    |
+
+E501 Line too long (104 > 100)
+   --> src\trade_plan_monitor\decision\first_buy_pullback.py:250:101
+    |
+248 |     calendar_gap = any(right.previous_trade_date != left.cal_date
+249 |                        for left, right in zip(open_days, open_days[1:], strict=False))
+250 |     if (not sessions or sessions[-1] != target.date() or condition.effective_from.date() not in sessions
+    |                                                                                                     ^^^^
+251 |             or calendar_gap):
+252 |         return evidence("MISSING_INPUT", "FIRST_BUY_CALENDAR_HISTORY_REQUIRED")
+    |
+
+E501 Line too long (103 > 100)
+  --> src\trade_plan_monitor\decision\unified_conditions.py:34:101
+   |
+32 |     reason: str | None = None
+33 |     children: tuple[UnifiedConditionEvidence, ...] = ()
+34 |     execution_expires_at: ShanghaiDatetime | None = Field(default=None, exclude_if=lambda v: v is None)
+   |                                                                                                     ^^^
+35 |     board_known_at: ShanghaiDatetime | None = Field(default=None, exclude_if=lambda v: v is None)
+   |
+
+E501 Line too long (106 > 100)
+  --> src\trade_plan_monitor\decision\unified_conditions.py:86:101
+   |
+84 |                         and c.execution_expires_at is not None), default=None)
+85 |         return UnifiedConditionEvidence(outcome=outcome, condition=condition, children=children,
+86 |                                         execution_expires_at=deadline if outcome == "SATISFIED" else None)
+   |                                                                                                     ^^^^^^
+87 |     if tag == "REVIEWED_FACT":
+88 |         day = target.date() if target is not None else (
+   |
+
+E501 Line too long (101 > 100)
+   --> src\trade_plan_monitor\decision\unified_lifecycle.py:358:101
+    |
+356 |             roots = signal.get("evidence", ())
+357 |             try:
+358 |                 root = UnifiedConditionEvidence.model_validate(roots[0]) if len(roots) == 1 else None
+    |                                                                                                     ^
+359 |             except ValueError:
+360 |                 root = None
+    |
+
+E501 Line too long (101 > 100)
+   --> src\trade_plan_monitor\decision\unified_lifecycle.py:363:101
+    |
+361 |             fingerprint = daily_hash("condition-signal-evidence-v1", roots)
+362 |             if (root is None or root.condition != rule.condition or root.outcome != "SATISFIED"
+363 |                     or tuple(child.condition for child in root.children) != rule.condition.conditions
+    |                                                                                                     ^
+364 |                     or fingerprint != signal.get("evidence_fingerprint")
+365 |                     or not any(child.outcome == "SATISFIED" and child.board_known_at is not None
+    |
+
+E501 Line too long (101 > 100)
+   --> src\trade_plan_monitor\decision\unified_lifecycle.py:366:101
+    |
+364 |                     or fingerprint != signal.get("evidence_fingerprint")
+365 |                     or not any(child.outcome == "SATISFIED" and child.board_known_at is not None
+366 |                                and child.board_known_at <= evaluated_at for child in root.children)):
+    |                                                                                                     ^
+367 |                 blockers.append("BK0968_UNVERIFIED")
+368 |             elif window_matches and root.execution_expires_at != expected_end:
+    |
+
+E501 Line too long (104 > 100)
+  --> src\trade_plan_monitor\domain\unified_plan_models.py:96:101
+   |
+94 |                                                 exclude_if=lambda value: value is None)
+95 |     expires_at: ShanghaiDatetime
+96 |     retest_dates: tuple[date, ...] = Field(default=(), max_length=3, exclude_if=lambda value: not value)
+   |                                                                                                     ^^^^
+
+E501 Line too long (102 > 100)
+   --> src\trade_plan_monitor\domain\unified_plan_models.py:116:101
+    |
+114 |     breakout_fen: Fen
+115 |     breakout_volume_gte: Decimal = Field(ge=1, le=10, allow_inf_nan=False)
+116 |     board_gate: FirstBuyBoardGate | None = Field(default=None, exclude_if=lambda value: value is None)
+    |                                                                                                     ^^
+117 |
+118 |     @model_validator(mode="after")
+    |
+
+E501 Line too long (104 > 100)
+   --> src\trade_plan_monitor\domain\unified_plan_models.py:134:101
+    |
+132 |                                      or gate.selloff_volume_gte is None):
+133 |                 raise ValueError("route A requires the opening session and a board volume limit")
+134 |             if self.route == "B" and (gate.selloff_volume_gte is not None or len(gate.retest_dates) != 3
+    |                                                                                                     ^^^^
+135 |                                      or not start < gate.retest_dates[0] < gate.retest_dates[1]
+136 |                                      < gate.retest_dates[2] == gate.expires_at.date()):
+    |
+
+E501 Line too long (105 > 100)
+   --> src\trade_plan_monitor\domain\unified_plan_models.py:137:101
+    |
+135 |                                      or not start < gate.retest_dates[0] < gate.retest_dates[1]
+136 |                                      < gate.retest_dates[2] == gate.expires_at.date()):
+137 |                 raise ValueError("route B requires three ordered retest dates and no board volume limit")
+    |                                                                                                     ^^^^^
+138 |         return self
+    |
+
+E501 Line too long (116 > 100)
+   --> src\trade_plan_monitor\domain\unified_plan_models.py:461:101
+    |
+459 |                        and self.ordinary_rules[0].zone is None
+460 |                        and isinstance(self.ordinary_rules[0].independent_signal, OncePerRule))
+461 |             if not allowed or pullbacks != tuple(leaf for leaf in condition_leaves(self.ordinary_rules[0].condition)
+    |                                                                                                     ^^^^^^^^^^^^^^^^
+462 |                                                  if isinstance(leaf, MinuteFirstBuyPullback)):
+463 |                 raise ValueError("first-buy pullback belongs only to the first one-shot Schema10 BUY")
+    |
+
+E501 Line too long (102 > 100)
+   --> src\trade_plan_monitor\domain\unified_plan_models.py:463:101
+    |
+461 |             if not allowed or pullbacks != tuple(leaf for leaf in condition_leaves(self.ordinary_rules[0].condition)
+462 |                                                  if isinstance(leaf, MinuteFirstBuyPullback)):
+463 |                 raise ValueError("first-buy pullback belongs only to the first one-shot Schema10 BUY")
+    |                                                                                                     ^^
+464 |             if (tuple(leaf.route for leaf in pullbacks) != ("A", "B")
+465 |                     or pullbacks[0].effective_from != pullbacks[1].effective_from
+    |
+
+E501 Line too long (107 > 100)
+   --> src\trade_plan_monitor\domain\unified_plan_models.py:467:101
+    |
+465 |                     or pullbacks[0].effective_from != pullbacks[1].effective_from
+466 |                     or pullbacks[0].a_entry_zone != pullbacks[1].a_entry_zone):
+467 |                 raise ValueError("first-buy routes must share the same activation and route A entry range")
+    |                                                                                                     ^^^^^^^
+468 |             if self.monitoring is None:
+469 |                 raise ValueError("first-buy pullback requires reviewed daily market settings")
+    |
+
+E501 Line too long (101 > 100)
+   --> src\trade_plan_monitor\runtime\daily_service.py:725:101
+    |
+723 |                 **({"first_buy_board_bars": daily_hash("first-buy-board-input-v1",
+724 |                     [bar.model_dump(mode="json") for bar in board_bars])} if board_bars else {}),
+725 |                 **({"rule_revocation_blockers": revocation_blockers} if revocation_blockers else {}),
+    |                                                                                                     ^
+726 |                 **({"buy_suspension_allowed": buy_allowed,
+727 |                     "buy_suspension_current_target": suspension_facts.get("buy_suspension_target")}
+    |
+
+E501 Line too long (105 > 100)
+    --> src\trade_plan_monitor\runtime\daily_service.py:1147:101
+     |
+1145 |                         if candidate_only:
+1146 |                             extra["candidate_only"] = True
+1147 |                         if condition_facts is not None and supports_ordinary_condition_facts(plan, rule):
+     |                                                                                                     ^^^^^
+1148 |                             scoped_facts = (condition_facts if daily_rule else
+1149 |                                 _minute_condition_facts(plan, rule, active.plan_version_id,
+     |
+
+E501 Line too long (104 > 100)
+    --> src\trade_plan_monitor\runtime\daily_service.py:1155:101
+     |
+1153 |                                              "ORDINARY_RULE", rule.rule_id))
+1154 |                         observed = []
+1155 |                         if isinstance(plan, UnifiedTradePlan) and (capture_ordinary or dated_first_buy):
+     |                                                                                                     ^^^^
+1156 |                             extra["_evaluation_observer"] = observed.append
+1157 |                         signal = (
+     |
+
+E501 Line too long (107 > 100)
+    --> src\trade_plan_monitor\runtime\daily_service.py:1191:101
+     |
+1189 |                             ).model_dump(mode="json")
+1190 |                             if dated_first_buy and observed[0].outcome == "MISSING_INPUT":
+1191 |                                 first_buy_diagnostics.update(child.reason for child in observed[0].children
+     |                                                                                                     ^^^^^^^
+1192 |                                     if child.reason == "BK0968_UNVERIFIED")
+1193 |                         if signal is not None and candidate_only:
+     |
+
+E501 Line too long (113 > 100)
+    --> src\trade_plan_monitor\runtime\daily_service.py:1414:101
+     |
+1412 |                 "risk_input_known": risk_known,
+1413 |                 "data_blockers": [*inputs.data_blockers, *(code for code in dict.fromkeys(
+1414 |                     (*source_diagnostics, *sorted(first_buy_diagnostics))) if code not in inputs.data_blockers)],
+     |                                                                                                     ^^^^^^^^^^^^^
+1415 |                 "daily_evidence": None if series is None else series.model_dump(mode="json"),
+1416 |                 "runtime_generation": inputs.runtime_generation,
+     |
+
+E501 Line too long (103 > 100)
+   --> src\trade_plan_monitor\state\daily_state_models.py:360:101
+    |
+358 |     )
+359 |     confirmed_at: ShanghaiDatetime | None = None
+360 |     execution_expires_at: ShanghaiDatetime | None = Field(default=None, exclude_if=lambda v: v is None)
+    |                                                                                                     ^^^
+361 |     revision: Qty | None = None
+    |
+
+E501 Line too long (110 > 100)
+   --> src\trade_plan_monitor\state\daily_state_models.py:875:101
+    |
+873 |     @model_validator(mode="after")
+874 |     def availability(self):
+875 |         if any(bar.known_at is None or bar.known_at > self.evaluated_at for bar in self.first_buy_board_bars):
+    |                                                                                                     ^^^^^^^^^^
+876 |             raise ValueError("evaluation contains unverified or future first-buy board evidence")
+877 |         risk_rows, births = self.risk_evaluations or (), self.risk_births or ()
+    |
+
+E501 Line too long (101 > 100)
+   --> src\trade_plan_monitor\web\daily_service.py:495:101
+    |
+493 |     rule = next(r for r in plan.ordinary_rules if r.rule_id == ref.owner_id)
+494 |     if command.condition_selection is not None and (
+495 |             not supports_ordinary_condition_facts(plan, rule) or ref.validity_scope != "TRADE_DATE"):
+    |                                                                                                     ^
+496 |         raise ValueError("public selection requires a supported ordinary TRADE_DATE confirmation")
+497 |     if (ref.fact_kind != command.kind
+    |
+
+E501 Line too long (101 > 100)
+  --> tests\integration\test_buy_suspension_reviewed_fact_selection.py:62:101
+   |
+60 |     quote = None if price is None else DailyExecutionQuote(
+61 |         symbol=chain.plan.symbol, price_fen=price, quote_at=chain.now, available_at=chain.now,
+62 |         evaluated_at=chain.now, tradable=True, special_state_verified=True, liquidity_available=True,
+   |                                                                                                     ^
+63 |     )
+64 |     return chain.runtime.run_inputs(plan=chain.plan, inputs=DailyRuntimeInputs(
+   |
+
+E501 Line too long (101 > 100)
+   --> tests\integration\test_monitor_loop_dataset.py:166:101
+    |
+164 |     assert LoopDatasetManifest.model_validate_json(manifest.model_dump_json()) == manifest
+165 |     with pytest.raises(ValueError, match="identity"):
+166 |         manifest.model_copy(update={"first_buy_board_bars": (board_bar(at(24, 9, 35), close="99"),)})
+    |                                                                                                     ^
+167 |     with pytest.raises(ValueError, match="availability"):
+168 |         store.freeze_loop_dataset(value, first_buy_board_bars=(board_bar(at(24, 9, 35), late=True),))
+    |
+
+E501 Line too long (101 > 100)
+   --> tests\integration\test_monitor_loop_dataset.py:168:101
+    |
+166 |         manifest.model_copy(update={"first_buy_board_bars": (board_bar(at(24, 9, 35), close="99"),)})
+167 |     with pytest.raises(ValueError, match="availability"):
+168 |         store.freeze_loop_dataset(value, first_buy_board_bars=(board_bar(at(24, 9, 35), late=True),))
+    |                                                                                                     ^
+
+E501 Line too long (102 > 100)
+   --> tests\integration\test_unified_replay_entries.py:192:101
+    |
+190 |             for record in batch
+191 |         ]
+192 |         assert len(exported_decisions) == len(detail["items"]) == summary["coverage"]["decisionCount"]
+    |                                                                                                     ^^
+193 |         assert all(record.event_at.date() == historical_completion.date() for record in exported_decisions)
+194 |         assert {record.detail_id for record in exported_decisions} == {
+    |
+
+E501 Line too long (107 > 100)
+   --> tests\integration\test_unified_replay_entries.py:193:101
+    |
+191 |         ]
+192 |         assert len(exported_decisions) == len(detail["items"]) == summary["coverage"]["decisionCount"]
+193 |         assert all(record.event_at.date() == historical_completion.date() for record in exported_decisions)
+    |                                                                                                     ^^^^^^^
+194 |         assert {record.detail_id for record in exported_decisions} == {
+195 |             item["detailId"] for item in detail["items"]
+    |
+
+E501 Line too long (114 > 100)
+   --> tests\integration\test_unified_replay_entries.py:206:101
+    |
+204 |         cutoff = recorded_at + timedelta(days=90)
+205 |         assert results.prune_details(as_of=cutoff - timedelta(seconds=1)).deleted_count == 0
+206 |         assert results.prune_details(as_of=cutoff + timedelta(seconds=1)).deleted_count >= len(exported_decisions)
+    |                                                                                                     ^^^^^^^^^^^^^^
+207 |         expired = client.get(detail_url).json()
+208 |         assert expired["availability"] == "EXPIRED" and expired["items"] == []
+    |
+
+E501 Line too long (105 > 100)
+  --> tests\unit\test_august_13_plan_source_fields.py:89:94
+   |
+87 |     "levels.pressure.high_fen": (2095, "FEN_FROM_YUAN", ("压力区\t20.85–20.95",), "SOURCE"),
+88 |     "levels.risk_line_fen": (1935, "FEN_FROM_YUAN", ("风险线\t19.35", "收盘跌破19.35"), "SOURCE"),
+89 |     "ordinary_rules[0].side": ("BUY", "TEXT", ("→ 买回100股。", "→ 买100股，"), "SOURCE_INTERPRETATION"),
+   |                                                                                                     ^^^^^
+90 |     "ordinary_rules[0].quantity": (100, "SHARES", ("→ 买回100股。", "→ 买100股，"), "SOURCE"),
+91 |     "ordinary_rules[1].side": ("BUY", "TEXT", ("→ 最后买200股，",), "SOURCE_INTERPRETATION"),
+   |
+
+E501 Line too long (103 > 100)
+   --> tests\unit\test_august_13_plan_source_fields.py:478:97
+    |
+476 |                 invalidation=None, independent_signal=None)
+477 |     draft = BuySuspensionPlanDraft(
+478 |         plan_id="august-13-review-test", version=1, symbol="000833.SZ", name="粤桂股份", market="SZSE",
+    |                                                                                                     ^^^
+479 |         activation=None, metadata={}, monitoring=None, execution_policy=None, risk_branches=(),
+480 |         ordinary_rules=(dict(rule, quantity=quantities[0], condition=first_condition),
+    |
+
+E501 Line too long (101 > 100)
+   --> tests\unit\test_august_13_plan_source_fields.py:500:101
+    |
+498 |                                          clause_ids=ids, supplement_id=None))
+499 |     mapping = DailyMapping(
+500 |         mapping_version="daily-mapping-v1", candidate_content_hash=daily_draft_content_sha256(draft),
+    |                                                                                                     ^
+501 |         clauses=tuple(c.model_copy(update={"disposition": "POLICY", "paths": tuple(paths_by_clause[c.clause_id])})
+502 |                       if c.clause_id in paths_by_clause else c for c in clauses),
+    |
+
+E501 Line too long (114 > 100)
+   --> tests\unit\test_august_13_plan_source_fields.py:501:101
+    |
+499 |     mapping = DailyMapping(
+500 |         mapping_version="daily-mapping-v1", candidate_content_hash=daily_draft_content_sha256(draft),
+501 |         clauses=tuple(c.model_copy(update={"disposition": "POLICY", "paths": tuple(paths_by_clause[c.clause_id])})
+    |                                                                                                     ^^^^^^^^^^^^^^
+502 |                       if c.clause_id in paths_by_clause else c for c in clauses),
+503 |         bindings=tuple(bindings), supplements=(),
+    |
+
+E501 Line too long (110 > 100)
+   --> tests\unit\test_august_13_plan_source_fields.py:510:101
+    |
+508 | def test_august_13_proves_thirteen_fields_without_resolving_pending_trading_rules():
+509 |     proof = coverage()
+510 |     assert {path for row in proof.obligations if row.state == "MAPPED" for path in row.paths} == FIELDS.keys()
+    |                                                                                                     ^^^^^^^^^^
+511 |     assert not any(issue.code == "SOURCE_RELATION_MISMATCH" for issue in proof.issues)
+512 |     assert not proof.coverage_complete
+    |
+
+E501 Line too long (110 > 100)
+   --> tests\unit\test_august_13_plan_source_fields.py:521:101
+    |
+519 | def test_august_13_rejects_draft_substitution_and_ambiguous_source_ownership():
+520 |     proof = coverage(quantities=(200, 100), max_qty=500,
+521 |                      omitted={"position.max_qty", "ordinary_rules[0].quantity", "ordinary_rules[1].quantity"})
+    |                                                                                                     ^^^^^^^^^^
+522 |     conflicts = {path for row in proof.obligations if row.state == "CONFLICT" for path in row.paths}
+523 |     assert {"position.max_qty", "ordinary_rules[0].quantity", "ordinary_rules[1].quantity"} <= conflicts
+    |
+
+E501 Line too long (104 > 100)
+   --> tests\unit\test_august_13_plan_source_fields.py:523:101
+    |
+521 |                      omitted={"position.max_qty", "ordinary_rules[0].quantity", "ordinary_rules[1].quantity"})
+522 |     conflicts = {path for row in proof.obligations if row.state == "CONFLICT" for path in row.paths}
+523 |     assert {"position.max_qty", "ordinary_rules[0].quantity", "ordinary_rules[1].quantity"} <= conflicts
+    |                                                                                                     ^^^^
+524 |
+525 |     changed = SOURCE.replace("→ 买100股，恢复200股。", "→ 买100股，恢复200股。\n→ 买200股，恢复300股。")
+    |
+
+E501 Line too long (104 > 100)
+   --> tests\unit\test_august_13_plan_source_fields.py:525:81
+    |
+523 |     assert {"position.max_qty", "ordinary_rules[0].quantity", "ordinary_rules[1].quantity"} <= conflicts
+524 |
+525 |     changed = SOURCE.replace("→ 买100股，恢复200股。", "→ 买100股，恢复200股。\n→ 买200股，恢复300股。")
+    |                                                                                                     ^^^^
+526 |     proof = coverage(changed)
+527 |     mapped = {path for row in proof.obligations if row.state == "MAPPED" for path in row.paths}
+    |
+
+E501 Line too long (103 > 100)
+   --> tests\unit\test_daily_conditions.py:175:101
+    |
+173 |     assert source.decode("utf-8")[13:30] == "证券600000.SH，市场SSE"
+174 |     plan = load_schema11_plan_json(json.dumps(_schema11_x09()))
+175 |     assert plan.monitoring.price_basis == basis["candidate_fields"]["/monitoring/price_basis"] == "QFQ"
+    |                                                                                                     ^^^
+176 |     assert plan.symbol == instrument["candidate_fields"]["/symbol"] == "600000.SH"
+177 |     assert plan.market == instrument["candidate_fields"]["/market"] == "SSE"
+    |
+
+I001 [*] Import block is un-sorted or un-formatted
+   --> tests\unit\test_daily_conditions.py:550:5
+    |
+549 |   def test_x09_macd_comparison_requires_five_hundred_certified_daily_observations():
+550 | /     from tests.unit.test_unified_plan_domain import (
+551 | |         _assert_x09_truth_source,
+552 | |         _schema11_x09,
+553 | |         _x09_truth,
+554 | |     )
+555 | |
+556 | |     from trade_plan_monitor.domain.daily_plan_models import DailyIndicatorCompare, FixedDailyReference
+557 | |     from trade_plan_monitor.domain.plan_codec import load_schema11_plan_json
+558 | |     from trade_plan_monitor.market_data.daily_indicators import PARAMETERS
+    | |__________________________________________________________________________^
+559 |
+560 |       truth, source = _x09_truth()
+    |
+help: Organize imports
+    |
+555 |
+    -     from trade_plan_monitor.domain.daily_plan_models import DailyIndicatorCompare, FixedDailyReference
+556 +     from trade_plan_monitor.domain.daily_plan_models import (
+557 +         DailyIndicatorCompare,
+558 +         FixedDailyReference,
+559 +     )
+560 |     from trade_plan_monitor.domain.plan_codec import load_schema11_plan_json
+    |
+
+E501 Line too long (102 > 100)
+   --> tests\unit\test_daily_conditions.py:556:101
+    |
+554 |     )
+555 |
+556 |     from trade_plan_monitor.domain.daily_plan_models import DailyIndicatorCompare, FixedDailyReference
+    |                                                                                                     ^^
+557 |     from trade_plan_monitor.domain.plan_codec import load_schema11_plan_json
+558 |     from trade_plan_monitor.market_data.daily_indicators import PARAMETERS
+    |
+
+E501 Line too long (101 > 100)
+   --> tests\unit\test_daily_conditions.py:723:101
+    |
+721 |     assert obligation["span"] == [517, 527]
+722 |     assert source.decode("utf-8")[517:527] == "收盘>=11.00元"
+723 |     close_path = "/ordinary_rules/0/condition/conditions/2/conditions/1/conditions/0/reference/value"
+    |                                                                                                     ^
+724 |     threshold = Decimal(obligation["candidate_fields"][close_path])
+725 |     assert threshold == Decimal(1100)
+    |
+
+E501 Line too long (106 > 100)
+    --> tests\unit\test_daily_conditions.py:1089:101
+     |
+1087 |     plan = load_schema11_plan_json(json.dumps(_schema11_x09()))
+1088 |     alert, = plan.alert_rules
+1089 |     assert alert.confirmation.kind == fields["/alert_rules/0/confirmation/kind"] == "OFFICIAL_DAILY_CLOSE"
+     |                                                                                                     ^^^^^^
+1090 |     condition = alert.condition
+1091 |     assert condition.field == fields["/alert_rules/0/condition/field"] == "close"
+     |
+
+E501 Line too long (109 > 100)
+    --> tests\unit\test_daily_conditions.py:1314:101
+     |
+1312 |     expiry = rule.validity.end_date
+1313 |     assert expiry == plan.activation.end_date
+1314 |     assert expiry.isoformat() == expiry_obligation["candidate_fields"]["/ordinary_rules/0/validity/end_date"]
+     |                                                                                                     ^^^^^^^^^
+1315 |     assert truth["expiry_oracle"] == {
+1316 |         "next_exchange_session_only": True, "end_inclusive": True,
+     |
+
+I001 [*] Import block is un-sorted or un-formatted
+  --> tests\unit\test_first_buy_pullback.py:3:1
+   |
+ 1 |   """First-lot A/B technical evidence with an isolated, dated market fixture."""
+ 2 |
+ 3 | / from datetime import date, datetime, time, timedelta
+ 4 | | from decimal import Decimal
+ 5 | | from zoneinfo import ZoneInfo
+ 6 | |
+ 7 | | import pytest
+ 8 | | from pydantic import TypeAdapter
+ 9 | | from tests.unit.test_unified_plan_domain import unified_payload
+10 | |
+11 | | from trade_plan_monitor.backtest.loop_dataset import loop_dataset_requirements
+12 | | from trade_plan_monitor.decision.daily_lifecycle import expire_daily_signal
+13 | | from trade_plan_monitor.decision.first_buy_pullback import first_buy_execution_end
+14 | | from trade_plan_monitor.decision.unified_conditions import evaluate_unified_condition
+15 | | from trade_plan_monitor.decision.unified_lifecycle import check_execution, confirm_signal
+16 | | from trade_plan_monitor.domain.plan_codec import dump_plan_json, load_plan_json
+17 | | from trade_plan_monitor.domain.unified_plan_models import BuySuspensionTradePlan, UnifiedCondition
+18 | | from trade_plan_monitor.market_data.aggregation import FiveMinuteBar
+19 | | from trade_plan_monitor.market_data.daily_data import CertifiedDailyBar, DailySeries
+20 | | from trade_plan_monitor.market_data.models import TradingDay
+21 | | from trade_plan_monitor.market_data.sessions import expected_minute_ends
+   | |________________________________________________________________________^
+help: Organize imports
+   |
+22 |
+   -
+23 | SH = ZoneInfo("Asia/Shanghai")
+   |
+
+B008 Do not perform function call `at` in argument defaults; instead, perform the call within the function, or read the default from a module-level singleton variable
+  --> tests\unit\test_first_buy_pullback.py:33:41
+   |
+33 | def condition(route="A", effective_from=at(FRIDAY, 9, 30)):
+   |                                         ^^^^^^^^^^^^^^^^^
+34 |     low, high = (2005, 2020) if route == "A" else (2075, 2095)
+35 |     return TypeAdapter(UnifiedCondition).validate_python(dict(
+   |
+
+E501 Line too long (109 > 100)
+  --> tests\unit\test_first_buy_pullback.py:68:101
+   |
+66 |                          session_dates=sessions, suspended_dates=(), bars=tuple(
+67 |         CertifiedDailyBar(bar_id=day.isoformat(), symbol="000833.SZ", trade_date=day,
+68 |                           low=Decimal(close), high=Decimal(close), open=Decimal(close), close=Decimal(close),
+   |                                                                                                     ^^^^^^^^^
+69 |                           volume_shares=volume, official=True, provider="fixture", basis_id="qfq-fixture",
+70 |                           adjustment_as_of=target.date(), available_at=at(day, 15), received_at=at(day, 15))
+   |
+
+E501 Line too long (106 > 100)
+  --> tests\unit\test_first_buy_pullback.py:69:101
+   |
+67 |         CertifiedDailyBar(bar_id=day.isoformat(), symbol="000833.SZ", trade_date=day,
+68 |                           low=Decimal(close), high=Decimal(close), open=Decimal(close), close=Decimal(close),
+69 |                           volume_shares=volume, official=True, provider="fixture", basis_id="qfq-fixture",
+   |                                                                                                     ^^^^^^
+70 |                           adjustment_as_of=target.date(), available_at=at(day, 15), received_at=at(day, 15))
+71 |         for day in prior for close, volume in (daily_changes.get(day, (2010, 100)),)
+   |
+
+E501 Line too long (108 > 100)
+  --> tests\unit\test_first_buy_pullback.py:70:101
+   |
+68 |                           low=Decimal(close), high=Decimal(close), open=Decimal(close), close=Decimal(close),
+69 |                           volume_shares=volume, official=True, provider="fixture", basis_id="qfq-fixture",
+70 |                           adjustment_as_of=target.date(), available_at=at(day, 15), received_at=at(day, 15))
+   |                                                                                                     ^^^^^^^^
+71 |         for day in prior for close, volume in (daily_changes.get(day, (2010, 100)),)
+72 |     ))
+   |
+
+E741 Ambiguous variable name: `l`
+  --> tests\unit\test_first_buy_pullback.py:77:45
+   |
+75 |                                close_fen=c, volume_shares=v, amount_yuan=Decimal(0))
+76 |                  for day in sessions[-9:] for end in expected_minute_ends(day, is_open=True)[4::5]
+77 |                  if end <= target for o, h, l, c, v in (changes.get(end, (2100, 2101, 2099, 2100, 100)),))
+   |                                             ^
+78 |     return series, bars, calendar
+   |
+
+E501 Line too long (106 > 100)
+  --> tests\unit\test_first_buy_pullback.py:77:101
+   |
+75 |                                close_fen=c, volume_shares=v, amount_yuan=Decimal(0))
+76 |                  for day in sessions[-9:] for end in expected_minute_ends(day, is_open=True)[4::5]
+77 |                  if end <= target for o, h, l, c, v in (changes.get(end, (2100, 2101, 2099, 2100, 100)),))
+   |                                                                                                     ^^^^^^
+78 |     return series, bars, calendar
+   |
+
+E501 Line too long (111 > 100)
+   --> tests\unit\test_first_buy_pullback.py:106:101
+    |
+105 |     missing_baseline = tuple(b for b in bars if b.bar_end != at(date(2026, 8, 13), 9, 40))
+106 |     assert evaluate(target, bars=missing_baseline, series=series, calendar=calendar).outcome == "MISSING_INPUT"
+    |                                                                                                     ^^^^^^^^^^^
+
+E501 Line too long (107 > 100)
+   --> tests\unit\test_first_buy_pullback.py:131:101
+    |
+129 | def test_a_uses_exact_wick_ratio_reclaim_and_zero_range(entry_low, confirmation, expected):
+130 |     target = at(FRIDAY, 9, 40)
+131 |     series, bars, calendar = market(target, changes={at(FRIDAY, 9, 35): (2030, 2035, entry_low, 2010, 100),
+    |                                                                                                     ^^^^^^^
+132 |                                                      target: confirmation})
+133 |     assert evaluate(target, bars=bars, series=series, calendar=calendar).outcome == expected
+    |
+
+E501 Line too long (104 > 100)
+   --> tests\unit\test_first_buy_pullback.py:142:101
+    |
+140 |     target = at(MONDAY, 9, 35)
+141 |     changes = {target: (2101, 2102, 2075, 2095, 80)}
+142 |     series, bars, calendar = market(target, daily_changes={FRIDAY: (breakout, volume)}, changes=changes)
+    |                                                                                                     ^^^^
+143 |     result = evaluate(target, "B", bars=bars, series=series, calendar=calendar)
+144 |     assert result.outcome == expected
+    |
+
+E501 Line too long (111 > 100)
+   --> tests\unit\test_first_buy_pullback.py:150:101
+    |
+148 |         # A missing historical bar cannot prove A never entered before the breakout.
+149 |         missing = tuple(b for b in bars if b.bar_end != at(FRIDAY, 10, 10))
+150 |         assert evaluate(target, "B", bars=missing, series=series, calendar=calendar).outcome == "MISSING_INPUT"
+    |                                                                                                     ^^^^^^^^^^^
+151 |         changes.update(a_day())
+152 |         series, bars, calendar = market(target, daily_changes={FRIDAY: (breakout, volume)}, changes=changes)
+    |
+
+E501 Line too long (108 > 100)
+   --> tests\unit\test_first_buy_pullback.py:152:101
+    |
+150 |         assert evaluate(target, "B", bars=missing, series=series, calendar=calendar).outcome == "MISSING_INPUT"
+151 |         changes.update(a_day())
+152 |         series, bars, calendar = market(target, daily_changes={FRIDAY: (breakout, volume)}, changes=changes)
+    |                                                                                                     ^^^^^^^^
+153 |         assert evaluate(target, "B", bars=bars, series=series, calendar=calendar).outcome == "UNSATISFIED"
+    |
+
+E501 Line too long (106 > 100)
+   --> tests\unit\test_first_buy_pullback.py:153:101
+    |
+151 |         changes.update(a_day())
+152 |         series, bars, calendar = market(target, daily_changes={FRIDAY: (breakout, volume)}, changes=changes)
+153 |         assert evaluate(target, "B", bars=bars, series=series, calendar=calendar).outcome == "UNSATISFIED"
+    |                                                                                                     ^^^^^^
+
+E501 Line too long (118 > 100)
+   --> tests\unit\test_first_buy_pullback.py:194:101
+    |
+192 |     rule = raw["ordinary_rules"][0]
+193 |     rule.update(zone=None, quantity=100, validity={"mode": "PLAN_ACTIVE"},
+194 |                 condition={"type": "ANY", "conditions": [condition(route).model_dump(mode="json") for route in "AB"]},
+    |                                                                                                     ^^^^^^^^^^^^^^^^^^
+195 |                 confirmation={"kind": "COMPLETED_BAR_CLOSE", "timeframe_minutes": 5},
+196 |                 execution_window="CURRENT_SESSION", independent_signal={"mode": "ONCE_PER_RULE"})
+    |
+
+E501 Line too long (111 > 100)
+   --> tests\unit\test_first_buy_pullback.py:199:101
+    |
+197 |     plan = load_plan_json(dump_plan_json(BuySuspensionTradePlan.model_validate(raw)))
+198 |     assert loop_dataset_requirements(plan).model_dump() == {
+199 |         "requires_daily": True, "requires_minutes": True, "daily_observations": 60, "minute_observations": 240,
+    |                                                                                                     ^^^^^^^^^^^
+200 |     }
+201 |     target = at(FRIDAY, 9, 40)
+    |
+
+E501 Line too long (103 > 100)
+   --> tests\unit\test_first_buy_pullback.py:203:101
+    |
+201 |     target = at(FRIDAY, 9, 40)
+202 |     series, bars, calendar = market(target, changes=a_day())
+203 |     args = dict(series=series, facts=(), session_dates=series.session_dates, plan_version_id="fixture",
+    |                                                                                                     ^^^
+204 |                 review_id="fixture", bars=bars, target=target, trading_calendar=calendar)
+205 |     assert confirm_signal(
+    |
+
+E501 Line too long (105 > 100)
+   --> tests\unit\test_first_buy_pullback.py:268:101
+    |
+266 |         assert mismatched["executable_qty"] == 0, replacement
+267 |         assert mismatched["blockers"] == ["SIGNAL_RULE_REPLACED"]
+268 |     assert check_execution(plan, signal, evaluated_at=at(FRIDAY, 9, 50), **inputs)["executable_qty"] == 0
+    |                                                                                                     ^^^^^
+269 |     changed = {**signal, "execution_expires_at": at(FRIDAY, 10).isoformat()}
+270 |     assert check_execution(plan, changed, evaluated_at=at(FRIDAY, 9, 51), **inputs)["executable_qty"] == 0
+    |
+
+E501 Line too long (106 > 100)
+   --> tests\unit\test_first_buy_pullback.py:270:101
+    |
+268 |     assert check_execution(plan, signal, evaluated_at=at(FRIDAY, 9, 50), **inputs)["executable_qty"] == 0
+269 |     changed = {**signal, "execution_expires_at": at(FRIDAY, 10).isoformat()}
+270 |     assert check_execution(plan, changed, evaluated_at=at(FRIDAY, 9, 51), **inputs)["executable_qty"] == 0
+    |                                                                                                     ^^^^^^
+
+E501 Line too long (101 > 100)
+    --> tests\unit\test_pma_original_03_projection.py:3171:101
+     |
+3169 |         budget.decode_original_03_compact_response(
+3170 |             canonical(payload), source, expected_format=trial._FORMAT_V2)
+3171 |     assert rejected.value.unsupported_citations == tuple((path, table[i]["clause_id"]) for i in refs)
+     |                                                                                                     ^
+
+E501 Line too long (105 > 100)
+    --> tests\unit\test_pma_original_03_projection.py:4634:101
+     |
+4632 |         account=None, account_origin="ABSENT", opening_evidence=None, continuity=(),
+4633 |     )
+4634 |     with pytest.raises(ValueError, match="review requires valid issue-free local candidates") as refusal:
+     |                                                                                                     ^^^^^
+4635 |         _command_value(command, record, content_bytes(record), evidence_class="ACTUAL_SOURCE")
+4636 |     assert item.source.source_id in str(refusal.value)
+     |
+
+E501 Line too long (102 > 100)
+    --> tests\unit\test_pma_original_03_projection.py:5523:91
+     |
+5521 |     assert (clause.disposition, clause.paths) == ("CONTEXT", ())
+5522 |     assert (clause.clause_id, clause.start, clause.end) == ("clause-79971ed4960cd779", 935, 960)
+5523 |     assert source[clause.start:clause.end] == clause.excerpt == "- 24.47低开后没有继续跌破28日24.20；"
+     |                                                                                                      ^
+5524 |     assert witness.clauses[9].excerpt == "开24.57、高25.27、低24.47，"
+5525 |     assert witness.clauses[11].excerpt.startswith("28日则收24.44、最低24.20、")
+     |
+
+E501 Line too long (105 > 100)
+    --> tests\unit\test_schema10_preparation_codec.py:3542:101
+     |
+3540 |         "source_refs": tuple(row.model_copy(update=proof_ref) for row in proof.source_refs),
+3541 |         "owners": tuple(row.model_copy(update=proof_ref | {
+3542 |             "obligation_ids": tuple(key for key in row.obligation_ids if key != risk_line.obligation_id),
+     |                                                                                                     ^^^^^
+3543 |         }) for row in proof.owners),
+3544 |         "global_obligations": tuple(
+     |
+
+E501 Line too long (103 > 100)
+    --> tests\unit\test_schema10_preparation_codec.py:3555:101
+     |
+3553 |         expected_hash=receipt.evidence_hash, expected_proof_bytes=canonical_json(changed).encode(),
+3554 |     )
+3555 |     with pytest.raises(ValueError, match="source assessment differs from registered initial coverage"):
+     |                                                                                                     ^^^
+3556 |         codec()._encode_actual_initial_review(receipt, **arguments)
+     |
+
+I001 [*] Import block is un-sorted or un-formatted
+  --> tests\unit\test_source_coverage.py:3:1
+   |
+ 1 |   """Current coverage must reject the independently frozen historical blind spot."""
+ 2 |
+ 3 | / import json
+ 4 | | from pathlib import Path
+ 5 | |
+ 6 | | import pytest
+ 7 | | from tests.unit.test_source_coverage_baseline import _append_as_context, _baseline
+ 8 | | from trade_plan_monitor.ai.source_coverage import assess_source_coverage
+   | |________________________________________________________________________^
+ 9 |
+10 |   _COUNTEREXAMPLE = json.loads(
+   |
+help: Organize imports
+  |
+7 | from tests.unit.test_source_coverage_baseline import _append_as_context, _baseline
+8 +
+9 | from trade_plan_monitor.ai.source_coverage import assess_source_coverage
+  |
+
+E501 Line too long (110 > 100)
+    --> tests\unit\test_source_coverage_boundaries.py:1343:101
+     |
+1341 |                    preamble_spans=_X09_PREAMBLE_SPANS, trading_rule_spans=_X09_TRADING_RULE_SPANS)
+1342 |     baseline = _analyze_x09_schema11(raw, source_bytes, **options)
+1343 |     result = _analyze_x09_schema11(raw, source_bytes, signal_policy_spans=_X09_SIGNAL_POLICY_SPANS, **options)
+     |                                                                                                     ^^^^^^^^^^
+1344 |     assert not hasattr(baseline, "signal_policy")
+1345 |     assert result.signal_policy.spans == _X09_SIGNAL_POLICY_SPANS
+     |
+
+E501 Line too long (104 > 100)
+    --> tests\unit\test_source_coverage_boundaries.py:1354:101
+     |
+1352 |         baseline.source_sha256, baseline.candidate_content_hash,
+1353 |     )
+1354 |     before = {offset for start, end in baseline.unverified_source_spans for offset in range(start, end)}
+     |                                                                                                     ^^^^
+1355 |     after = {offset for start, end in result.unverified_source_spans for offset in range(start, end)}
+1356 |     assert after == before - {offset for start, end in _X09_SIGNAL_POLICY_SPANS for offset in range(start, end)}
+     |
+
+E501 Line too long (101 > 100)
+    --> tests\unit\test_source_coverage_boundaries.py:1355:101
+     |
+1353 |     )
+1354 |     before = {offset for start, end in baseline.unverified_source_spans for offset in range(start, end)}
+1355 |     after = {offset for start, end in result.unverified_source_spans for offset in range(start, end)}
+     |                                                                                                     ^
+1356 |     assert after == before - {offset for start, end in _X09_SIGNAL_POLICY_SPANS for offset in range(start, end)}
+1357 |     assert set(range(602, 608)) <= after
+     |
+
+E501 Line too long (112 > 100)
+    --> tests\unit\test_source_coverage_boundaries.py:1356:101
+     |
+1354 |     before = {offset for start, end in baseline.unverified_source_spans for offset in range(start, end)}
+1355 |     after = {offset for start, end in result.unverified_source_spans for offset in range(start, end)}
+1356 |     assert after == before - {offset for start, end in _X09_SIGNAL_POLICY_SPANS for offset in range(start, end)}
+     |                                                                                                     ^^^^^^^^^^^^
+1357 |     assert set(range(602, 608)) <= after
+1358 |     assert result.status == "PARTIAL_OFFLINE" and result.authority_granted is False
+     |
+
+E501 Line too long (107 > 100)
+    --> tests\unit\test_source_coverage_boundaries.py:1366:101
+     |
+1364 |     ((277, 290), (291, 301), (602, 608)),
+1365 | ])
+1366 | def test_schema11_offline_source_x09_signal_policy_rejects_wrong_spans(x09_schema11_source_witness, spans):
+     |                                                                                                     ^^^^^^^
+1367 |     raw, source_bytes = x09_schema11_source_witness
+1368 |     with pytest.raises(ValueError, match="exact retained X09 signal policy spans"):
+     |
+
+E501 Line too long (102 > 100)
+    --> tests\unit\test_source_coverage_boundaries.py:1372:101
+     |
+1372 | def test_schema11_offline_source_x09_signal_policy_rejects_changed_order(x09_schema11_source_witness):
+     |                                                                                                     ^^
+1373 |     from hashlib import sha256
+     |
+
+E501 Line too long (114 > 100)
+    --> tests\unit\test_source_coverage_boundaries.py:1376:81
+     |
+1375 |     raw, source_bytes = x09_schema11_source_witness
+1376 |     altered = source_bytes.decode("utf-8").replace("严重风险先于普通风险", "普通风险先于严重风险").encode("utf-8")
+     |                                                                                                     ^^^^^^^^^^^^^^
+1377 |     assert altered != source_bytes and len(altered) == len(source_bytes)
+1378 |     with pytest.raises(ValueError, match="retained X09 UTF-8 source"):
+     |
+
+E501 Line too long (108 > 100)
+    --> tests\unit\test_source_coverage_boundaries.py:1500:101
+     |
+1498 |     assert (start, end) == (638, 689) and history["candidate_fields"] == {}
+1499 |
+1500 |     options = {"historical_buy_exclusion_spans": _X09_HISTORICAL_BUY_EXCLUSION_SPANS} if select_tail else {}
+     |                                                                                                     ^^^^^^^^
+1501 |     baseline = _analyze_x09_schema11(raw, source_bytes, **options)
+1502 |     result = _analyze_x09_schema11(raw, source_bytes, historical_buy_span=(start, end), **options)
+     |
+
+E501 Line too long (102 > 100)
+    --> tests\unit\test_source_coverage_boundaries.py:1512:101
+     |
+1510 |         baseline.source_sha256, baseline.candidate_content_hash,
+1511 |     )
+1512 |     before = {offset for low, high in baseline.unverified_source_spans for offset in range(low, high)}
+     |                                                                                                     ^^
+1513 |     after = {offset for low, high in result.unverified_source_spans for offset in range(low, high)}
+1514 |     assert after == before - set(range(start, end))
+     |
+
+E501 Line too long (101 > 100)
+    --> tests\unit\test_source_coverage_boundaries.py:1568:101
+     |
+1566 |     assert not hasattr(baseline, "reported_zero_holdings")
+1567 |     assert asdict(result.reported_zero_holdings) == {
+1568 |         "span": (start, end), "context": "ACCOUNT_ZERO_EN", "state": "CONTEXT_VERIFIED", "paths": (),
+     |                                                                                                     ^
+1569 |     }
+1570 |     assert result.historical_buy == getattr(baseline, "historical_buy", None)
+     |
+
+E501 Line too long (102 > 100)
+    --> tests\unit\test_source_coverage_boundaries.py:1575:101
+     |
+1573 |         baseline.source_sha256, baseline.candidate_content_hash,
+1574 |     )
+1575 |     before = {offset for low, high in baseline.unverified_source_spans for offset in range(low, high)}
+     |                                                                                                     ^^
+1576 |     after = {offset for low, high in result.unverified_source_spans for offset in range(low, high)}
+1577 |     assert after == before - set(range(start, end))
+     |
+
+E501 Line too long (105 > 100)
+    --> tests\unit\test_source_coverage_boundaries.py:1593:101
+     |
+1591 | ):
+1592 |     raw, source_bytes = x09_schema11_source_witness
+1593 |     changed = source_bytes.replace(b"current holdings are 0 shares", b"current holdings are 1 shares", 1)
+     |                                                                                                     ^^^^^
+1594 |     assert changed != source_bytes and len(changed) == len(source_bytes)
+1595 |     with pytest.raises(ValueError, match="retained X09 UTF-8 source and SHA-256"):
+     |
+
+E501 Line too long (101 > 100)
+    --> tests\unit\test_source_coverage_boundaries.py:1603:101
+     |
+1603 | @pytest.mark.parametrize("combine", [False, True], ids=["restatement-only", "with-other-background"])
+     |                                                                                                     ^
+1604 | def test_schema11_offline_source_x09_verifies_only_the_close_floor_restatement(
+1605 |     x09_schema11_source_witness, combine,
+     |
+
+E501 Line too long (102 > 100)
+    --> tests\unit\test_source_coverage_boundaries.py:1640:101
+     |
+1638 |         baseline.source_sha256, baseline.candidate_content_hash,
+1639 |     )
+1640 |     before = {offset for low, high in baseline.unverified_source_spans for offset in range(low, high)}
+     |                                                                                                     ^^
+1641 |     after = {offset for low, high in result.unverified_source_spans for offset in range(low, high)}
+1642 |     assert after == before - set(range(*repeat_span))
+     |
+
+E501 Line too long (102 > 100)
+    --> tests\unit\test_source_coverage_boundaries.py:1663:97
+     |
+1661 |         assert remaining == ((630, 638), (689, 690), (736, 737), (794, 795))
+1662 |         text = source.decode("utf-8")
+1663 |         assert tuple(text[low:high] for low, high in remaining) == ("B. 背景说明\n", "\n", "\n", "\n")
+     |                                                                                                     ^^
+
+E501 Line too long (104 > 100)
+    --> tests\unit\test_source_coverage_boundaries.py:1671:101
+     |
+1669 |     raw, source_bytes = x09_schema11_source_witness
+1670 |     with pytest.raises(ValueError, match="exact retained X09 close floor restatement spans"):
+1671 |         _analyze_x09_schema11(raw, source_bytes, close_floor_restatement_spans=((517, 527), (737, 771)))
+     |                                                                                                     ^^^^
+
+E501 Line too long (101 > 100)
+    --> tests\unit\test_source_coverage_boundaries.py:1689:101
+     |
+1689 | def test_schema11_offline_source_x09_close_floor_restatement_rejects_candidate_using_exception_floor(
+     |                                                                                                     ^
+1690 |     x09_schema11_source_witness,
+1691 | ):
+     |
+
+E501 Line too long (105 > 100)
+    --> tests\unit\test_source_coverage_boundaries.py:1699:101
+     |
+1697 |     exception_floor = volume["conditions"][1]["conditions"][0]
+1698 |     outer_floor["reference"]["value"] = exception_floor["reference"]["value"]
+1699 |     with pytest.raises(ValueError, match="candidate does not match the retained X09 daily relationship"):
+     |                                                                                                     ^^^^^
+1700 |         _analyze_x09_schema11(changed, source_bytes, close_floor_restatement_spans=_X09_CLOSE_FLOOR_RESTATEMENT_SPANS)
+     |
+
+E501 Line too long (118 > 100)
+    --> tests\unit\test_source_coverage_boundaries.py:1700:101
+     |
+1698 |     outer_floor["reference"]["value"] = exception_floor["reference"]["value"]
+1699 |     with pytest.raises(ValueError, match="candidate does not match the retained X09 daily relationship"):
+1700 |         _analyze_x09_schema11(changed, source_bytes, close_floor_restatement_spans=_X09_CLOSE_FLOOR_RESTATEMENT_SPANS)
+     |                                                                                                     ^^^^^^^^^^^^^^^^^^
+
+E501 Line too long (102 > 100)
+    --> tests\unit\test_source_coverage_boundaries.py:1730:101
+     |
+1728 |     )
+1729 |     assert result.status == "PARTIAL_OFFLINE" and result.authority_granted is False
+1730 |     before = {offset for low, high in baseline.unverified_source_spans for offset in range(low, high)}
+     |                                                                                                     ^^
+1731 |     after = {offset for low, high in result.unverified_source_spans for offset in range(low, high)}
+1732 |     assert after == before - set(range(*span))
+     |
+
+E501 Line too long (107 > 100)
+    --> tests\unit\test_source_coverage_boundaries.py:1750:101
+     |
+1750 | @pytest.mark.parametrize("instrument_span", [None, (13, 30)], ids=["denomination-only", "with-instrument"])
+     |                                                                                                     ^^^^^^^
+1751 | def test_schema11_offline_source_x09_verifies_only_the_selected_price_denomination(
+1752 |     x09_schema11_source_witness, instrument_span,
+     |
+
+E501 Line too long (102 > 100)
+    --> tests\unit\test_source_coverage_boundaries.py:1775:101
+     |
+1773 |     )
+1774 |     assert result.status == "PARTIAL_OFFLINE" and result.authority_granted is False
+1775 |     before = {offset for low, high in baseline.unverified_source_spans for offset in range(low, high)}
+     |                                                                                                     ^^
+1776 |     after = {offset for low, high in result.unverified_source_spans for offset in range(low, high)}
+1777 |     assert after == before - set(range(*span))
+     |
+
+E501 Line too long (103 > 100)
+    --> tests\unit\test_source_coverage_boundaries.py:1780:101
+     |
+1780 | def test_schema11_offline_source_x09_price_denomination_rejects_tick_span(x09_schema11_source_witness):
+     |                                                                                                     ^^^
+1781 |     raw, source_bytes = x09_schema11_source_witness
+1782 |     with pytest.raises(ValueError, match="exact retained X09 price denomination span"):
+     |
+
+UP012 [*] Unnecessary UTF-8 `encoding` argument to `encode`
+    --> tests\unit\test_source_coverage_boundaries.py:1790:36
+     |
+1788 | ):
+1789 |     raw, source_bytes = x09_schema11_source_witness
+1790 |     changed = source_bytes.replace("精确到分".encode("utf-8"), "精确到厘".encode("utf-8"), 1)
+     |                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^
+1791 |     assert changed != source_bytes and len(changed) == len(source_bytes)
+1792 |     with pytest.raises(ValueError, match="retained X09 UTF-8 source and SHA-256"):
+     |
+help: Remove unnecessary `encoding` argument
+     |
+1789 |     raw, source_bytes = x09_schema11_source_witness
+     -     changed = source_bytes.replace("精确到分".encode("utf-8"), "精确到厘".encode("utf-8"), 1)
+1790 +     changed = source_bytes.replace("精确到分".encode(), "精确到厘".encode("utf-8"), 1)
+1791 |     assert changed != source_bytes and len(changed) == len(source_bytes)
+     |
+
+UP012 [*] Unnecessary UTF-8 `encoding` argument to `encode`
+    --> tests\unit\test_source_coverage_boundaries.py:1790:60
+     |
+1788 | ):
+1789 |     raw, source_bytes = x09_schema11_source_witness
+1790 |     changed = source_bytes.replace("精确到分".encode("utf-8"), "精确到厘".encode("utf-8"), 1)
+     |                                                                ^^^^^^^^^^^^^^^^^^^^^^^^^^
+1791 |     assert changed != source_bytes and len(changed) == len(source_bytes)
+1792 |     with pytest.raises(ValueError, match="retained X09 UTF-8 source and SHA-256"):
+     |
+help: Remove unnecessary `encoding` argument
+     |
+1789 |     raw, source_bytes = x09_schema11_source_witness
+     -     changed = source_bytes.replace("精确到分".encode("utf-8"), "精确到厘".encode("utf-8"), 1)
+1790 +     changed = source_bytes.replace("精确到分".encode("utf-8"), "精确到厘".encode(), 1)
+1791 |     assert changed != source_bytes and len(changed) == len(source_bytes)
+     |
+
+E501 Line too long (102 > 100)
+    --> tests\unit\test_source_coverage_boundaries.py:1822:101
+     |
+1820 |     )
+1821 |     assert result.status == "PARTIAL_OFFLINE" and result.authority_granted is False
+1822 |     before = {offset for low, high in baseline.unverified_source_spans for offset in range(low, high)}
+     |                                                                                                     ^^
+1823 |     after = {offset for low, high in result.unverified_source_spans for offset in range(low, high)}
+1824 |     assert after == before - set(range(*span))
+     |
+
+UP012 [*] Unnecessary UTF-8 `encoding` argument to `encode`
+    --> tests\unit\test_source_coverage_boundaries.py:1839:36
+     |
+1837 | ):
+1838 |     raw, source_bytes = x09_schema11_source_witness
+1839 |     changed = source_bytes.replace("不是下单指令".encode("utf-8"), "这是下单指令".encode("utf-8"), 1)
+     |                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+1840 |     assert changed != source_bytes and len(changed) == len(source_bytes)
+1841 |     with pytest.raises(ValueError, match="retained X09 UTF-8 source and SHA-256"):
+     |
+help: Remove unnecessary `encoding` argument
+     |
+1838 |     raw, source_bytes = x09_schema11_source_witness
+     -     changed = source_bytes.replace("不是下单指令".encode("utf-8"), "这是下单指令".encode("utf-8"), 1)
+1839 +     changed = source_bytes.replace("不是下单指令".encode(), "这是下单指令".encode("utf-8"), 1)
+1840 |     assert changed != source_bytes and len(changed) == len(source_bytes)
+     |
+
+UP012 [*] Unnecessary UTF-8 `encoding` argument to `encode`
+    --> tests\unit\test_source_coverage_boundaries.py:1839:62
+     |
+1837 | ):
+1838 |     raw, source_bytes = x09_schema11_source_witness
+1839 |     changed = source_bytes.replace("不是下单指令".encode("utf-8"), "这是下单指令".encode("utf-8"), 1)
+     |                                                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+1840 |     assert changed != source_bytes and len(changed) == len(source_bytes)
+1841 |     with pytest.raises(ValueError, match="retained X09 UTF-8 source and SHA-256"):
+     |
+help: Remove unnecessary `encoding` argument
+     |
+1838 |     raw, source_bytes = x09_schema11_source_witness
+     -     changed = source_bytes.replace("不是下单指令".encode("utf-8"), "这是下单指令".encode("utf-8"), 1)
+1839 +     changed = source_bytes.replace("不是下单指令".encode("utf-8"), "这是下单指令".encode(), 1)
+1840 |     assert changed != source_bytes and len(changed) == len(source_bytes)
+     |
+
+E501 Line too long (101 > 100)
+    --> tests\unit\test_source_coverage_boundaries.py:1839:89
+     |
+1837 | ):
+1838 |     raw, source_bytes = x09_schema11_source_witness
+1839 |     changed = source_bytes.replace("不是下单指令".encode("utf-8"), "这是下单指令".encode("utf-8"), 1)
+     |                                                                                                     ^
+1840 |     assert changed != source_bytes and len(changed) == len(source_bytes)
+1841 |     with pytest.raises(ValueError, match="retained X09 UTF-8 source and SHA-256"):
+     |
+
+E501 Line too long (110 > 100)
+    --> tests\unit\test_source_coverage_boundaries.py:1842:101
+     |
+1840 |     assert changed != source_bytes and len(changed) == len(source_bytes)
+1841 |     with pytest.raises(ValueError, match="retained X09 UTF-8 source and SHA-256"):
+1842 |         _analyze_x09_schema11(raw, changed, source_sha256=sha256(changed).hexdigest(), no_order_span=(64, 70))
+     |                                                                                                     ^^^^^^^^^^
+
+E501 Line too long (101 > 100)
+    --> tests\unit\test_source_coverage_boundaries.py:1845:101
+     |
+1845 | @pytest.mark.parametrize("no_order_span", [None, (64, 70)], ids=["simulation-only", "with-no-order"])
+     |                                                                                                     ^
+1846 | def test_schema11_offline_source_x09_verifies_only_the_selected_simulation_declaration(
+1847 |     x09_schema11_source_witness, no_order_span,
+     |
+
+E501 Line too long (107 > 100)
+    --> tests\unit\test_source_coverage_boundaries.py:1857:101
+     |
+1855 |     assert span == (4, 12) and obligation["candidate_fields"] == {}
+1856 |
+1857 |     options = dict(instrument_span=(13, 30), price_denomination_span=(71, 84), no_order_span=no_order_span)
+     |                                                                                                     ^^^^^^^
+1858 |     baseline = _analyze_x09_schema11(raw, source_bytes, **options)
+1859 |     result = _analyze_x09_schema11(raw, source_bytes, simulation_declaration_span=span, **options)
+     |
+
+E501 Line too long (102 > 100)
+    --> tests\unit\test_source_coverage_boundaries.py:1872:101
+     |
+1870 |     )
+1871 |     assert result.status == "PARTIAL_OFFLINE" and result.authority_granted is False
+1872 |     before = {offset for low, high in baseline.unverified_source_spans for offset in range(low, high)}
+     |                                                                                                     ^^
+1873 |     after = {offset for low, high in result.unverified_source_spans for offset in range(low, high)}
+1874 |     assert after == before - set(range(*span))
+     |
+
+UP012 [*] Unnecessary UTF-8 `encoding` argument to `encode`
+    --> tests\unit\test_source_coverage_boundaries.py:1889:36
+     |
+1887 | ):
+1888 |     raw, source_bytes = x09_schema11_source_witness
+1889 |     changed = source_bytes.replace("独立模拟监控计划".encode("utf-8"), "独立实盘监控计划".encode("utf-8"), 1)
+     |                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+1890 |     assert changed != source_bytes and len(changed) == len(source_bytes)
+1891 |     with pytest.raises(ValueError, match="retained X09 UTF-8 source and SHA-256"):
+     |
+help: Remove unnecessary `encoding` argument
+     |
+1888 |     raw, source_bytes = x09_schema11_source_witness
+     -     changed = source_bytes.replace("独立模拟监控计划".encode("utf-8"), "独立实盘监控计划".encode("utf-8"), 1)
+1889 +     changed = source_bytes.replace("独立模拟监控计划".encode(), "独立实盘监控计划".encode("utf-8"), 1)
+1890 |     assert changed != source_bytes and len(changed) == len(source_bytes)
+     |
+
+UP012 [*] Unnecessary UTF-8 `encoding` argument to `encode`
+    --> tests\unit\test_source_coverage_boundaries.py:1889:64
+     |
+1887 | ):
+1888 |     raw, source_bytes = x09_schema11_source_witness
+1889 |     changed = source_bytes.replace("独立模拟监控计划".encode("utf-8"), "独立实盘监控计划".encode("utf-8"), 1)
+     |                                                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+1890 |     assert changed != source_bytes and len(changed) == len(source_bytes)
+1891 |     with pytest.raises(ValueError, match="retained X09 UTF-8 source and SHA-256"):
+     |
+help: Remove unnecessary `encoding` argument
+     |
+1888 |     raw, source_bytes = x09_schema11_source_witness
+     -     changed = source_bytes.replace("独立模拟监控计划".encode("utf-8"), "独立实盘监控计划".encode("utf-8"), 1)
+1889 +     changed = source_bytes.replace("独立模拟监控计划".encode("utf-8"), "独立实盘监控计划".encode(), 1)
+1890 |     assert changed != source_bytes and len(changed) == len(source_bytes)
+     |
+
+E501 Line too long (109 > 100)
+    --> tests\unit\test_source_coverage_boundaries.py:1889:85
+     |
+1887 | ):
+1888 |     raw, source_bytes = x09_schema11_source_witness
+1889 |     changed = source_bytes.replace("独立模拟监控计划".encode("utf-8"), "独立实盘监控计划".encode("utf-8"), 1)
+     |                                                                                                     ^^^^^^^^^
+1890 |     assert changed != source_bytes and len(changed) == len(source_bytes)
+1891 |     with pytest.raises(ValueError, match="retained X09 UTF-8 source and SHA-256"):
+     |
+
+E501 Line too long (102 > 100)
+    --> tests\unit\test_source_coverage_boundaries.py:1925:101
+     |
+1923 |     )
+1924 |     assert result.status == "PARTIAL_OFFLINE" and result.authority_granted is False
+1925 |     before = {offset for low, high in baseline.unverified_source_spans for offset in range(low, high)}
+     |                                                                                                     ^^
+1926 |     after = {offset for low, high in result.unverified_source_spans for offset in range(low, high)}
+1927 |     assert after == before - set(range(*span))
+     |
+
+E501 Line too long (101 > 100)
+    --> tests\unit\test_source_coverage_boundaries.py:1934:101
+     |
+1932 | ):
+1933 |     raw, source_bytes = x09_schema11_source_witness
+1934 |     with pytest.raises(ValueError, match="exact retained X09 account initialization exclusion span"):
+     |                                                                                                     ^
+1935 |         _analyze_x09_schema11(raw, source_bytes, account_initialization_exclusion_span=(690, 736))
+     |
+
+E501 Line too long (102 > 100)
+    --> tests\unit\test_source_coverage_boundaries.py:1993:101
+     |
+1991 |     assert result.source_sha256 == truth["source"]["sha256"]
+1992 |     assert result.status == "PARTIAL_OFFLINE" and result.authority_granted is False
+1993 |     before = {offset for low, high in baseline.unverified_source_spans for offset in range(low, high)}
+     |                                                                                                     ^^
+1994 |     after = {offset for low, high in result.unverified_source_spans for offset in range(low, high)}
+1995 |     assert after == before - set(range(*span))
+     |
+
+E501 Line too long (106 > 100)
+    --> tests\unit\test_source_coverage_boundaries.py:2030:101
+     |
+2028 |       "account_initialization_exclusion_span": (253, 277)},
+2029 |      "Schema11OfflineSourceWithHumanEnablement"),
+2030 | ], ids=["only-session-offsets", "with-preamble", "with-preamble-and-enablement", "with-all-declarations"])
+     |                                                                                                     ^^^^^^
+2031 | def test_schema11_offline_source_x09_verifies_only_selected_session_offsets(
+2032 |     x09_schema11_source_witness, options, legacy_result,
+     |
+
+E501 Line too long (102 > 100)
+    --> tests\unit\test_source_coverage_boundaries.py:2043:94
+     |
+2041 |     span = tuple(obligation["span"])
+2042 |     assert span == (167, 179) and obligation["candidate_fields"] == {}
+2043 |     assert obligation["quote"] == source_bytes.decode("utf-8")[slice(*span)] == "D是本日，D-1是前日。"
+     |                                                                                                      ^
+2044 |
+2045 |     baseline = _analyze_x09_schema11(raw, source_bytes, **options)
+     |
+
+E501 Line too long (102 > 100)
+    --> tests\unit\test_source_coverage_boundaries.py:2062:101
+     |
+2060 |     assert result.source_sha256 == truth["source"]["sha256"]
+2061 |     assert result.status == "PARTIAL_OFFLINE" and result.authority_granted is False
+2062 |     before = {offset for low, high in baseline.unverified_source_spans for offset in range(low, high)}
+     |                                                                                                     ^^
+2063 |     after = {offset for low, high in result.unverified_source_spans for offset in range(low, high)}
+2064 |     assert after == before - set(range(*span))
+     |
+
+E501 Line too long (103 > 100)
+    --> tests\unit\test_source_coverage_boundaries.py:2069:101
+     |
+2068 | @pytest.mark.parametrize("span", [(31, 55), (85, 167), (180, 219), (167.0, 179), (167, 179.0)],
+2069 |                          ids=["plan-date", "daily-monitoring", "buy-grid", "float-start", "float-end"])
+     |                                                                                                     ^^^
+2070 | def test_schema11_offline_source_x09_session_offsets_rejects_wrong_span(
+2071 |     x09_schema11_source_witness, span,
+     |
+
+E501 Line too long (101 > 100)
+    --> tests\unit\test_source_coverage_boundaries.py:2086:101
+     |
+2084 |     with pytest.raises(ValueError, match="retained X09 UTF-8 source and SHA-256"):
+2085 |         _analyze_x09_schema11(
+2086 |             raw, changed, source_sha256=sha256(changed).hexdigest(), session_offsets_span=(167, 179),
+     |                                                                                                     ^
+2087 |         )
+     |
+
+I001 [*] Import block is un-sorted or un-formatted
+  --> tests\unit\test_source_coverage_context.py:3:1
+   |
+ 1 |   """Positive non-policy spans are finite and never exempt a forward remainder."""
+ 2 |
+ 3 | / import json
+ 4 | |
+ 5 | | import pytest
+ 6 | | from tests.unit.test_source_coverage import assert_source_blocked
+ 7 | | from tests.unit.test_source_coverage_baseline import _append_as_context, _baseline
+ 8 | | from trade_plan_monitor.ai.source_coverage import assess_source_coverage
+   | |________________________________________________________________________^
+ 9 |
+10 |   _CONTEXT = {
+   |
+help: Organize imports
+  |
+7 | from tests.unit.test_source_coverage_baseline import _append_as_context, _baseline
+8 +
+9 | from trade_plan_monitor.ai.source_coverage import assess_source_coverage
+  |
+
+E501 Line too long (101 > 100)
+   --> tests\unit\test_unified_plan_domain.py:469:101
+    |
+467 |     quote = DailyExecutionQuote(
+468 |         symbol=plan.symbol, price_fen=1125, quote_at=observed, available_at=observed,
+469 |         evaluated_at=observed, tradable=True, special_state_verified=False, liquidity_available=True,
+    |                                                                                                     ^
+470 |     )
+471 |     work = ReadProbe()
+    |
+
+I001 [*] Import block is un-sorted or un-formatted
+  --> tests\unit\test_x02_admission_gap.py:3:1
+   |
+ 1 |   """Replay one pinned X02 candidate and measure its formal source gap offline."""
+ 2 |
+ 3 | / import json
+ 4 | | from collections import Counter
+ 5 | | from datetime import date, datetime, time, timedelta
+ 6 | | from decimal import Decimal
+ 7 | | from hashlib import sha256
+ 8 | | from pathlib import Path
+ 9 | |
+10 | | import pytest
+11 | | from pydantic import ValidationError
+12 | | from tests.unit.test_daily_conditions import _x09_series
+13 | | from tests.unit.test_explicit_conditions import _bar
+14 | | from tests.unit.test_x02_buy_condition_offline import _daily_prices
+15 | | from tests.unit.test_x02_buy_volume_offline import _SESSIONS, _SHANGHAI
+16 | |
+17 | | from trade_plan_monitor.ai.daily_review import (
+18 | |     DailyFieldBinding,
+19 | |     DailyMapping,
+20 | |     daily_contract_bindings,
+21 | |     daily_source_clauses,
+22 | | )
+23 | | from trade_plan_monitor.ai.loop_plan_extraction import OpeningAccountFacts, validate_opening_evidence
+24 | | from trade_plan_monitor.ai.source_coverage import assess_source_coverage
+25 | | from trade_plan_monitor.ai.source_coverage_core import analyze_source
+26 | | from trade_plan_monitor.ai.source_resolution import recover_zero_inventory
+27 | | from trade_plan_monitor.ai.source_x02_buy_condition_offline import (
+28 | |     evaluate_x02_buy_condition_offline,
+29 | | )
+30 | | from trade_plan_monitor.ai.source_x02_buy_offline import analyze_x02_buy_source_offline
+31 | | from trade_plan_monitor.ai.source_x02_buy_volume_offline import evaluate_x02_buy_volume_offline
+32 | | from trade_plan_monitor.ai.source_x02_risk_offline import analyze_x02_risk_source_offline
+33 | | from trade_plan_monitor.ai.source_x02_sell_offline import analyze_x02_sell_source_offline
+34 | | from trade_plan_monitor.decision.daily_risk import advance_daily_risks, risk_execution
+35 | | from trade_plan_monitor.decision.quantity_policy import calculate_quantity
+36 | | from trade_plan_monitor.decision.unified_conditions import evaluate_unified_condition
+37 | | from trade_plan_monitor.decision.unified_lifecycle import check_execution, confirm_signal
+38 | | from trade_plan_monitor.domain import market_quantity_rules
+39 | | from trade_plan_monitor.domain.daily_plan_validation import (
+40 | |     daily_draft_content_sha256,
+41 | |     load_daily_draft_json,
+42 | | )
+43 | | from trade_plan_monitor.domain.market_linkage_models import legal_quantity_floor
+44 | | from trade_plan_monitor.domain.market_quantity_rules import official_buy_grid
+45 | | from trade_plan_monitor.domain.plan_codec import dump_plan_json, load_plan_json
+46 | | from trade_plan_monitor.domain.plan_hash import unified_plan_content_sha256
+47 | | from trade_plan_monitor.market_data.daily_indicators import PARAMETERS, calculate_daily_ta_v2
+   | |_____________________________________________________________________________________________^
+48 |
+49 |   _FIXTURES = Path(__file__).parents[1] / "fixtures" / "plan_assurance"
+   |
+help: Organize imports
+   |
+22 | )
+   - from trade_plan_monitor.ai.loop_plan_extraction import OpeningAccountFacts, validate_opening_evidence
+23 + from trade_plan_monitor.ai.loop_plan_extraction import (
+24 +     OpeningAccountFacts,
+25 +     validate_opening_evidence,
+26 + )
+27 | from trade_plan_monitor.ai.source_coverage import assess_source_coverage
+   |
+
+E501 Line too long (101 > 100)
+  --> tests\unit\test_x02_admission_gap.py:23:101
+   |
+21 |     daily_source_clauses,
+22 | )
+23 | from trade_plan_monitor.ai.loop_plan_extraction import OpeningAccountFacts, validate_opening_evidence
+   |                                                                                                     ^
+24 | from trade_plan_monitor.ai.source_coverage import assess_source_coverage
+25 | from trade_plan_monitor.ai.source_coverage_core import analyze_source
+   |
+
+E501 Line too long (104 > 100)
+   --> tests\unit\test_x02_admission_gap.py:146:101
+    |
+144 |         "MA60 period 60,", "MAPPED", "RELATION", "PLAN", (),
+145 |     )
+146 |     assert dict(json.loads(row.semantics_json)["expected"])["monitoring.indicator_formula_version"] == (
+    |                                                                                                     ^^^^
+147 |         "daily-ta-v2"
+148 |     )
+    |
+
+E501 Line too long (104 > 100)
+   --> tests\unit\test_x02_admission_gap.py:192:101
+    |
+190 |         "RSI14 period 14 and ", "MAPPED", "RELATION", "PLAN", (),
+191 |     )
+192 |     assert dict(json.loads(row.semantics_json)["expected"])["monitoring.indicator_formula_version"] == (
+    |                                                                                                     ^^^^
+193 |         "daily-ta-v2"
+194 |     )
+    |
+
+E501 Line too long (101 > 100)
+    --> tests\unit\test_x02_admission_gap.py:1517:101
+     |
+1515 | def _buy_volume_owners(clauses):
+1516 |     owner, = (row.clause_id for row in clauses if (row.start, row.end) == _BUY_TRIGGER_CLAUSE)
+1517 |     return {path: frozenset({owner}) for path, _ in (*_BUY_VOLUME_FIELDS, *_BUY_VOLUME_MODEL_FIELDS)}
+     |                                                                                                     ^
+
+E501 Line too long (101 > 100)
+    --> tests\unit\test_x02_admission_gap.py:1596:101
+     |
+1594 |     assert [(row.start, row.end, row.state, row.paths) for row in parts] == [
+1595 |         (*_BUY_DECLARATION_SPAN, "MAPPED", paths),
+1596 |         (*_BUY_RANGE_LEFT, "MAPPED", (f"{_BUY_RANGE_PATH}.low_fen", *dict(_BUY_RANGE_MODEL_FIELDS))),
+     |                                                                                                     ^
+1597 |     ]
+1598 |     assert parts[0].excerpt == "There is exactly one ordinary BUY of 100 TACTICAL shares."
+     |
+
+E501 Line too long (102 > 100)
+    --> tests\unit\test_x02_admission_gap.py:1792:101
+     |
+1790 | def _with_buy_semantic_review_bindings(mapping, fields, clause_ids):
+1791 |     return _with_buy_review_bindings(
+1792 |         mapping, ((path, value, "SOURCE_SEMANTIC", unit) for path, value, unit in fields), clause_ids,
+     |                                                                                                     ^^
+1793 |     )
+     |
+
+E501 Line too long (101 > 100)
+    --> tests\unit\test_x02_admission_gap.py:1926:101
+     |
+1924 |     path = f"{_BUY_MA_PREFIX}.comparator"
+1925 |     clause_ids = (*owner_ids, declaration.clause_id) if extra_owner else owner_ids
+1926 |     trial = _with_buy_semantic_review_bindings(mapping, _BUY_MA_COMPARATOR_REVIEW_FIELDS, clause_ids)
+     |                                                                                                     ^
+1927 |     result = assess_source_coverage(draft, trial, source)
+1928 |     assert (result.source_hash, result.content_hash) == (_SOURCE_SHA, _CONTENT_SHA)
+     |
+
+E501 Line too long (102 > 100)
+    --> tests\unit\test_x02_admission_gap.py:1953:101
+     |
+1951 |     assert "daily close" in declaration.excerpt
+1952 |     owner_ids = (owner.clause_id,)
+1953 |     mapping = _with_buy_semantic_review_bindings(mapping, _BUY_MA_COMPARATOR_REVIEW_FIELDS, owner_ids)
+     |                                                                                                     ^^
+1954 |     assert len(mapping.bindings) == 29
+1955 |     baseline = assess_source_coverage(draft, mapping, source)
+     |
+
+E501 Line too long (101 > 100)
+    --> tests\unit\test_x02_admission_gap.py:2062:101
+     |
+2062 | @pytest.mark.parametrize("window_only", [True, False], ids=["next-session", "once-and-invalidation"])
+     |                                                                                                     ^
+2063 | @pytest.mark.parametrize("extra_owner", [False, True], ids=["buy-only", "also-sell"])
+2064 | def test_x02_buy_execution_review_mapping_requires_its_own_clause(pinned, window_only, extra_owner):
+     |
+
+E501 Line too long (101 > 100)
+    --> tests\unit\test_x02_admission_gap.py:2099:101
+     |
+2098 |     paths = {path for path, _, _, _ in fields}
+2099 |     expected = before - resolved_clause - {("DAILY_SOURCE_BINDING_REQUIRED", path) for path in paths}
+     |                                                                                                     ^
+2100 |     if extra_owner:
+2101 |         expected.update(("SOURCE_RELATION_MISMATCH", path) for path in paths)
+     |
+
+E501 Line too long (107 > 100)
+    --> tests\unit\test_x02_admission_gap.py:2229:101
+     |
+2228 | def _x02_market_review_mapping(draft, source):
+2229 |     return _apply_x02_review_groups(_x02_declared_review_mapping(draft, source), _X02_MARKET_REVIEW_GROUPS)
+     |                                                                                                     ^^^^^^^
+
+E501 Line too long (101 > 100)
+    --> tests\unit\test_x02_admission_gap.py:2277:101
+     |
+2275 |         ("levels.risk_comparison", "LT", "SOURCE_SEMANTIC", "JSON"),
+2276 |         (f"{_X02_RISK_REVIEW_RULE}.kind", "ORDINARY_TECHNICAL", "SOURCE_SEMANTIC", "JSON"),
+2277 |         (f"{_X02_RISK_REVIEW_RULE}.evidence_mode", "TWO_OFFICIAL_CLOSES", "SOURCE_SEMANTIC", "JSON"),
+     |                                                                                                     ^
+2278 |     )),
+2279 |     ((1695, 1756), ((f"{_X02_RISK_REVIEW_RULE}.involves_core", True, "SOURCE_SEMANTIC", "JSON"),)),
+     |
+
+E501 Line too long (109 > 100)
+    --> tests\unit\test_x02_admission_gap.py:2289:101
+     |
+2287 |     ),)),
+2288 |     ((1885, 1977), (("alert_rules", [], "SOURCE_SEMANTIC", "JSON"),)),
+2289 |     ((1978, 2031), (("execution_policy.risk_priority", "SEVERE_THEN_ORDINARY", "SOURCE_SEMANTIC", "JSON"),)),
+     |                                                                                                     ^^^^^^^^^
+2290 |     ((2032, 2089), (("execution_policy.ordinary_conflict", "BLOCK_BOTH", "SOURCE_SEMANTIC", "JSON"),)),
+2291 | )
+     |
+
+E501 Line too long (103 > 100)
+    --> tests\unit\test_x02_admission_gap.py:2290:101
+     |
+2288 |     ((1885, 1977), (("alert_rules", [], "SOURCE_SEMANTIC", "JSON"),)),
+2289 |     ((1978, 2031), (("execution_policy.risk_priority", "SEVERE_THEN_ORDINARY", "SOURCE_SEMANTIC", "JSON"),)),
+2290 |     ((2032, 2089), (("execution_policy.ordinary_conflict", "BLOCK_BOTH", "SOURCE_SEMANTIC", "JSON"),)),
+     |                                                                                                     ^^^
+2291 | )
+     |
+
+E501 Line too long (102 > 100)
+    --> tests\unit\test_x02_admission_gap.py:2322:101
+     |
+2321 | def _x02_risk_review_mapping(draft, source):
+2322 |     return _apply_x02_review_groups(_x02_daily_review_mapping(draft, source), _X02_RISK_REVIEW_GROUPS)
+     |                                                                                                     ^^
+
+E501 Line too long (106 > 100)
+    --> tests\unit\test_x02_admission_gap.py:2356:101
+     |
+2354 |     bindings = contract.bindings[len(mapping.bindings):]
+2355 |     assert {binding.path: binding.value for binding in bindings} == {
+2356 |         "schema_version": 5, "execution_mode": "CONDITION_PLAN", "execution_version": "condition-plan-v1",
+     |                                                                                                     ^^^^^^
+2357 |         "execution_policy.same_signal": "ONE_PLANNED_QUANTITY", "risk_branches[0].priority": 3,
+2358 |         "ordinary_rules[0].validity.mode": "PLAN_ACTIVE", "ordinary_rules[1].validity.mode": "PLAN_ACTIVE",
+     |
+
+E501 Line too long (107 > 100)
+    --> tests\unit\test_x02_admission_gap.py:2358:101
+     |
+2356 |         "schema_version": 5, "execution_mode": "CONDITION_PLAN", "execution_version": "condition-plan-v1",
+2357 |         "execution_policy.same_signal": "ONE_PLANNED_QUANTITY", "risk_branches[0].priority": 3,
+2358 |         "ordinary_rules[0].validity.mode": "PLAN_ACTIVE", "ordinary_rules[1].validity.mode": "PLAN_ACTIVE",
+     |                                                                                                     ^^^^^^^
+2359 |     }
+2360 |     assert all(binding.origin == "PRODUCT_CONTRACT" and not binding.clause_ids for binding in bindings)
+     |
+
+E501 Line too long (103 > 100)
+    --> tests\unit\test_x02_admission_gap.py:2360:101
+     |
+2358 |         "ordinary_rules[0].validity.mode": "PLAN_ACTIVE", "ordinary_rules[1].validity.mode": "PLAN_ACTIVE",
+2359 |     }
+2360 |     assert all(binding.origin == "PRODUCT_CONTRACT" and not binding.clause_ids for binding in bindings)
+     |                                                                                                     ^^^
+2361 |     trial = _with_x02_account_context(contract)
+2362 |     context_ids = {row.clause_id for row in trial.clauses
+     |
+
+E501 Line too long (102 > 100)
+    --> tests\unit\test_x02_admission_gap.py:2375:101
+     |
+2373 |     assert Counter(row.state for row in result.obligations) == {"MAPPED": 41, "CONTEXT_VERIFIED": 5}
+2374 |     expected = before - {("DAILY_SOURCE_BINDING_REQUIRED", binding.path) for binding in bindings}
+2375 |     expected -= {("DAILY_SOURCE_CLAUSE_REQUIRED", f"source.{clause_id}") for clause_id in context_ids}
+     |                                                                                                     ^^
+2376 |     after = {(issue.code, issue.path) for issue in result.issues}
+2377 |     assert after == expected
+     |
+
+E501 Line too long (104 > 100)
+    --> tests\unit\test_x02_admission_gap.py:2391:101
+     |
+2389 |     mapping = _with_x02_account_context(_with_x02_contract_bindings(draft, mapping))
+2390 |     owners = {(row.start, row.end): row.clause_id for row in mapping.clauses}
+2391 |     fields = ((_RISK_SCOPE_EVIDENCE_PATH, source[slice(*_RISK_SCOPE_EVIDENCE_SPAN)], "SOURCE", "TEXT"),)
+     |                                                                                                     ^^^^
+2392 |     ids = tuple(owners[span] for span in _RISK_SCOPE_EVIDENCE_CLAUSES)
+2393 |     return _with_buy_review_bindings(mapping, fields, ids)
+     |
+
+E501 Line too long (103 > 100)
+    --> tests\unit\test_x02_admission_gap.py:2418:101
+     |
+2416 |     mapping = _apply_x02_review_groups(mapping, _X02_BUY_MODEL_REVIEW_GROUPS[:step])
+2417 |     _assert_x02_review_group(
+2418 |         draft, source, mapping, _X02_BUY_MODEL_REVIEW_GROUPS[step], wrong_span, remaining, extra_owner,
+     |                                                                                                     ^^^
+2419 |     )
+     |
+
+E501 Line too long (101 > 100)
+    --> tests\unit\test_x02_admission_gap.py:2475:101
+     |
+2473 |         *(("DAILY_SOURCE_BINDING_REQUIRED", path) for path in (
+2474 |             "ordinary_rules[0].rule_id", "ordinary_rules[1].rule_id", "risk_branches[0].rule_id",
+2475 |             "ordinary_rules[0].status", "ordinary_rules[1].status", "ordinary_rules[1].invalidation",
+     |                                                                                                     ^
+2476 |         )),
+2477 |         *(("DAILY_SOURCE_CLAUSE_REQUIRED", f"source.{row.clause_id}") for row in mapping.clauses
+     |
+
+E501 Line too long (108 > 100)
+    --> tests\unit\test_x02_admission_gap.py:2740:101
+     |
+2738 |         "close>=its own day MA20", "MAPPED", "BUY", (*fields, *dict(_BUY_MA_MODEL_FIELDS)),
+2739 |     )
+2740 |     assert dict(json.loads(ma.semantics_json)["expected"]) == dict((*_BUY_MA_FIELDS, *_BUY_MA_MODEL_FIELDS))
+     |                                                                                                     ^^^^^^^^
+2741 |     assert _BUY_CONFIRMATION_PATH not in ma.paths
+2742 |     mismatch = {issue.path for issue in result.issues
+     |
+
+E501 Line too long (103 > 100)
+    --> tests\unit\test_x02_admission_gap.py:2776:101
+     |
+2774 | def test_x02_buy_ma_comparison_rejects_strict_source(pinned):
+2775 |     raw_source, _, draft = pinned
+2776 |     source = raw_source.decode("utf-8").replace("close>=its own day MA20", "close>its own day MA20", 1)
+     |                                                                                                     ^^^
+2777 |     assert source.encode("utf-8") != raw_source
+2778 |     result = analyze_source(draft, _position_mapping(draft, source), source)
+     |
+
+E501 Line too long (117 > 100)
+    --> tests\unit\test_x02_admission_gap.py:2831:101
+     |
+2829 |         (*fields, *dict(_BUY_VOLUME_MODEL_FIELDS)),
+2830 |     )
+2831 |     assert dict(json.loads(row.semantics_json)["expected"]) == dict((*_BUY_VOLUME_FIELDS, *_BUY_VOLUME_MODEL_FIELDS))
+     |                                                                                                     ^^^^^^^^^^^^^^^^^
+2832 |     assert _BUY_CONFIRMATION_PATH not in row.paths
+2833 |     mismatched = {issue.path for issue in result.issues
+     |
+
+E501 Line too long (102 > 100)
+    --> tests\unit\test_x02_admission_gap.py:2854:101
+     |
+2854 | @pytest.mark.parametrize(("field", "value"), [("comparator", "LT"), ("window", 19), ("ratio", "0.9")])
+     |                                                                                                     ^^
+2855 | def test_x02_buy_volume_comparison_rejects_changed_candidate(pinned, field, value):
+2856 |     raw_source, _, draft = pinned
+     |
+
+E501 Line too long (107 > 100)
+    --> tests\unit\test_x02_admission_gap.py:2948:101
+     |
+2948 | @pytest.mark.parametrize(("prior_close", "close", "volume", "range_ok", "ma_ok", "volume_ok", "trigger"), [
+     |                                                                                                     ^^^^^^^
+2949 |     (1000, 1050, 101, True, True, False, True),
+2950 |     (1100, 1050, 100, True, False, True, True),
+     |
+
+E501 Line too long (105 > 100)
+    --> tests\unit\test_x02_admission_gap.py:2969:101
+     |
+2967 |     )
+2968 |     assert result.outcome == ("SATISFIED" if trigger else "UNSATISFIED")
+2969 |     assert evaluate_unified_condition(plan.ordinary_rules[0].condition, series).outcome == result.outcome
+     |                                                                                                     ^^^^^
+2970 |     assert not result.authority_granted
+     |
+
+E501 Line too long (108 > 100)
+    --> tests\unit\test_x02_admission_gap.py:3060:101
+     |
+3058 |     source = raw_source.decode("utf-8")
+3059 |     if rewrite:
+3060 |         source = source.replace("Confirm at official daily close;", "Confirm at a completed minute bar;", 1)
+     |                                                                                                     ^^^^^^^^
+3061 |         assert source.encode("utf-8") != raw_source
+3062 |     else:
+     |
+
+E501 Line too long (105 > 100)
+    --> tests\unit\test_x02_admission_gap.py:3092:101
+     |
+3090 |     before_close = datetime.combine(D, time(14, 55), _SHANGHAI)
+3091 |     minute = _bar(before_close, 100, close=1000, symbol=plan.symbol)
+3092 |     assert confirm_signal(plan, rule, series=None, bars=(minute,), target=before_close, **inputs) is None
+     |                                                                                                     ^^^^^
+3093 |
+3094 |     missing = series.model_copy(update={"bars": series.bars[:-1]})
+     |
+
+E501 Line too long (108 > 100)
+    --> tests\unit\test_x02_admission_gap.py:3228:101
+     |
+3228 | @pytest.mark.parametrize("change", ["range", "ma-close", "ma-reference", "volume", "offset-text", "D-text"])
+     |                                                                                                     ^^^^^^^^
+3229 | def test_x02_d_offset_rejects_a_different_session_or_offset(pinned, change):
+3230 |     raw_source, _, draft = pinned
+     |
+
+E501 Line too long (104 > 100)
+    --> tests\unit\test_x02_admission_gap.py:3243:101
+     |
+3241 |         price, alternatives = raw["ordinary_rules"][0]["condition"]["conditions"]
+3242 |         ma, volume = alternatives["conditions"]
+3243 |         candidates = {"range": price, "ma-close": ma, "ma-reference": ma["reference"], "volume": volume}
+     |                                                                                                     ^^^^
+3244 |         candidates[change]["offset"] = 1
+3245 |         draft = type(draft).model_validate(raw)
+     |
+
+E501 Line too long (106 > 100)
+    --> tests\unit\test_x02_admission_gap.py:3275:101
+     |
+3273 |     assert value == draft.risk_branches[0].scope_evidence
+3274 |     baseline = assess_source_coverage(draft, mapping, source)
+3275 |     assert analyze_source(draft, mapping, source).proven_paths[_RISK_SCOPE_EVIDENCE_PATH] == set(exit_ids)
+     |                                                                                                     ^^^^^^
+3276 |     before = {(issue.code, issue.path) for issue in baseline.issues}
+3277 |     ids = (*exit_ids, owners[_RISK_RESUMPTION_CLAUSE]) if extra_owner else exit_ids
+     |
+
+E501 Line too long (113 > 100)
+    --> tests\unit\test_x02_admission_gap.py:3289:101
+     |
+3287 |     assert after == expected
+3288 |     diagnostics = Counter(code for code, _ in after)
+3289 |     assert (diagnostics["DAILY_SOURCE_BINDING_REQUIRED"], diagnostics["DAILY_SOURCE_CLAUSE_REQUIRED"]) == (12, 3)
+     |                                                                                                     ^^^^^^^^^^^^^
+
+E501 Line too long (102 > 100)
+    --> tests\unit\test_x02_admission_gap.py:3555:101
+     |
+3554 | @pytest.mark.parametrize("claimed_span", [
+3555 |     _RISK_EXCLUSIONS_CLAUSE, _RISK_RESUMPTION_CLAUSE, _RISK_RETAINED_TARGET_CLAUSE, _RISK_EXIT_CLAUSE,
+     |                                                                                                     ^^
+3556 | ], ids=["right-mixed", "resumption", "retained-targets", "exit-session"])
+3557 | def test_x02_risk_exclusions_require_the_owning_clause(pinned, claimed_span):
+     |
+
+E501 Line too long (101 > 100)
+    --> tests\unit\test_x02_admission_gap.py:3574:101
+     |
+3572 |     })
+3573 |     assessment = assess_source_coverage(draft, trial, source)
+3574 |     row, = (row for row in assessment.obligations if (row.start, row.end) == _RISK_EXCLUSIONS_CLAUSE)
+     |                                                                                                     ^
+3575 |     assert (row.state, row.scope, row.paths) == ("MAPPED", "RISK", (field,))
+3576 |     semantics = json.loads(row.semantics_json)
+     |
+
+E501 Line too long (101 > 100)
+    --> tests\unit\test_x02_admission_gap.py:3703:101
+     |
+3701 |     )
+3702 |     assert json.loads(rule.semantics_json)["expected"] == [[field, "BLOCK_BOTH"]]
+3703 |     assert (remainder.start, remainder.end, remainder.excerpt, remainder.state, remainder.paths) == (
+     |                                                                                                     ^
+3704 |         2071, 2089, " No real holdings,", "CONTEXT_VERIFIED", (),
+3705 |     )
+     |
+
+Found 201 errors.
+[*] 13 fixable with the `--fix` option (1 hidden fix can be enabled with the `--unsafe-fixes` option).
+exit=1
+npm --prefix web test -- --run
+
+> trade-plan-monitor-web@0.1.0 test
+> vitest --run
+
+
+ RUN  v4.1.10 D:/Workspace/Projects/ai-quant-pilot/trade-plan-monitor/web
+
+ ❯ tests/unit/runtimeStatusBuild.spec.ts (0 test)
+ ❯ tests/unit/ExtractionSourceCoverage.spec.ts (0 test)
+ ❯ tests/unit/BacktestEquity.spec.ts (0 test)
+ ❯ tests/unit/AlertsView.spec.ts (0 test)
+ ❯ tests/unit/MonitorLoopResults.spec.ts (0 test)
+ ❯ tests/unit/PlanRouter.spec.ts (0 test)
+ ❯ tests/unit/usePlanWorkspaceConcurrency.spec.ts (0 test)
+ ❯ tests/unit/PlanWorkbenchCoverage.spec.ts (0 test)
+ ❯ tests/unit/AppShell.spec.ts (0 test)
+ ❯ tests/unit/DashboardView.spec.ts (0 test)
+ ❯ tests/unit/PlanPreparationReview.spec.ts (0 test)
+ ❯ tests/unit/BacktestResultTables.spec.ts (0 test)
+ ❯ tests/unit/useSourceCoverage.spec.ts (0 test)
+ ❯ tests/unit/ReviewedPlanDetails.spec.ts (0 test)
+ ❯ tests/unit/BacktestRunDetailView.spec.ts (0 test)
+ ❯ tests/unit/BacktestRouter.spec.ts (0 test)
+ ❯ tests/unit/PlanPreparation.spec.ts (0 test)
+ ❯ tests/unit/LegacyResearchForm.spec.ts (0 test)
+ ❯ tests/unit/BacktestServiceState.spec.ts (0 test)
+ ❯ tests/unit/PlanLibraryPagination.spec.ts (0 test)
+ ❯ tests/unit/SystemView.spec.ts (0 test)
+ ❯ tests/unit/PlanReadiness.spec.ts (0 test)
+ ❯ tests/unit/BacktestRunsView.spec.ts (0 test)
+ ❯ tests/unit/SourceCoverageReview.spec.ts (0 test)
+ ❯ tests/unit/MonitorLoopRunForm.spec.ts (0 test)
+ ❯ tests/unit/BacktestDataView.spec.ts (0 test)
+ ❯ tests/unit/SymbolDetailRoute.spec.ts (0 test)
+ ❯ tests/unit/PlanLibrary.spec.ts (0 test)
+ ❯ tests/unit/MarketIndexViews.spec.ts (0 test)
+ ❯ tests/unit/WorkbenchPlanReuse.spec.ts (0 test)
+ ❯ tests/unit/ReviewedFactSelection.spec.ts (0 test)
+ ❯ tests/unit/BacktestReview.spec.ts (0 test)
+ ❯ tests/unit/DashboardRoute.spec.ts (0 test)
+ ❯ tests/unit/PlanWorkbench.spec.ts (0 test)
+ ❯ tests/unit/transport.spec.ts (0 test)
+ ❯ tests/unit/SystemHealthRoute.spec.ts (0 test)
+ ❯ tests/unit/dailySimulation.spec.ts (0 test)
+ ❯ tests/unit/BacktestResultActions.spec.ts (0 test)
+ ❯ tests/unit/runtimeStatusDashboardTrends.spec.ts (0 test)
+ ❯ tests/unit/runtimeConnectionBanner.spec.ts (0 test)
+ ❯ tests/unit/dailyAlertCompatibility.spec.ts (0 test)
+ ❯ tests/unit/aiApi.spec.ts (0 test)
+ ❯ tests/unit/SymbolDetailView.spec.ts (0 test)
+ ❯ tests/unit/BacktestAccessibility.spec.ts (0 test)
+ ❯ tests/unit/SourceCoverageApi.spec.ts (0 test)
+ ❯ tests/unit/BacktestJobStatus.spec.ts (0 test)
+ ❯ tests/unit/PlanTimeline.spec.ts (0 test)
+ ❯ tests/unit/marketExceptionRuntime.spec.ts (0 test)
+ ❯ tests/unit/backtestsApi.spec.ts (0 test)
+ ❯ tests/unit/ResultRuleChanges.spec.ts (0 test)
+ ❯ tests/unit/useMonitorStream.spec.ts (0 test)
+ ❯ tests/unit/PlanExecutionDiagnostics.spec.ts (0 test)
+ ❯ tests/unit/ExplicitPlanSupplementForm.spec.ts (0 test)
+ ❯ tests/unit/marketExceptionReplay.spec.ts (0 test)
+ ❯ tests/unit/runtimeStatusUi.spec.ts (0 test)
+ ❯ tests/unit/AlertsRoute.spec.ts (0 test)
+ ❯ tests/unit/runtimeStatusProtocol.spec.ts (0 test)
+ ❯ tests/unit/PreparationDates.spec.ts (0 test)
+ ❯ tests/unit/indexOverview.spec.ts (0 test)
+ ❯ tests/unit/p3Review.spec.ts (0 test)
+ ❯ tests/unit/useBacktestJob.spec.ts (0 test)
+ ❯ tests/unit/p3Capital.spec.ts (0 test)
+ ❯ tests/unit/runtimeOverviewStatus.spec.ts (0 test)
+ ❯ tests/unit/PlanPreparationConfirmations.spec.ts (0 test)
+ ❯ tests/unit/WorkbenchReplayContext.spec.ts (0 test)
+ ❯ tests/unit/p2Runtime.spec.ts (0 test)
+ ❯ tests/unit/plansApi.spec.ts (0 test)
+ ❯ tests/unit/aiDiagnosticContract.spec.ts (0 test)
+ ❯ tests/unit/BacktestMarketIndexViews.spec.ts (0 test)
+ ❯ tests/unit/PlanRuleChanges.spec.ts (0 test)
+ ❯ tests/unit/monitorStore.spec.ts (0 test)
+ ❯ tests/unit/BacktestCostSummary.spec.ts (0 test)
+ ❯ tests/unit/BacktestProfitSummary.spec.ts (0 test)
+ ❯ tests/unit/dailySupplementBatches.spec.ts (0 test)
+ ❯ tests/unit/unifiedPlanWorkspace.spec.ts (0 test)
+ ❯ tests/unit/BacktestReadFeedback.spec.ts (0 test)
+ ❯ tests/unit/runtimeStatusStream.spec.ts (0 test)
+ ❯ tests/unit/marketLinkage.spec.ts (0 test)
+ ❯ tests/unit/AutomaticBacktestData.spec.ts (0 test)
+ ❯ tests/unit/runtimeStatusNavigation.spec.ts (0 test)
+ ❯ tests/unit/marketExceptionReview.spec.ts (0 test)
+ ❯ tests/unit/symbolsApi.spec.ts (0 test)
+ ❯ tests/unit/CohortExitResults.spec.ts (0 test)
+ ❯ tests/unit/UnifiedReplay.spec.ts (0 test)
+ ❯ tests/unit/p2Review.spec.ts (0 test)
+ ❯ tests/unit/runtimeStatusRouteRead.spec.ts (0 test)
+ ❯ tests/unit/alertsApi.spec.ts (0 test)
+ ❯ tests/unit/runtimeStatusValidators.spec.ts (0 test)
+ ❯ tests/unit/tooling.spec.ts (0 test)
+ ❯ tests/unit/PlanDraftingView.spec.ts (0 test)
+ ❯ tests/unit/BacktestRead.spec.ts (0 test)
+ ❯ tests/unit/runtimeStatusStore.spec.ts (0 test)
+ ❯ tests/unit/sourceCoveragePresentation.spec.ts (0 test)
+ ❯ tests/unit/initialResultStartup.spec.ts (0 test)
+ ❯ tests/unit/runtimeStatusStalePresentation.spec.ts (0 test)
+ ❯ tests/unit/backtestValues.spec.ts (0 test)
+ ❯ tests/unit/shanghaiTime.spec.ts (0 test)
+ ❯ tests/unit/marketIndexChartOptions.spec.ts (0 test)
+ ❯ tests/unit/p3Replay.spec.ts (0 test)
+ ❯ tests/unit/runtimeStatusDeadlines.spec.ts (0 test)
+ ❯ tests/unit/dailySchema.spec.ts (0 test)
+ ❯ tests/unit/dateTime.spec.ts (0 test)
+ ❯ tests/unit/BacktestIssuePresentation.spec.ts (0 test)
+
+⎯⎯⎯⎯⎯ Failed Suites 103 ⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/unit/aiApi.spec.ts [ tests/unit/aiApi.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796473001762-9zgodxs5tc' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\6d7140c1da004015fdd61d91f8bc76cbc0b0128f'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/103]⎯
+
+ FAIL  tests/unit/aiDiagnosticContract.spec.ts [ tests/unit/aiDiagnosticContract.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796473004751-w6ck3n8lehg' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\2e6065a497242b447a31fc21740c41d277dc4d54'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/103]⎯
+
+ FAIL  tests/unit/alertsApi.spec.ts [ tests/unit/alertsApi.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796473006965-7a0bjselgwi' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\3def2c3eb1892bc6ad8594a431dc2282dfc52d14'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/103]⎯
+
+ FAIL  tests/unit/AlertsRoute.spec.ts [ tests/unit/AlertsRoute.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796473003950-g82824uqrv' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\42e78c39966142621dab299015683efb08d24163'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/103]⎯
+
+ FAIL  tests/unit/AlertsView.spec.ts [ tests/unit/AlertsView.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796472997923-7hlkpmfhhu4' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\547cf1d461a82b24333b91b16a0998cfa7ae3835'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/103]⎯
+
+ FAIL  tests/unit/AppShell.spec.ts [ tests/unit/AppShell.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796472998184-lue9x90t1iq' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\30290352aaba36af0ee7a3884c57aded47699f40'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[6/103]⎯
+
+ FAIL  tests/unit/AutomaticBacktestData.spec.ts [ tests/unit/AutomaticBacktestData.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796473006580-2709vdlge8ej' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\2719b5c187917c0a3a78aba53f9f71af7407303b'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[7/103]⎯
+
+ FAIL  tests/unit/BacktestAccessibility.spec.ts [ tests/unit/BacktestAccessibility.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796473001851-c41r4atm0v' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\3bdf05d366d04e86dc9a11024d220cedaf585c5b'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[8/103]⎯
+
+ FAIL  tests/unit/BacktestCostSummary.spec.ts [ tests/unit/BacktestCostSummary.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796473006021-fp4jsd7w1ea' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\a9bc9fcbfa6c7f1038175aec5516b0b90cdf246f'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[9/103]⎯
+
+ FAIL  tests/unit/BacktestDataView.spec.ts [ tests/unit/BacktestDataView.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796473000509-0vv8cz55fg1a' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\c4a68e3ed197e52c71f660a7f4e35f07d0da33b2'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[10/103]⎯
+
+ FAIL  tests/unit/BacktestEquity.spec.ts [ tests/unit/BacktestEquity.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796472997927-prih8a6uzg' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\c05caae95315d0ebcaadea52c63c15afd2d2b62b'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[11/103]⎯
+
+ FAIL  tests/unit/BacktestIssuePresentation.spec.ts [ tests/unit/BacktestIssuePresentation.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796473008176-36scdpn88pd' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\d1fd578faa388ffbdd9ef5f120a00ef72f596bc7'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[12/103]⎯
+
+ FAIL  tests/unit/BacktestJobStatus.spec.ts [ tests/unit/BacktestJobStatus.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796473001943-pk4o94z6up' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\e68e31a5e6080580e398e66b39708d4d283b54f6'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[13/103]⎯
+
+ FAIL  tests/unit/BacktestMarketIndexViews.spec.ts [ tests/unit/BacktestMarketIndexViews.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796473004819-a48s5zdwdn9' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\d5d20566b8f1be549cc75294b69f793aa72a84bb'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[14/103]⎯
+
+ FAIL  tests/unit/BacktestProfitSummary.spec.ts [ tests/unit/BacktestProfitSummary.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796473006109-r5sf3aisxun' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\28930a1cb16a6ab14531a8785f5e61f9ba69c53f'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[15/103]⎯
+
+ FAIL  tests/unit/BacktestRead.spec.ts [ tests/unit/BacktestRead.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796473007135-c6sl0ps2c6e' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\630fa8eba19659d56722326c514ac6283569f90b'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[16/103]⎯
+
+ FAIL  tests/unit/BacktestReadFeedback.spec.ts [ tests/unit/BacktestReadFeedback.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796473006427-t0qjizi9o9g' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\2ac97bc12c980ae361a11c27468861f3438e4633'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[17/103]⎯
+
+ FAIL  tests/unit/BacktestResultActions.spec.ts [ tests/unit/BacktestResultActions.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796473001423-h3ovjro9w6a' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\fe54321a2daa30d2f4c58bc6c8b6c081b32b228c'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[18/103]⎯
+
+ FAIL  tests/unit/BacktestResultTables.spec.ts [ tests/unit/BacktestResultTables.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796472998344-2c9h4cfrn74' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\2c6f93758efa0a6a533dd6e2f5275e4d2f3ce47a'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[19/103]⎯
+
+ FAIL  tests/unit/BacktestReview.spec.ts [ tests/unit/BacktestReview.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796473001033-2djdcd1vmll' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\1614d084b421b2f0b24ec1f80f6b1f717d4d753e'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[20/103]⎯
+
+ FAIL  tests/unit/BacktestRouter.spec.ts [ tests/unit/BacktestRouter.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796472998533-uc5valy0v8i' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\64a1bf048a102465b56fb93340c24681ead707b8'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[21/103]⎯
+
+ FAIL  tests/unit/BacktestRunDetailView.spec.ts [ tests/unit/BacktestRunDetailView.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796472998481-glwpu1mhhze' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\b5beadaaf434910fc2093e542a03e1ba169e03b1'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[22/103]⎯
+
+ FAIL  tests/unit/BacktestRunsView.spec.ts [ tests/unit/BacktestRunsView.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796472998622-qqqf0iatpk9' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\1fbe0e21775dd269931cd3409ccfb33de6a52177'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[23/103]⎯
+
+ FAIL  tests/unit/backtestsApi.spec.ts [ tests/unit/backtestsApi.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796473003401-e0e1e43aub' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\a6ed6a4b9d93c7e3364a52984b48c1e2c67cbdb0'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[24/103]⎯
+
+ FAIL  tests/unit/BacktestServiceState.spec.ts [ tests/unit/BacktestServiceState.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796472998601-wrbtrtcr6l' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\6677900bc2525ce22b074bd24f38c2014aaac024'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[25/103]⎯
+
+ FAIL  tests/unit/backtestValues.spec.ts [ tests/unit/backtestValues.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796473007812-vl3bsl9sbhs' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\9bec21da55e44d0ae1667bb3306ca71e2fe5f613'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[26/103]⎯
+
+ FAIL  tests/unit/CohortExitResults.spec.ts [ tests/unit/CohortExitResults.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796473006774-shduy2vqzl' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\4f40ec908cea746a33ffc5bcf3088255c54effd2'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[27/103]⎯
+
+ FAIL  tests/unit/dailyAlertCompatibility.spec.ts [ tests/unit/dailyAlertCompatibility.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796473001638-mavak4uobqk' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\2000c3df8be9d4ac6930d3251921b0a1a346cf21'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[28/103]⎯
+
+ FAIL  tests/unit/dailySchema.spec.ts [ tests/unit/dailySchema.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796473008125-uxtplovawd' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\c5ea13f9168b354959b60a96497aff468695dcf1'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[29/103]⎯
+
+ FAIL  tests/unit/dailySimulation.spec.ts [ tests/unit/dailySimulation.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796473001345-h47b75qnxop' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\9c29b62db0ca69885cc959ae781051a43fb867be'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[30/103]⎯
+
+ FAIL  tests/unit/dailySupplementBatches.spec.ts [ tests/unit/dailySupplementBatches.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796473006292-sk4m4g2nm1' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\2bcaf26f24916b6f8eaac65027d07eeedcc8931f'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[31/103]⎯
+
+ FAIL  tests/unit/DashboardRoute.spec.ts [ tests/unit/DashboardRoute.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796473001095-s2vi37zk3xh' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\3547d7ddd0f44141fa55da3d3d983c61a5a0d21c'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[32/103]⎯
+
+ FAIL  tests/unit/DashboardView.spec.ts [ tests/unit/DashboardView.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796472998216-die75ry7ol6' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\eb0ce693a7659c1a4821af1f47af2b01cb0870d0'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[33/103]⎯
+
+ FAIL  tests/unit/dateTime.spec.ts [ tests/unit/dateTime.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796473008152-8o3wy7qyqdt' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\ad6a234519b4a49c9468d59ff84b5e008414d666'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[34/103]⎯
+
+ FAIL  tests/unit/ExplicitPlanSupplementForm.spec.ts [ tests/unit/ExplicitPlanSupplementForm.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796473003756-x3omiss8o8' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\757e25de2414a2877cccb7c5dd50adfe3ebda033'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[35/103]⎯
+
+ FAIL  tests/unit/ExtractionSourceCoverage.spec.ts [ tests/unit/ExtractionSourceCoverage.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796472997863-snyjdysjtrn' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\1640f8c926623eed9739b348710d31ecff01fd3e'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[36/103]⎯
+
+ FAIL  tests/unit/indexOverview.spec.ts [ tests/unit/indexOverview.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796473004156-522xkkysj3d' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\cf78511efc2d001b39e3719469177a483c150c6c'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[37/103]⎯
+
+ FAIL  tests/unit/initialResultStartup.spec.ts [ tests/unit/initialResultStartup.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796473007617-fyzu6ydomk5' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\96697a355e594be375728caab0e9667daedf7321'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[38/103]⎯
+
+ FAIL  tests/unit/LegacyResearchForm.spec.ts [ tests/unit/LegacyResearchForm.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796472998596-dcfvnu4jjtc' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\0bc272c87e55a92107312be1d2e884b748856edc'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[39/103]⎯
+
+ FAIL  tests/unit/marketExceptionReplay.spec.ts [ tests/unit/marketExceptionReplay.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796473003858-5q3fk96nzga' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\ff1c21ef3d38af42a9ce32997acda94f3e0b4032'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[40/103]⎯
+
+ FAIL  tests/unit/marketExceptionReview.spec.ts [ tests/unit/marketExceptionReview.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796473006671-w0a2zvwv58' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\e223aecd45a969877e7b0d6d6b7a5433e61c514b'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[41/103]⎯
+
+ FAIL  tests/unit/marketExceptionRuntime.spec.ts [ tests/unit/marketExceptionRuntime.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796473003178-fv90m8qquf' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\5b527cafff84ffb4f27117d89ad339156b8ee057'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[42/103]⎯
+
+ FAIL  tests/unit/marketIndexChartOptions.spec.ts [ tests/unit/marketIndexChartOptions.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796473007997-j8utcasoig' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\c8892c912378ccfb18b35326341d207e059f670d'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[43/103]⎯
+
+ FAIL  tests/unit/MarketIndexViews.spec.ts [ tests/unit/MarketIndexViews.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796473000843-k6js7ksp71l' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\eaa490bffdeeeea12f05ac664d4de04199e39b20'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[44/103]⎯
+
+ FAIL  tests/unit/marketLinkage.spec.ts [ tests/unit/marketLinkage.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796473006545-xhmwy2n56tl' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\29f7cf660e71120390c6dd78c0c7f984086e218a'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[45/103]⎯
+
+ FAIL  tests/unit/MonitorLoopResults.spec.ts [ tests/unit/MonitorLoopResults.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796472997936-4u6tcby4rhc' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\c847f04f71433969f31b030ceafbb9b51be548a6'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[46/103]⎯
+
+ FAIL  tests/unit/MonitorLoopRunForm.spec.ts [ tests/unit/MonitorLoopRunForm.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796473000451-knxxwxiipi' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\c9dd0f1567fa7e48d485390f9c83794a4d21b217'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[47/103]⎯
+
+ FAIL  tests/unit/monitorStore.spec.ts [ tests/unit/monitorStore.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796473005842-jh59uwywrd' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\6331f8efba691fd3f0e7e0dbeba4b89e245573d6'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[48/103]⎯
+
+ FAIL  tests/unit/p2Review.spec.ts [ tests/unit/p2Review.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796473006938-mru43cxyzsa' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\f82323cf9256d2c3103d53cf7fc8335fe5c24552'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[49/103]⎯
+
+ FAIL  tests/unit/p2Runtime.spec.ts [ tests/unit/p2Runtime.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796473004576-yan56556cxp' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\61d5c840bfa3585e0f3c273427ef625622454b55'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[50/103]⎯
+
+ FAIL  tests/unit/p3Capital.spec.ts [ tests/unit/p3Capital.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796473004258-qasql232x4o' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\d250a5f2aa8f536c6aff2c7d41ec13177d59de93'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[51/103]⎯
+
+ FAIL  tests/unit/p3Replay.spec.ts [ tests/unit/p3Replay.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796473008048-vw29j1qeki' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\349a79c7de55db7c1282c15fec3094e585d05b25'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[52/103]⎯
+
+ FAIL  tests/unit/p3Review.spec.ts [ tests/unit/p3Review.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796473004201-umtrfuj95v' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\b5340d451576ad22805ae88b2403f57acc8fd158'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[53/103]⎯
+
+ FAIL  tests/unit/PlanDraftingView.spec.ts [ tests/unit/PlanDraftingView.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796473007084-c556lcb0ryu' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\0f8a1f73b522ff678b891b33bf90e3ad65c66078'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[54/103]⎯
+
+ FAIL  tests/unit/PlanExecutionDiagnostics.spec.ts [ tests/unit/PlanExecutionDiagnostics.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796473003600-ahh8akt0qp7' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\0be7be7aa8d06dc0847774f7b7b129d060812cb1'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[55/103]⎯
+
+ FAIL  tests/unit/PlanLibrary.spec.ts [ tests/unit/PlanLibrary.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796473000623-98834dw1fvm' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\b75562d4b3b0e265d721fa9e910b75913365f96c'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[56/103]⎯
+
+ FAIL  tests/unit/PlanLibraryPagination.spec.ts [ tests/unit/PlanLibraryPagination.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796472998598-56fj44g14y' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\ce438f9f92b1b51d0122fd2857c39ad67f1af26e'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[57/103]⎯
+
+ FAIL  tests/unit/PlanPreparation.spec.ts [ tests/unit/PlanPreparation.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796472998588-h0yscy0ktb' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\e97d1cbd46830f0f7944cda2fbe5517ada839742'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[58/103]⎯
+
+ FAIL  tests/unit/PlanPreparationConfirmations.spec.ts [ tests/unit/PlanPreparationConfirmations.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796473004381-t6p8lsiy3s' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\f6d2261846ba7fb5726bb94457dbcef9d1d09d1a'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[59/103]⎯
+
+ FAIL  tests/unit/PlanPreparationReview.spec.ts [ tests/unit/PlanPreparationReview.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796472998292-osga6j841ja' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\c0bc86c6302542b55bb59f83d4f059c6d98df452'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[60/103]⎯
+
+ FAIL  tests/unit/PlanReadiness.spec.ts [ tests/unit/PlanReadiness.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796472998614-ik67qz4532b' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\d5cbc85024a418a86a6bbfc47c0b9da99fee22a2'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[61/103]⎯
+
+ FAIL  tests/unit/PlanRouter.spec.ts [ tests/unit/PlanRouter.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796472998049-qitjir9qto8' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\e3cea666eafa33800522df56c7feac478d554ac1'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[62/103]⎯
+
+ FAIL  tests/unit/PlanRuleChanges.spec.ts [ tests/unit/PlanRuleChanges.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796473004818-2dv70117anm' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\8d1d0f9091f0adbd4ce30cd2dcaeb30e68a09c76'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[63/103]⎯
+
+ FAIL  tests/unit/plansApi.spec.ts [ tests/unit/plansApi.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796473004649-lviyknoecrh' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\50f009cf0612c5737f217830ea12665466cc0d22'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[64/103]⎯
+
+ FAIL  tests/unit/PlanTimeline.spec.ts [ tests/unit/PlanTimeline.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796473002074-mapyighjxpg' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\31e61aae7b037743fd3d4f3763bfe10dd55d6b98'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[65/103]⎯
+
+ FAIL  tests/unit/PlanWorkbench.spec.ts [ tests/unit/PlanWorkbench.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796473001098-r3webhhnsi' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\bb09ebcdc39057a4032c3b71addf7221a60650e7'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[66/103]⎯
+
+ FAIL  tests/unit/PlanWorkbenchCoverage.spec.ts [ tests/unit/PlanWorkbenchCoverage.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796472998071-29v82nb7k59' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\2ed5561a57c763243729b82f62f1cde94eb38dd9'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[67/103]⎯
+
+ FAIL  tests/unit/PreparationDates.spec.ts [ tests/unit/PreparationDates.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796473004070-y761ae0jh9' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\8e466e4b48ac9829272d56e7f8b3aca75ba56905'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[68/103]⎯
+
+ FAIL  tests/unit/ResultRuleChanges.spec.ts [ tests/unit/ResultRuleChanges.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796473003471-g7osvbdgu3d' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\281b27a043fc62198b2ec5c22b93766a1384ed8d'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[69/103]⎯
+
+ FAIL  tests/unit/ReviewedFactSelection.spec.ts [ tests/unit/ReviewedFactSelection.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796473001029-1hjoxrdn5qs' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\54efb3dcb9670a00b735181e2fe53b6418ce172a'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[70/103]⎯
+
+ FAIL  tests/unit/ReviewedPlanDetails.spec.ts [ tests/unit/ReviewedPlanDetails.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796472998450-mdatrbjd2q' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\66791d09f4262640f6fc0df812f31f47decfb5d8'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[71/103]⎯
+
+ FAIL  tests/unit/runtimeConnectionBanner.spec.ts [ tests/unit/runtimeConnectionBanner.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796473001475-eh85pb9qcrp' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\c6de1f5a392bba88fb169f6296ab1fdcb3e35883'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[72/103]⎯
+
+ FAIL  tests/unit/runtimeOverviewStatus.spec.ts [ tests/unit/runtimeOverviewStatus.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796473004333-mlfpi1jjlwd' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\801c25439bf5fe2cd28b13fa6e5285e1a6fbdf81'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[73/103]⎯
+
+ FAIL  tests/unit/runtimeStatusBuild.spec.ts [ tests/unit/runtimeStatusBuild.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\ssr\.tmp-1796472995572-unjzj7gdh6' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\ssr\80a4eadc9ed852581bffdd210fa59159ba6df831'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[74/103]⎯
+
+ FAIL  tests/unit/runtimeStatusDashboardTrends.spec.ts [ tests/unit/runtimeStatusDashboardTrends.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796473001473-2j01fkzooxo' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\9d81bde8dec99dfabd15e4f8707d653b77d706c7'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[75/103]⎯
+
+ FAIL  tests/unit/runtimeStatusDeadlines.spec.ts [ tests/unit/runtimeStatusDeadlines.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796473008086-a7hcsanhoio' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\77b334dfcfc72455659a9cce6347e652bf99ac6d'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[76/103]⎯
+
+ FAIL  tests/unit/runtimeStatusNavigation.spec.ts [ tests/unit/runtimeStatusNavigation.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796473006622-jxfvsdzpiyo' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\025d40c896d45e92582a516f8170b61a2c4f88fb'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[77/103]⎯
+
+ FAIL  tests/unit/runtimeStatusProtocol.spec.ts [ tests/unit/runtimeStatusProtocol.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796473003995-s458z36luza' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\81388f4476948b1c448a8912cbf5d674a09f8632'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[78/103]⎯
+
+ FAIL  tests/unit/runtimeStatusRouteRead.spec.ts [ tests/unit/runtimeStatusRouteRead.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796473006937-9hsdsnbhmm' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\0ccbed9de97243ba38b64d56f91393908fe98f0a'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[79/103]⎯
+
+ FAIL  tests/unit/runtimeStatusStalePresentation.spec.ts [ tests/unit/runtimeStatusStalePresentation.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796473007740-tr4a3yxiojj' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\e802a64fd599ec4c9f83c33a0bc3b0a2e67909fe'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[80/103]⎯
+
+ FAIL  tests/unit/runtimeStatusStore.spec.ts [ tests/unit/runtimeStatusStore.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796473007157-gdjffrki9gg' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\1d7668f0f868357956c949f32f6229eb51a67279'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[81/103]⎯
+
+ FAIL  tests/unit/runtimeStatusStream.spec.ts [ tests/unit/runtimeStatusStream.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796473006489-1irtma1i87e' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\39828d32909f74576eeea0cb0b8f004221553cb0'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[82/103]⎯
+
+ FAIL  tests/unit/runtimeStatusUi.spec.ts [ tests/unit/runtimeStatusUi.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796473003913-reznpo0a0jl' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\5d6c95168aa405be1bde901c031f0336bf59fd66'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[83/103]⎯
+
+ FAIL  tests/unit/runtimeStatusValidators.spec.ts [ tests/unit/runtimeStatusValidators.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796473007016-9jlbehhnc9b' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\703bd23e35a4b199464546919b14bfd96d0eec8d'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[84/103]⎯
+
+ FAIL  tests/unit/shanghaiTime.spec.ts [ tests/unit/shanghaiTime.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796473007977-psyuqmu9byk' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\902372d3a367e0c162870f2c6eb5af8234f88739'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[85/103]⎯
+
+ FAIL  tests/unit/SourceCoverageApi.spec.ts [ tests/unit/SourceCoverageApi.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796473001949-woq49fqaeti' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\6b91c6de6e0c39b50141924c2fbe01324b636094'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[86/103]⎯
+
+ FAIL  tests/unit/sourceCoveragePresentation.spec.ts [ tests/unit/sourceCoveragePresentation.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796473007170-icfwpn0t0bf' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\ede89c6f83e6d9f1cfc1b7e428e9aeced1803611'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[87/103]⎯
+
+ FAIL  tests/unit/SourceCoverageReview.spec.ts [ tests/unit/SourceCoverageReview.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796472998626-fti6wmr0a3f' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\514de3eca3a6c1e0f10e47bc2529b8fbfadc3d27'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[88/103]⎯
+
+ FAIL  tests/unit/SymbolDetailRoute.spec.ts [ tests/unit/SymbolDetailRoute.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796473000572-7x9opydmx89' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\e4ea1462b6fea7a6f9b269dd20b8cd0972ce2e84'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[89/103]⎯
+
+ FAIL  tests/unit/SymbolDetailView.spec.ts [ tests/unit/SymbolDetailView.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796473001849-qm5v93oan2' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\b90a5f8d9b12822da1d44bba2c135e242c829314'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[90/103]⎯
+
+ FAIL  tests/unit/symbolsApi.spec.ts [ tests/unit/symbolsApi.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796473006724-nglhbt3ncg' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\4ae2f8c313838fed3de241408d9868b057545dba'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[91/103]⎯
+
+ FAIL  tests/unit/SystemHealthRoute.spec.ts [ tests/unit/SystemHealthRoute.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796473001256-vom1mxjymfs' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\5c55e618b2566f48543c487030a7ea0cb89bdb5e'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[92/103]⎯
+
+ FAIL  tests/unit/SystemView.spec.ts [ tests/unit/SystemView.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796472998617-yq0wiqlhxmg' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\05f2d9e1fd86a3bab1dfd08e657a6a36c0064720'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[93/103]⎯
+
+ FAIL  tests/unit/tooling.spec.ts [ tests/unit/tooling.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796473007073-40iyjkfeo7e' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\43392c1f72050b92463a1f10cc89d10e707ceef2'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[94/103]⎯
+
+ FAIL  tests/unit/transport.spec.ts [ tests/unit/transport.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796473001221-z5v4y5hem1k' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\1169e7474324b7b666d12069ea086ca00f3bb413'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[95/103]⎯
+
+ FAIL  tests/unit/unifiedPlanWorkspace.spec.ts [ tests/unit/unifiedPlanWorkspace.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796473006294-0k5z31wjxf7' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\6b826d8aaf7c01e53ae7781701ea8f860045ab4a'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[96/103]⎯
+
+ FAIL  tests/unit/UnifiedReplay.spec.ts [ tests/unit/UnifiedReplay.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796473006872-fx1z9urxwqa' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\43303f9cc5c3ef526fd6950496e6ed465184b127'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[97/103]⎯
+
+ FAIL  tests/unit/useBacktestJob.spec.ts [ tests/unit/useBacktestJob.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796473004256-hyocki6xzni' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\cc879b541f220c865cae11f34f82d3625f23b3ca'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[98/103]⎯
+
+ FAIL  tests/unit/useMonitorStream.spec.ts [ tests/unit/useMonitorStream.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796473003524-n85odl62rgg' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\559f12a5f0d6916963690938951a7d7d9ac59177'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[99/103]⎯
+
+ FAIL  tests/unit/usePlanWorkspaceConcurrency.spec.ts [ tests/unit/usePlanWorkspaceConcurrency.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796472998061-o67musbia6' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\878254960da93d3f570722c3c5fa45a7189ff029'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[100/103]⎯
+
+ FAIL  tests/unit/useSourceCoverage.spec.ts [ tests/unit/useSourceCoverage.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796472998393-o91hrc5vw5g' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\c539750c88869c458ecfa3014761dedff855868a'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[101/103]⎯
+
+ FAIL  tests/unit/WorkbenchPlanReuse.spec.ts [ tests/unit/WorkbenchPlanReuse.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796473000909-t9uhv0y1k0i' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\546f17f7a4ac917555189713c65229b9457075f7'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[102/103]⎯
+
+ FAIL  tests/unit/WorkbenchReplayContext.spec.ts [ tests/unit/WorkbenchReplayContext.spec.ts ]
+Error: EPERM: operation not permitted, rename 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\.tmp-1796473004526-gmdnorb2o0p' -> 'C:\Users\xiedc\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{4f595efc-c456-41f4-b96e-35c0d54841af}\Temp\7nN8K52x0zaKPRFQa9VFA\client\8723b6996a1758465929926f1d1697c25817527f'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[103/103]⎯
+
+
+ Test Files  103 failed (103)
+      Tests  no tests
+   Start at  20:16:35
+   Duration  13.13s (transform 0ms, setup 0ms, import 0ms, tests 0ms, environment 232.43s)
+
+exit=1
+
+> trade-plan-monitor-web@0.1.0 test
+> vitest --run
+
+
+ RUN  v4.1.10 D:/Workspace/Projects/ai-quant-pilot/trade-plan-monitor/web
+
+
+ Test Files  103 passed (103)
+      Tests  1843 passed (1843)
+   Start at  20:17:49
+   Duration  13.83s (transform 18.47s, setup 0ms, import 43.31s, tests 40.25s, environment 123.53s)
+
+npm notice
+npm notice New minor version of npm available! 11.8.0 -> 11.21.3
+npm notice Changelog: https://github.com/npm/cli/releases/tag/v11.21.3
+npm notice To update run: npm install -g npm@11.21.3
+npm notice
+frontend sandbox retry exit=0

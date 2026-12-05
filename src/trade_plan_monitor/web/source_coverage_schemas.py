@@ -8,6 +8,7 @@ from pydantic import Field, model_validator
 from trade_plan_monitor.ai.source_coverage_models import (
     CoverageIssue,
     NormalizationChange,
+    RulesVersion,
     SourceObligation,
 )
 from trade_plan_monitor.web.schemas import ApiValue
@@ -34,7 +35,7 @@ class SourceCoverageSummaryView(ApiValue):
     candidate_plan_hash: Hash
     content_hash: Hash | None
     mapping_hash: Hash | None
-    rules_version: Literal["source-coverage-rules-v1"] | None
+    rules_version: RulesVersion | None
     coverage_evidence_hash: Hash | None
     coverage_revision: PositiveSafeInt | None
     coverage_bundle_hash: Hash | None
@@ -99,7 +100,7 @@ class SourceHumanSupplementLinkView(ApiValue):
 
 class SourceObligationView(ApiValue):
     version: Literal["source-obligation-v1"]
-    rules_version: Literal["source-coverage-rules-v1"]
+    rules_version: RulesVersion
     source_hash: Hash
     clause_id: Identifier
     start: Annotated[int, Field(ge=0, le=150_000)]

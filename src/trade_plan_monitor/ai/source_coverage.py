@@ -9,7 +9,11 @@ from trade_plan_monitor.ai.daily_review import build_daily_review
 from trade_plan_monitor.ai.source_boundaries import partition_at, source_partitions
 from trade_plan_monitor.ai.source_context import positive_context
 from trade_plan_monitor.ai.source_coverage_core import analyze_source
-from trade_plan_monitor.ai.source_coverage_models import CoverageAssessment, CoverageIssue
+from trade_plan_monitor.ai.source_coverage_models import (
+    CoverageAssessment,
+    CoverageIssue,
+    RulesVersion,
+)
 from trade_plan_monitor.ai.source_literal_sentences import (
     _x09_historical_buy_exclusion,
     x09_buy_policy,
@@ -111,11 +115,14 @@ def build_current_daily_review(draft, mapping, source, *, evidence_hash=None, st
 
 
 def assess_source_coverage(draft, mapping, source, *, normalization=None, origin="AI_HISTORICAL",
+                           rules_version: RulesVersion = "source-coverage-rules-v1",
                            allow_buy_suspension_clarifications=True, review_evidence_hash=None):
     """Prove the entire source and complete candidate; partial changes use another owner."""
     if isinstance(source, str) and len(source) > MAX_SOURCE_CODEPOINTS:
-        return _source_work_limit(draft, mapping, source, origin=origin)
+        return _source_work_limit(draft, mapping, source, origin=origin,
+                                  rules_version=rules_version)
     analysis = analyze_source(draft, mapping, source, normalization=normalization,
+        accept_ai_treatments=rules_version == "source-coverage-rules-v2",
         allow_buy_suspension_clarifications=allow_buy_suspension_clarifications)
     mapping = analysis.mapping
     issues = list(analysis.issues)
@@ -144,14 +151,14 @@ def assess_source_coverage(draft, mapping, source, *, normalization=None, origin
             old = _accept_x02_pathless_clauses(old, obligations)
         issues.extend(CoverageIssue(code=i.code, path=i.path[:512] or "draft",
             message=i.reason[:512]) for i in old.issues)
-    return CoverageAssessment.build(source_hash=source_hash,
+    return CoverageAssessment.build(source_hash=source_hash, rules_version=analysis.rules_version,
         content_hash=daily_draft_content_sha256(draft),
         mapping_hash=daily_hash("source-coverage-mapping-v1", mapping.model_dump(mode="json")),
         normalization_hash=normalization_hash,
         origin=origin, obligations=tuple(obligations), issues=tuple(issues))
 
 
-def _source_work_limit(draft, mapping, source, *, origin):
+def _source_work_limit(draft, mapping, source, *, origin, rules_version):
     """Retain native-valid incomplete drafts without claiming source analysis.
 
     This is an explicit work-cap preflight, not an exception fallback. The full
@@ -165,7 +172,7 @@ def _source_work_limit(draft, mapping, source, *, origin):
                 "no source obligations or automatic fidelity have been verified."),
         *(CoverageIssue(code=row.code, path=row.path[:512] or "draft", message=row.reason[:512])
           for row in native.issues))
-    return CoverageAssessment.build(source_hash=scope_hash(source),
+    return CoverageAssessment.build(source_hash=scope_hash(source), rules_version=rules_version,
         content_hash=daily_draft_content_sha256(draft),
         mapping_hash=daily_hash("source-coverage-mapping-v1",
                                 native.mapping.model_dump(mode="json")),
