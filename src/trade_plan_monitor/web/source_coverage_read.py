@@ -221,7 +221,9 @@ def read_source_coverage(work, version_id) -> SourceCoverageRead | None:
         reader = ActionOwnerReader(work)
         try:
             details = reader.details(version_id)
-            reader.coverage(details)
+            # Obsolete documents have no current draft from which to derive a supplement owner.
+            obsolete = any(issue.code == "DAILY_DRAFT_OBSOLETE" for issue in details.daily_issues)
+            reader.coverage(details, read_supplement_owner=not obsolete)
             reader._reject_pending(CoverageCutoverRow, plan_version_id=version_id)
             stored = read_version_coverage(work, details)
             store = SourceCoverageStore(session)

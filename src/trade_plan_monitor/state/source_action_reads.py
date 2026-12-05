@@ -79,7 +79,7 @@ class ActionOwnerReader:
             self._row(StoredPlanExtractionReview, provenance.extraction_id)
         return self.work.plans.get_version_details(version_id)
 
-    def coverage(self, details):
+    def coverage(self, details, *, read_supplement_owner=True):
         # Historical FACT content owners need fresh identity, not a new source grant.
         if details.extraction_id is not None:
             self._reject_pending(CoverageInputRow, extraction_id=details.extraction_id)
@@ -89,7 +89,7 @@ class ActionOwnerReader:
         self._reject_pending(CoverageReviewRow, plan_version_id=details.id)
         if details.review_id is not None:
             self._reject_pending(CoverageReviewRow, review_id=details.review_id)
-        if details.daily_mapping is not None and (
+        if read_supplement_owner and details.daily_mapping is not None and (
             details.daily_mapping.supplements
             or load_daily_draft_json(details.payload_json).schema_version == 10
         ):

@@ -314,6 +314,18 @@ def test_old_active_broker_plan_does_not_break_production_targets(
         listed = c.client.get("/api/v1/plan-versions")
         assert listed.status_code == 200, listed.text
         assert {item["symbol"] for item in listed.json()["items"]} == {SYMBOL, other.symbol}
+        historical = next(item for item in listed.json()["items"] if item["id"] == identity)
+        coverage = c.client.get(f"/api/v1/plan-versions/{identity}/source-coverage")
+        assert coverage.status_code == 200, coverage.text
+        summary = coverage.json()["summary"]
+        assert summary == historical["sourceCoverage"] == response.json()["sourceCoverage"]
+        assert summary["status"] == "LEGACY_UNASSESSED"
+        assert summary["reason"] == "SOURCE_COVERAGE_REQUIRED"
+        assert not any(summary[field] for field in (
+            "coverageComplete", "currentReviewBound", "canConfirmReview", "authorityGranted",
+        ))
+        assert summary["coverageEvidenceHash"] is None and coverage.json()["items"] == []
+        c.post("plan-activations", {"planVersionId": identity, "expectedRevision": 1}, status=409)
         with c.plans._unit_of_work() as work:
             active = work.daily.session.get(ActivePlan, SYMBOL)
             assert (active.plan_version_id, active.revision, active.activated_at) == original_active
@@ -420,6 +432,24 @@ def historical_broker_chain(tmp_path, monkeypatch):
         engine.dispose()
     with c.client:
         yield c, identity, serialized, (identity, 1, stamp)
+
+
+def test_obsolete_broker_document_cannot_hide_corrupt_stored_coverage(historical_broker_chain):
+    from trade_plan_monitor.state.source_coverage_models import CoverageAssessmentRow
+    from trade_plan_monitor.state.source_coverage_store import SourceCoverageIntegrityError
+
+    c, identity, _, _ = historical_broker_chain
+    with c.plans._unit_of_work() as work:
+        work.daily.session.add(CoverageAssessmentRow(
+            plan_version_id=identity, revision=1, command_id="broken-assessment",
+            request_hash="0" * 64, created_at=c.now.isoformat(),
+            payload_json="{}", evidence_hash="0" * 64,
+        ))
+        work.commit()
+    for path in (f"/api/v1/plan-versions/{identity}", "/api/v1/plan-versions",
+                 f"/api/v1/plan-versions/{identity}/source-coverage"):
+        with pytest.raises(SourceCoverageIntegrityError, match="Stored source coverage evidence"):
+            c.client.get(path)
 
 
 def test_current_coverage_owner_rejects_broker_document_rewrite(production_chain):
