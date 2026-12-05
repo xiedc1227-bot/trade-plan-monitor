@@ -267,7 +267,12 @@ export function usePlanWorkspace() {
     baseVersion.value = null;
     applyPreview(checked);
     dirty.value = true;
-    notice.value = "已提取候选。可编辑日线、5分钟或混合条件，并逐项核对来源。";
+    if (result.promptVersion === "plan-extract-v14") {
+      await saveDraft(operation);
+      if (owner.current(operation)) notice.value = "已保存提取草稿，请核对审核摘要。";
+    } else {
+      notice.value = "已提取候选。可编辑日线、5分钟或混合条件，并逐项核对来源。";
+    }
   }
   async function extract(command: PlanExtractionCommand) {
     if (busy.value) return;
@@ -450,69 +455,97 @@ export function usePlanWorkspace() {
         acknowledge_unverified_predecessor: submitted.acknowledge, strategy_effective_from: submitted.strategyStart, authority_granted: false });
     });
   }
-  async function save() {
-    await action(async operation => {
-      const body = snapshot();
-      if (body.historyOnly) throw new Error("历史计划只能查看，请从原文重新提取并审核");
-      if (body.candidateJson === "null" || !body.mapping) throw new Error("先检查候选参数和来源");
-      let raw = JSON.parse(body.candidateJson) as Record<string, Json>;
-      const base = body.base;
-      if (base && raw.plan_id === base.planId && typeof raw.version === "number" && raw.version <= base.version) {
-        raw = { ...raw, version: base.version + 1 };
+  async function saveDraft(operation: WorkspaceOperation) {
+    const body = snapshot();
+    if (body.historyOnly) throw new Error("历史计划只能查看，请从原文重新提取并审核");
+    if (body.candidateJson === "null" || !body.mapping) throw new Error("先检查候选参数和来源");
+    let raw = JSON.parse(body.candidateJson) as Record<string, Json>;
+    const base = body.base;
+    if (base && raw.plan_id === base.planId && typeof raw.version === "number" && raw.version <= base.version) {
+      raw = { ...raw, version: base.version + 1 };
+    }
+    const state = await reads.getPlanActivationState(String(raw.symbol));
+    if (!owner.current(operation)) return;
+    const result = await request<PlanVersionView>("/api/v1/plan-drafts", { planJson: JSON.stringify(raw), sourceText: body.sourceText,
+      dailyMapping: body.mapping, expectedRevision: state.revision, extractionId: body.extractionId, basePlanVersionId: base?.id ?? null });
+    if (!owner.current(operation)) return;
+    candidate.value = JSON.parse(result.planJson) as Json;
+    saved.value = result; baseVersion.value = result; activated.value = state;
+    dirty.value = false;
+    await refreshVersions(operation);
+    if (owner.current(operation)) notice.value = "候选已保存。审核与启用是两次独立操作。";
+  }
+  async function save() { await action(saveDraft); }
+  async function confirmVersion(operation: WorkspaceOperation,
+    initial: NonNullable<ReturnType<typeof confirmationSnapshot>>) {
+    const actual = confirmationSnapshot();
+    if (!actual || actual.binding !== initial.binding) { sourceCoverage.invalidate(); return; }
+    const version = initial.version;
+    const body: PlanReviewConfirmationCommand = { planVersionId: version.id, contentHash: version.contentHash!,
+      sourceHash: version.sourceHash!, reviewEvidenceHash: version.reviewEvidenceHash!, expectedRevision: version.reviewRevision!,
+      resolutions: [], ...initial.proof };
+    try { await request("/api/v1/plan-review-confirmations", body); }
+    catch (cause) {
+      if (owner.current(operation) && cause instanceof ApiClientError && cause.status === 409) {
+        sourceCoverage.invalidate(); throw new Error("审核依据已变化，请重新读取来源核对结果，再明确确认。");
       }
-      const state = await reads.getPlanActivationState(String(raw.symbol));
-      if (!owner.current(operation)) return;
-      const result = await request<PlanVersionView>("/api/v1/plan-drafts", { planJson: JSON.stringify(raw), sourceText: body.sourceText,
-        dailyMapping: body.mapping, expectedRevision: state.revision, extractionId: body.extractionId, basePlanVersionId: base?.id ?? null });
-      if (!owner.current(operation)) return;
-      candidate.value = JSON.parse(result.planJson) as Json;
-      saved.value = result; baseVersion.value = result; activated.value = state;
-      dirty.value = false;
-      await refreshVersions(operation);
-      if (owner.current(operation)) notice.value = "候选已保存。审核与启用是两次独立操作。";
-    });
+      throw cause;
+    }
+    if (!owner.current(operation)) return;
+    const current = await reads.getPlanVersion(version.id);
+    if (!owner.current(operation)) return;
+    if (current.id !== version.id || current.contentHash !== version.contentHash ||
+      current.sourceHash !== version.sourceHash || current.reviewEvidenceHash !== version.reviewEvidenceHash ||
+      current.planHash !== version.planHash || !sameJson(current.dailyMapping, version.dailyMapping)) {
+      sourceCoverage.invalidate();
+      throw new Error("审核后版本依据已变化，请重新打开计划。");
+    }
+    saved.value = current;
+    notice.value = "当前版本已审核。可另行启用绑定。";
+    return current;
   }
   async function confirm() {
     const initial = confirmationSnapshot();
     if (!initial) {
       sourceCoverage.invalidate(); notice.value = "当前来源证明不可确认，请重新读取并核对当前版本。"; return;
     }
-    await action(async operation => {
-      const actual = confirmationSnapshot();
-      if (!actual || actual.binding !== initial.binding) { sourceCoverage.invalidate(); return; }
-      const version = initial.version;
-      const body: PlanReviewConfirmationCommand = { planVersionId: version.id, contentHash: version.contentHash!,
-        sourceHash: version.sourceHash!, reviewEvidenceHash: version.reviewEvidenceHash!, expectedRevision: version.reviewRevision!,
-        resolutions: [], ...initial.proof };
-      try { await request("/api/v1/plan-review-confirmations", body); }
-      catch (cause) {
-        if (owner.current(operation) && cause instanceof ApiClientError && cause.status === 409) {
-          sourceCoverage.invalidate(); throw new Error("审核依据已变化，请重新读取来源核对结果，再明确确认。");
-        }
-        throw cause;
-      }
-      if (!owner.current(operation)) return;
-      const current = await reads.getPlanVersion(version.id);
-      if (!owner.current(operation)) return;
-      saved.value = current;
-      notice.value = "当前版本已审核。可另行启用绑定。";
-    });
+    await action(async operation => { await confirmVersion(operation, initial); });
   }
-  async function activate() {
+  async function activateVersion(operation: WorkspaceOperation) {
+    const initial = snapshot(), version = initial.version;
+    if (version?.status !== "DRAFT" || !version.canActivate || initial.historyOnly || dirty.value) return;
+    const state = await reads.getPlanActivationState(version.symbol);
+    if (!owner.current(operation)) return;
+    const result = await request<ActivePlanView>("/api/v1/plan-activations", { planVersionId: version.id,
+      contentHash: version.contentHash, sourceHash: version.sourceHash, reviewEvidenceHash: version.reviewEvidenceHash,
+      reviewRevision: version.reviewRevision, reviewId: version.reviewId, expectedRevision: state.revision });
+    if (!owner.current(operation)) return;
+    const current = await reads.getPlanVersion(version.id);
+    if (!owner.current(operation)) return;
+    activated.value = result; saved.value = current;
+    await refreshVersions(operation);
+    if (owner.current(operation)) notice.value = "计划已启用，各规则按审核后的条件、确认方式和窗口监控。";
+  }
+  async function activate() { await action(activateVersion); }
+
+  const aiReviewRows = sourceCoverage.aiReviewRows;
+  function reviewedDraftReady() {
+    const version = saved.value, proof = sourceCoverage.summary.value;
+    return coverageContext() !== null && version?.status === "DRAFT" && version.canActivate &&
+      version.reviewId != null && proof?.reviewId === version.reviewId &&
+      proof.reviewRevision === version.reviewRevision && proof.currentReviewBound;
+  }
+  const canApproveAndActivate = computed(() => aiReviewRows.value !== null &&
+    sourceCoverage.summary.value?.coverageComplete === true && (canConfirmSourceReview.value || reviewedDraftReady()));
+  async function approveAndActivate() {
+    if (!canApproveAndActivate.value) return;
+    const initial = confirmationSnapshot();
     await action(async operation => {
-      const initial = snapshot(), version = initial.version;
-      if (version?.status !== "DRAFT" || !version.canActivate || initial.historyOnly || dirty.value) return;
-      const state = await reads.getPlanActivationState(version.symbol);
-      if (!owner.current(operation)) return;
-      const result = await request<ActivePlanView>("/api/v1/plan-activations", { planVersionId: version.id,
-        contentHash: version.contentHash, sourceHash: version.sourceHash, reviewEvidenceHash: version.reviewEvidenceHash,
-        reviewRevision: version.reviewRevision, reviewId: version.reviewId, expectedRevision: state.revision });
-      if (!owner.current(operation)) return;
-      const current = await reads.getPlanVersion(version.id);
-      if (!owner.current(operation)) return;
-      activated.value = result; saved.value = current;
-      await refreshVersions(operation);
-      if (owner.current(operation)) notice.value = "计划已启用，各规则按审核后的条件、确认方式和窗口监控。";
+      if (initial) {
+        const confirmed = await confirmVersion(operation, initial);
+        if (!confirmed?.reviewId || !confirmed.canActivate || !owner.current(operation)) return;
+      } else if (!reviewedDraftReady()) return;
+      await activateVersion(operation);
     });
   }
   async function deactivate() {
@@ -538,6 +571,7 @@ export function usePlanWorkspace() {
   }
   return { extraction, retryExtraction, stopWaiting, versions, providers, historyOnly, dirty, extractionStatus, openVersion, candidate, source, provider, schema, definitions, mapping, preview, saved, activated, busy, error, notice,
     ownerGeneration: owner.generation, sourceCoverage, canConfirmSourceReview, refreshSourceCoverage,
+    aiReviewRows, canApproveAndActivate, approveAndActivate,
     buySuspensionObligations, buySuspensionPredecessor, loadBuySuspensionObligations, registerBuySuspensionClarification, registerBuySuspensionReplacement,
     values, request, action, load, extract, edit, editSource, refreshPreview, exclude, supplement, save, confirm, activate, deactivate };
 }

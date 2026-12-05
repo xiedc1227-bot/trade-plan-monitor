@@ -86,7 +86,7 @@ describe("shared source summary decoder", () => {
     { authorityGranted: true }, { authorityGranted: null }, { extra: false },
     { sourceHash: hash("A") }, { candidatePlanHash: "abc" }, { mappingHash: undefined },
     { coverageRevision: 0 }, { coverageRevision: Number.MAX_SAFE_INTEGER + 1 },
-    { reviewRevision: -1 }, { rulesVersion: "source-coverage-rules-v2" },
+    { reviewRevision: -1 }, { rulesVersion: "source-coverage-rules-v3" },
     { reviewId: "not-a-uuid" }, { origin: "HUMAN", automaticFidelityVerified: true },
     { origin: "AI_HISTORICAL", automaticFidelityVerified: true },
     { origin: "AI_NEW", automaticFidelityVerified: true, normalizationHash: null },

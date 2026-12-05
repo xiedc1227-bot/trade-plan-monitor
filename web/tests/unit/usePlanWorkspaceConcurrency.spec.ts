@@ -436,3 +436,17 @@ describe("workspace current owner concurrency", () => {
     expect(calls).toHaveLength(before); expect(work.saved.value).toBeNull();
   });
 });
+
+it("saves the v14 extraction as a draft for review without granting authority", async () => {
+  const { work, calls } = harness(call => {
+    if (call.url.endsWith("/plan-extractions")) return extractionReceipt();
+    if (call.url.endsWith("/plan-extractions/" + id(8))) {
+      return json({ ...extractionResult(), promptVersion: "plan-extract-v14" });
+    }
+  });
+  await work.extract({ providerId: id(9), expectedRevision: 0, sourceText: "Wire source 1" });
+  expect(work.error.value).toBe("");
+  expect(work.saved.value?.status).toBe("DRAFT");
+  expect(calls.filter(c => c.url.endsWith("/plan-drafts")).map(c => c.body.extractionId)).toEqual([id(8)]);
+  expect(calls.some(c => /plan-review-confirmations|plan-activations$/.test(c.url))).toBe(false);
+});

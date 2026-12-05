@@ -5,6 +5,8 @@ import type { ReadinessContext } from "../../api/planReadiness";
 import PlanSourceExtraction from "./PlanSourceExtraction.vue";
 import PlanFieldEditor from "./PlanFieldEditor.vue";
 import PlanSourceReview from "./PlanSourceReview.vue";
+import AiReviewSummary from "./AiReviewSummary.vue";
+import { summarizeAiReview } from "./aiReviewSummary";
 import SourceCoverageReview from "./SourceCoverageReview.vue";
 import PlanReadiness from "./PlanReadiness.vue";
 import PlanSimulationPanel from "./PlanSimulationPanel.vue";
@@ -16,6 +18,15 @@ const work = usePlanWorkspace();
 const { source, provider, providers, extraction, versions, historyOnly, candidate, schema, definitions, preview, saved, activated, mapping, values, busy, error, notice } = work;
 const { phase: coveragePhase, page: coveragePage, safeError: coverageError,
   verifiedSourceHash: coverageVerifiedSourceHash } = work.sourceCoverage;
+const aiSummary = computed(() => {
+  const rows = work.aiReviewRows.value;
+  if (!rows) return null;
+  return summarizeAiReview(
+    rows.flatMap(row => row.kind === "OBLIGATION" ? [row.obligation] : []),
+    mapping.value?.bindings ?? [],
+    rows.flatMap(row => row.kind === "ISSUE" ? [row.issue] : []),
+  );
+});
 const coverageNotice = shallowRef("");
 const sourceCoveragePane = useTemplateRef<InstanceType<typeof SourceCoverageReview>>("sourceCoveragePane");
 const readinessContext = shallowRef<ReadinessContext | null>(null);
@@ -106,6 +117,10 @@ watch(work.ownerGeneration, () => { coverageNotice.value = ""; }, { flush: "sync
     <PlanSourceExtraction :extraction="extraction" :initial-source-text="source" :initial-provider-id="provider?.providerId ?? null"
       :providers="providers" :runtime-loading="busy && !providers.length" :submitting="busy"
       @source-change="work.editSource" @submit-extraction="work.extract" @stop-waiting="work.stopWaiting" />
+    <AiReviewSummary v-if="candidate && !historyOnly && saved?.sourceCoverage?.rulesVersion === 'source-coverage-rules-v2'"
+      :summary="aiSummary" :can-approve="work.canApproveAndActivate.value" :busy="busy"
+      :read-error="work.sourceCoverage.aiReviewError.value?.message ?? null"
+      @retry="work.refreshSourceCoverage" @approve="work.approveAndActivate" />
     <section v-if="candidate && !historyOnly" aria-labelledby="daily-editor-title">
       <h2 id="daily-editor-title">编辑规则、周期与执行窗口</h2>
       <p>未知参数保持空白。ALL表示全部满足，ANY表示任一满足。固定参照需值、单位、日期与来源；动态参照需指标、公式与完整窗口。</p>

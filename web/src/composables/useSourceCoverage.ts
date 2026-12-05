@@ -68,6 +68,14 @@ function errorView(code: string, message: string, requiresFirstPage = false): So
   return Object.freeze({ code, message, requiresFirstPage });
 }
 
+function readFailure(error: unknown): SourceCoverageReadError {
+  if (error instanceof ApiClientError && (error.status === 409 || error.status === 422))
+    return errorView("CURSOR_RESTART_REQUIRED", "证明已变化，请从第一页重新读取", true);
+  if (error instanceof CoverageReadFailure)
+    return errorView(error.code, error.message, error.requiresFirstPage);
+  return errorView("READ_FAILED", "暂时无法读取原文核对结果，请重试");
+}
+
 function peersMatch(value: SourceCoverageSummaryView, context: SourceCoverageContext): boolean {
   return value.sourceHash === context.sourceHash && value.candidatePlanHash === context.candidatePlanHash &&
     value.contentHash === context.contentHash && value.originalReviewEvidenceHash === context.originalReviewEvidenceHash &&
@@ -94,6 +102,8 @@ export function useSourceCoverage(
   const defaultApi = createSourceCoverageApi();
   const phase = shallowRef<SourceCoveragePhase>("IDLE");
   const page = shallowRef<DeepReadonly<SourceCoveragePage> | null>(null);
+  const aiReviewRows = shallowRef<DeepReadonly<SourceCoveragePage["items"]> | null>(null);
+  const aiReviewError = shallowRef<SourceCoverageReadError | null>(null);
   const safeError = shallowRef<SourceCoverageReadError | null>(null);
   const verifiedSourceHash = shallowRef<string | null>(null);
   const summary = computed(() => page.value?.summary ?? null);
@@ -105,6 +115,7 @@ export function useSourceCoverage(
   let generation = 0;
   let stopped = false;
   let controller: AbortController | null = null;
+  let aiReviewController: AbortController | null = null;
   let chain: string | null = null;
   let acceptedContext: ReadContext | null = null;
   const cursors = new Set<string>();
@@ -119,8 +130,8 @@ export function useSourceCoverage(
       limit: selected.limit ?? 50 };
   }
 
-  function current(context: ReadContext, expected: number, signal: AbortSignal): boolean {
-    if (stopped || expected !== generation || signal.aborted) return false;
+  function ownsContext(context: ReadContext, signal: AbortSignal): boolean {
+    if (stopped || signal.aborted) return false;
     const actual = readContext();
     const matches = actual !== null && actual.key === context.key && actual.api === context.api &&
       actual.call === context.call && actual.limit === context.limit;
@@ -131,6 +142,39 @@ export function useSourceCoverage(
     return matches;
   }
 
+  function current(context: ReadContext, expected: number, signal: AbortSignal): boolean {
+    return expected === generation && ownsContext(context, signal);
+  }
+
+  function resetAiReview() {
+    aiReviewController?.abort(); aiReviewController = null;
+    aiReviewRows.value = null; aiReviewError.value = null;
+  }
+
+  async function collectAiReview(context: ReadContext, first: SourceCoveragePage) {
+    const active = new AbortController(); aiReviewController = active;
+    const binding = summaryBinding(first.summary), seen = new Set<string>();
+    const rows = [...first.items];
+    let cursor = first.nextCursor;
+    try {
+      while (cursor !== null) {
+        seen.add(cursor);
+        const next = await context.call.call(context.api, context.value.planVersionId,
+          { limit: context.limit, cursor }, { signal: active.signal });
+        if (!ownsContext(context, active.signal)) return;
+        if (!coherentPage(next, context, rows.length, binding, seen))
+          throw new CoverageReadFailure("PAGE_CHANGED", "证明或分页内容已变化，请从第一页重新读取", true);
+        rows.push(...structuredClone(next.items));
+        cursor = next.nextCursor;
+      }
+      if (ownsContext(context, active.signal)) aiReviewRows.value = readonly(rows);
+    } catch (error) {
+      if (ownsContext(context, active.signal)) aiReviewError.value = readFailure(error);
+    } finally {
+      if (aiReviewController === active) aiReviewController = null;
+    }
+  }
+
   function clear(nextPhase: SourceCoveragePhase) {
     generation++;
     controller?.abort(); controller = null;
@@ -139,6 +183,7 @@ export function useSourceCoverage(
   }
 
   function invalidate() {
+    resetAiReview();
     clear(toValue(input) === null ? "IDLE" : "STALE");
     chain = null; cursors.clear();
   }
@@ -165,20 +210,20 @@ export function useSourceCoverage(
       if (!coherentPage(response, context, start, chain, cursors))
         throw new CoverageReadFailure("PAGE_CHANGED", "证明或分页内容已变化，请从第一页重新读取", true);
       // Own the decoded snapshot, including when a caller injects an API for tests.
-      page.value = readonly(structuredClone(response));
+      const accepted = structuredClone(response);
+      page.value = readonly(accepted);
       chain = summaryBinding(response.summary);
       if (response.nextCursor !== null) cursors.add(response.nextCursor);
       verifiedSourceHash.value = sourceHash;
       acceptedContext = context;
       phase.value = "CURRENT";
+      if (start === 0 && accepted.summary.rulesVersion === "source-coverage-rules-v2" &&
+          current(context, expected, active.signal)) void collectAiReview(context, accepted);
     } catch (error) {
       if (!current(context, expected, active.signal)) return;
+      resetAiReview();
       chain = null; cursors.clear(); page.value = null; verifiedSourceHash.value = null;
-      if (error instanceof ApiClientError && (error.status === 409 || error.status === 422)) {
-        safeError.value = errorView("CURSOR_RESTART_REQUIRED", "证明已变化，请从第一页重新读取", true);
-      } else if (error instanceof CoverageReadFailure) {
-        safeError.value = errorView(error.code, error.message, error.requiresFirstPage);
-      } else safeError.value = errorView("READ_FAILED", "暂时无法读取原文核对结果，请重试");
+      safeError.value = readFailure(error);
       phase.value = safeError.value.requiresFirstPage ? "STALE" : "ERROR";
     } finally {
       if (current(context, expected, active.signal)) controller = null;
@@ -187,6 +232,7 @@ export function useSourceCoverage(
 
   async function refresh() {
     if (stopped) return;
+    resetAiReview();
     chain = null; cursors.clear();
     const context = readContext();
     if (context === null) { clear("IDLE"); return; }
@@ -204,8 +250,9 @@ export function useSourceCoverage(
   }
 
   watch(readContext, () => { void refresh(); }, { immediate: true, flush: "sync" });
-  onScopeDispose(() => { stopped = true; clear("IDLE"); chain = null; cursors.clear(); });
+  onScopeDispose(() => { stopped = true; resetAiReview(); clear("IDLE"); chain = null; cursors.clear(); });
   return Object.freeze({ phase: readonly(phase), page: readonly(page), safeError: readonly(safeError),
+    aiReviewRows: readonly(aiReviewRows), aiReviewError: readonly(aiReviewError),
     verifiedSourceHash: readonly(verifiedSourceHash), summary, currentConfirmation,
     refresh, firstPage: refresh, nextPage, invalidate });
 }
