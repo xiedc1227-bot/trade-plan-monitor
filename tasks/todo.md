@@ -678,8 +678,8 @@ Final-check correction: The full real Chrome suite exposes an outdated legacy br
 - [x] Complete implementation and task verification.
 - **Dependencies:** None
 - **Acceptance:** Define NOT_INITIALIZED/READ_READY versus execution readiness, inert startup/status, single-flight gates, per-session authorized job IDs and physical drain. Preserve identities/atomic publication; no background warm-up or approval stamping.
-- **Verification:** `.venv/Scripts/python.exe -m pytest tests/unit/test_backtest_service_contract.py -q -m "not live"`
-- **Primary files:** `src/trade_plan_monitor/backtest/service_contract.py`, `src/trade_plan_monitor/backtest/service_config.py`, `tests/unit/test_backtest_service_contract.py`
+- **Verification:** `.venv/Scripts/python.exe -m pytest tests/unit/test_backtest_service_lifecycle_contract.py -q -m "not live"`
+- **Primary files:** `src/trade_plan_monitor/backtest/service_contract.py`, `src/trade_plan_monitor/backtest/service_config.py`, `tests/unit/test_backtest_service_lifecycle_contract.py`
 - **Scope:** M (3 primary files including tests); **Trace:** ML-A19, ML-A22, ML-A24.
 
 ## ML-T31. Remove backtest preparation from application startup

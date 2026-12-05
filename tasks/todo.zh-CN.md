@@ -678,8 +678,8 @@ RP-T01 恢复被取消的 ML 要求，同时保留历史完成证据。新增 v2
 - [x] 完成实现和本项验证。
 - **依赖:** 无
 - **验收:** 定义 NOT_INITIALIZED/READ_READY 与执行就绪，无副作用启动/状态、single-flight 门槛、会话授权任务 ID 和物理排空。保留身份/原子发布，不后台预热、不直接填批准摘要。
-- **验证:** `.venv/Scripts/python.exe -m pytest tests/unit/test_backtest_service_contract.py -q -m "not live"`
-- **主要文件:** `src/trade_plan_monitor/backtest/service_contract.py`, `src/trade_plan_monitor/backtest/service_config.py`, `tests/unit/test_backtest_service_contract.py`
+- **验证:** `.venv/Scripts/python.exe -m pytest tests/unit/test_backtest_service_lifecycle_contract.py -q -m "not live"`
+- **主要文件:** `src/trade_plan_monitor/backtest/service_contract.py`, `src/trade_plan_monitor/backtest/service_config.py`, `tests/unit/test_backtest_service_lifecycle_contract.py`
 - **范围:** M (3 个主要文件，含测试); **追溯:** ML-A19, ML-A22, ML-A24.
 
 ## ML-T31. 从应用启动移除回测准备
