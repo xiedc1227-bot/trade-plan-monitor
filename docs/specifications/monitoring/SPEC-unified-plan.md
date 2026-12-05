@@ -450,3 +450,33 @@ OpenAPI snapshot SHA-256: `60e1d73b53f5adde383e8a2e17800f6e32fd8da60c4384af75136
 Canonical monitor v2 OpenAPI snapshot SHA-256: `ddbeb849f1dcbb1af507818ea0b863ecc62ca991848d6497ac39df5e0170c41d`
 
 Generated TypeScript SHA-256: compatibility `fff0e93d9ab25b8964143b2ab01fc4dd0a6b99b110a559fabaddedf6f6de55d1`; canonical `435fd1e0f297c0bfe997fb0baabc0e492bf1cbd8a79bfc904d70d56143a55376`.
+
+## Minimal closed loop
+
+AI judgments constitute coverage evidence after deterministic checks. Prices and share quantities must come from the cited source. The user's one-click approval is the sole authority for activation in this workflow.
+
+### Extraction and coverage
+
+One `plan-extract-v14` extraction task produces the candidate and its per-clause mapping. Web saves drafts under `source-coverage-rules-v2` when `ai.accept_ai_clause_treatments` is true. The default is false and uses `source-coverage-rules-v1`. Recompute stored evidence using the record's `rules_version`, including v1 records read after the switch is enabled. The v12 and v13 prompt bytes are preserved. Compared with v12, v14 changes two instruction passages and adds `AI_PROPOSED` to the embedded origin enum.
+
+Under v2, a reasoned `CONTEXT` clause with a `HISTORICAL`, `ACCOUNT` or `COMMENTARY` role, no bound paths and no trading directive can become `AI_ACCEPTED_CONTEXT`. A matched policy binding unresolved solely because the server cannot recognize its wording can become `AI_ACCEPTED_BINDING` when the cited clause supports all price and share-quantity literals. Existing conflict, source-relation and upper-limit checks retain their blocking effect.
+
+For a qualitative technical condition, `AI_PROPOSED` binds a proposed quantification to the exact clause. Its scope is the non-price, non-quantity leaves of `DAILY_VOLUME_RATIO`, `DAILY_CANDLE_RATIO`, `DAILY_CLOSE_SEQUENCE`, `MINUTE_VOLUME_TO_MEAN_GTE` and `DAILY_INDICATOR_COMPARE`, including the condition's own `type` leaf. The list of cited clause IDs must be nonempty, and every ID must exist. Price leaves (including a `.reference.value` with `unit == "FEN"`) and share quantities require literal source support. A qualifying policy clause can receive `AI_PROPOSED_QUANTIFICATION` under v2. Under v1 such bindings block with `AI_PROPOSED_REQUIRES_V2`. `SOURCE_INTERPRETATION` retains its independent derivation and interpretation checks. Model output cannot claim `HUMAN_SUPPLEMENT` or `HUMAN_SCOPE_SELECTION`.
+
+### Approval and fill registration
+
+The saved v2 summary shows accepted background, `AI_PROPOSED` parameters with their values and reasons, and remaining blockers. Approval requires complete current evidence bound to the saved version. On first approval, **批准并启用** sends `POST /api/v1/plan-review-confirmations` and, after successful confirmation, `POST /api/v1/plan-activations`. If activation fails after confirmation, a retry can reuse the still-valid review for that version. A coverage assessment grants no execution authority. The runtime evaluates the active plan and sends alerts. The user executes the order in the trading application.
+
+`POST /api/v1/simulated-trades` records the fill for the bound cause and inventory revisions. Optional `actualPriceFen` is a positive integer in fen. For a supplied value the inclusive range is `0.7 * quote.price_fen <= actual_price_fen <= 1.3 * quote.price_fen`. An implausible price fails with `DAILY_SIMULATION_ACTUAL_PRICE_IMPLAUSIBLE`. Omission uses the current quote and preserves the historical request hash. A supplied price participates in the hash. Replaying the same key and request returns the same receipt.
+
+An ordinary signal of an ordinary plan may register a positive multiple of 100 shares up to the executable quantity. This excludes market linkage, market exceptions, P2 pretrade and P3 capital policy at plan level and linkage, exception or capital authority bound to the signal. Write `state="SIMULATED"`, the actual `simulated_qty` and `executable_qty = 0` atomically with the inventory change and receipt. The unfilled balance lapses. Linked, exception, P2 and P3 signals lock the full executable quantity while accepting an actual price. Risk exits require their complete authorized quantity. T+1, whole lots, CORE protection, maximum holdings, idempotency, version binding and session expiry still apply.
+
+### Scope exclusions
+
+Separate decisions cover after-close registration (signals expire by 15:00), off-plan transaction registration, Schema10 stop-buying, PMA corpus acceptance, original 03 compact v3, and truncated output for long source text. Live AI, market data and Webhook acceptance belongs to Task 7 after separate authorization. [Operating the minimal closed loop](../../operations/minimal-closed-loop.md)
+
+OpenAPI snapshot SHA-256: `f14c421052c0c0fc1531987eb5917ce5662812f30abc5a3c66cc3e4001ce0916`
+
+Canonical monitor v2 OpenAPI snapshot SHA-256: `d94df2d42d41c315c75570e4bebebcee2091bd00ca6f33e68aabf6d3d1496789`
+
+Generated TypeScript SHA-256: compatibility `957c0482ac4f0df36a0dd37eb53b582d9f706e25ed62ef26ac5799c98da7e43c`, canonical `a051aa5f589e69ef64ecee9c53b9cc01c3d8afb0e98f71e44c47b254f4619c0c`.

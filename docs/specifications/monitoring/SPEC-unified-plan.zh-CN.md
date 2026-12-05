@@ -450,3 +450,33 @@ OpenAPI 快照 SHA-256：`60e1d73b53f5adde383e8a2e17800f6e32fd8da60c4384af751365
 安装式监控v2 OpenAPI快照 SHA-256：`ddbeb849f1dcbb1af507818ea0b863ecc62ca991848d6497ac39df5e0170c41d`
 
 生成TypeScript SHA-256：兼容版 `fff0e93d9ab25b8964143b2ab01fc4dd0a6b99b110a559fabaddedf6f6de55d1`；安装式 `435fd1e0f297c0bfe997fb0baabc0e492bf1cbd8a79bfc904d70d56143a55376`。
+
+## 最小闭环
+
+AI 判断经确定性规则把关后作为覆盖依据；价格和数量只能来自所引原文；用户一键批准是启用的唯一授权。
+
+### 提取与原文覆盖
+
+一个 `plan-extract-v14` 提取任务生成候选计划和逐句映射。`ai.accept_ai_clause_treatments` 为 true 时，Web 按 `source-coverage-rules-v2` 保存草稿。默认值为 false，采用 `source-coverage-rules-v1`。存量证据按各自记录的 `rules_version` 重算，打开开关后读取的 v1 记录也沿用 v1。v12 和 v13 的提示词逐字节保留。v14 相对 v12 更改两处指令文字，并在内嵌来源枚举中增加 `AI_PROPOSED`。
+
+在 v2 下，`CONTEXT` 子句的角色为 `HISTORICAL`、`ACCOUNT` 或 `COMMENTARY`，有具体理由，无绑定路径和操作指令时，可标为 `AI_ACCEPTED_CONTEXT`。对仅因服务端未识别原句表述而尚未解决的已匹配政策绑定，其价格与股数均得到所引原句的字面支持时，可标为 `AI_ACCEPTED_BINDING`。冲突、原文关系不匹配、超出上限仍会阻断。
+
+对于模糊技术条件，`AI_PROPOSED` 将拟议量化值绑定到确切原句。其范围限于 `DAILY_VOLUME_RATIO`、`DAILY_CANDLE_RATIO`、`DAILY_CLOSE_SEQUENCE`、`MINUTE_VOLUME_TO_MEAN_GTE` 和 `DAILY_INDICATOR_COMPARE` 的非价格、非股数叶子字段，包含条件自身的 `type` 叶子。所引子句 ID 列表须非空，且每个 ID 均须存在。价格字段（含 `unit == "FEN"` 的 `.reference.value`）和股数必须有字面依据。符合条件的政策子句在 v2 下可标为 `AI_PROPOSED_QUANTIFICATION`。此类绑定在 v1 下以 `AI_PROPOSED_REQUIRES_V2` 阻断。`SOURCE_INTERPRETATION` 继续执行独立推导与解释匹配检查。模型输出不得声明 `HUMAN_SUPPLEMENT` 或 `HUMAN_SCOPE_SELECTION` 来源。
+
+### 批准与成交登记
+
+已保存的 v2 摘要展示获采纳的背景、`AI_PROPOSED` 参数的数值和理由，以及剩余阻断。批准须具备绑定当前已保存版本的完整有效证据。首次点击**批准并启用**后先发送 `POST /api/v1/plan-review-confirmations`，确认成功后再发送 `POST /api/v1/plan-activations`。若确认成功后启用失败，重试时可复用该版本仍有效的确认。覆盖评估本身不授予执行权限。运行时对已启用的计划求值并发出提醒，用户在交易软件中手动成交。
+
+`POST /api/v1/simulated-trades` 按绑定的触发原因版本和持仓版本登记成交。可选 `actualPriceFen` 为正整数分。填写时允许的含边界区间为 `0.7 * quote.price_fen <= actual_price_fen <= 1.3 * quote.price_fen`。超出区间以 `DAILY_SIMULATION_ACTUAL_PRICE_IMPLAUSIBLE` 拒绝。省略时使用当前行情价，并保留历史请求哈希。实际填写的价格参与请求哈希。同一幂等键、相同请求重放时返回原回执。
+
+普通计划的普通信号允许按真实成交量登记，数量为 100 股的正整数倍，且不得超过可执行量。计划不得含大盘联动、市场例外、P2 盘前或 P3 资金政策，信号本身也不得带联动、例外或资金授权绑定。在同一事务中更新持仓、写回执，并写入 `state="SIMULATED"`、实际 `simulated_qty` 与 `executable_qty = 0`，余量作废。联动、例外、P2 和 P3 信号锁定完整可执行数量，仍可填写实际成交价。风险减仓须按完整授权数量登记。T+1、整手、CORE 保护、最大持仓、幂等、版本绑定和交易时段过期门禁继续生效。
+
+### 范围排除项
+
+收盘后补登记（信号最晚于 15:00 过期）、计划外交易登记、Schema10 停止买入、PMA 语料验收、原始 03 紧凑 v3、长篇原文输出截断均需另行决策。真实 AI、行情和 Webhook 的验收属于 Task 7，需单独授权。[最小闭环操作手册](../../operations/minimal-closed-loop.zh-CN.md)
+
+OpenAPI 快照 SHA-256：`f14c421052c0c0fc1531987eb5917ce5662812f30abc5a3c66cc3e4001ce0916`
+
+安装式监控 v2 OpenAPI 快照 SHA-256：`d94df2d42d41c315c75570e4bebebcee2091bd00ca6f33e68aabf6d3d1496789`
+
+生成 TypeScript SHA-256 为兼容版 `957c0482ac4f0df36a0dd37eb53b582d9f706e25ed62ef26ac5799c98da7e43c`，安装式 `a051aa5f589e69ef64ecee9c53b9cc01c3d8afb0e98f71e44c47b254f4619c0c`。

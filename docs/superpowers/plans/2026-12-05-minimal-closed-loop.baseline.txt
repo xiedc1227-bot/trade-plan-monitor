@@ -3734,3 +3734,11 @@ Running 1 test using 1 worker
 
 [1/1] [chrome] › tests\e2e\plan-readiness.spec.ts:997:1 › PBS real extraction review activation breach rebound SELL and replacement
   1 passed (47.5s)
+
+
+[Additional clean-commit comparison / no opening working-tree overlays]
+Opening commit a574d91f4c5c33a9a502bd1d7b55d48f488eb25b; scripts/generate_frontend_types.py --check; exit=1
+stale generated contract (canonical monitor v2): openapi.runtime-status.json
+stale generated contract (canonical monitor v2): web\src\api\generated-runtime-status.ts
+stale generated contract (compatibility monitor v1): openapi.json
+stale generated contract (compatibility monitor v1): web\src\api\generated.ts
