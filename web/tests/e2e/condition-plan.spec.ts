@@ -99,14 +99,14 @@ test("one production workspace extracts, edits mixed periods, reviews, explicitl
   expect((await inventory()).totalQty).toBe(100);
   await expect(operations.getByRole("heading", { name: /风险提醒 five-minute-low-risk/ })).toBeVisible();
   await expect(operations.getByText("这些规则只产生提醒，不创建模拟交易，也不改变模拟仓位。")).toBeVisible();
-  await expect(operations.getByRole("button", { name: "确认一次模拟买入100股", exact: true })).toBeEnabled();
+  await expect(operations.getByRole("button", { name: "已在交易软件买入，同步 100 股", exact: true })).toBeEnabled();
   const simulation = page.waitForResponse(r => r.url().endsWith("/simulated-trades") && r.request().method() === "POST");
-  await operations.getByRole("button", { name: "确认一次模拟买入100股", exact: true }).click();
+  await operations.getByRole("button", { name: "已在交易软件买入，同步 100 股", exact: true }).click();
   const traded = await simulation;
   expect(traded.status(), await traded.text()).toBe(200);
   const receipt = await traded.json();
   expect(receipt).toMatchObject({ side: "BUY", quantity: 100, priceFen: 3970 });
-  await expect(operations.getByRole("button", { name: "确认一次模拟买入100股", exact: true })).toHaveCount(0);
+  await expect(operations.getByRole("button", { name: "已在交易软件买入，同步 100 股", exact: true })).toHaveCount(0);
   expect(await inventory()).toMatchObject({ totalQty: 200, coreQty: 100, tacticalQty: 100, sellableTactical: 0 });
   const replay = await request.post(`${base}/api/v1/simulated-trades`, { data: traded.request().postDataJSON(), headers: { "Idempotency-Key": traded.request().headers()["idempotency-key"]! } });
   expect(replay.status(), await replay.text()).toBe(200);
@@ -144,7 +144,7 @@ test("one production workspace extracts, edits mixed periods, reviews, explicitl
   await expect(reminderRow).toContainText("已确认；确认提醒不代表成交");
   expect((await inventory()).totalQty).toBe(200);
   await reminderRow.locator("[data-daily-plan]").click();
-  await expect(page).toHaveURL(`${base}/plans/${saved.id}`);
+  await expect(page).toHaveURL(`${base}/plans/${saved.id}#daily-operations`);
   await page.getByRole("button", { name: "停用当前计划", exact: true }).click();
   await expect(page.getByRole("status").filter({ hasText: "当前计划已停用" })).toBeVisible();
   expect((await (await request.get(`${base}/api/v1/plan-activation-states/601021.SH`)).json()).active).toBe(false);

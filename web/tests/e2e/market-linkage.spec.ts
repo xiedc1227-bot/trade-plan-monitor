@@ -132,10 +132,10 @@ for (const completeSource of [false, true]) test.describe(completeSource ? "comp
     await operations.getByRole("button", { name: "刷新当前状态" }).click();
     await expect(operations.getByRole("region", { name: "大盘联动判断" })).toContainText("正常或过渡");
     await expect(operations.getByText("300 × 1 → 300 股")).toBeVisible();
-    await expect(operations.getByRole("button", { name: "确认一次模拟买入300股", exact: true })).toBeEnabled();
-    await operations.getByRole("button", { name: "确认一次模拟买入300股", exact: true }).click();
+    await expect(operations.getByRole("button", { name: "已在交易软件买入，同步 300 股", exact: true })).toBeEnabled();
+    await operations.getByRole("button", { name: "已在交易软件买入，同步 300 股", exact: true }).click();
     await expect(operations.getByRole("status").filter({ hasText: "已一次完成模拟买入300股" })).toBeVisible();
-    await expect(operations.getByRole("button", { name: "确认一次模拟买入300股", exact: true })).toHaveCount(0);
+    await expect(operations.getByRole("button", { name: "已在交易软件买入，同步 300 股", exact: true })).toHaveCount(0);
     const broken = await request.post(`${base}/_test/linked-broken`);
     expect(broken.status(), await broken.text()).toBe(200);
     expect((await broken.json()).snapshot.market_linkage[0].selection.blocker).toBe("P1_EXCEPTION_REQUIRED");

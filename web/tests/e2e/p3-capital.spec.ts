@@ -198,7 +198,7 @@ for (const scenario of cases) for (const completeSource of [false, true]) test.d
     const estimateBody = await estimate.json();
     expect(estimateBody.quantity).toBe(scenario.quantity); expect(estimateBody.authorityGranted).toBe(false);
     await expect(preview).toContainText("本次整笔金额通过");
-    const buy = operations.getByRole("button", {name: `确认一次模拟买入${scenario.quantity}股`, exact: true});
+    const buy = operations.getByRole("button", {name: `已在交易软件买入，同步 ${scenario.quantity} 股`, exact: true});
     await expect(buy).toBeEnabled();
     const failed = await request.post(`${base}/_test/p2-quote/162`);
     expect(failed.status(), await failed.text()).toBe(200);

@@ -289,7 +289,7 @@ function toLocalInput(value: string | null): string {
                 <a
                   v-if="isDailySimulationAlert(item)"
                   data-daily-plan
-                  :href="`/plans/${encodeURIComponent(item.planVersionId)}`"
+                  :href="`/plans/${encodeURIComponent(item.planVersionId)}#daily-operations`"
                 >{{ isRiskReminder(item) ? '查看计划并审核风险提醒（不改变模拟仓位）' : '查看计划（模拟须核验当前状态）' }}</a>
                 <a
                   v-if="canRegisterTrade(item)"

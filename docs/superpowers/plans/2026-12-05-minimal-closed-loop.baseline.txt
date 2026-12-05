@@ -2951,3 +2951,786 @@ FAILED tests/integration/test_market_linkage_api.py::test_all_pre_linkage_schema
 FAILED tests/integration/test_market_linkage_api.py::test_public_schema_and_read_projection_preserve_linked_authority
 3 failed, 1 warning in 5.99s
 Verified 327 project modules. Outside snapshot: []
+
+
+Supplemental pre-implementation E2E reproduction: condition-plan.spec.ts, line 79.
+The abbreviated source has 7 SOURCE_CONTEXT_UNVERIFIED issues under v1. The confirmation button was already disabled before this round.
+
+> trade-plan-monitor-web@0.1.0 test:e2e
+> playwright test tests/e2e/condition-plan.spec.ts
+
+
+Running 1 test using 1 worker
+
+
+
+(node:36228) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+[1/1] [chrome] › tests\e2e\condition-plan.spec.ts:34:1 › one production workspace extracts, edits mixed periods, reviews, explicitly enables and simulates once in SQLite
+  1) [chrome] › tests\e2e\condition-plan.spec.ts:34:1 › one production workspace extracts, edits mixed periods, reviews, explicitly enables and simulates once in SQLite 
+
+    Error: expect(locator).toBeEnabled() failed
+
+    Locator:  getByRole('button', { name: '确认当前完整审核' })
+    Expected: enabled
+    Received: disabled
+    Timeout:  5000ms
+
+    Call log:
+      - Expect "toBeEnabled" with timeout 5000ms
+      - waiting for getByRole('button', { name: '确认当前完整审核' })
+        11 × locator resolved to <button disabled type="button" data-v-abbae75d="">确认当前完整审核</button>
+           - unexpected value "disabled"
+
+
+      77 |   await expect(page).toHaveURL(`${base}/plans/${saved.id}`);
+      78 |   await page.reload();
+    > 79 |   await expect(page.getByRole("button", { name: "确认当前完整审核" })).toBeEnabled();
+         |                                                                ^
+      80 |   await page.getByRole("button", { name: "确认当前完整审核" }).click();
+      81 |   await expect(page.getByRole("button", { name: "启用当前审核绑定" })).toBeEnabled();
+      82 |   expect((await (await request.get(`${base}/api/v1/plan-activation-states/601021.SH`)).json()).active).toBe(false);
+        at D:\Workspace\Projects\ai-quant-pilot\.minimal-loop-work-20261205\baseline-market-linkage\web\tests\e2e\condition-plan.spec.ts:79:64
+
+    Error Context: ..\..\e2e-condition-tmp\trade-plan-monitor-playwright-results\condition-plan-one-product-3115a-nd-simulates-once-in-SQLite-chrome\error-context.md
+
+    Error Context: ..\..\e2e-condition-tmp\trade-plan-monitor-playwright-results\condition-plan-one-product-3115a-nd-simulates-once-in-SQLite-chrome\error-context.md
+
+
+  1 failed
+    [chrome] › tests\e2e\condition-plan.spec.ts:34:1 › one production workspace extracts, edits mixed periods, reviews, explicitly enables and simulates once in SQLite 
+npm notice
+npm notice New minor version of npm available! 11.8.0 -> 11.21.3
+npm notice Changelog: https://github.com/npm/cli/releases/tag/v11.21.3
+npm notice To update run: npm install -g npm@11.21.3
+npm notice
+
+
+[Opening working tree / original code] baseline-e2e-full-market-exceptions
+
+Running 8 tests using 2 workers
+
+(node:21708) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node.EXE --trace-warnings ...` to show where the warning was created)
+
+
+(node:41548) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node.EXE --trace-warnings ...` to show where the warning was created)
+
+
+[1/8] [chrome] › tests\e2e\market-exceptions.spec.ts:37:1 › WEAK_MINIMUM consume › source review, explicit occurrence approval and separate whole execution
+[2/8] [chrome] › tests\e2e\market-exceptions.spec.ts:37:1 › BROKEN_STRONG consume › source review, explicit occurrence approval and separate whole execution
+  1) [chrome] › tests\e2e\market-exceptions.spec.ts:37:1 › WEAK_MINIMUM consume › source review, explicit occurrence approval and separate whole execution 
+
+    Test timeout of 120000ms exceeded.
+
+    Error: locator.click: Test timeout of 120000ms exceeded.
+    Call log:
+      - waiting for getByRole('button', { name: '确认当前完整审核' })
+        - locator resolved to <button disabled type="button" data-v-abbae75d="">确认当前完整审核</button>
+      - attempting click action
+        2 × waiting for element to be visible, enabled and stable
+          - element is not enabled
+        - retrying click action
+        - waiting 20ms
+        2 × waiting for element to be visible, enabled and stable
+          - element is not enabled
+        - retrying click action
+          - waiting 100ms
+        223 × waiting for element to be visible, enabled and stable
+            - element is not enabled
+          - retrying click action
+            - waiting 500ms
+
+
+      65 |   const saved = await response.json();
+      66 |   expect(JSON.parse(saved.planJson).schema_version).toBe(7);
+    > 67 |   await page.getByRole("button", { name: "确认当前完整审核" }).click();
+         |                                                        ^
+      68 |   await expect(page.getByRole("button", { name: "启用当前审核绑定" })).toBeEnabled();
+      69 |   await page.getByRole("button", { name: "启用当前审核绑定" }).click();
+      70 |   await expect(page.getByRole("status").filter({ hasText: "计划已启用" })).toBeVisible();
+        at D:\Workspace\Projects\ai-quant-pilot\.minimal-loop-work-20261205\baseline-market-linkage\web\tests\e2e\market-exceptions.spec.ts:67:56
+
+    Error Context: ..\..\e2e-full-market-exceptions-tmp\trade-plan-monitor-playwright-results\market-exceptions-WEAK-MIN-fa973-nd-separate-whole-execution-chrome\error-context.md
+
+    Error Context: ..\..\e2e-full-market-exceptions-tmp\trade-plan-monitor-playwright-results\market-exceptions-WEAK-MIN-fa973-nd-separate-whole-execution-chrome\error-context.md
+
+
+  2) [chrome] › tests\e2e\market-exceptions.spec.ts:37:1 › BROKEN_STRONG consume › source review, explicit occurrence approval and separate whole execution 
+
+    Test timeout of 120000ms exceeded.
+
+    Error: locator.click: Test timeout of 120000ms exceeded.
+    Call log:
+      - waiting for getByRole('button', { name: '确认当前完整审核' })
+        - locator resolved to <button disabled type="button" data-v-abbae75d="">确认当前完整审核</button>
+      - attempting click action
+        2 × waiting for element to be visible, enabled and stable
+          - element is not enabled
+        - retrying click action
+        - waiting 20ms
+        2 × waiting for element to be visible, enabled and stable
+          - element is not enabled
+        - retrying click action
+          - waiting 100ms
+        223 × waiting for element to be visible, enabled and stable
+            - element is not enabled
+          - retrying click action
+            - waiting 500ms
+
+
+      65 |   const saved = await response.json();
+      66 |   expect(JSON.parse(saved.planJson).schema_version).toBe(7);
+    > 67 |   await page.getByRole("button", { name: "确认当前完整审核" }).click();
+         |                                                        ^
+      68 |   await expect(page.getByRole("button", { name: "启用当前审核绑定" })).toBeEnabled();
+      69 |   await page.getByRole("button", { name: "启用当前审核绑定" }).click();
+      70 |   await expect(page.getByRole("status").filter({ hasText: "计划已启用" })).toBeVisible();
+        at D:\Workspace\Projects\ai-quant-pilot\.minimal-loop-work-20261205\baseline-market-linkage\web\tests\e2e\market-exceptions.spec.ts:67:56
+
+    Error Context: ..\..\e2e-full-market-exceptions-tmp\trade-plan-monitor-playwright-results\market-exceptions-BROKEN-S-ac65e-nd-separate-whole-execution-chrome\error-context.md
+
+    Error Context: ..\..\e2e-full-market-exceptions-tmp\trade-plan-monitor-playwright-results\market-exceptions-BROKEN-S-ac65e-nd-separate-whole-execution-chrome\error-context.md
+
+
+(node:7368) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node.EXE --trace-warnings ...` to show where the warning was created)
+
+
+[3/8] [chrome] › tests\e2e\market-exceptions.spec.ts:37:1 › WEAK_MINIMUM revoke › source review, explicit occurrence approval and separate whole execution
+(node:37404) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node.EXE --trace-warnings ...` to show where the warning was created)
+
+
+[4/8] [chrome] › tests\e2e\market-exceptions.spec.ts:37:1 › BROKEN_STRONG revoke › source review, explicit occurrence approval and separate whole execution
+  3) [chrome] › tests\e2e\market-exceptions.spec.ts:37:1 › WEAK_MINIMUM revoke › source review, explicit occurrence approval and separate whole execution 
+
+    Test timeout of 120000ms exceeded.
+
+    Error: locator.click: Test timeout of 120000ms exceeded.
+    Call log:
+      - waiting for getByRole('button', { name: '确认当前完整审核' })
+        - locator resolved to <button disabled type="button" data-v-abbae75d="">确认当前完整审核</button>
+      - attempting click action
+        2 × waiting for element to be visible, enabled and stable
+          - element is not enabled
+        - retrying click action
+        - waiting 20ms
+        2 × waiting for element to be visible, enabled and stable
+          - element is not enabled
+        - retrying click action
+          - waiting 100ms
+        223 × waiting for element to be visible, enabled and stable
+            - element is not enabled
+          - retrying click action
+            - waiting 500ms
+
+
+      65 |   const saved = await response.json();
+      66 |   expect(JSON.parse(saved.planJson).schema_version).toBe(7);
+    > 67 |   await page.getByRole("button", { name: "确认当前完整审核" }).click();
+         |                                                        ^
+      68 |   await expect(page.getByRole("button", { name: "启用当前审核绑定" })).toBeEnabled();
+      69 |   await page.getByRole("button", { name: "启用当前审核绑定" }).click();
+      70 |   await expect(page.getByRole("status").filter({ hasText: "计划已启用" })).toBeVisible();
+        at D:\Workspace\Projects\ai-quant-pilot\.minimal-loop-work-20261205\baseline-market-linkage\web\tests\e2e\market-exceptions.spec.ts:67:56
+
+    Error Context: ..\..\e2e-full-market-exceptions-tmp\trade-plan-monitor-playwright-results\market-exceptions-WEAK-MIN-bf492-nd-separate-whole-execution-chrome\error-context.md
+
+    Error Context: ..\..\e2e-full-market-exceptions-tmp\trade-plan-monitor-playwright-results\market-exceptions-WEAK-MIN-bf492-nd-separate-whole-execution-chrome\error-context.md
+
+
+  4) [chrome] › tests\e2e\market-exceptions.spec.ts:37:1 › BROKEN_STRONG revoke › source review, explicit occurrence approval and separate whole execution 
+
+    Test timeout of 120000ms exceeded.
+
+    Error: locator.click: Test timeout of 120000ms exceeded.
+    Call log:
+      - waiting for getByRole('button', { name: '确认当前完整审核' })
+        - locator resolved to <button disabled type="button" data-v-abbae75d="">确认当前完整审核</button>
+      - attempting click action
+        2 × waiting for element to be visible, enabled and stable
+          - element is not enabled
+        - retrying click action
+        - waiting 20ms
+        2 × waiting for element to be visible, enabled and stable
+          - element is not enabled
+        - retrying click action
+          - waiting 100ms
+        223 × waiting for element to be visible, enabled and stable
+            - element is not enabled
+          - retrying click action
+            - waiting 500ms
+
+
+      65 |   const saved = await response.json();
+      66 |   expect(JSON.parse(saved.planJson).schema_version).toBe(7);
+    > 67 |   await page.getByRole("button", { name: "确认当前完整审核" }).click();
+         |                                                        ^
+      68 |   await expect(page.getByRole("button", { name: "启用当前审核绑定" })).toBeEnabled();
+      69 |   await page.getByRole("button", { name: "启用当前审核绑定" }).click();
+      70 |   await expect(page.getByRole("status").filter({ hasText: "计划已启用" })).toBeVisible();
+        at D:\Workspace\Projects\ai-quant-pilot\.minimal-loop-work-20261205\baseline-market-linkage\web\tests\e2e\market-exceptions.spec.ts:67:56
+
+    Error Context: ..\..\e2e-full-market-exceptions-tmp\trade-plan-monitor-playwright-results\market-exceptions-BROKEN-S-f9aff-nd-separate-whole-execution-chrome\error-context.md
+
+    Error Context: ..\..\e2e-full-market-exceptions-tmp\trade-plan-monitor-playwright-results\market-exceptions-BROKEN-S-f9aff-nd-separate-whole-execution-chrome\error-context.md
+
+
+(node:15968) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node.EXE --trace-warnings ...` to show where the warning was created)
+
+
+[5/8] [chrome] › tests\e2e\market-exceptions.spec.ts:37:1 › WEAK_MINIMUM reject › source review, explicit occurrence approval and separate whole execution
+(node:25168) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node.EXE --trace-warnings ...` to show where the warning was created)
+
+
+[6/8] [chrome] › tests\e2e\market-exceptions.spec.ts:37:1 › BROKEN_STRONG reject › source review, explicit occurrence approval and separate whole execution
+  5) [chrome] › tests\e2e\market-exceptions.spec.ts:37:1 › WEAK_MINIMUM reject › source review, explicit occurrence approval and separate whole execution 
+
+    Test timeout of 120000ms exceeded.
+
+    Error: locator.click: Test timeout of 120000ms exceeded.
+    Call log:
+      - waiting for getByRole('button', { name: '确认当前完整审核' })
+        - locator resolved to <button disabled type="button" data-v-abbae75d="">确认当前完整审核</button>
+      - attempting click action
+        2 × waiting for element to be visible, enabled and stable
+          - element is not enabled
+        - retrying click action
+        - waiting 20ms
+        2 × waiting for element to be visible, enabled and stable
+          - element is not enabled
+        - retrying click action
+          - waiting 100ms
+        222 × waiting for element to be visible, enabled and stable
+            - element is not enabled
+          - retrying click action
+            - waiting 500ms
+        - waiting for element to be visible, enabled and stable
+
+
+      65 |   const saved = await response.json();
+      66 |   expect(JSON.parse(saved.planJson).schema_version).toBe(7);
+    > 67 |   await page.getByRole("button", { name: "确认当前完整审核" }).click();
+         |                                                        ^
+      68 |   await expect(page.getByRole("button", { name: "启用当前审核绑定" })).toBeEnabled();
+      69 |   await page.getByRole("button", { name: "启用当前审核绑定" }).click();
+      70 |   await expect(page.getByRole("status").filter({ hasText: "计划已启用" })).toBeVisible();
+        at D:\Workspace\Projects\ai-quant-pilot\.minimal-loop-work-20261205\baseline-market-linkage\web\tests\e2e\market-exceptions.spec.ts:67:56
+
+    Error Context: ..\..\e2e-full-market-exceptions-tmp\trade-plan-monitor-playwright-results\market-exceptions-WEAK-MIN-12b13-nd-separate-whole-execution-chrome\error-context.md
+
+    Error Context: ..\..\e2e-full-market-exceptions-tmp\trade-plan-monitor-playwright-results\market-exceptions-WEAK-MIN-12b13-nd-separate-whole-execution-chrome\error-context.md
+
+
+(node:18540) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node.EXE --trace-warnings ...` to show where the warning was created)
+
+
+  6) [chrome] › tests\e2e\market-exceptions.spec.ts:37:1 › BROKEN_STRONG reject › source review, explicit occurrence approval and separate whole execution 
+
+    Test timeout of 120000ms exceeded.
+
+    Error: locator.click: Test timeout of 120000ms exceeded.
+    Call log:
+      - waiting for getByRole('button', { name: '确认当前完整审核' })
+        - locator resolved to <button disabled type="button" data-v-abbae75d="">确认当前完整审核</button>
+      - attempting click action
+        2 × waiting for element to be visible, enabled and stable
+          - element is not enabled
+        - retrying click action
+        - waiting 20ms
+        2 × waiting for element to be visible, enabled and stable
+          - element is not enabled
+        - retrying click action
+          - waiting 100ms
+        222 × waiting for element to be visible, enabled and stable
+            - element is not enabled
+          - retrying click action
+            - waiting 500ms
+
+
+      65 |   const saved = await response.json();
+      66 |   expect(JSON.parse(saved.planJson).schema_version).toBe(7);
+    > 67 |   await page.getByRole("button", { name: "确认当前完整审核" }).click();
+         |                                                        ^
+      68 |   await expect(page.getByRole("button", { name: "启用当前审核绑定" })).toBeEnabled();
+      69 |   await page.getByRole("button", { name: "启用当前审核绑定" }).click();
+      70 |   await expect(page.getByRole("status").filter({ hasText: "计划已启用" })).toBeVisible();
+        at D:\Workspace\Projects\ai-quant-pilot\.minimal-loop-work-20261205\baseline-market-linkage\web\tests\e2e\market-exceptions.spec.ts:67:56
+
+    Error Context: ..\..\e2e-full-market-exceptions-tmp\trade-plan-monitor-playwright-results\market-exceptions-BROKEN-S-fe88f-nd-separate-whole-execution-chrome\error-context.md
+
+    Error Context: ..\..\e2e-full-market-exceptions-tmp\trade-plan-monitor-playwright-results\market-exceptions-BROKEN-S-fe88f-nd-separate-whole-execution-chrome\error-context.md
+
+
+[7/8] [chrome] › tests\e2e\market-exceptions.spec.ts:37:1 › WEAK_MINIMUM correction › source review, explicit occurrence approval and separate whole execution
+(node:16160) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node.EXE --trace-warnings ...` to show where the warning was created)
+
+
+[8/8] [chrome] › tests\e2e\market-exceptions.spec.ts:37:1 › BROKEN_STRONG correction › source review, explicit occurrence approval and separate whole execution
+  7) [chrome] › tests\e2e\market-exceptions.spec.ts:37:1 › WEAK_MINIMUM correction › source review, explicit occurrence approval and separate whole execution 
+
+    Test timeout of 120000ms exceeded.
+
+    Error: locator.click: Test timeout of 120000ms exceeded.
+    Call log:
+      - waiting for getByRole('button', { name: '确认当前完整审核' })
+        - locator resolved to <button disabled type="button" data-v-abbae75d="">确认当前完整审核</button>
+      - attempting click action
+        2 × waiting for element to be visible, enabled and stable
+          - element is not enabled
+        - retrying click action
+        - waiting 20ms
+        2 × waiting for element to be visible, enabled and stable
+          - element is not enabled
+        - retrying click action
+          - waiting 100ms
+        224 × waiting for element to be visible, enabled and stable
+            - element is not enabled
+          - retrying click action
+            - waiting 500ms
+        - waiting for element to be visible, enabled and stable
+
+
+      65 |   const saved = await response.json();
+      66 |   expect(JSON.parse(saved.planJson).schema_version).toBe(7);
+    > 67 |   await page.getByRole("button", { name: "确认当前完整审核" }).click();
+         |                                                        ^
+      68 |   await expect(page.getByRole("button", { name: "启用当前审核绑定" })).toBeEnabled();
+      69 |   await page.getByRole("button", { name: "启用当前审核绑定" }).click();
+      70 |   await expect(page.getByRole("status").filter({ hasText: "计划已启用" })).toBeVisible();
+        at D:\Workspace\Projects\ai-quant-pilot\.minimal-loop-work-20261205\baseline-market-linkage\web\tests\e2e\market-exceptions.spec.ts:67:56
+
+    Error Context: ..\..\e2e-full-market-exceptions-tmp\trade-plan-monitor-playwright-results\market-exceptions-WEAK-MIN-69b87-nd-separate-whole-execution-chrome\error-context.md
+
+    Error Context: ..\..\e2e-full-market-exceptions-tmp\trade-plan-monitor-playwright-results\market-exceptions-WEAK-MIN-69b87-nd-separate-whole-execution-chrome\error-context.md
+
+
+  8) [chrome] › tests\e2e\market-exceptions.spec.ts:37:1 › BROKEN_STRONG correction › source review, explicit occurrence approval and separate whole execution 
+
+    Test timeout of 120000ms exceeded.
+
+    Error: locator.click: Test timeout of 120000ms exceeded.
+    Call log:
+      - waiting for getByRole('button', { name: '确认当前完整审核' })
+        - locator resolved to <button disabled type="button" data-v-abbae75d="">确认当前完整审核</button>
+      - attempting click action
+        2 × waiting for element to be visible, enabled and stable
+          - element is not enabled
+        - retrying click action
+        - waiting 20ms
+        2 × waiting for element to be visible, enabled and stable
+          - element is not enabled
+        - retrying click action
+          - waiting 100ms
+        224 × waiting for element to be visible, enabled and stable
+            - element is not enabled
+          - retrying click action
+            - waiting 500ms
+
+
+      65 |   const saved = await response.json();
+      66 |   expect(JSON.parse(saved.planJson).schema_version).toBe(7);
+    > 67 |   await page.getByRole("button", { name: "确认当前完整审核" }).click();
+         |                                                        ^
+      68 |   await expect(page.getByRole("button", { name: "启用当前审核绑定" })).toBeEnabled();
+      69 |   await page.getByRole("button", { name: "启用当前审核绑定" }).click();
+      70 |   await expect(page.getByRole("status").filter({ hasText: "计划已启用" })).toBeVisible();
+        at D:\Workspace\Projects\ai-quant-pilot\.minimal-loop-work-20261205\baseline-market-linkage\web\tests\e2e\market-exceptions.spec.ts:67:56
+
+    Error Context: ..\..\e2e-full-market-exceptions-tmp\trade-plan-monitor-playwright-results\market-exceptions-BROKEN-S-2a371-nd-separate-whole-execution-chrome\error-context.md
+
+    Error Context: ..\..\e2e-full-market-exceptions-tmp\trade-plan-monitor-playwright-results\market-exceptions-BROKEN-S-2a371-nd-separate-whole-execution-chrome\error-context.md
+
+
+  8 failed
+    [chrome] › tests\e2e\market-exceptions.spec.ts:37:1 › WEAK_MINIMUM consume › source review, explicit occurrence approval and separate whole execution 
+    [chrome] › tests\e2e\market-exceptions.spec.ts:37:1 › WEAK_MINIMUM revoke › source review, explicit occurrence approval and separate whole execution 
+    [chrome] › tests\e2e\market-exceptions.spec.ts:37:1 › WEAK_MINIMUM reject › source review, explicit occurrence approval and separate whole execution 
+    [chrome] › tests\e2e\market-exceptions.spec.ts:37:1 › WEAK_MINIMUM correction › source review, explicit occurrence approval and separate whole execution 
+    [chrome] › tests\e2e\market-exceptions.spec.ts:37:1 › BROKEN_STRONG consume › source review, explicit occurrence approval and separate whole execution 
+    [chrome] › tests\e2e\market-exceptions.spec.ts:37:1 › BROKEN_STRONG revoke › source review, explicit occurrence approval and separate whole execution 
+    [chrome] › tests\e2e\market-exceptions.spec.ts:37:1 › BROKEN_STRONG reject › source review, explicit occurrence approval and separate whole execution 
+    [chrome] › tests\e2e\market-exceptions.spec.ts:37:1 › BROKEN_STRONG correction › source review, explicit occurrence approval and separate whole execution 
+
+
+[Opening working tree / original code] baseline-e2e-full-p2-pretrade
+
+Running 6 tests using 2 workers
+
+(node:22840) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node.EXE --trace-warnings ...` to show where the warning was created)
+
+
+(node:46148) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node.EXE --trace-warnings ...` to show where the warning was created)
+
+
+[1/6] [chrome] › tests\e2e\p2-pretrade.spec.ts:37:1 › WEAK_MINIMUM consume › source review, explicit occurrence approval and separate whole execution
+[2/6] [chrome] › tests\e2e\p2-pretrade.spec.ts:37:1 › BROKEN_STRONG consume › source review, explicit occurrence approval and separate whole execution
+  1) [chrome] › tests\e2e\p2-pretrade.spec.ts:37:1 › WEAK_MINIMUM consume › source review, explicit occurrence approval and separate whole execution 
+
+    Test timeout of 120000ms exceeded.
+
+    Error: locator.click: Test timeout of 120000ms exceeded.
+    Call log:
+      - waiting for getByRole('button', { name: '确认当前完整审核' })
+        - locator resolved to <button disabled type="button" data-v-abbae75d="">确认当前完整审核</button>
+      - attempting click action
+        2 × waiting for element to be visible, enabled and stable
+          - element is not enabled
+        - retrying click action
+        - waiting 20ms
+        2 × waiting for element to be visible, enabled and stable
+          - element is not enabled
+        - retrying click action
+          - waiting 100ms
+        220 × waiting for element to be visible, enabled and stable
+            - element is not enabled
+          - retrying click action
+            - waiting 500ms
+
+
+      65 |   const saved = await response.json();
+      66 |   expect(JSON.parse(saved.planJson).schema_version).toBe(8);
+    > 67 |   await page.getByRole("button", { name: "确认当前完整审核" }).click();
+         |                                                        ^
+      68 |   await expect(page.getByRole("button", { name: "启用当前审核绑定" })).toBeEnabled();
+      69 |   await page.getByRole("button", { name: "启用当前审核绑定" }).click();
+      70 |   await expect(page.getByRole("status").filter({ hasText: "计划已启用" })).toBeVisible();
+        at D:\Workspace\Projects\ai-quant-pilot\.minimal-loop-work-20261205\baseline-market-linkage\web\tests\e2e\p2-pretrade.spec.ts:67:56
+
+    Error Context: ..\..\e2e-full-p2-pretrade-tmp\trade-plan-monitor-playwright-results\p2-pretrade-WEAK-MINIMUM-c-ace45-nd-separate-whole-execution-chrome\error-context.md
+
+    Error Context: ..\..\e2e-full-p2-pretrade-tmp\trade-plan-monitor-playwright-results\p2-pretrade-WEAK-MINIMUM-c-ace45-nd-separate-whole-execution-chrome\error-context.md
+
+
+  2) [chrome] › tests\e2e\p2-pretrade.spec.ts:37:1 › BROKEN_STRONG consume › source review, explicit occurrence approval and separate whole execution 
+
+    Test timeout of 120000ms exceeded.
+
+    Error: locator.click: Test timeout of 120000ms exceeded.
+    Call log:
+      - waiting for getByRole('button', { name: '确认当前完整审核' })
+        - locator resolved to <button disabled type="button" data-v-abbae75d="">确认当前完整审核</button>
+      - attempting click action
+        2 × waiting for element to be visible, enabled and stable
+          - element is not enabled
+        - retrying click action
+        - waiting 20ms
+        2 × waiting for element to be visible, enabled and stable
+          - element is not enabled
+        - retrying click action
+          - waiting 100ms
+        220 × waiting for element to be visible, enabled and stable
+            - element is not enabled
+          - retrying click action
+            - waiting 500ms
+
+
+      65 |   const saved = await response.json();
+      66 |   expect(JSON.parse(saved.planJson).schema_version).toBe(8);
+    > 67 |   await page.getByRole("button", { name: "确认当前完整审核" }).click();
+         |                                                        ^
+      68 |   await expect(page.getByRole("button", { name: "启用当前审核绑定" })).toBeEnabled();
+      69 |   await page.getByRole("button", { name: "启用当前审核绑定" }).click();
+      70 |   await expect(page.getByRole("status").filter({ hasText: "计划已启用" })).toBeVisible();
+        at D:\Workspace\Projects\ai-quant-pilot\.minimal-loop-work-20261205\baseline-market-linkage\web\tests\e2e\p2-pretrade.spec.ts:67:56
+
+    Error Context: ..\..\e2e-full-p2-pretrade-tmp\trade-plan-monitor-playwright-results\p2-pretrade-BROKEN-STRONG--0f539-nd-separate-whole-execution-chrome\error-context.md
+
+    Error Context: ..\..\e2e-full-p2-pretrade-tmp\trade-plan-monitor-playwright-results\p2-pretrade-BROKEN-STRONG--0f539-nd-separate-whole-execution-chrome\error-context.md
+
+
+(node:19404) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node.EXE --trace-warnings ...` to show where the warning was created)
+
+
+(node:31460) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node.EXE --trace-warnings ...` to show where the warning was created)
+
+
+[3/6] [chrome] › tests\e2e\p2-pretrade.spec.ts:37:1 › WEAK_MINIMUM correction › source review, explicit occurrence approval and separate whole execution
+[4/6] [chrome] › tests\e2e\p2-pretrade.spec.ts:37:1 › BROKEN_STRONG correction › source review, explicit occurrence approval and separate whole execution
+  3) [chrome] › tests\e2e\p2-pretrade.spec.ts:37:1 › WEAK_MINIMUM correction › source review, explicit occurrence approval and separate whole execution 
+
+    Test timeout of 120000ms exceeded.
+
+    Error: locator.click: Test timeout of 120000ms exceeded.
+    Call log:
+      - waiting for getByRole('button', { name: '确认当前完整审核' })
+        - locator resolved to <button disabled type="button" data-v-abbae75d="">确认当前完整审核</button>
+      - attempting click action
+        2 × waiting for element to be visible, enabled and stable
+          - element is not enabled
+        - retrying click action
+        - waiting 20ms
+        2 × waiting for element to be visible, enabled and stable
+          - element is not enabled
+        - retrying click action
+          - waiting 100ms
+        220 × waiting for element to be visible, enabled and stable
+            - element is not enabled
+          - retrying click action
+            - waiting 500ms
+
+
+      65 |   const saved = await response.json();
+      66 |   expect(JSON.parse(saved.planJson).schema_version).toBe(8);
+    > 67 |   await page.getByRole("button", { name: "确认当前完整审核" }).click();
+         |                                                        ^
+      68 |   await expect(page.getByRole("button", { name: "启用当前审核绑定" })).toBeEnabled();
+      69 |   await page.getByRole("button", { name: "启用当前审核绑定" }).click();
+      70 |   await expect(page.getByRole("status").filter({ hasText: "计划已启用" })).toBeVisible();
+        at D:\Workspace\Projects\ai-quant-pilot\.minimal-loop-work-20261205\baseline-market-linkage\web\tests\e2e\p2-pretrade.spec.ts:67:56
+
+    Error Context: ..\..\e2e-full-p2-pretrade-tmp\trade-plan-monitor-playwright-results\p2-pretrade-WEAK-MINIMUM-c-82564-nd-separate-whole-execution-chrome\error-context.md
+
+    Error Context: ..\..\e2e-full-p2-pretrade-tmp\trade-plan-monitor-playwright-results\p2-pretrade-WEAK-MINIMUM-c-82564-nd-separate-whole-execution-chrome\error-context.md
+
+
+  4) [chrome] › tests\e2e\p2-pretrade.spec.ts:37:1 › BROKEN_STRONG correction › source review, explicit occurrence approval and separate whole execution 
+
+    Test timeout of 120000ms exceeded.
+
+    Error: locator.click: Test timeout of 120000ms exceeded.
+    Call log:
+      - waiting for getByRole('button', { name: '确认当前完整审核' })
+        - locator resolved to <button disabled type="button" data-v-abbae75d="">确认当前完整审核</button>
+      - attempting click action
+        2 × waiting for element to be visible, enabled and stable
+          - element is not enabled
+        - retrying click action
+        - waiting 20ms
+        2 × waiting for element to be visible, enabled and stable
+          - element is not enabled
+        - retrying click action
+          - waiting 100ms
+        220 × waiting for element to be visible, enabled and stable
+            - element is not enabled
+          - retrying click action
+            - waiting 500ms
+
+
+      65 |   const saved = await response.json();
+      66 |   expect(JSON.parse(saved.planJson).schema_version).toBe(8);
+    > 67 |   await page.getByRole("button", { name: "确认当前完整审核" }).click();
+         |                                                        ^
+      68 |   await expect(page.getByRole("button", { name: "启用当前审核绑定" })).toBeEnabled();
+      69 |   await page.getByRole("button", { name: "启用当前审核绑定" }).click();
+      70 |   await expect(page.getByRole("status").filter({ hasText: "计划已启用" })).toBeVisible();
+        at D:\Workspace\Projects\ai-quant-pilot\.minimal-loop-work-20261205\baseline-market-linkage\web\tests\e2e\p2-pretrade.spec.ts:67:56
+
+    Error Context: ..\..\e2e-full-p2-pretrade-tmp\trade-plan-monitor-playwright-results\p2-pretrade-BROKEN-STRONG--dfb58-nd-separate-whole-execution-chrome\error-context.md
+
+    Error Context: ..\..\e2e-full-p2-pretrade-tmp\trade-plan-monitor-playwright-results\p2-pretrade-BROKEN-STRONG--dfb58-nd-separate-whole-execution-chrome\error-context.md
+
+
+(node:34216) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node.EXE --trace-warnings ...` to show where the warning was created)
+
+
+[5/6] [chrome] › tests\e2e\p2-pretrade.spec.ts:37:1 › WEAK_MINIMUM preview › source review, explicit occurrence approval and separate whole execution
+(node:43452) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node.EXE --trace-warnings ...` to show where the warning was created)
+
+
+[6/6] [chrome] › tests\e2e\p2-pretrade.spec.ts:37:1 › BROKEN_STRONG preview › source review, explicit occurrence approval and separate whole execution
+  5) [chrome] › tests\e2e\p2-pretrade.spec.ts:37:1 › WEAK_MINIMUM preview › source review, explicit occurrence approval and separate whole execution 
+
+    Test timeout of 120000ms exceeded.
+
+    Error: locator.click: Test timeout of 120000ms exceeded.
+    Call log:
+      - waiting for getByRole('button', { name: '确认当前完整审核' })
+        - locator resolved to <button disabled type="button" data-v-abbae75d="">确认当前完整审核</button>
+      - attempting click action
+        2 × waiting for element to be visible, enabled and stable
+          - element is not enabled
+        - retrying click action
+        - waiting 20ms
+        2 × waiting for element to be visible, enabled and stable
+          - element is not enabled
+        - retrying click action
+          - waiting 100ms
+        219 × waiting for element to be visible, enabled and stable
+            - element is not enabled
+          - retrying click action
+            - waiting 500ms
+
+
+      65 |   const saved = await response.json();
+      66 |   expect(JSON.parse(saved.planJson).schema_version).toBe(8);
+    > 67 |   await page.getByRole("button", { name: "确认当前完整审核" }).click();
+         |                                                        ^
+      68 |   await expect(page.getByRole("button", { name: "启用当前审核绑定" })).toBeEnabled();
+      69 |   await page.getByRole("button", { name: "启用当前审核绑定" }).click();
+      70 |   await expect(page.getByRole("status").filter({ hasText: "计划已启用" })).toBeVisible();
+        at D:\Workspace\Projects\ai-quant-pilot\.minimal-loop-work-20261205\baseline-market-linkage\web\tests\e2e\p2-pretrade.spec.ts:67:56
+
+    Error Context: ..\..\e2e-full-p2-pretrade-tmp\trade-plan-monitor-playwright-results\p2-pretrade-WEAK-MINIMUM-p-3be26-nd-separate-whole-execution-chrome\error-context.md
+
+    Error Context: ..\..\e2e-full-p2-pretrade-tmp\trade-plan-monitor-playwright-results\p2-pretrade-WEAK-MINIMUM-p-3be26-nd-separate-whole-execution-chrome\error-context.md
+
+
+  6) [chrome] › tests\e2e\p2-pretrade.spec.ts:37:1 › BROKEN_STRONG preview › source review, explicit occurrence approval and separate whole execution 
+
+    Test timeout of 120000ms exceeded.
+
+    Error: locator.click: Test timeout of 120000ms exceeded.
+    Call log:
+      - waiting for getByRole('button', { name: '确认当前完整审核' })
+        - locator resolved to <button disabled type="button" data-v-abbae75d="">确认当前完整审核</button>
+      - attempting click action
+        2 × waiting for element to be visible, enabled and stable
+          - element is not enabled
+        - retrying click action
+        - waiting 20ms
+        2 × waiting for element to be visible, enabled and stable
+          - element is not enabled
+        - retrying click action
+          - waiting 100ms
+        219 × waiting for element to be visible, enabled and stable
+            - element is not enabled
+          - retrying click action
+            - waiting 500ms
+
+
+      65 |   const saved = await response.json();
+      66 |   expect(JSON.parse(saved.planJson).schema_version).toBe(8);
+    > 67 |   await page.getByRole("button", { name: "确认当前完整审核" }).click();
+         |                                                        ^
+      68 |   await expect(page.getByRole("button", { name: "启用当前审核绑定" })).toBeEnabled();
+      69 |   await page.getByRole("button", { name: "启用当前审核绑定" }).click();
+      70 |   await expect(page.getByRole("status").filter({ hasText: "计划已启用" })).toBeVisible();
+        at D:\Workspace\Projects\ai-quant-pilot\.minimal-loop-work-20261205\baseline-market-linkage\web\tests\e2e\p2-pretrade.spec.ts:67:56
+
+    Error Context: ..\..\e2e-full-p2-pretrade-tmp\trade-plan-monitor-playwright-results\p2-pretrade-BROKEN-STRONG--c6ca9-nd-separate-whole-execution-chrome\error-context.md
+
+    Error Context: ..\..\e2e-full-p2-pretrade-tmp\trade-plan-monitor-playwright-results\p2-pretrade-BROKEN-STRONG--c6ca9-nd-separate-whole-execution-chrome\error-context.md
+
+
+  6 failed
+    [chrome] › tests\e2e\p2-pretrade.spec.ts:37:1 › WEAK_MINIMUM consume › source review, explicit occurrence approval and separate whole execution 
+    [chrome] › tests\e2e\p2-pretrade.spec.ts:37:1 › WEAK_MINIMUM correction › source review, explicit occurrence approval and separate whole execution 
+    [chrome] › tests\e2e\p2-pretrade.spec.ts:37:1 › WEAK_MINIMUM preview › source review, explicit occurrence approval and separate whole execution 
+    [chrome] › tests\e2e\p2-pretrade.spec.ts:37:1 › BROKEN_STRONG consume › source review, explicit occurrence approval and separate whole execution 
+    [chrome] › tests\e2e\p2-pretrade.spec.ts:37:1 › BROKEN_STRONG correction › source review, explicit occurrence approval and separate whole execution 
+    [chrome] › tests\e2e\p2-pretrade.spec.ts:37:1 › BROKEN_STRONG preview › source review, explicit occurrence approval and separate whole execution 
+
+
+[Opening working tree / original code] baseline-readiness-official-close
+
+Running 1 test using 1 worker
+
+
+
+(node:19240) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+[1/1] [chrome] › tests\e2e\plan-readiness.spec.ts:573:1 › native official-close waiting preserves prior proof and rejects missing prior input
+  1) [chrome] › tests\e2e\plan-readiness.spec.ts:573:1 › native official-close waiting preserves prior proof and rejects missing prior input 
+
+    Error: expect(received).toEqual(expected) // deep equality
+
+    - Expected  - 1
+    + Received  + 1
+
+    @@ -1,7 +1,7 @@
+      Object {
+    -   "browserSockets": 0,
+    +   "browserSockets": 1,
+        "completionRecordId": "47e553ef1d7229112245a9bd2e941c61f78aab2f545ca663e62c95d3136722bd",
+        "completionResultHash": "42750032c765f7d82b63d806953584db490c192cfab365fb790483327795fb8d",
+        "cycles": 1,
+        "database": "D:\\Workspace\\Projects\\ai-quant-pilot\\.minimal-loop-work-20261205\\baseline-market-linkage\\.pytest_cache\\pma\\t21a\\browser-databases\\case-cvCpuK\\monitor.sqlite3",
+        "externalAttempts": Array [],
+
+      613 |     await expect(rendered).toContainText("2026-09-08 15:00:00+08:00");
+      614 |     expect(await refresh()).toEqual(initial);
+    > 615 |     expect(await fixture.inspect()).toEqual(fixture.initial);
+          |                                     ^
+      616 |     await screenshot("waiting");
+      617 |     calendarTransition.open = true;
+      618 |     const loss = await command(request, fixture, prefix + "/official-history-loss", {});
+        at D:\Workspace\Projects\ai-quant-pilot\.minimal-loop-work-20261205\baseline-market-linkage\web\tests\e2e\plan-readiness.spec.ts:615:37
+
+    Error Context: ..\..\e2e-readiness-official-baseline\trade-plan-monitor-playwright-results\plan-readiness-native-offi-aa560-rejects-missing-prior-input-chrome\error-context.md
+
+    attachment #4: trace (application/zip) ─────────────────────────────────────────────────────────
+    ..\..\e2e-readiness-official-baseline\trade-plan-monitor-playwright-results\plan-readiness-native-offi-aa560-rejects-missing-prior-input-chrome\trace.zip
+    Usage:
+
+        npx playwright show-trace ..\..\e2e-readiness-official-baseline\trade-plan-monitor-playwright-results\plan-readiness-native-offi-aa560-rejects-missing-prior-input-chrome\trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+  1 failed
+    [chrome] › tests\e2e\plan-readiness.spec.ts:573:1 › native official-close waiting preserves prior proof and rejects missing prior input 
+
+
+[Opening working tree / original code] baseline-readiness-expiry
+
+Running 1 test using 1 worker
+
+(node:15560) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node.EXE --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] [chrome] › tests\e2e\plan-readiness.spec.ts:772:1 › the original public expiry removes current readiness without renewing backend evidence
+  1) [chrome] › tests\e2e\plan-readiness.spec.ts:772:1 › the original public expiry removes current readiness without renewing backend evidence 
+
+    Error: expect(received).toEqual(expected) // deep equality
+
+    - Expected  - 1
+    + Received  + 1
+
+    @@ -1,7 +1,7 @@
+      Object {
+    -   "browserSockets": 0,
+    +   "browserSockets": 1,
+        "completionRecordId": "a11a3a23811fb72105d33c9325d3b4619bb1bb0d38a9eb02d498a34881371a39",
+        "completionResultHash": "6a30174df7e3996e2bab3fcf69040bdd3780b644a6636e8b554a5f7a1f7fe8f6",
+        "cycles": 1,
+        "database": "D:\\Workspace\\Projects\\ai-quant-pilot\\.minimal-loop-work-20261205\\baseline-market-linkage\\.pytest_cache\\pma\\t21a\\browser-databases\\case-6azNYk\\monitor.sqlite3",
+        "externalAttempts": Array [],
+
+      780 |   await expect(pane(page)).not.toContainText("监控已就绪");
+      781 |   expect(await fixture.read()).toEqual(actual);
+    > 782 |   expect(await fixture.inspect()).toEqual(before);
+          |                                   ^
+      783 |   await testInfo.attach("original-expiry", { contentType: "application/json", body: JSON.stringify({
+      784 |     serverComputedAt: actual.snapshot.computedAt, originalFreshUntil: actual.freshUntil,
+      785 |     browserAdvancedMilliseconds: budget + 1, serverEvidenceUnchanged: true,
+        at D:\Workspace\Projects\ai-quant-pilot\.minimal-loop-work-20261205\baseline-market-linkage\web\tests\e2e\plan-readiness.spec.ts:782:35
+
+    Error Context: ..\..\e2e-readiness-expiry-baseline\trade-plan-monitor-playwright-results\plan-readiness-the-origina-0e577-t-renewing-backend-evidence-chrome\error-context.md
+
+    attachment #2: trace (application/zip) ─────────────────────────────────────────────────────────
+    ..\..\e2e-readiness-expiry-baseline\trade-plan-monitor-playwright-results\plan-readiness-the-origina-0e577-t-renewing-backend-evidence-chrome\trace.zip
+    Usage:
+
+        npx playwright show-trace ..\..\e2e-readiness-expiry-baseline\trade-plan-monitor-playwright-results\plan-readiness-the-origina-0e577-t-renewing-backend-evidence-chrome\trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+  1 failed
+    [chrome] › tests\e2e\plan-readiness.spec.ts:772:1 › the original public expiry removes current readiness without renewing backend evidence 
+
+
+[Opening working tree / original code] baseline-readiness-pbs
+
+Running 1 test using 1 worker
+
+(node:7888) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node.EXE --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] [chrome] › tests\e2e\plan-readiness.spec.ts:997:1 › PBS real extraction review activation breach rebound SELL and replacement
+  1 passed (47.5s)

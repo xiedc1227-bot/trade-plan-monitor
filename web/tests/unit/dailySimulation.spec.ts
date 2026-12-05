@@ -1,8 +1,10 @@
 import { flushPromises, mount } from "@vue/test-utils";
 import { describe, expect, it, vi } from "vitest";
-import type { PlanVersionView } from "../../src/api/generated";
+import type { DailyAlertCenterView, PlanVersionView } from "../../src/api/generated";
 import DailyOperationsPanel from "../../src/components/plans/PlanSimulationPanel.vue";
 import PlanOperationForm from "../../src/components/plans/PlanOperationForm.vue";
+import AlertTable from "../../src/components/alerts/AlertTable.vue";
+import linkedDecision from "../fixtures/market-linkage.json";
 import reviewedVersion from "../fixtures/workbench-reviewed-version.json";
 
 const version = { id: "version-1", symbol: "601021.SH", contentHash: "a".repeat(64) } as PlanVersionView;
@@ -83,7 +85,9 @@ describe("daily simulation operations", () => {
         : { status: "NONE" } } }, true);
     const wrapper = mount(DailyOperationsPanel, { props: { version, request: apiRequest(request) } });
     await flushPromises();
-    const button = wrapper.findAll("button").find(b => b.text().startsWith("确认一次模拟"))!;
+    const button = wrapper.findAll("button").find(b => b.text().startsWith(
+      kind === "ordinary" ? "已在交易软件" : "确认一次模拟",
+    ))!;
     expect(button.attributes("disabled")).toBeUndefined();
     await button.trigger("click");
     await flushPromises();
@@ -91,7 +95,8 @@ describe("daily simulation operations", () => {
     expect(mutation?.[1]).toEqual({ planVersionId: version.id, causeId: kind === "ordinary" ? "ordinary-1" : "risk-1",
       expectedCauseRevision: kind === "ordinary" ? 2 : 4, expectedInventoryRevision: 3, quantity: kind === "ordinary" ? 100 : 200 });
     expect(mutation?.[2]).toBeTruthy();
-    expect(wrapper.findAll(".daily-signal input, .daily-risk input")).toHaveLength(0);
+    expect(wrapper.findAll(".daily-signal input")).toHaveLength(kind === "ordinary" ? 2 : 0);
+    expect(wrapper.findAll(".daily-risk input")).toHaveLength(0);
     expect(wrapper.text()).not.toMatch(/内部扣账|外部订单编号|本次实际成交/);
   });
 
@@ -105,7 +110,7 @@ describe("daily simulation operations", () => {
       signals: [{ ...variant, signalId: "ordinary-1", side: "BUY", revision: 2, blockers: [], evidence: [] }] } }, true);
     const wrapper = mount(DailyOperationsPanel, { props: { version, request: apiRequest(request) } });
     await flushPromises();
-    const button = wrapper.findAll("button").find(b => b.text().startsWith("确认一次模拟"));
+    const button = wrapper.findAll("button").find(b => b.text().startsWith("已在交易软件"));
     expect(!button || button.attributes("disabled") !== undefined).toBe(true);
     await wrapper.findAll("button").find(b => b.text() === "刷新当前状态")!.trigger("click");
     await flushPromises();
@@ -123,7 +128,7 @@ describe("daily simulation operations", () => {
     });
     const wrapper = mount(DailyOperationsPanel, { props: { version, request: apiRequest(request) } });
     await flushPromises();
-    const button = wrapper.findAll("button").find(b => b.text().startsWith("确认一次模拟"))!;
+    const button = wrapper.findAll("button").find(b => b.text().startsWith("已在交易软件"))!;
     await button.trigger("click");
     await flushPromises();
     expect(wrapper.get("[role='alert']").text()).toBe("Temporary response failure");
@@ -147,7 +152,8 @@ describe("daily simulation operations", () => {
     expect(wrapper.text()).toContain("历史数据不支持模拟");
     expect(wrapper.get("section[aria-label='保留的技术风险历史']").text()).toContain("等待下一收盘确认");
     expect(wrapper.text()).toContain("Preserved independently reviewed technical risk");
-    expect(wrapper.findAll("button").filter(b => b.text().startsWith("确认一次模拟"))).toHaveLength(0);
+    expect(wrapper.findAll("button").filter(b =>
+      b.text().startsWith("确认一次模拟") || b.text().startsWith("已在交易软件"))).toHaveLength(0);
   });
 
   it("submits the reviewed fact date chosen by the user rather than a frozen initial date", async () => {
@@ -195,7 +201,8 @@ describe("reminder-only drafts with legacy simulation protection", () => {
     expect(wrapper.text()).toContain("仅提醒规则不依赖模拟库存");
     expect(wrapper.text()).toContain("该版本尚未启用，暂不执行技术提醒监测");
     expect(wrapper.text()).not.toContain("计划当前状态：历史数据不支持模拟");
-    expect(wrapper.findAll("button").filter(b => b.text().startsWith("确认一次模拟"))).toHaveLength(0);
+    expect(wrapper.findAll("button").filter(b =>
+      b.text().startsWith("确认一次模拟") || b.text().startsWith("已在交易软件"))).toHaveLength(0);
     expect(wrapper.get("form button[type='submit']").attributes("disabled")).toBeDefined();
     expect(request.mock.calls.filter(([, body]) => body !== undefined)).toHaveLength(0);
     expect(JSON.stringify(selectedVersion)).toBe(original);
@@ -214,7 +221,8 @@ describe("reminder-only drafts with legacy simulation protection", () => {
     expect(wrapper.text()).toContain("仅提醒规则不依赖模拟库存");
     expect(wrapper.findAll(".daily-reminder")).toHaveLength(1);
     expect(wrapper.get(".daily-reminder").text()).toContain("price-reminder · 已满足");
-    expect(wrapper.findAll("button").filter(b => b.text().startsWith("确认一次模拟"))).toHaveLength(0);
+    expect(wrapper.findAll("button").filter(b =>
+      b.text().startsWith("确认一次模拟") || b.text().startsWith("已在交易软件"))).toHaveLength(0);
     expect(request.mock.calls.filter(([, body]) => body !== undefined)).toHaveLength(0);
   });
 
@@ -246,5 +254,129 @@ describe("reminder-only drafts with legacy simulation protection", () => {
     expect(wrapper.get("[role='alert']").text()).toBe("Synthetic storage read failure");
     expect(wrapper.find(".daily-runtime").exists()).toBe(false);
     expect(request.mock.calls.filter(([, body]) => body !== undefined)).toHaveLength(0);
+  });
+});
+
+describe("按实际成交同步持仓", () => {
+  async function readySignal(linked = false) {
+    const signal = { signalId: "ordinary-1", ruleId: linkedDecision.rule_id,
+      side: "BUY", state: "READY", revision: 2, plannedQty: 300, executableQty: 300,
+      simulatedQty: 0, blockers: [], evidence: [], marketLinkage: linked ? linkedDecision : null };
+    const request = fixture({ status: "CURRENT", snapshot: {
+      planVersionId: version.id, signals: [signal], risks: [], riskAction: { status: "NONE" },
+      dataBlockers: [],
+    } }, true);
+    const wrapper = mount(DailyOperationsPanel, { props: {
+      version: { ...version, planJson: reviewedVersion.planJson }, request: apiRequest(request),
+    } });
+    await flushPromises();
+    const article = wrapper.get(".daily-signal");
+    const inputs = article.findAll("input");
+    function namedInput(name: string) {
+      const input = inputs.find(({ element }) => element.getAttribute("aria-label") === name
+        || Array.from(element.labels ?? []).some(label => label.textContent?.trim() === name));
+      if (!input) throw new Error(`Missing signal input: ${name}`);
+      return input;
+    }
+    return { price: namedInput("实际成交价（元）"), quantity: namedInput("实际成交数量（股）"),
+      button: article.get("button"), request };
+  }
+
+  it("填写 39.65 元与 200 股时只登记实际成交价量", async () => {
+    const { price, quantity, button, request } = await readySignal();
+    expect(price.element.value).toBe("");
+    expect(quantity.element.value).toBe("300");
+    expect(quantity.attributes("step")).toBe("100");
+    await price.setValue("39.65");
+    await quantity.setValue("200");
+    expect(button.text()).toBe("已在交易软件买入，同步 200 股");
+    expect(button.attributes("disabled")).toBeUndefined();
+    await button.trigger("click");
+    await flushPromises();
+    const writes = request.mock.calls.filter(([url]) => url.endsWith("/simulated-trades"));
+    expect(writes).toHaveLength(1);
+    expect(writes[0]![1]).toStrictEqual({ planVersionId: version.id, causeId: "ordinary-1",
+      expectedCauseRevision: 2, expectedInventoryRevision: 3, quantity: 200, actualPriceFen: 3965 });
+  });
+
+  it.each([
+    { shares: "150", yuan: "39.65" },
+    { shares: "400", yuan: "39.65" },
+    { shares: "200", yuan: "39.651" },
+  ])("数量 $shares 股或价格 $yuan 元无效时禁用同步", async ({ shares, yuan }) => {
+    const { price, quantity, button, request } = await readySignal();
+    await quantity.setValue(shares);
+    await price.setValue(yuan);
+    expect(button.attributes("disabled")).toBeDefined();
+    await button.trigger("click");
+    expect(request.mock.calls.filter(([, body]) => body !== undefined)).toHaveLength(0);
+  });
+
+  it("清空成交价时省略 actualPriceFen 并按已填写数量提交", async () => {
+    const { price, quantity, button, request } = await readySignal();
+    await price.setValue("39.65");
+    await price.setValue("");
+    await quantity.setValue("200");
+    await button.trigger("click");
+    await flushPromises();
+    const writes = request.mock.calls.filter(([url]) => url.endsWith("/simulated-trades"));
+    expect(writes).toHaveLength(1);
+    expect(writes[0]![1]).toStrictEqual({ planVersionId: version.id, causeId: "ordinary-1",
+      expectedCauseRevision: 2, expectedInventoryRevision: 3, quantity: 200 });
+  });
+
+  it("市场联动只允许同步冻结的完整数量", async () => {
+    const { price, quantity, button, request } = await readySignal(true);
+    expect(quantity.element.value).toBe("300");
+    expect(quantity.element.disabled || quantity.element.readOnly).toBe(true);
+    expect(price.element.disabled || price.element.readOnly).toBe(false);
+    expect(button.attributes("disabled")).toBeUndefined();
+    await button.trigger("click");
+    await flushPromises();
+    const writes = request.mock.calls.filter(([url]) => url.endsWith("/simulated-trades"));
+    expect(writes).toHaveLength(1);
+    expect(writes[0]![1]).toStrictEqual({ planVersionId: version.id, causeId: "ordinary-1",
+      expectedCauseRevision: 2, expectedInventoryRevision: 3, quantity: 300 });
+  });
+
+  it("风险减仓只有完整价量授权，不允许输入部分成交数量", async () => {
+    const request = fixture({ status: "CURRENT", snapshot: {
+      planVersionId: version.id, signals: [], risks: [], dataBlockers: [],
+      riskAction: { status: "RISK_EXIT", causeId: "risk-1", causeRevision: 4, coreQty: 100,
+        tacticalQty: 100, unavailableCoreQty: 0, unavailableTacticalQty: 0 },
+    } }, true);
+    const wrapper = mount(DailyOperationsPanel, { props: { version, request: apiRequest(request) } });
+    await flushPromises();
+    const actions = wrapper.get(".daily-runtime");
+    expect(actions.findAll("input")).toHaveLength(0);
+    const button = actions.findAll("button").find(item => item.text() === "确认一次模拟风险减仓200股")!;
+    expect(button.attributes("disabled")).toBeUndefined();
+    await button.trigger("click");
+    await flushPromises();
+    const writes = request.mock.calls.filter(([url]) => url.endsWith("/simulated-trades"));
+    expect(writes).toHaveLength(1);
+    expect(writes[0]![1]).toStrictEqual({ planVersionId: version.id, causeId: "risk-1",
+      expectedCauseRevision: 4, expectedInventoryRevision: 3, quantity: 200 });
+  });
+
+  it("提醒页查看计划链接直达该版本的同步面板", async () => {
+    const at = "2026-09-22T10:00:00+08:00";
+    const current: DailyAlertCenterView = {
+      activationRevision: 1, causeId: "ordinary-1", confirmedTradeDate: "2026-09-18",
+      createdAt: at, currentActionable: true, dedupKey: "a".repeat(64), evaluatedAt: at,
+      eventId: "event-1", evidence: [], executionDate: "2026-09-22", messageText: "买入提醒",
+      name: "离线计划", nextStep: "CONFIRM_SIMULATED_TRADE", payloadSchemaVersion: "daily-simulation-alert-v1",
+      planHash: "b".repeat(64), planId: "daily-plan", planVersion: 1, planVersionId: version.id,
+      quantity: 300, reviewId: "review-1", revision: 1, riskScope: null, sequence: 1,
+      severity: "ACTION", signalType: "BUY", simulatedQty: 0, symbol: version.symbol, tradingDate: "2026-09-22",
+    };
+    const query = { acknowledged: null, endAt: null, limit: 20, offset: 0, signalType: null,
+      startAt: null, symbol: null };
+    const wrapper = mount(AlertTable, { props: { busy: false, pendingAcknowledgements: new Set<string>(),
+      query, page: { ...query, total: 1, items: [current] } } });
+    expect(wrapper.get("a[data-daily-plan]").attributes("href")).toBe(`/plans/${version.id}#daily-operations`);
+    const panel = mount(DailyOperationsPanel, { props: { version, request: apiRequest(fixture()) } });
+    await flushPromises();
+    expect(panel.get(".daily-operations").attributes("id")).toBe("daily-operations");
   });
 });

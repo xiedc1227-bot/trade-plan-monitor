@@ -120,7 +120,7 @@ test("source review, explicit occurrence approval and separate whole execution",
     await operations.getByRole("button", { name: "刷新当前状态" }).click();
     await expect(candidate).toContainText("依据已失效");
     await expect(candidate.getByRole("button")).toHaveCount(0);
-    await expect(operations.getByRole("button", { name: `确认一次模拟买入${quantity}股` })).toHaveCount(0);
+    await expect(operations.getByRole("button", { name: `已在交易软件买入，同步 ${quantity} 股` })).toHaveCount(0);
     return;
   }
   await operations.getByRole("button", { name: "刷新当前状态" }).click();
@@ -147,20 +147,20 @@ test("source review, explicit occurrence approval and separate whole execution",
   await expect(page.locator(".exception-approval")).toContainText(`已冻结：${quantity} 股`);
   await request.post(`${base}/_test/live`);
   await operations.getByRole("button", { name: "刷新当前状态" }).click();
-  await expect(operations.getByRole("button", { name: `确认一次模拟买入${quantity}股`, exact: true })).toBeEnabled();
+  await expect(operations.getByRole("button", { name: `已在交易软件买入，同步 ${quantity} 股`, exact: true })).toBeEnabled();
   const failedGate = await request.post(`${base}/_test/p2-quote/175`);
   expect(failedGate.status(), await failedGate.text()).toBe(200);
   await operations.getByRole("button", { name: "刷新当前状态" }).click();
   if (scenario === "preview") {
-    await expect(operations.getByRole("button", { name: `确认一次模拟买入${quantity}股`, exact: true })).toBeEnabled();
+    await expect(operations.getByRole("button", { name: `已在交易软件买入，同步 ${quantity} 股`, exact: true })).toBeEnabled();
     await expect(operations).toContainText("仅研究估算");
   } else {
-    await expect(operations.getByRole("button", { name: `确认一次模拟买入${quantity}股`, exact: true })).toBeDisabled();
+    await expect(operations.getByRole("button", { name: `已在交易软件买入，同步 ${quantity} 股`, exact: true })).toBeDisabled();
     await expect(operations).toContainText("买入门槛未满足");
   }
   await request.post(`${base}/_test/p2-quote/161`);
   await operations.getByRole("button", { name: "刷新当前状态" }).click();
-  await expect(operations.getByRole("button", { name: `确认一次模拟买入${quantity}股`, exact: true })).toBeEnabled();
+  await expect(operations.getByRole("button", { name: `已在交易软件买入，同步 ${quantity} 股`, exact: true })).toBeEnabled();
   const screenshot = testInfo.outputPath(`exception-${route}.png`);
   await operations.getByText("费用分项（分）", { exact: true }).last().click();
   await expect(operations).toContainText("佣金");
@@ -173,7 +173,7 @@ test("source review, explicit occurrence approval and separate whole execution",
       .slice(0, 12).map(e => `${e.tagName}.${e.className}: ${e.getBoundingClientRect().right}`));
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${width}: ${overflow.join('; ')}`).toBe(true);
   }
-  await operations.getByRole("button", { name: `确认一次模拟买入${quantity}股`, exact: true }).click();
+  await operations.getByRole("button", { name: `已在交易软件买入，同步 ${quantity} 股`, exact: true }).click();
   await expect(operations.getByRole("status").filter({ hasText: `已一次完成模拟买入${quantity}股` })).toBeVisible();
   expect((await inventory()).snapshot.totalQty).toBe(100 + quantity);
   await expect(candidate).toContainText("已消耗");

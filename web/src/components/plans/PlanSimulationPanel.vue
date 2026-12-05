@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, shallowRef, watch } from "vue";
-import type { DailyStateView, DailyInventoryResource, PlanVersionView, DailySimulationReceipt, DailyRuleReminderState } from "../../api/generated";
+import { computed, nextTick, onMounted, reactive, shallowRef, useTemplateRef, watch } from "vue";
+import type { DailyStateView, DailyInventoryResource, PlanVersionView, DailySimulationCommand, DailySimulationReceipt, DailyRuleReminderState } from "../../api/generated";
 import PlanOperationForm from "./PlanOperationForm.vue";
 import ReviewedFactSelection from "./ReviewedFactSelection.vue";
 import { reviewedFactChoices } from "./reviewedFactSelection";
@@ -27,9 +27,13 @@ const error = shallowRef("");
 const notice = shallowRef("");
 const commandNonce = shallowRef(crypto.randomUUID());
 const simulationKeys = new Map<string, string>();
+const panel = useTemplateRef<HTMLElement>("panel");
+type FillInputs = { price?: string; quantity?: string };
+const fillInputs = reactive(new Map<string, FillInputs>());
 const versionKey = () => JSON.stringify([props.version.id, props.version.contentHash, props.version.planJson]);
 let refreshSequence = 0, mounted = false;
 watch(versionKey, () => {
+  fillInputs.clear();
   factSelectionKey.value = ""; factSignalId.value = ""; commandNonce.value = crypto.randomUUID();
   inventory.value = null; runtime.value = null; error.value = ""; notice.value = "";
   if (mounted) {
@@ -80,6 +84,11 @@ const riskAction = computed(() => runtime.value?.snapshot?.riskAction);
 const reminders = computed<readonly DailyRuleReminderState[]>(() => runtime.value?.snapshot?.alerts ?? []);
 const riskQuantity = computed(() => (riskAction.value?.coreQty ?? 0) + (riskAction.value?.tacticalQty ?? 0));
 const currentVersion = computed(() => runtime.value?.status === "CURRENT" && runtime.value.snapshot?.planVersionId === props.version.id);
+const ordinaryPlan = computed(() => {
+  try {
+    return [4, 5, 10].includes(JSON.parse(props.version.planJson).schema_version);
+  } catch { return false; }
+});
 const capitalPolicy = computed(() => {
   try {
     const value = JSON.parse(props.version.planJson);
@@ -87,6 +96,41 @@ const capitalPolicy = computed(() => {
   } catch { return null; }
 });
 function wholeQuantity(quantity: number) { return Number.isSafeInteger(quantity) && quantity > 0 && quantity % 100 === 0; }
+function priceInFen(input: string) {
+  if (!input) return undefined;
+  if (!/^(?:\d+(?:\.\d{1,2})?|\.\d{1,2})$/.test(input)) return null;
+  const fen = Math.round(Number(input) * 100);
+  return Number.isSafeInteger(fen) && fen > 0 ? fen : null;
+}
+function updateFill(key: string, field: keyof FillInputs, event: Event) {
+  const input = event.target;
+  if (input instanceof HTMLInputElement && !input.readOnly && !input.disabled)
+    fillInputs.set(key, { ...fillInputs.get(key), [field]: input.value });
+}
+function simulationCommand(causeId: string | null | undefined, revision: number | null | undefined,
+                           quantity: number, actualPriceFen?: number): DailySimulationCommand | null {
+  const stock = inventory.value?.snapshot;
+  if (!currentVersion.value || !stock?.known || !causeId || revision == null || !wholeQuantity(quantity)) return null;
+  return { planVersionId: props.version.id, causeId, expectedCauseRevision: revision,
+    expectedInventoryRevision: stock.revision, quantity, ...(actualPriceFen === undefined ? {} : { actualPriceFen }) };
+}
+const signals = computed(() => (runtime.value?.snapshot?.signals ?? []).map(signal => {
+  const key = JSON.stringify([props.version.id, signal.signalId, signal.revision, inventory.value?.snapshot?.revision]);
+  const editable = ordinaryPlan.value && signal.marketLinkage == null && signal.pretrade == null
+    && signal.pretradeExecution == null && signal.capitalExecution == null;
+  const inputs = fillInputs.get(key);
+  const price = inputs?.price ?? "";
+  const quantity = editable ? inputs?.quantity ?? String(signal.plannedQty)
+    : String(signal.state === "READY" ? signal.executableQty : signal.plannedQty);
+  const shares = Number(quantity);
+  const fen = priceInFen(price);
+  const command = signal.state === "READY" && fen !== null && /^\d+$/.test(quantity)
+    && shares <= signal.executableQty && (editable || shares === signal.plannedQty)
+    ? simulationCommand(signal.signalId, signal.revision, shares, fen) : null;
+  return { signal, key, editable, price, quantity, command };
+}));
+const riskCommand = computed(() => riskAction.value?.status === "RISK_EXIT"
+  ? simulationCommand(riskAction.value.causeId, riskAction.value.causeRevision, riskQuantity.value) : null);
 async function refresh() {
   const expected = versionKey(), sequence = ++refreshSequence, symbol = props.version.symbol;
   const [actual, state] = await Promise.all([
@@ -127,31 +171,34 @@ async function submit(value: Json) {
   catch (cause) { if (expected === versionKey() && nonce === commandNonce.value) error.value = cause instanceof Error ? cause.message : "登记失败"; }
   finally { busy.value = false; }
 }
-async function simulate(causeId: string | null | undefined, revision: number | null | undefined, quantity: number) {
-  if (busy.value || !causeId || !currentVersion.value || !inventory.value?.snapshot?.known || !wholeQuantity(quantity) || revision == null) return;
-  const command = { planVersionId: props.version.id, causeId, expectedCauseRevision: revision,
-    expectedInventoryRevision: inventory.value.snapshot.revision, quantity };
+async function simulate(command: DailySimulationCommand | null) {
+  if (!command || busy.value || (command !== riskCommand.value && !signals.value.some(row => row.command === command))) return;
+  const expected = versionKey();
   const identity = JSON.stringify(command);
   const key = simulationKeys.get(identity) ?? crypto.randomUUID();
   simulationKeys.set(identity, key);
   busy.value = true; error.value = ""; notice.value = "";
   try {
     const receipt = await props.request<DailySimulationReceipt>("/api/v1/simulated-trades", command, key);
+    if (expected !== versionKey()) return;
     await refresh();
+    if (expected !== versionKey()) return;
     notice.value = `已一次完成模拟${receipt.side === "BUY" ? "买入" : "卖出"}${receipt.quantity}股，模拟价格${(receipt.priceFen / 100).toFixed(2)}元。`;
-  } catch (cause) { error.value = cause instanceof Error ? cause.message : "模拟交易失败，请刷新当前状态后重试"; }
+  } catch (cause) { if (expected === versionKey()) error.value = cause instanceof Error ? cause.message : "同步失败，请刷新当前状态后重试"; }
   finally { busy.value = false; }
 }
 onMounted(async () => {
   mounted = true;
   try { const contract = await props.request<{ operationSchemas: Record<string, Schema> }>("/api/v1/plan-editor-schema"); schemas.value = contract.operationSchemas; await refresh(); }
   catch (cause) { error.value = cause instanceof Error ? cause.message : "当前状态不可用"; }
+  await nextTick();
+  if (window.location.hash === "#daily-operations") panel.value?.scrollIntoView?.();
 });
 </script>
 <template>
-  <section class="daily-operations" aria-labelledby="daily-operations-title">
+  <section id="daily-operations" ref="panel" class="daily-operations" aria-labelledby="daily-operations-title">
     <h2 id="daily-operations-title">模拟仓位与技术核验</h2>
-    <p>提醒不会改变模拟仓位。只有你确认一次模拟交易，系统才更新仓位；不提交真实订单。</p>
+    <p>提醒不会改变模拟仓位。在交易软件成交后，填写实际价量并同步持仓。</p>
     <p v-if="error" role="alert">{{ error }}</p><p v-if="notice" role="status">{{ notice }}</p>
     <button type="button" :disabled="busy" @click="refreshCurrent">刷新当前状态</button>
     <P3CapitalOpening v-if="capitalPolicy" :plan-version-id="version.id" :symbol="version.symbol"
@@ -176,19 +223,24 @@ onMounted(async () => {
         <PlanExceptionApproval v-for="resource in runtime.snapshot.exceptionCandidates ?? []" :key="resource.candidate.candidate_id"
           :resource="resource" :current="currentVersion && !busy" :authority-revision="authorityRevision" :request="request" @refresh="refreshCurrent" />
         <ul v-if="runtime.snapshot.dataBlockers.length"><li v-for="blocker in runtime.snapshot.dataBlockers" :key="blocker">{{ blocker }}</li></ul>
-        <article v-for="signal in runtime.snapshot.signals" :key="signal.signalId" class="daily-signal">
+        <article v-for="{ signal, key, editable, price, quantity, command } in signals" :key="key" class="daily-signal">
           <h4>{{ signal.side === 'BUY' ? '计划买入' : '计划卖出' }} · {{ stateLabels[signal.state] ?? signal.state }}</h4>
           <dl class="daily-operations__inventory"><dt>条件确认日期</dt><dd>{{ signal.confirmedTradeDate }}</dd>
             <dt>执行交易日</dt><dd>{{ signal.executionDate ?? '日历待核验' }}（当天收盘过期）</dd>
             <dt>计划数量 / 已模拟</dt><dd>{{ signal.plannedQty }} / {{ signal.simulatedQty }}股</dd>
-            <dt>当前可完整模拟</dt><dd>{{ signal.executableQty }}股</dd></dl>
+            <dt>当前可执行数量</dt><dd>{{ signal.executableQty }}股</dd></dl>
           <P2RuntimeEvidence v-if="signal.pretrade" :evidence="signal.pretrade" :execution="signal.pretradeExecution" />
           <P3CapitalAssessment v-if="signal.capitalExecution" :assessment="signal.capitalExecution" :historical="!currentVersion || signal.state === 'SIMULATED'" />
           <p v-if="signal.state === 'SIMULATED'">本笔模拟已完成，同一信号不会因刷新或重启再次增加仓位。</p>
           <p v-else-if="signal.blockers.length">模拟限制：{{ signal.blockers.join('；') }}</p>
-          <button v-if="signal.state !== 'SIMULATED'" type="button"
-            :disabled="busy || !currentVersion || !inventory?.snapshot?.known || signal.state !== 'READY' || signal.revision == null || signal.executableQty !== signal.plannedQty || !wholeQuantity(signal.plannedQty)"
-            @click="simulate(signal.signalId, signal.revision, signal.plannedQty)">确认一次模拟{{ signal.side === 'BUY' ? '买入' : '卖出' }}{{ signal.plannedQty }}股</button>
+          <div v-if="signal.state === 'READY'" class="daily-operations__fill">
+            <label>实际成交价（元）<input type="text" inputmode="decimal" placeholder="留空使用当前行情价"
+              :value="price" :disabled="busy" @input="updateFill(key, 'price', $event)" /></label>
+            <label>实际成交数量（股）<input type="number" min="100" step="100" :max="signal.executableQty"
+              :value="quantity" :readonly="!editable" :disabled="busy" @input="updateFill(key, 'quantity', $event)" /></label>
+          </div>
+          <button v-if="signal.state !== 'SIMULATED'" type="button" :disabled="busy || !command"
+            @click="simulate(command)">已在交易软件{{ signal.side === 'BUY' ? '买入' : '卖出' }}，同步 {{ quantity }} 股</button>
           <details><summary>查看逐组条件证据</summary><pre class="daily-operations__evidence">{{ JSON.stringify(signal.evidence, null, 2) }}</pre></details>
         </article>
         <article v-for="risk in runtime.snapshot.risks" :key="risk.kind" class="daily-risk">
@@ -209,8 +261,7 @@ onMounted(async () => {
         <template v-if="riskAction?.status === 'RISK_EXIT'">
           <p>当前可模拟风险减仓：CORE {{ riskAction.coreQty }}股 / TACTICAL {{ riskAction.tacticalQty }}股。</p>
           <p>暂不可模拟减仓：CORE {{ riskAction.unavailableCoreQty }}股 / TACTICAL {{ riskAction.unavailableTacticalQty }}股。买入当日不可卖，等待下一交易日结算与可交易核验。</p>
-          <button type="button" :disabled="busy || !currentVersion || !inventory?.snapshot?.known || !riskAction.causeId || riskAction.causeRevision == null || !wholeQuantity(riskQuantity)"
-            @click="simulate(riskAction.causeId, riskAction.causeRevision, riskQuantity)">确认一次模拟风险减仓{{ riskQuantity }}股</button>
+          <button type="button" :disabled="busy || !riskCommand" @click="simulate(riskCommand)">确认一次模拟风险减仓{{ riskQuantity }}股</button>
         </template>
       </template><p v-else-if="reminderDraftState">该版本尚未启用，暂不执行技术提醒监测。</p>
       <p v-else>{{ runtime.status === 'UNSUPPORTED' ? '此历史记录保留用于查看，不能转换为模拟交易。' : '等待首次完整评估' }}</p>
@@ -243,6 +294,9 @@ onMounted(async () => {
 </template>
 <style scoped>
 .daily-operations { display: grid; gap: var(--space-4); }
+.daily-operations__fill { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: var(--space-2); margin-block: var(--space-2); }
+.daily-operations__fill label { display: grid; gap: var(--space-1); }
+.daily-operations__fill input { min-width: 0; }
 .daily-operations__inventory { display: grid; grid-template-columns: minmax(10rem, 1fr) 1fr; gap: var(--space-2); }
 .daily-operations__evidence { overflow: auto; max-height: 30rem; }
 @media (max-width: 48rem) { .daily-operations__inventory { grid-template-columns: 1fr; } }

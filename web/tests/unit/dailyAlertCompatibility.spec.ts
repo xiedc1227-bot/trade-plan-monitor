@@ -93,7 +93,7 @@ describe("daily alert compatibility boundary", () => {
     expect(oldRow.find("[data-trade-registration]").exists()).toBe(false);
     expect(oldRow.find("[data-daily-plan]").exists()).toBe(false);
     const newRow = wrapper.get(`[data-alert-id='${current.eventId}']`);
-    expect(newRow.get("[data-daily-plan]").attributes("href")).toBe("/plans/version-current");
+    expect(newRow.get("[data-daily-plan]").attributes("href")).toBe("/plans/version-current#daily-operations");
     expect(newRow.find("[data-trade-registration]").exists()).toBe(false);
     await oldRow.findAll("button")[0]!.trigger("click");
     await flushPromises();
