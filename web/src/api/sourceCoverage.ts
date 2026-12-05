@@ -63,7 +63,7 @@ export function isSourceCoverageSummary(value: unknown): value is SourceCoverage
     !digest(value.sourceHash) || !digest(value.candidatePlanHash) ||
     ![value.contentHash, value.mappingHash, value.coverageEvidenceHash, value.coverageBundleHash,
       value.normalizationHash, value.originalReviewEvidenceHash, value.coverageReviewReceiptHash].every(nullableDigest) ||
-    !(value.rulesVersion === null || value.rulesVersion === "source-coverage-rules-v1") ||
+    !(value.rulesVersion === null || oneOf(value.rulesVersion, ["source-coverage-rules-v1", "source-coverage-rules-v2"])) ||
     !(value.reviewId === null || uuid(value.reviewId)) || !integer(value.reviewRevision) ||
     !(value.coverageRevision === null || integer(value.coverageRevision, 1)) ||
     !(value.origin === null || oneOf(value.origin, ["AI_NEW", "AI_HISTORICAL", "HUMAN"])) ||
@@ -130,7 +130,7 @@ function isObligation(value: unknown): value is SourceObligationView {
   return record(value) && keys(value, ["version", "rulesVersion", "sourceHash", "clauseId", "start", "end", "excerpt",
     "kind", "scope", "serverState", "semanticsJson", "groupId", "relationIds", "paths", "obligationId",
     "mappingProposal", "humanSupplements"]) && value.version === "source-obligation-v1" &&
-    value.rulesVersion === "source-coverage-rules-v1" && digest(value.sourceHash) && text(value.clauseId, 128) &&
+    oneOf(value.rulesVersion, ["source-coverage-rules-v1", "source-coverage-rules-v2"]) && digest(value.sourceHash) && text(value.clauseId, 128) &&
     integer(value.start, 0, 150000) && integer(value.end, 1, 150000) && value.start < value.end &&
     text(value.excerpt, 512) && Array.from(value.excerpt).length === value.end - value.start &&
     oneOf(value.kind, ["DECLARATION", "PREDICATE", "RELATION", "CONTEXT", "SCOPE_EXCLUSION", "UNKNOWN"]) &&

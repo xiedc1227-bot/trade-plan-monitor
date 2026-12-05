@@ -7,6 +7,7 @@ from sqlalchemy import select
 
 from trade_plan_monitor.ai.daily_review import DailyMapping, DailyReviewIssue, build_daily_review
 from trade_plan_monitor.ai.source_coverage import build_current_daily_review
+from trade_plan_monitor.ai.source_coverage_models import RulesVersion
 from trade_plan_monitor.domain.daily_hash import canonical
 from trade_plan_monitor.domain.daily_plan_validation import (
     daily_draft_json,
@@ -31,7 +32,8 @@ from trade_plan_monitor.state.repositories import (
 )
 
 
-def save_daily_draft(work, draft, *, mapping, source_text, clock, extraction_id=None):
+def save_daily_draft(work, draft, *, mapping, source_text, clock, extraction_id=None,
+                     rules_version: RulesVersion = "source-coverage-rules-v1"):
     work.daily.lock_symbol(draft.symbol)
     existing = work.daily.session.scalar(
         select(PlanVersion).where(
@@ -155,6 +157,7 @@ def save_daily_draft(work, draft, *, mapping, source_text, clock, extraction_id=
 
     save_version_coverage(work, version.id, draft, mapping, source_text,
                           extraction_id=extraction_id, clock=clock,
+                          rules_version=rules_version,
                           review_evidence_hash=snapshot.evidence_hash)
     return version.id
 

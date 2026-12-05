@@ -1,7 +1,11 @@
 """Current assurance orchestration; historical review derivation stays unchanged."""
 
 from trade_plan_monitor.ai.source_coverage import assess_source_coverage
-from trade_plan_monitor.ai.source_coverage_models import CoverageAssessment, CoverageIssue
+from trade_plan_monitor.ai.source_coverage_models import (
+    CoverageAssessment,
+    CoverageIssue,
+    RulesVersion,
+)
 from trade_plan_monitor.ai.source_normalization import capture_normalization, validate_normalization
 from trade_plan_monitor.domain.daily_hash import canonical, daily_hash
 from trade_plan_monitor.domain.daily_plan_validation import (
@@ -47,11 +51,12 @@ def save_extraction_inputs(work, result, *, replay=False):
     return store.save_input(identity, extraction_inputs(result))
 
 
-def _assessment(draft, mapping, source, *, inputs, origin, review_evidence_hash=None):
+def _assessment(draft, mapping, source, *, inputs, origin, review_evidence_hash=None,
+                rules_version: RulesVersion = "source-coverage-rules-v1"):
     trace = None if inputs is None or origin != "AI_NEW" else inputs.normalization
     assessment = assess_source_coverage(
         draft, mapping, source, normalization=trace, origin=origin,
-        review_evidence_hash=review_evidence_hash,
+        review_evidence_hash=review_evidence_hash, rules_version=rules_version,
     )
     if inputs is not None and origin == "AI_NEW" and inputs.derivation_issues:
         values = assessment.model_dump(mode="python", exclude={"evidence_hash", "status"})
@@ -62,7 +67,8 @@ def _assessment(draft, mapping, source, *, inputs, origin, review_evidence_hash=
 
 
 def save_version_coverage(work, version_id, draft, mapping, source, *, extraction_id, clock,
-                          review_evidence_hash=None):
+                          review_evidence_hash=None,
+                          rules_version: RulesVersion = "source-coverage-rules-v1"):
     store = SourceCoverageStore(work.daily.session)
     inputs, origin = None, "HUMAN"
     if extraction_id is not None:
@@ -93,7 +99,7 @@ def save_version_coverage(work, version_id, draft, mapping, source, *, extractio
                     derivation_issues=inputs.derivation_issues)
     assessment = _assessment(
         draft, mapping, source, inputs=inputs, origin=origin,
-        review_evidence_hash=review_evidence_hash,
+        review_evidence_hash=review_evidence_hash, rules_version=rules_version,
     )
     return store.append(version_id, assessment, inputs=inputs, expected_revision=0,
                         command_id="coverage-save-" + version_id, now=clock())
@@ -119,6 +125,7 @@ def _read_version_coverage(session, details, *, clock):
     current = _assessment(
         draft, details.daily_mapping, details.source_text, inputs=stored.inputs,
         origin=stored.assessment.origin, review_evidence_hash=details.review_evidence_hash,
+        rules_version=stored.assessment.rules_version,
     )
     if current.evidence_hash != stored.assessment.evidence_hash:
         raise SourceCoverageAuthorityError("SOURCE_COVERAGE_STALE")

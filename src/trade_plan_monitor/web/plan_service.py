@@ -27,6 +27,8 @@ from trade_plan_monitor.ai.review import (
     explicit_draft_sha256,
     load_explicit_plan_draft_json,
 )
+from trade_plan_monitor.ai.source_coverage_models import RulesVersion
+from trade_plan_monitor.config import load_application_config
 from trade_plan_monitor.domain.daily_plan_validation import (
     DailyPlanDraft,
     daily_draft_sha256,
@@ -164,6 +166,7 @@ class PersistentPlanWebLifecycle:
         self,
         *,
         database_path: Path = DEFAULT_MONITOR_DATABASE,
+        config_path: Path | None = None,
         clock: Callable[[], datetime] | None = None,
     ) -> None:
         if not isinstance(database_path, Path):
@@ -171,6 +174,8 @@ class PersistentPlanWebLifecycle:
         if clock is not None and not callable(clock):
             raise TypeError("clock must be callable")
         self._database_path = database_path
+        self._config_path = config_path
+        self._rules_version: RulesVersion = "source-coverage-rules-v1"
         source_clock = clock or (lambda: datetime.now(UTC))
         self._clock = lambda: _shanghai_datetime(source_clock())
         self._engine: Engine | None = None
@@ -460,6 +465,12 @@ class PersistentPlanWebLifecycle:
     def _start_sync(self) -> None:
         if self._engine is not None:
             return
+        self._rules_version = (
+            "source-coverage-rules-v2"
+            if self._config_path is not None and self._config_path.exists()
+            and load_application_config(self._config_path).ai.accept_ai_clause_treatments
+            else "source-coverage-rules-v1"
+        )
         path = self._database_path.expanduser().resolve()
         _reject_incompatible_database(path)
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -654,6 +665,7 @@ class PersistentPlanWebLifecycle:
                         mapping=command.daily_mapping,
                         source_text=source_text,
                         clock=self._clock,
+                        rules_version=self._rules_version,
                         extraction_id=None
                         if command.extraction_id is None
                         else str(command.extraction_id),

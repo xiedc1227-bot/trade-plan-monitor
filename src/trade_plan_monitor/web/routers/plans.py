@@ -694,7 +694,7 @@ class PlanExtractionView(ApiValue):
             compatible = (
                 self.prompt_version == "plan-extract-v13" and plan.schema_version == 10
                 or self.prompt_version in {"plan-extract-v8", "plan-extract-v9",
-                    "plan-extract-v10", "plan-extract-v11", "plan-extract-v12"}
+                    "plan-extract-v10", "plan-extract-v11", "plan-extract-v12", "plan-extract-v14"}
                 and plan.schema_version in {5, 6, 7, 8, 9}
             )
             if (

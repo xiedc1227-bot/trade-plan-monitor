@@ -40,7 +40,7 @@ const extractionStatuses = new Set([
 const validationSeverities = new Set(["ERROR", "WARNING"]);
 const currentExtractionPrompts = new Set([
   "plan-extract-v8", "plan-extract-v9", "plan-extract-v10", "plan-extract-v11",
-  "plan-extract-v12", "plan-extract-v13",
+  "plan-extract-v12", "plan-extract-v13", "plan-extract-v14",
 ]);
 
 export function createAIPlanApi(

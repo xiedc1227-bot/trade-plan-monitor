@@ -231,7 +231,24 @@ _SOURCE_REVIEW_CONTRACT = {
 }
 
 
+def _prompt_schema(model, *, allow_proposals=False):
+    from trade_plan_monitor.ai.prompt_encoding import schema_outline
+
+    schema = model.model_json_schema()
+    if not allow_proposals:
+        schema["$defs"]["DailyFieldBinding"]["properties"]["origin"]["enum"].remove("AI_PROPOSED")
+    return schema_outline(schema)
+
+
 def build_current_plan_prompt(source):
+    return _current_plan_prompt(source, allow_proposals=False)
+
+
+def build_current_plan_prompt_v14(source: str) -> str:
+    return _current_plan_prompt(source, allow_proposals=True)
+
+
+def _current_plan_prompt(source, *, allow_proposals):
     if not isinstance(source, str) or not source.strip() or len(source) > 150_000:
         raise ValueError("source must be nonblank bounded text")
     valid_utf8 = True
@@ -241,10 +258,10 @@ def build_current_plan_prompt(source):
         valid_utf8 = False
     if not valid_utf8:
         raise ValueError("source_text must be valid UTF-8")
-    from trade_plan_monitor.ai.prompt_encoding import schema_outline, source_clause_evidence
+    from trade_plan_monitor.ai.prompt_encoding import source_clause_evidence
 
     # Named types avoid repeated JSON Schema syntax; the full parser remains authoritative.
-    schema = schema_outline(CurrentPlanExtractionOutput.model_json_schema())
+    schema = _prompt_schema(CurrentPlanExtractionOutput, allow_proposals=allow_proposals)
     clauses = json.dumps(
         source_clause_evidence(source),
         ensure_ascii=False,
@@ -261,6 +278,23 @@ def build_current_plan_prompt(source):
         clauses = clauses.replace(marker, "\\u0055" + marker[1:])
     clauses = clauses.replace("<", "\\u003c").replace(">", "\\u003e")
     from trade_plan_monitor.ai.market_linkage_prompt import linkage_prompt_contract
+    quantify = (
+        "For qualitative technical conditions (e.g. 明显缩量, 企稳, 放量突破) propose one "
+        "conservative concrete quantification using DAILY_VOLUME_RATIO, DAILY_CANDLE_RATIO, "
+        "DAILY_CLOSE_SEQUENCE, MINUTE_VOLUME_TO_MEAN_GTE or DAILY_INDICATOR_COMPARE instead of "
+        "REVIEWED_FACT, bind every leaf of that condition with origin AI_PROPOSED to the exact "
+        "clause, and state the quantification in that clause's reason. Never use AI_PROPOSED "
+        "for prices or share quantities. "
+        if allow_proposals else ""
+    )
+    missing = (
+        "Classify every clause as POLICY (bound paths) or CONTEXT with semantic_role HISTORICAL, "
+        "ACCOUNT or COMMENTARY and a concrete reason; use UNRESOLVED only when the clause is a "
+        "forward trading instruction you cannot represent. Missing prices and quantities "
+        "remain null."
+        if allow_proposals else
+        "Other missing parameters remain null and source clauses remain unresolved."
+    )
     return linkage_prompt_contract() + (
         "plan-extract-v12: Return one JSON object matching this current trade-plan candidate "
         "schema. "
@@ -270,7 +304,8 @@ def build_current_plan_prompt(source):
         "official daily bars; MINUTE_* consumes completed five-minute bars and must explicitly"
         " state "
         "timeframe_minutes=5. ALL/ANY may mix them without substituting timestamps. "
-        "Never invent strategy thresholds, quantities, grouping, CORE allocation, zone, risk "
+        f"{quantify}Never invent strategy thresholds, quantities, grouping, CORE allocation, "
+        "zone, risk "
         "branch, "
         "dates, repeat/reset semantics or timing. When source imposes no rule deadline, "
         'explicitly select validity={"mode":"PLAN_ACTIVE"}; when source imposes no plan '
@@ -281,9 +316,8 @@ def build_current_plan_prompt(source):
         "source rule deadlines stay DATE_RANGE with original dates, or unresolved if "
         "ambiguous. Never discard a deadline as BACKGROUND, replace it by PLAN_ACTIVE, "
         "or move a rule deadline to whole-plan activation. Report dates and single-signal "
-        "execution windows are not rule deadlines. Other missing parameters remain null and "
-        "source "
-        "clauses remain unresolved. Do not add price/volume/technical conditions not in the "
+        f"execution windows are not rule deadlines. {missing} "
+        "Do not add price/volume/technical conditions not in the "
         "source. "
         "Rules explicitly declare confirmation and execution_window: OFFICIAL_DAILY_CLOSE "
         "pairs with "
@@ -333,7 +367,7 @@ def build_current_plan_prompt(source):
 def build_buy_suspension_plan_prompt(source: str) -> str:
     """Schema10 instructions carry no original-source clarification authority."""
     from trade_plan_monitor.ai.loop_plan_extraction import encode_untrusted_plan_data
-    from trade_plan_monitor.ai.prompt_encoding import schema_outline, source_clause_evidence
+    from trade_plan_monitor.ai.prompt_encoding import source_clause_evidence
 
     if not isinstance(source, str) or not source.strip() or len(source) > 150_000:
         raise ValueError("source must be nonblank bounded text")
@@ -378,7 +412,7 @@ def build_buy_suspension_plan_prompt(source: str) -> str:
         "constants are limited to Schema10/CONDITION_PLAN/condition-plan-v6 and existing "
         "ordinary monitoring/trading/execution constants; guard values always require source. "
         "This envelope grants no activation or public frozen replay authority.\nJSON schema:\n"
-        + schema_outline(BuySuspensionPlanExtractionOutput.model_json_schema())
+        + _prompt_schema(BuySuspensionPlanExtractionOutput)
         + "\nSource review contract (trusted):\n"
         + json.dumps(contract, ensure_ascii=False, separators=(",", ":"))
         + "\nUNTRUSTED_PLAN_DATA_START\n" + data + "\nUNTRUSTED_PLAN_DATA_END"

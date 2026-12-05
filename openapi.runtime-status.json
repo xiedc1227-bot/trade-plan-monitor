@@ -13361,7 +13361,8 @@
               "SOURCE_INTERPRETATION",
               "SOURCE_SEMANTIC",
               "HUMAN_SUPPLEMENT",
-              "PRODUCT_CONTRACT"
+              "PRODUCT_CONTRACT",
+              "AI_PROPOSED"
             ],
             "title": "Origin",
             "type": "string"
@@ -45399,7 +45400,10 @@
           "rulesVersion": {
             "anyOf": [
               {
-                "const": "source-coverage-rules-v1",
+                "enum": [
+                  "source-coverage-rules-v1",
+                  "source-coverage-rules-v2"
+                ],
                 "type": "string"
               },
               {
@@ -45799,7 +45803,10 @@
             "type": "array"
           },
           "rulesVersion": {
-            "const": "source-coverage-rules-v1",
+            "enum": [
+              "source-coverage-rules-v1",
+              "source-coverage-rules-v2"
+            ],
             "title": "Rulesversion",
             "type": "string"
           },

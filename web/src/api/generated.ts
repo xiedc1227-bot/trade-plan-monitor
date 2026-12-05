@@ -1940,7 +1940,7 @@ export type DailyFactRevision = {
 
 export type DailyFieldBinding = {
   clause_ids: Array<string>;
-  origin: "SOURCE" | "SOURCE_INTERPRETATION" | "SOURCE_SEMANTIC" | "HUMAN_SUPPLEMENT" | "PRODUCT_CONTRACT";
+  origin: "SOURCE" | "SOURCE_INTERPRETATION" | "SOURCE_SEMANTIC" | "HUMAN_SUPPLEMENT" | "PRODUCT_CONTRACT" | "AI_PROPOSED";
   path: string;
   supplement_id: (string) | (null);
   unit: "JSON" | "FEN_FROM_YUAN" | "SHARES" | "RATIO" | "TEXT" | "STRUCTURE";
@@ -6008,7 +6008,7 @@ export type SourceCoverageSummaryView = {
   reviewId: (string) | (null);
   reviewRevision: number;
   reviewState: "UNCONFIRMED" | "CURRENT" | "NEEDS_REVIEW" | "UNKNOWN";
-  rulesVersion: ("source-coverage-rules-v1") | (null);
+  rulesVersion: ("source-coverage-rules-v1" | "source-coverage-rules-v2") | (null);
   sourceHash: string;
   status: "COMPLETE" | "BLOCKED" | "LEGACY_UNASSESSED" | "UNKNOWN";
   totalRows: number;
@@ -6068,7 +6068,7 @@ export type SourceObligationView = {
   obligationId: string;
   paths: Array<string>;
   relationIds: Array<string>;
-  rulesVersion: "source-coverage-rules-v1";
+  rulesVersion: "source-coverage-rules-v1" | "source-coverage-rules-v2";
   scope: "PLAN" | "BUY" | "SELL" | "RISK" | "ALERT" | "UNKNOWN";
   semanticsJson: (string) | (null);
   serverState: "MAPPED" | "MAPPED_WITH_REGISTERED_SUPPLEMENT" | "CONTEXT_VERIFIED" | "SCOPE_EXCLUDED" | "UNRESOLVED" | "UNSUPPORTED" | "CONFLICT";

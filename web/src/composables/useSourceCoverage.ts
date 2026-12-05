@@ -33,7 +33,7 @@ export interface SourceCoverageReadError {
 
 export interface SourceCoverageConfirmation {
   readonly coverageEvidenceHash: string;
-  readonly coverageRulesVersion: "source-coverage-rules-v1";
+  readonly coverageRulesVersion: NonNullable<SourceCoverageSummaryView["rulesVersion"]>;
 }
 
 interface ReadContext {

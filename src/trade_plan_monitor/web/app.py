@@ -247,7 +247,9 @@ def create_production_app(
     if plan_service is None:
         from trade_plan_monitor.web.plan_service import PersistentPlanWebLifecycle
 
-        persistent_plan_lifecycle = PersistentPlanWebLifecycle(database_path=database_path)
+        persistent_plan_lifecycle = PersistentPlanWebLifecycle(
+            database_path=database_path, config_path=config_path,
+        )
 
         def create_persistent_plan_lifecycle() -> PersistentPlanWebLifecycle:
             return persistent_plan_lifecycle

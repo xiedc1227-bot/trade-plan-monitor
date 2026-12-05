@@ -11,6 +11,7 @@ PLAN_EXTRACTION_PROMPT_V5: Final = "plan-extract-v5"
 PLAN_EXTRACTION_PROMPT_V6: Final = "plan-extract-v6"
 PLAN_EXTRACTION_PROMPT_VERSION: Final = "plan-extract-v12"
 BUY_SUSPENSION_PROMPT_VERSION: Final = "plan-extract-v13"
+PLAN_EXTRACTION_PROMPT_V14: Final = "plan-extract-v14"
 MAX_SOURCE_TEXT_CHARS: Final = 150_000
 
 
@@ -18,8 +19,11 @@ def build_plan_extraction_prompt(source_text, *, prompt_version=PLAN_EXTRACTION_
     from trade_plan_monitor.ai.plan_extraction import (
         build_buy_suspension_plan_prompt,
         build_current_plan_prompt,
+        build_current_plan_prompt_v14,
     )
 
+    if prompt_version == PLAN_EXTRACTION_PROMPT_V14:
+        return build_current_plan_prompt_v14(source_text)
     if prompt_version == BUY_SUSPENSION_PROMPT_VERSION:
         return build_buy_suspension_plan_prompt(source_text)
     if prompt_version != PLAN_EXTRACTION_PROMPT_VERSION:

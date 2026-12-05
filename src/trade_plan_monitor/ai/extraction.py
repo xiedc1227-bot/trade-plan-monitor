@@ -30,6 +30,7 @@ from trade_plan_monitor.ai.plan_extraction import (
 )
 from trade_plan_monitor.ai.prompts import (
     BUY_SUSPENSION_PROMPT_VERSION,
+    PLAN_EXTRACTION_PROMPT_V14,
     PLAN_EXTRACTION_PROMPT_VERSION,
     build_plan_extraction_prompt,
 )
@@ -68,8 +69,8 @@ async def extract_plan(
     """Extract one review-only draft without persistence or activation side effects."""
 
     suspension = config.prompt_version == BUY_SUSPENSION_PROMPT_VERSION
-    config = config.model_copy(update={"prompt_version": (
-        BUY_SUSPENSION_PROMPT_VERSION if suspension else PLAN_EXTRACTION_PROMPT_VERSION)})
+    if not suspension and config.prompt_version != PLAN_EXTRACTION_PROMPT_V14:
+        config = config.model_copy(update={"prompt_version": PLAN_EXTRACTION_PROMPT_VERSION})
     prompt = build_plan_extraction_prompt(
         source_text,
         prompt_version=config.prompt_version,
