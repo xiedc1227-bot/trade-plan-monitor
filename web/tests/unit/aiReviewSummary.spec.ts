@@ -62,7 +62,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function mountPlan(options: { blocked?: boolean; rejectConfirmation?: boolean } = {}) {
+function mountPlan(options: { blocked?: boolean; rejectConfirmation?: boolean; failFirstCoverage?: boolean } = {}) {
+  let failFirstCoverage = options.failFirstCoverage;
   const obligations = [obligation(0, "MAPPED"), obligation(1, "CONTEXT_VERIFIED")];
   if (options.blocked) obligations.push(obligation(2, "UNRESOLVED"), obligation(3, "CONFLICT"), obligation(4, "UNSUPPORTED"));
   const symbol = "600000.SH";
@@ -108,6 +109,10 @@ function mountPlan(options: { blocked?: boolean; rejectConfirmation?: boolean } 
       review: { content_hash: digest("content"), source_hash: digest(source), evidence_hash: digest("review"), mapping, issues: [] } });
     if (pathname.includes("/plan-activation-states/")) return json(activationState());
     if (pathname.endsWith("/source-coverage")) {
+      if (failFirstCoverage && !searchParams.has("cursor")) {
+        failFirstCoverage = false;
+        return json({ error: { code: "READ_FAILED", message: "offline fixture", details: [] } }, 500);
+      }
       const second = searchParams.get("cursor") === "page-two";
       const slice = second ? obligations.slice(1) : obligations.slice(0, 1);
       return json({ authorityGranted: false, planVersionId: versionId, summary: summary(),
@@ -168,4 +173,18 @@ it.each([false, true])("点击批准按顺序提交，并在确认失败时停�
   if (!rejectConfirmation) expect(authorityCalls[1]!.body).toMatchObject({
     planVersionId: versionId, reviewId, reviewRevision: 1, expectedRevision: 3,
   });
+});
+
+it("摘要在首页读取失败时显示错误，并可从摘要重试后核对全部分页", async () => {
+  const { wrapper, approve, authorityCalls } = mountPlan({ failFirstCoverage: true });
+  const summary = () => wrapper.get("section.ai-review-summary");
+  await vi.waitFor(() => expect(summary().get('[role="alert"]').text()).toContain("请重试"));
+  expect(approve()?.element.disabled).toBe(true);
+  const retry = summary().findAll("button").find(button => button.text() === "重新读取审核摘要");
+  expect(retry).toBeDefined();
+  await retry!.trigger("click");
+  await vi.waitFor(() => expect(approve()?.element.disabled).toBe(false));
+  expect(summary().find('[role="alert"]').exists()).toBe(false);
+  expect(summary().text()).toContain(contextReason);
+  expect(authorityCalls).toEqual([]);
 });

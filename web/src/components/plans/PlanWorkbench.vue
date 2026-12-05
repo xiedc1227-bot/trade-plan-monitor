@@ -119,7 +119,7 @@ watch(work.ownerGeneration, () => { coverageNotice.value = ""; }, { flush: "sync
       @source-change="work.editSource" @submit-extraction="work.extract" @stop-waiting="work.stopWaiting" />
     <AiReviewSummary v-if="candidate && !historyOnly && saved?.sourceCoverage?.rulesVersion === 'source-coverage-rules-v2'"
       :summary="aiSummary" :can-approve="work.canApproveAndActivate.value" :busy="busy"
-      :read-error="work.sourceCoverage.aiReviewError.value?.message ?? null"
+      :read-error="work.sourceCoverage.aiReviewError.value?.message ?? coverageError?.message ?? null"
       @retry="work.refreshSourceCoverage" @approve="work.approveAndActivate" />
     <section v-if="candidate && !historyOnly" aria-labelledby="daily-editor-title">
       <h2 id="daily-editor-title">编辑规则、周期与执行窗口</h2>
