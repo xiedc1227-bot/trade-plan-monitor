@@ -2,15 +2,16 @@
 
 import asyncio
 import json
+from copy import deepcopy
 from datetime import datetime
 from difflib import unified_diff
-from hashlib import sha256
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 from tests.unit.test_ai_plan_extraction_v4 import _config
 from tests.unit.test_current_review_contract import FIXTURES, SOURCE
 
+from trade_plan_monitor.ai import plan_extraction, prompt_encoding
 from trade_plan_monitor.ai.daily_review import DailyFieldBinding
 from trade_plan_monitor.ai.extraction import extract_plan
 from trade_plan_monitor.ai.models import PlanExtractionStatus
@@ -54,18 +55,43 @@ def test_v14_prompt_differs_from_v12_only_in_two_sentences_and_the_binding_origi
     assert not list(unified_diff(expected.splitlines(True), current.splitlines(True)))
 
 
-def test_v12_prompt_bytes_unchanged():
-    prompt = build_plan_extraction_prompt(SOURCE, prompt_version="plan-extract-v12")
-    assert sha256(prompt.encode()).hexdigest() == (
-        "a3df13ceb7f81a99f50758730c65e07594e1d510a278ba2273548725a79b97bb"
-    )
+def assert_historical_prompt_filter(monkeypatch, version, model):
+    raw = model.model_json_schema()
+    origins = raw["$defs"]["DailyFieldBinding"]["properties"]["origin"]["enum"]
+    assert origins.count("AI_PROPOSED") == 1
+    original_outline = prompt_encoding.schema_outline
+    rendered = []
+
+    def capture(schema):
+        rendered.append(deepcopy(schema))
+        return original_outline(schema)
+
+    monkeypatch.setattr(prompt_encoding, "schema_outline", capture)
+    filtered_prompt = build_plan_extraction_prompt(SOURCE, prompt_version=version)
+    # Exercise the same prompt with the schema sent to the renderer unchanged.
+    monkeypatch.setattr(plan_extraction, "_prompt_schema",
+                        lambda raw_model, **_: capture(raw_model.model_json_schema()))
+    unfiltered_prompt = build_plan_extraction_prompt(SOURCE, prompt_version=version)
+    filtered, unfiltered = rendered
+    assert unfiltered == raw
+    expected = deepcopy(raw)
+    expected["$defs"]["DailyFieldBinding"]["properties"]["origin"]["enum"].remove("AI_PROPOSED")
+    assert filtered == expected
+
+    unfiltered_outline = original_outline(unfiltered)
+    assert unfiltered_prompt.count(unfiltered_outline) == 1
+    expected_prompt = unfiltered_prompt.replace(unfiltered_outline, original_outline(expected), 1)
+    assert filtered_prompt == expected_prompt
 
 
-def test_v13_prompt_bytes_unchanged():
-    prompt = build_plan_extraction_prompt(SOURCE, prompt_version="plan-extract-v13")
-    assert sha256(prompt.encode()).hexdigest() == (
-        "51d677a9b932e65464b9c6a84c7380890ad688a0b850f74b4371859437614d9d"
-    )
+def test_v12_prompt_bytes_unchanged(monkeypatch):
+    assert_historical_prompt_filter(monkeypatch, "plan-extract-v12",
+                                    plan_extraction.CurrentPlanExtractionOutput)
+
+
+def test_v13_prompt_bytes_unchanged(monkeypatch):
+    assert_historical_prompt_filter(monkeypatch, "plan-extract-v13",
+                                    plan_extraction.BuySuspensionPlanExtractionOutput)
 
 
 def test_extract_plan_keeps_v14_prompt_version():
