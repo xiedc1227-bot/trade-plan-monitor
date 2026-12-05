@@ -362,7 +362,8 @@ def analyze_source(draft, mapping, source, *, normalization=None, controls=None,
                 state = "MAPPED_WITH_REGISTERED_SUPPLEMENT"
             ai_binding = (mapped is not None and matched and not text_supported
                           and supplement is None and binding_supported(
-                              mapped, bindings, values, declared_paths(declaration, values)))
+                              mapped, bindings, values, declared_paths(declaration, values),
+                              source_excerpt=source[declaration.start:declaration.end]))
             if not text_supported and not ai_binding:
                 state = "UNRESOLVED" if matched else "CONFLICT"
                 scope = "UNKNOWN"
@@ -442,7 +443,7 @@ def analyze_source(draft, mapping, source, *, normalization=None, controls=None,
             elif (not treatment and mapped is not None and clause.excerpt == mapped.excerpt
                   and partition_at(partitions, clause.start) != "B"
                   and binding_supported(mapped, bindings, values, mapped.paths,
-                                        quantification=True)):
+                                        source_excerpt=clause.excerpt, quantification=True)):
                 path = mapped.paths
                 scopes = {source_scope(p, payload, parsed, human_sides, values) for p in path}
                 scope = scopes.pop() if len(scopes) == 1 else "UNKNOWN"

@@ -102,6 +102,20 @@ def test_price_and_quantity_must_be_literal_in_cited_clause(historical, price, q
         assert json.loads(row.semantics_json)["treatment"] == "AI_ACCEPTED_BINDING"
 
 
+@pytest.mark.parametrize("text", ["量能恢复前暂停开仓。", "New purchases are prohibited."])
+def test_v2_cannot_dismiss_a_buy_prohibition_as_context(text):
+    result = with_commentary(text)
+    assert result.status == "BLOCKED"
+    assert result.obligations[-1].state == "UNRESOLVED"
+
+
+def test_v2_cannot_adopt_a_buy_prohibition_as_reference_prose(historical):
+    result = policy_assessment(historical, "明日禁止买入 25.50元 300股")
+    (obligation,) = result.obligations
+    assert obligation.state == "UNRESOLVED"
+    assert any(issue.code == "SOURCE_CONTEXT_UNVERIFIED" for issue in result.issues)
+
+
 def test_v2_never_clears_conflict(historical):
     result = policy_assessment(historical, "复盘参考 25.50元 300股", contradict=True)
     assert result.obligations[0].state == "CONFLICT"
@@ -123,6 +137,10 @@ _VOLUME_PREFIX = "ordinary_rules[0].condition."
 
 @pytest.fixture(scope="module")
 def proposal_case(historical):
+    return volume_proposal(historical, _VAGUE_VOLUME)
+
+
+def volume_proposal(historical, excerpt):
     from tests.integration.test_market_linkage_review import source_mapping
     from tests.unit.test_unified_plan_domain import unified_payload
 
@@ -144,7 +162,7 @@ def proposal_case(historical):
 
     proposed = tuple(b.path for b in explicit.bindings if b.path.startswith(_VOLUME_PREFIX))
     rows = [(c.excerpt, c.paths, c.reason) for c in explicit.clauses if c.paths[0] not in proposed]
-    rows.append((_VAGUE_VOLUME, proposed, _VOLUME_REASON))
+    rows.append((excerpt, proposed, _VOLUME_REASON))
     source = "\n".join(excerpt for excerpt, _, _ in rows)
     clauses = tuple(
         DailyClause.model_validate(dict(clause.model_dump(), disposition="POLICY",
@@ -181,6 +199,24 @@ def test_ai_proposed_volume_ratio_passes_extraction_review(proposal_case):
         "type": "DAILY_VOLUME_RATIO", "offset": 0, "baseline": "MEAN",
         "window": 5, "comparator": "LTE", "ratio": "0.8",
     }
+
+
+@pytest.mark.parametrize("origin", ["SOURCE_SEMANTIC", "SOURCE_INTERPRETATION"])
+def test_v2_checks_the_whole_declaration_for_buy_prohibitions(proposal_case, origin):
+    from tests.integration.test_market_linkage_review import source_mapping
+
+    original, _, _ = proposal_case
+    raw = original.model_dump(mode="json")
+    path = "alert_rules[0].condition.reference.source"
+    raw["alert_rules"][0]["condition"]["reference"]["source"] = "明显缩量，仍禁止买入"
+    draft = type(original).model_validate(raw)
+    source, mapping = source_mapping(draft)
+    result = assess_source_coverage(draft, _changed_origin(mapping, path, origin),
+                                    source, rules_version=V2)
+    rows = [row for row in result.obligations if row.paths == (path,)]
+    assert [row.excerpt for row in rows] == [f'{path} = "明显缩量，', '仍禁止买入"']
+    assert all(row.state == "UNRESOLVED" for row in rows)
+    assert result.status == "BLOCKED"
 
 
 @pytest.mark.parametrize("path", [
@@ -226,6 +262,39 @@ def test_ai_proposed_quantification_clause_mapped_under_v2(proposal_case):
     assert result.issues == ()
     assert result.status == "COMPLETE"
     assert not result.authority_granted
+
+
+@pytest.mark.parametrize("excerpt", [
+    "未经批准禁止买入", "若无法承受亏损不得买入", "即使明显缩量也不要再买入",
+    "量能恢复前不允许加仓", "仍不当天追买", "暂停开新仓",
+    "未经批准一律禁止交易", "若无法承受亏损禁止操作", "禁止在明天开盘后买入", "不要在缩量时买入",
+    "Do not buy even when volume contracts.", "No new long positions.",
+    "New purchases are prohibited even on low volume.", "Do not place a buy order.",
+    "Do not under any circumstances buy.", "No trading until approval.",
+])
+def test_v2_cannot_quantify_a_buy_prohibition_as_volume(historical, excerpt):
+    draft, source, mapping = volume_proposal(historical, excerpt)
+    result = assess_source_coverage(draft, mapping, source, rules_version=V2)
+    obligation = next(row for row in result.obligations if row.excerpt == excerpt)
+    assert result.status == "BLOCKED" and not result.coverage_complete
+    assert obligation.state == "UNRESOLVED"
+    assert obligation.semantics_json is None
+    assert any(issue.code == "SOURCE_COVERAGE_REQUIRED" and issue.path == _VOLUME_PREFIX + "ratio"
+               for issue in result.issues)
+
+
+@pytest.mark.parametrize("excerpt", [
+    "回踩明显缩量后可买入", "成交量不得放大且明显缩量后可买入",
+    "Buy on a pullback with falling volume.", "Volume must not expand before buying.",
+    "量比不得超过五日均量的八成才可买入",
+    "Use falling volume and not buy-side pressure to confirm the entry.",
+])
+def test_v2_can_quantify_a_volume_condition_on_buying(historical, excerpt):
+    draft, source, mapping = volume_proposal(historical, excerpt)
+    result = assess_source_coverage(draft, mapping, source, rules_version=V2)
+    obligation = next(row for row in result.obligations if row.excerpt == excerpt)
+    assert result.status == "COMPLETE"
+    assert json.loads(obligation.semantics_json)["treatment"] == "AI_PROPOSED_QUANTIFICATION"
 
 
 @pytest.mark.parametrize("version", ["source-coverage-rules-v1", V2])

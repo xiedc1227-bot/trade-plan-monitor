@@ -13,11 +13,35 @@ _DIRECTIVE = re.compile(
     r"\b(?:buy|sell)\b(?![- ]side\b)",
     re.IGNORECASE,
 )
+# Match a prohibition on the order itself. A negative constraint on a volume
+# metric can still be part of a genuine technical entry condition.
+_CN_ORDER = r"(?:追买|买(?!方|盘|点)|购入|加仓|补仓|建仓|开(?:新)?仓|做多|增持|交易|下单|操作)"
+_EN_ORDER = (
+    r"(?:buy(?:s|ing)?(?![- ]side\b)|purchas(?:e|es|ing)|long positions?|"
+    r"go(?:ing)? long|trad(?:e|es|ing))"
+)
+# An order can follow a time or market qualifier. Stop at a new predicate
+# or punctuation, including quotes delimiting independent declaration values.
+_CN_QUALIFIER = r'(?:(?!且|但|方可|才可|可以|允许)[^，。；！？、,;!?"\n]){0,512}?'
+_BUY_PROHIBITION = re.compile(
+    r"禁买|"
+    r"(?:严禁|禁止|不得|不允许|不许|不准|不可|不能|不应(?:该)?|不要|勿|(?<![分特])别|暂停|停止)"
+    rf"{_CN_QUALIFIER}{_CN_ORDER}|"
+    rf"不\s*(?:(?:再|继续|当天|当日|追高)\s*)*{_CN_ORDER}|"
+    rf"{_CN_ORDER}(?:入|进|操作)?(?:一律|均)?(?:被?禁止|被?暂停)|"
+    r"\b(?:no|never|not|cannot|don['’]t|avoid|stop|suspend|prohibit)\s+"
+    r"(?:(?:under|during|until|before|after)\s+(?:\w+\s+){1,8})?"
+    r"(?:(?:ever|place|submit|execute|enter|make|open)\s+)?"
+    rf"(?:(?:a|an|any|all|new|further|additional|more)\s+)*{_EN_ORDER}\b|"
+    rf"\b{_EN_ORDER}\s+(?:orders?\s+)?(?:(?:is|are|remains?)\s+)?"
+    r"(?:prohibited|forbidden|banned|not (?:allowed|permitted))\b",
+    re.IGNORECASE,
+)
 _NUMBER = re.compile(r"(?<![\d.\-])\d+(?:\.\d+)?(?![\d.])")
 
 
 def trading_directive(excerpt: str) -> bool:
-    return bool(_DIRECTIVE.search(excerpt))
+    return bool(_DIRECTIVE.search(excerpt) or _BUY_PROHIBITION.search(excerpt))
 
 
 def literal_supports(path: str, value: object, excerpt: str, *, unit: object = None) -> bool:
@@ -51,7 +75,9 @@ def proposal_allowed(path, values):
     return False
 
 
-def binding_supported(mapped, bindings, values, declared, *, quantification=False):
+def binding_supported(mapped, bindings, values, declared, *, source_excerpt, quantification=False):
+    if _BUY_PROHIBITION.search(source_excerpt):
+        return False
     if mapped.disposition != "POLICY" or not declared or not set(declared) <= set(mapped.paths):
         return False
     proposed = False
