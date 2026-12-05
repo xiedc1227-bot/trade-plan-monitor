@@ -166,6 +166,7 @@ def validate_source_bound_clarifications(draft, supplements, source_text):
         is_first_buy_board_path,
     )
     from trade_plan_monitor.ai.source_obligations import MISSING, declarations, declared_value_at
+    from trade_plan_monitor.ai.source_treatments import buy_suspension_obligation_ids
 
     scoped = tuple(s for s in supplements if s.source_hash is not None)
     if not scoped:
@@ -176,8 +177,13 @@ def validate_source_bound_clarifications(draft, supplements, source_text):
     mapping = DailyMapping(mapping_version="daily-mapping-v1", candidate_content_hash=digest,
         clauses=daily_source_clauses(source_text), bindings=(), supplements=())
     raw = analyze_source(draft, mapping, source_text, allow_buy_suspension_clarifications=False)
-    obligations = {o.obligation_id: o for o in raw.obligations if o.semantics_json is not None
-                   and json.loads(o.semantics_json).get("treatment") == "PERSISTENT_BUY_SUSPENSION"}
+    obligations = {
+        identity: row
+        for row in raw.obligations
+        if row.semantics_json
+        and json.loads(row.semantics_json).get("treatment") == "PERSISTENT_BUY_SUSPENSION"
+        for identity in buy_suspension_obligation_ids(row, include_v2=True)
+    }
     parsed = declarations(source_text)
     allowed = {"buy_suspension.condition.type", "buy_suspension.condition.timeframe_minutes",
                "buy_suspension.condition.price_fen", "buy_suspension.effective_from"}

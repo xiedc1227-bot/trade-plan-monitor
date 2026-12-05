@@ -191,7 +191,22 @@ def _buy_suspension_meaning(text):
                         else "PENDING_NEW_STRUCTURE_REQUIRES_CLARIFICATION"))
 
 
-def buy_suspension_coverage(obligation, draft, mapping, parsed, *, allow_clarifications):
+def buy_suspension_obligation_ids(
+    obligation: SourceObligation, *, include_v2: bool,
+) -> tuple[str, ...]:
+    """Return the issued IDs for this server-parsed v1 suspension and its exact span."""
+    if not include_v2:
+        return (obligation.obligation_id,)
+    versioned = SourceObligation.build(
+        **obligation.model_dump(exclude={"obligation_id", "rules_version"}),
+        rules_version="source-coverage-rules-v2",
+    )
+    return obligation.obligation_id, versioned.obligation_id
+
+
+def buy_suspension_coverage(
+    obligation, draft, mapping, parsed, *, allow_clarifications, include_v2,
+):
     """Only this obligation's exact human supplements may supply its absent meaning."""
     import json
 
@@ -208,10 +223,11 @@ def buy_suspension_coverage(obligation, draft, mapping, parsed, *, allow_clarifi
     if (actual[paths[0]] != "MINUTE_CLOSE_BELOW" or actual[paths[1]] != 5
             or actual[paths[2]] != meaning["price_fen"]):
         return "SOURCE_BUY_SUSPENSION_REQUIRED", ()
+    accepted_ids = buy_suspension_obligation_ids(obligation, include_v2=include_v2)
     supplements = []
     for supplement in mapping.supplements if allow_clarifications else ():
         if (supplement.source_hash != obligation.source_hash
-                or supplement.obligation_id != obligation.obligation_id
+                or supplement.obligation_id not in accepted_ids
                 or supplement.candidate_content_hash != daily_draft_content_sha256(draft)
                 or supplement.path not in actual
                 or canonical(supplement.value) != canonical(actual[supplement.path])):

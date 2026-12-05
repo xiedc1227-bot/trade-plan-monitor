@@ -253,7 +253,8 @@ def analyze_source(draft, mapping, source, *, normalization=None, controls=None,
         suspension = buy_suspension_obligation(clause, source_hash)
         if suspension is not None and not clause.excluded and not clause.limited:
             code, supplements = buy_suspension_coverage(suspension, draft, mapping, parsed,
-                allow_clarifications=allow_buy_suspension_clarifications)
+                allow_clarifications=allow_buy_suspension_clarifications,
+                include_v2=accept_ai_treatments)
             if partition_at(partitions, clause.start) == "B":
                 code = "SOURCE_RELATION_MISMATCH"
             if code is not None:
