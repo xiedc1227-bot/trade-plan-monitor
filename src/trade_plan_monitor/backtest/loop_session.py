@@ -55,6 +55,13 @@ class _LoopVersionDetails:
     daily_issues: tuple = ()
 
 
+@dataclass(frozen=True)
+class _LoopActivationDetails(_LoopVersionDetails):
+    """A verified frozen activation has no native daily review mapping."""
+
+    daily_mapping = None
+
+
 class _LoopPlans:
     """Frozen review adapter; active binding remains in the actual private database."""
 
@@ -94,6 +101,13 @@ class _LoopActivationPlans(PlanRepository):
         if self._source_authority_reader is None:
             return super()._require_source_review(target_id)
         self._source_authority_reader.require_activation(self._session, target_id)
+
+    def get_version_details(self, version_id):
+        from trade_plan_monitor.backtest.loop_source_authority import _frozen_activation_details
+
+        return _frozen_activation_details(
+            self._source_authority_reader, self._session, self.storage_plan_id, version_id,
+        )
 
     def _require_buy_suspension_activation(self, version_id, *, current):
         # The existing frozen selector admits only old contracts and a fresh

@@ -302,9 +302,12 @@ class _LoopSourceAuthority:
                 owner.details, owner.plan, review, basis, work)
             return _daily_delivery_allowed(sql, event, now, context)
 
-    @_guarded
     def require_activation(self, session, target_id):
         """Validate a staged frozen successor before the shared activation writes."""
+        self._activation_versions(session, target_id)
+
+    @_guarded
+    def _activation_versions(self, session, target_id):
         owner = self._owner_binding(session)
         chain = self._chain(owner.now)
         selected = chain[-1]
@@ -313,11 +316,29 @@ class _LoopSourceAuthority:
                 or owner.now != selected.activated_at or target_id != self._identity(
                     selected, "version")):
             _reject()
-        self._active(session, chain[:-1])
+        prior, prior_review, _ = self._active(session, chain[:-1])
         earlier = {self._identity(row, "version") for row in chain[:-1]}
-        self._version(session, selected,
+        target, target_review = self._version(session, selected,
             status="SUPERSEDED" if target_id in earlier else "DRAFT",
             revision=self._row_revision(selected, chain[:-1]))
+        return ((chain[-2], prior, prior_review), (selected, target, target_review))
+
+
+def _frozen_activation_details(reader, session, target_id, version_id):
+    """Read only the two verified frozen versions participating in this activation."""
+    from trade_plan_monitor.backtest.loop_session import _LoopActivationDetails
+
+    if type(reader) is not _LoopSourceAuthority:
+        _reject()
+    versions = _LoopSourceAuthority._activation_versions(reader, session, target_id)
+    for selection, row, review in versions:
+        if row.id == version_id and selection.version.snapshot.schema_version in {5, 6, 7, 8, 9}:
+            return _LoopActivationDetails(
+                id=row.id, plan_id=selection.version.snapshot.plan_id, symbol=row.symbol,
+                plan_hash=row.plan_hash, content_hash=review["content_hash"],
+                review_id=review["review_id"], payload_json=row.payload_json,
+            )
+    _reject()
 
 
 @_guarded

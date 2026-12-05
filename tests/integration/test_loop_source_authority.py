@@ -58,6 +58,56 @@ def test_real_scheduled_activation_uses_frozen_source_and_the_original_shared_tr
             assert active.plan_version_id == session.details.id and active.revision == 2
 
 
+@pytest.mark.parametrize("tamper", [False, True])
+def test_activation_detail_reads_use_the_verified_frozen_target_and_predecessor(
+    tmp_path, monkeypatch, tamper,
+):
+    from trade_plan_monitor.backtest.loop_session import _LoopActivationPlans
+    from trade_plan_monitor.state.source_coverage_authority import require_repository_review
+
+    previous_check = _LoopActivationPlans._require_buy_suspension_activation
+    with LoopSession(tmp_path, continuity_input(), continuity_calendar()) as session:
+        original = session.details
+        observed = []
+
+        def read_details(repo, version_id, *, current):
+            previous_check(repo, version_id, current=current)
+            if tamper:
+                version = repo._session.get(PlanVersion, original.id)
+                changed = b'{"kind":"wrong manifest"}'
+                repo._session.execute(update(PlanSource).where(
+                    PlanSource.id == version.source_id,
+                ).values(source_text=changed.decode(), source_hash=sha256(changed).hexdigest()))
+            prior = repo.get_version_details(original.id)
+            target = repo.get_version_details(version_id)
+            assert vars(prior) == vars(original) and vars(target) == vars(session.details)
+            assert prior.daily_mapping is None and target.daily_mapping is None
+            with pytest.raises(SourceCoverageAuthorityError, match="SOURCE_COVERAGE_REQUIRED"):
+                require_repository_review(repo, version_id)
+            with pytest.raises(SourceCoverageAuthorityError, match="SOURCE_COVERAGE_INTEGRITY"):
+                repo.get_version_details(str(UUID(int=1)))
+            with monkeypatch.context() as forged:
+                forged.setattr(repo, "_source_authority_reader", None)
+                with pytest.raises(SourceCoverageAuthorityError) as missing_reader:
+                    repo.get_version_details(version_id)
+                assert missing_reader.value.reason == "SOURCE_COVERAGE_INTEGRITY"
+            observed.append((prior.id, target.id))
+
+        monkeypatch.setattr(
+            _LoopActivationPlans, "_require_buy_suspension_activation", read_details,
+        )
+        at = datetime(2026, 8, 21, 9, tzinfo=SHANGHAI)
+        if tamper:
+            with pytest.raises(SourceCoverageAuthorityError, match="SOURCE_COVERAGE_INTEGRITY"):
+                session.advance(at)
+            assert session.details == original and not observed
+            with session.work() as work:
+                assert work.plans.get_active(original.symbol).plan_version_id == original.id
+        else:
+            session.advance(at)
+            assert observed == [(original.id, session.details.id)]
+
+
 def _read(session):
     with session.work() as work:
         return session._source_authority_reader(work, session.details.id)
