@@ -55,6 +55,7 @@ from trade_plan_monitor.market_data.historical_provider import (
     HistoricalMinuteProfile,
 )
 from trade_plan_monitor.market_data.models import DailyBar, DailyLimit, MinuteBar, TradingDay
+from trade_plan_monitor.market_data.opening import frozen_session_open
 from trade_plan_monitor.market_index.canonical import market_index_bar_set_hash
 from trade_plan_monitor.market_index.identity import (
     MarketIndexCode,
@@ -244,6 +245,7 @@ class _SQLiteFrozenDatasetReader:
                 minutes: tuple[MinuteBar, ...] = ()
                 daily_limit: DailyLimit | None = None
                 daily_bar: DailyBar | None = None
+                session_open = None
                 if trading_day.is_open:
                     daily_bar = DailyBar.model_validate_json(
                         _frozen_reader_content(
@@ -260,12 +262,14 @@ class _SQLiteFrozenDatasetReader:
                             f"MINUTE:{symbol}:{trade_date.isoformat()}",
                             "MINUTE",
                         )
-                        minutes = _validated_minute_batch(
+                        batch = _validated_minute_batch(
                             self._connection,
                             minute_content,
                             expected_symbol=symbol,
                             expected_date=trade_date,
-                        ).bars
+                        )
+                        minutes = batch.bars
+                        session_open = frozen_session_open(batch.opening_special, (daily_bar,))
                         daily_limit = DailyLimit.model_validate_json(
                             _frozen_reader_content(
                                 self._connection,
@@ -281,6 +285,7 @@ class _SQLiteFrozenDatasetReader:
                     minutes=minutes,
                     daily_limit=daily_limit,
                     daily_bar=daily_bar,
+                    session_open=session_open,
                 )
                 trade_date += timedelta(days=1)
 

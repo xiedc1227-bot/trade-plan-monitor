@@ -25,6 +25,7 @@ from trade_plan_monitor.market_data.models import (
     MinuteBar,
     TradingDay,
 )
+from trade_plan_monitor.market_data.opening import OfficialSessionOpen
 from trade_plan_monitor.market_data.sessions import expected_minute_ends
 from trade_plan_monitor.market_index.canonical import (
     FORMULA_DEFINITION_HASH,
@@ -332,6 +333,7 @@ class FrozenSymbolDay(_DatasetValue):
     minutes: tuple[MinuteBar, ...] = Field(max_length=240)
     daily_limit: DailyLimit | None
     daily_bar: DailyBar | None
+    session_open: OfficialSessionOpen | None = Field(default=None, exclude_if=lambda v: v is None)
 
     @model_validator(mode="after")
     def validate_symbol_day(self) -> Self:
@@ -340,7 +342,8 @@ class FrozenSymbolDay(_DatasetValue):
         if self.trading_day.exchange != exchange_for_symbol(self.symbol):
             raise ValueError("trading_day exchange must match symbol")
         if not self.trading_day.is_open:
-            if self.minutes or self.daily_limit is not None or self.daily_bar is not None:
+            if (self.minutes or self.daily_limit is not None or self.daily_bar is not None
+                    or self.session_open is not None):
                 raise ValueError("closed symbol-day cannot contain market payloads")
             return self
         if self.daily_bar is None:
@@ -353,6 +356,14 @@ class FrozenSymbolDay(_DatasetValue):
             raise ValueError("daily_bar must be official and match symbol-day")
         if bool(self.minutes) != (self.daily_limit is not None):
             raise ValueError("minutes and daily_limit must be present together")
+        if self.session_open is not None and (
+            not self.minutes
+            or self.session_open.symbol != self.symbol
+            or self.session_open.trade_date != self.trade_date
+            or self.session_open.price_fen != self.daily_bar.open_fen
+            or self.session_open.source != "FROZEN_TUSHARE_OPENING_SNAPSHOT"
+        ):
+            raise ValueError("frozen opening proof must match the immutable symbol-day")
         if self.minutes:
             if len(self.minutes) != 240:
                 raise ValueError("event-range symbol-day requires exactly 240 minutes")

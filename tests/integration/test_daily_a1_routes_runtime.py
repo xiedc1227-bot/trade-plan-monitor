@@ -67,7 +67,7 @@ def _calendar(chain):
 
 
 def _evaluate(chain, calendar, *, through, overrides, official=True, price=None,
-              first=SESSIONS[0], suspended=()):
+              first=SESSIONS[0], suspended=(), session_open=None):
     symbol = chain.plan.symbol
     cutoff = datetime.combine(through, time(16), SH)
     bars = []
@@ -96,6 +96,7 @@ def _evaluate(chain, calendar, *, through, overrides, official=True, price=None,
                 liquidity_available=True,
             ),
             data_blockers=(),
+            **({"session_open": session_open} if session_open is not None else {}),
         ),
     ).snapshot
 

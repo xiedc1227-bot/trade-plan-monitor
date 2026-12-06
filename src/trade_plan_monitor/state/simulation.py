@@ -256,6 +256,8 @@ def simulate_inventory(
             ),
             **capital_arguments,
             **({"buy_suspension_allowed": True} if signal["side"] == "BUY" else {}),
+            **({"session_open": state.get("session_open")}
+               if isinstance(plan, UnifiedTradePlan) else {}),
         )
         if checked["executable_qty"] == 0 or any(
             "ORDINARY_CONFLICT_BLOCK_BOTH" in s["blockers"] for s in state["signals"]

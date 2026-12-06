@@ -49426,6 +49426,18 @@
             ],
             "title": "Confirmation"
           },
+          "execution_open_max_fen": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Execution Open Max Fen"
+          },
           "execution_window": {
             "anyOf": [
               {
@@ -49701,6 +49713,18 @@
               }
             ],
             "title": "Confirmation"
+          },
+          "execution_open_max_fen": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Execution Open Max Fen"
           },
           "execution_window": {
             "anyOf": [
@@ -51210,6 +51234,18 @@
               }
             ],
             "title": "Confirmation"
+          },
+          "execution_open_max_fen": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Execution Open Max Fen"
           },
           "execution_window": {
             "enum": [

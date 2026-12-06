@@ -319,6 +319,7 @@ def confirm_signal(
 def check_execution(
     plan, signal, *, inventory, quote_fen, evaluated_at, tradable, risk_blocked, risk_known,
     capital_inputs=None, buy_suspension_allowed=None, buy_suspension_latched=False,
+    session_open=None,
 ):
     simulated = signal["simulated_qty"]
     remaining = signal["planned_qty"] - simulated
@@ -342,9 +343,10 @@ def check_execution(
     clock = evaluated_at.time().replace(tzinfo=None)
     if state in {"SIMULATED", "INVALIDATED", "EXPIRED"}:
         blockers.append(state)
-    if str(evaluated_at.date()) != signal["execution_date"] or not (
+    in_execution_session = str(evaluated_at.date()) == signal["execution_date"] and (
         time(9, 30) <= clock < time(11, 30) or time(13) <= clock < time(15)
-    ):
+    )
+    if not in_execution_session:
         blockers.append("OUTSIDE_EXECUTION_SESSION")
     if not tradable or quote_fen is None:
         blockers.append("TRADABILITY_OR_QUOTE_UNVERIFIED")
@@ -358,6 +360,14 @@ def check_execution(
         )
     ):
         blockers.append("OUTSIDE_PRICE_ZONE")
+    max_open_fen = getattr(rule, "execution_open_max_fen", None)
+    if (max_open_fen is not None and signal["side"] == "BUY" and in_execution_session
+            and state not in {"SIMULATED", "INVALIDATED", "EXPIRED"}):
+        opening = current_session_open(session_open, symbol=plan.symbol, evaluated_at=evaluated_at)
+        if opening is None:
+            blockers.append("A1_OPEN_PRICE_UNVERIFIED")
+        elif opening.price_fen > max_open_fen:
+            blockers.append("A1_OPEN_PRICE_ABOVE_LIMIT")
     pullbacks = () if rule is None else tuple(leaf for leaf in condition_leaves(rule.condition)
                                               if isinstance(leaf, MinuteFirstBuyPullback))
     if rule is not None and route_stop_for_entry(plan, rule) is not None:
@@ -498,3 +508,20 @@ def check_execution(
         "executable_qty": remaining if not blockers else 0,
         "blockers": blockers,
     }
+
+
+def current_session_open(value, *, symbol, evaluated_at):
+    """Read typed opening evidence for the current symbol and session, available by this cutoff."""
+    if value is None:
+        return None
+    from trade_plan_monitor.market_data.opening import OfficialSessionOpen
+
+    if not isinstance(value, OfficialSessionOpen):
+        try:
+            value = OfficialSessionOpen.model_validate(value)
+        except ValueError:
+            return None
+    if (value.symbol == symbol and value.trade_date == evaluated_at.date()
+            and value.available_at <= evaluated_at):
+        return value
+    return None

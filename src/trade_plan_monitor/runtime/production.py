@@ -20,6 +20,7 @@ from trade_plan_monitor.ai.review import load_explicit_plan_draft_json
 from trade_plan_monitor.config import TushareConfiguration
 from trade_plan_monitor.decision.buy_suspension import BuySuspensionBatch, transition_buy_suspension
 from trade_plan_monitor.decision.unified_conditions import requires_daily, requires_minutes
+from trade_plan_monitor.decision.unified_lifecycle import _signal_occurrence_id
 from trade_plan_monitor.domain.daily_plan_models import (
     DailyEnabledRule,
     DailyResetPolicy,
@@ -57,6 +58,7 @@ from trade_plan_monitor.market_data.daily_data import (
 )
 from trade_plan_monitor.market_data.historical_provider import HistoricalMinuteProfile
 from trade_plan_monitor.market_data.models import MinuteBar, TradingDay
+from trade_plan_monitor.market_data.opening import OfficialSessionOpen
 from trade_plan_monitor.market_data.sdk_call_boundary import (
     PermissionEndpointResolver,
     resolve_permission_endpoint,
@@ -4788,6 +4790,49 @@ class ProductionMonitorPipeline:
             return work.daily.get_buy_suspension(symbol=plan.symbol,
                 owner_plan_version_id=owner.id)
 
+    @staticmethod
+    def _execution_opening_request(work, plan, observed, active, head, sessions, suspended):
+        day, clock = observed.date(), observed.time()
+        first = next(iter(plan.ordinary_rules), None)
+        if (active is None or day not in sessions or day in suspended
+                or not (time(9, 30) <= clock < time(11, 30) or time(13) <= clock < time(15))
+                or getattr(first, "execution_open_max_fen", None) is None):
+            return None
+        row = work.daily.get(_signal_occurrence_id(plan, first))
+        if row is None or row["kind"] != "SIGNAL":
+            return None
+        signal = row["payload"]
+        if (signal["plan_version_id"] != active.plan_version_id
+                or signal["execution_date"] != str(day)
+                or signal["state"] not in {"CONFIRMED", "READY"}):
+            return None
+        retained = (head["payload"].get("session_open") if head is not None
+                    and head["payload"]["plan_version_id"] == active.plan_version_id else None)
+        return day, retained
+
+    async def _prepare_execution_opening(self, provider, symbol, observed, request, source_key):
+        if request is None:
+            return None
+        day, retained = request
+        if retained is not None:
+            try:
+                candidate = OfficialSessionOpen.model_validate(retained)
+                if (candidate.symbol == symbol and candidate.trade_date == day
+                        and candidate.available_at <= observed
+                        and candidate.source == "TUSHARE_OPENING_SNAPSHOT"):
+                    return candidate
+            except ValueError:
+                pass
+        try:
+            return await self._controller.execute(
+                TushareOperation.CURRENT_DAY_MINUTES,
+                lambda: provider.official_session_open(symbol, day),
+                work_key=f"execution-opening:{symbol}:{day}{source_key}",
+                priority=RequestPriority.MARKET_DEADLINE,
+            )
+        except RequestControlError:
+            return None
+
     async def prepare_daily_inputs(self, plan, evaluated_at, official_trade_date, minutes):
         """Real same-provider adapter; offline tests inject the SDK, not another runtime."""
         blockers = []
@@ -4872,6 +4917,9 @@ class ProductionMonitorPipeline:
                         if f["kind"] == "FULL_SESSION_SUSPENSION" and f.get("verified") is True
                     }
                 )
+            )
+            opening_request = self._execution_opening_request(
+                work, plan, observed, active, head, session_dates, suspended,
             )
         needs_daily = not isinstance(plan, UnifiedTradePlan) or _unified_daily_required(plan)
         series = None
@@ -5012,6 +5060,11 @@ class ProductionMonitorPipeline:
                 self._daily_source_finish(plan, captured, None, self._clock.now())
         elif needs_daily:
             blockers.append("PRICE_BASIS_UNVERIFIED")
+        session_open = await self._prepare_execution_opening(
+            provider, plan.symbol, observed, opening_request, source_key,
+        )
+        if opening_request is not None:
+            observed = max(observed, self._clock.now())
         quote = None
         trading_fact = next(
             (
@@ -5058,6 +5111,7 @@ class ProductionMonitorPipeline:
             session_dates=session_dates,
             suspended_dates=suspended,
             quote=quote,
+            session_open=session_open,
             data_blockers=tuple(blockers),
             minute_prefix=minute_prefix, five_minute_bars=minute_bars,
             trading_calendar=days, minute_target=minute_target,

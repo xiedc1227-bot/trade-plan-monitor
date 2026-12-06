@@ -1,6 +1,7 @@
 """Single current extraction contract; historical prompts never select a product workflow."""
 
 import json
+from functools import partial
 from typing import Literal
 from uuid import UUID
 
@@ -250,13 +251,17 @@ _SOURCE_REVIEW_CONTRACT = {
 }
 
 
-def provider_output_schema(model, *, allow_proposals=False, route_stop=False, daily_entry=False):
+def provider_output_schema(
+    model, *, allow_proposals=False, route_stop=False, daily_entry=False, open_ceiling=False,
+):
     """Describe the binding origins advertised by this plan extraction prompt."""
     generator = {
         (True, False): RouteStopProviderSchema,
         (False, True): DailyEntryProviderSchema,
         (True, True): DailyEntryAndRouteStopProviderSchema,
     }.get((route_stop, daily_entry))
+    if generator is not None and open_ceiling:
+        generator = partial(generator, include_open_ceiling=True)
     schema = (model.model_json_schema(schema_generator=generator) if generator
               else model.model_json_schema())
     if not allow_proposals:
@@ -264,11 +269,15 @@ def provider_output_schema(model, *, allow_proposals=False, route_stop=False, da
     return schema
 
 
-def _prompt_schema(model, *, allow_proposals=False, route_stop=False, daily_entry=False):
+def _prompt_schema(
+    model, *, allow_proposals=False, route_stop=False, daily_entry=False, open_ceiling=False,
+):
     from trade_plan_monitor.ai.prompt_encoding import schema_outline
 
-    return schema_outline(provider_output_schema(model, allow_proposals=allow_proposals,
-                                                route_stop=route_stop, daily_entry=daily_entry))
+    return schema_outline(provider_output_schema(
+        model, allow_proposals=allow_proposals, route_stop=route_stop,
+        daily_entry=daily_entry, open_ceiling=open_ceiling,
+    ))
 
 
 def build_current_plan_prompt(source):
@@ -290,14 +299,19 @@ def _current_plan_prompt(source, *, allow_proposals):
     if not valid_utf8:
         raise ValueError("source_text must be valid UTF-8")
     from trade_plan_monitor.ai.prompt_encoding import source_clause_evidence
-    from trade_plan_monitor.ai.source_a1_daily import daily_entry_declarations
+    from trade_plan_monitor.ai.source_a1_daily import (
+        daily_entry_declarations,
+        execution_open_declaration,
+    )
     from trade_plan_monitor.ai.source_route_stop import route_stop_declarations
 
     # Named types avoid repeated JSON Schema syntax; the full parser remains authoritative.
     route_stop = allow_proposals and bool(route_stop_declarations(source))
     daily_entry = allow_proposals and bool(daily_entry_declarations(source))
+    open_ceiling = daily_entry and execution_open_declaration(source) is not None
     schema = _prompt_schema(CurrentPlanExtractionOutput, allow_proposals=allow_proposals,
-                            route_stop=route_stop, daily_entry=daily_entry)
+                            route_stop=route_stop, daily_entry=daily_entry,
+                            open_ceiling=open_ceiling)
     if route_stop:
         schema += (
             "\nFilledRouteRiskBranch: bind each route_stop leaf to its exact source declaration. "
@@ -314,6 +328,13 @@ def _current_plan_prompt(source, *, allow_proposals):
             "as SOURCE to its exact section-A declaration. Use the declared earlier "
             "full-session volume for pullback and the same qualifying breakout session's "
             "full-session volume for its retest. Decimal bindings remain JSON strings."
+        )
+    if open_ceiling:
+        schema += (
+            "\nThe first A1 rule's execution_open_max_fen binds to its exact section-A "
+            "SOURCE declaration. It vetoes execution only when the next session's verified "
+            "opening price exceeds that ceiling. Equality is allowed. A missing verified "
+            "opening price blocks execution."
         )
     clauses = json.dumps(
         source_clause_evidence(source),

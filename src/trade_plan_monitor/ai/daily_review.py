@@ -567,7 +567,12 @@ def build_daily_review(draft, mapping, source_text):
         elif clause.remainders:
             raise ValueError("technical remainder requires exact exclusion coverage")
     clauses = {c.clause_id: c for c in mapping.clauses}
-    from trade_plan_monitor.ai.source_a1_daily import A1_ROOT, daily_entry_declarations
+    from trade_plan_monitor.ai.source_a1_daily import (
+        A1_EXECUTION_OPEN_PATH,
+        A1_ROOT,
+        daily_entry_declarations,
+        execution_open_declaration,
+    )
     from trade_plan_monitor.ai.source_route_stop import (
         route_stop_declarations,
         supports_exact_declaration_binding,
@@ -576,6 +581,14 @@ def build_daily_review(draft, mapping, source_text):
 
     route_declarations = route_stop_declarations(source_text)
     a1_declarations = daily_entry_declarations(source_text)
+    opening_declaration = execution_open_declaration(source_text) if a1_declarations else None
+    if opening_declaration is not None and values.get(A1_EXECUTION_OPEN_PATH) != (
+        opening_declaration.value
+    ):
+        raise MappingValidationError(
+            "A1 opening ceiling requires its exact source path and value",
+            "draft." + A1_EXECUTION_OPEN_PATH,
+        )
     a1_leaf_paths = tuple(
         f"{A1_ROOT}[{index}]." for index in (0, 1)
         if values.get(f"{A1_ROOT}[{index}].type") in DAILY_ENTRY_ROUTE_TYPES
@@ -605,6 +618,15 @@ def build_daily_review(draft, mapping, source_text):
         ):
             raise MappingValidationError(
                 "daily route requires its exact source path and value", diagnostic_path + ".value"
+            )
+        if binding.path == A1_EXECUTION_OPEN_PATH and (
+            opening_declaration is None or not supports_exact_declaration_binding(
+                binding, (opening_declaration,), clauses,
+            )
+        ):
+            raise MappingValidationError(
+                "A1 opening ceiling requires its exact source path and value",
+                diagnostic_path + ".value",
             )
         if type(actual) is not type(binding.value) or actual != binding.value:
             raise MappingValidationError(

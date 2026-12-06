@@ -26,6 +26,7 @@ from trade_plan_monitor.market_data.daily_data import (
     admit_qfq_daily,
 )
 from trade_plan_monitor.market_data.models import DailyBar, DailyLimit, MinuteBar
+from trade_plan_monitor.market_data.opening import OfficialSessionOpen
 from trade_plan_monitor.runtime.daily_service import DailyRuntimeInputs
 
 
@@ -51,6 +52,10 @@ def run_frozen_loop(store, reference, *, cancellation_token: CancellationToken, 
                         day.trade_date.isoformat(),
                     )
                     selection = stored.dataset.days[index]
+                    if (opening := selection.session_open) is not None:
+                        _insert(
+                            spool, opening.available_at, "SESSION_OPEN", opening.model_dump_json(),
+                        )
                     for kind, values, refs in (
                         ("MINUTE", day.minutes, selection.minutes),
                         ("LIMIT", day.daily_limits, selection.limits),
@@ -175,6 +180,7 @@ class _Frames:
         self.linked_source = linked_source
         self.latest, self.target = None, None
         self.daily_needed = loop_dataset_requirements(plan).requires_daily
+        self.session_open = None
 
     def __iter__(self):
         total = int(
@@ -213,6 +219,8 @@ class _Frames:
                         official = daily.trade_date
                     elif kind == "BASIS" and self.daily:
                         official = max(self.daily)
+                    elif kind == "SESSION_OPEN":
+                        self.session_open = OfficialSessionOpen.model_validate_json(payload)
                 if now < self.run.boundary.started_at:
                     continue
                 minute = max(arrived, key=lambda value: value.bar_end, default=None)
@@ -310,6 +318,8 @@ class _Frames:
             session_dates=tuple(day.cal_date for day in calendar if day.is_open),
             suspended_dates=(),
             quote=quote,
+            session_open=self.session_open if self.session_open is not None
+                and self.session_open.trade_date == now.date() else None,
             data_blockers=blockers if self.daily_needed else (),
             minute_prefix=prefix,
             five_minute_bars=()

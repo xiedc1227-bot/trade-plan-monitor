@@ -117,6 +117,23 @@ describe("daily simulation operations", () => {
     expect(request.mock.calls.filter(([, body]) => body !== undefined)).toHaveLength(0);
   });
 
+  it.each([
+    ["A1_OPEN_PRICE_UNVERIFIED", "等待核验执行日正式开盘价"],
+    ["A1_OPEN_PRICE_ABOVE_LIMIT", "执行日正式开盘价高于计划上限，今天不买入"],
+  ])("explains the opening-price veto without offering a fill for %s", async (code, explanation) => {
+    const request = fixture({ status: "CURRENT", snapshot: {
+      planVersionId: version.id, dataBlockers: [], risks: [], riskAction: { status: "NONE" },
+      signals: [{ signalId: "ordinary-1", state: "CONFIRMED", side: "BUY", revision: 2,
+        plannedQty: 100, simulatedQty: 0, executableQty: 0, blockers: [code], evidence: [] }],
+    } }, true);
+    const wrapper = mount(DailyOperationsPanel, { props: { version, request: apiRequest(request) } });
+    await flushPromises();
+    const signal = wrapper.get(".daily-signal");
+    expect(signal.text()).toContain(explanation);
+    expect(signal.find("button").exists()).toBe(false);
+    expect(request.mock.calls.filter(([, body]) => body !== undefined)).toHaveLength(0);
+  });
+
   it("reuses the exact idempotency key when a simulation response is unavailable", async () => {
     const request = fixture({ status: "CURRENT", snapshot: { planVersionId: version.id, dataBlockers: [], risks: [], riskAction: { status: "NONE" },
       signals: [{ signalId: "ordinary-1", side: "BUY", state: "READY", revision: 2, plannedQty: 100, simulatedQty: 0, executableQty: 100, blockers: [], evidence: [] }] } }, true);

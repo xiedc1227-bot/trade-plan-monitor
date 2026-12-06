@@ -29,6 +29,7 @@ from trade_plan_monitor.decision.unified_conditions import (
 from trade_plan_monitor.decision.unified_lifecycle import (
     check_execution,
     confirm_signal,
+    current_session_open,
     supports_ordinary_condition_facts,
 )
 from trade_plan_monitor.domain.daily_plan_models import (
@@ -57,6 +58,7 @@ from trade_plan_monitor.market_data.aggregation import (
 )
 from trade_plan_monitor.market_data.daily_data import DailyExecutionQuote, DailySeries
 from trade_plan_monitor.market_data.models import MinuteBar, ShanghaiDatetime, TradingDay
+from trade_plan_monitor.market_data.opening import OfficialSessionOpen
 from trade_plan_monitor.market_index.models import MarketIndexSnapshot
 from trade_plan_monitor.notifications.daily_models import DailyAlertPayload, daily_alert_key
 from trade_plan_monitor.state.daily_accounting import DailyAccounting
@@ -179,6 +181,7 @@ class DailyRuntimeInputs(DailyValue):
     session_dates: tuple[date, ...] = Field(max_length=3033)
     suspended_dates: tuple[date, ...] = Field(max_length=3033)
     quote: DailyExecutionQuote | None
+    session_open: OfficialSessionOpen | None = Field(default=None, exclude_if=lambda v: v is None)
     data_blockers: tuple[str, ...] = Field(max_length=20)
     minute_prefix: tuple[MinuteBar, ...] = Field(default=(), max_length=240)
     five_minute_bars: tuple[FiveMinuteBar, ...] = Field(default=(), max_length=1000)
@@ -549,6 +552,8 @@ class DailyRuntimeEvaluationService:
             session_dates=sessions,
             suspended_dates=suspended,
             quote=quote,
+            session_open=current_session_open(data.get("session_open"),
+                                              symbol=plan.symbol, evaluated_at=now),
             data_blockers=() if quote is not None else ("CURRENT_TRADABILITY_OR_QUOTE_MISSING",),
             minute_target=None
             if data.get("minute_target") is None
@@ -595,6 +600,11 @@ class DailyRuntimeEvaluationService:
     ):
         inputs = DailyRuntimeInputs.model_validate(inputs.model_dump())
         now = inputs.evaluated_at
+        session_open = (
+            current_session_open(inputs.session_open, symbol=plan.symbol, evaluated_at=now)
+            if any(getattr(rule, "execution_open_max_fen", None) is not None
+                   for rule in plan.ordinary_rules) else None
+        )
         series = inputs.series
         if series is not None and series.cutoff > now:
             raise ValueError("daily series cutoff follows evaluation")
@@ -718,6 +728,8 @@ class DailyRuntimeEvaluationService:
                 "target": now.isoformat(),
                 "official_trade_date": None if official is None else str(official),
                 "quote": None if quote is None else quote.model_dump(mode="json"),
+                **({"session_open": session_open.model_dump(mode="json")}
+                   if session_open is not None else {}),
                 "inventory_revision": inventory["revision"],
                 "facts": [(r["id"], r["revision"]) for r in fact_rows if r["id"] in eligible_ids],
                 "risk_revisions": [(r["id"], r["revision"]) for r in risk_rows],
@@ -1284,7 +1296,8 @@ class DailyRuntimeEvaluationService:
                     risk_blocked=risk_blocked,
                     risk_known=risk_known,
                     **({"buy_suspension_allowed": buy_allowed,
-                        "buy_suspension_latched": buy_latched}
+                        "buy_suspension_latched": buy_latched,
+                        "session_open": session_open}
                        if isinstance(plan, UnifiedTradePlan) else {}),
                     **({"capital_inputs": capital_inputs} if plan.schema_version == 9 else {}),
                 )
@@ -1410,6 +1423,8 @@ class DailyRuntimeEvaluationService:
                 "risk_input_known": risk_known,
                 "data_blockers": [*inputs.data_blockers, *(code for code in dict.fromkeys(
                     (*source_diagnostics, *sorted(first_buy_diagnostics))) if code not in inputs.data_blockers)],
+                **({"session_open": session_open.model_dump(mode="json")}
+                   if session_open is not None else {}),
                 "daily_evidence": None if series is None else series.model_dump(mode="json"),
                 "runtime_generation": inputs.runtime_generation,
                 "minute_target": None
@@ -1781,6 +1796,8 @@ def _daily_delivery_allowed(session, event, now, source, *, buy_suspension_curre
             head["payload"].get("daily_evidence") is not None or not plan.risk_branches),
         **capital_arguments,
         buy_suspension_allowed=True,
+        **({"session_open": head["payload"].get("session_open")}
+           if isinstance(plan, UnifiedTradePlan) else {}),
     )
     return checked[
         "executable_qty"

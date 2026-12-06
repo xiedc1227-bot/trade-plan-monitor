@@ -13,6 +13,17 @@ class NoDailyEntryProviderSchema(GenerateJsonSchema):
     include_daily_entry = False
     unsupported_conditions = frozenset()
 
+    def __init__(self, *, include_open_ceiling=False, **kwargs):
+        super().__init__(**kwargs)
+        self.include_open_ceiling = include_open_ceiling
+
+    def model_fields_schema(self, schema):
+        fields = schema["fields"]
+        if not self.include_open_ceiling and "execution_open_max_fen" in fields:
+            schema = {**schema, "fields": {name: field for name, field in fields.items()
+                                          if name != "execution_open_max_fen"}}
+        return super().model_fields_schema(schema)
+
     def tagged_union_schema(self, schema):
         excluded = self.unsupported_conditions
         if not self.include_daily_entry:

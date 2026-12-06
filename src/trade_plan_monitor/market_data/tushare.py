@@ -11,7 +11,7 @@ import re
 from collections import Counter
 from collections.abc import Callable, Hashable
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal, DecimalException
 from enum import StrEnum
 from typing import Literal, TypeVar
@@ -31,6 +31,7 @@ from trade_plan_monitor.market_data.models import (
     ProviderCapabilityStatus,
     TradingDay,
 )
+from trade_plan_monitor.market_data.opening import OfficialSessionOpen
 from trade_plan_monitor.market_data.sdk_call_boundary import resolve_permission_endpoint
 from trade_plan_monitor.market_data.sessions import (
     DEFAULT_DATA_GRACE,
@@ -325,6 +326,40 @@ class TushareMarketDataProvider:
             require_current_day_frequency=True,
         )
 
+    def official_session_open(self, symbol: str, trade_date: date) -> OfficialSessionOpen | None:
+        """Read only a traded 09:30 snapshot from the verified end-labeled source."""
+        symbol = self._validated_symbol(symbol)
+        started = self._received_at()
+        opening_at = datetime.combine(trade_date, time(9, 30), _SHANGHAI)
+        if (self._source_time_label is not SourceTimeLabel.END
+                or self._is_open_on(trade_date) is not True
+                or started.date() != trade_date or started < opening_at):
+            return None
+        frame = self._fetch_frame(
+            "rt_min_daily", fields=_CURRENT_DAY_FIELDS, ts_code=symbol, freq="1MIN",
+        )
+        received = self._received_at()
+        prices: list[int] = []
+        invalid = False
+        try:
+            self._minute_proof_clock(received, trade_date)
+            if not timedelta(0) <= received - started <= timedelta(seconds=15):
+                raise ValueError("opening proof receipt interval is invalid")
+            self._minute_proof_rows(
+                frame, "rt_min_daily", symbol, trade_date, started, received, SourceTimeLabel.END,
+                opening_prices=prices,
+            )
+        except _ROW_ERRORS:
+            invalid = True
+        if invalid:
+            raise TushareProviderError(TushareErrorCode.INVALID_RESPONSE, "rt_min_daily")
+        if not prices:
+            return None
+        return OfficialSessionOpen(
+            symbol=symbol, trade_date=trade_date, price_fen=prices[0], observed_at=opening_at,
+            available_at=received, source="TUSHARE_OPENING_SNAPSHOT",
+        )
+
     def probe_current_day_minutes_permission(
         self, symbol: str, trade_date: date, *, physical_start: Callable[[], datetime],
     ) -> MinutePermissionEvidence:
@@ -412,6 +447,7 @@ class TushareMarketDataProvider:
     def _minute_proof_rows(
         self, frame: object, operation: str, symbol: str, trade_date: date,
         started_at: datetime, received_at: datetime, source_label: SourceTimeLabel,
+        *, opening_prices: list[int] | None = None,
     ) -> tuple[tuple[date, ...], int, int, int]:
         limit = 241 if operation == "rt_min_daily" else 1000
         if not isinstance(frame, pd.DataFrame) or not (
@@ -455,13 +491,15 @@ class TushareMarketDataProvider:
                 raise ValueError("minute proof identity is duplicated")
             seen.add(source_at)
             dates.add(source_date)
-            self._minute_proof_payload(row)
+            opening_fen, one_price, has_volume = self._minute_proof_payload(row)
             if source_label is SourceTimeLabel.END and (
                 source_at.hour, source_at.minute
             ) == (9, 30):
                 if source_at > received_at:
                     raise ValueError("minute proof opening is in the future")
                 opening += 1
+                if opening_prices is not None and one_price and has_volume:
+                    opening_prices.append(opening_fen)
                 continue
             bar_end = source_at + (
                 timedelta(minutes=1) if source_label is SourceTimeLabel.START
@@ -480,7 +518,7 @@ class TushareMarketDataProvider:
         return tuple(sorted(dates)), completed, opening, incomplete
 
     @classmethod
-    def _minute_proof_payload(cls, row: dict[str, object]) -> None:
+    def _minute_proof_payload(cls, row: dict[str, object]) -> tuple[int, bool, bool]:
         values = {key: cls._minute_proof_number(row[key]) for key in (
             "open", "close", "high", "low", "vol", "amount",
         )}
@@ -489,7 +527,8 @@ class TushareMarketDataProvider:
         )
         if high < max(opening, closing) or low > min(opening, closing):
             raise ValueError("minute proof OHLC is invalid")
-        cls._scaled_integer(values["vol"], places=0)
+        volume = cls._scaled_integer(values["vol"], places=0)
+        return opening, opening == closing == high == low, volume > 0
 
     @staticmethod
     def _minute_proof_number(value: object) -> Decimal:

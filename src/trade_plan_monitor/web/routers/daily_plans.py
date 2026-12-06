@@ -29,6 +29,7 @@ from trade_plan_monitor.domain.daily_plan_validation import (
 from trade_plan_monitor.domain.daily_scope import require_technical_text
 from trade_plan_monitor.domain.unified_plan_validation import UnifiedPlanDraft
 from trade_plan_monitor.market_data.models import ShanghaiDatetime
+from trade_plan_monitor.market_data.opening import OfficialSessionOpen
 from trade_plan_monitor.state.daily_state_models import (
     DailyEvaluationState,
     DailyInventoryView,
@@ -401,6 +402,7 @@ class DailyRiskActionApiView(DailyRiskAction, ApiValue):
 type _OrdinaryEvaluations = tuple[DailyOrdinaryEvaluation, ...] | None
 type _RiskEvaluations = tuple[DailyRiskEvaluation, ...] | None
 type _RiskBirths = tuple[DailyRiskBirth, ...] | None
+type _SessionOpen = OfficialSessionOpen | None
 
 
 class DailyEvaluationApiView(DailyEvaluationState, ApiValue):
@@ -410,6 +412,7 @@ class DailyEvaluationApiView(DailyEvaluationState, ApiValue):
     risk_evaluations: _RiskEvaluations = Field(
         default=None, min_length=1, max_length=64, exclude=True)
     risk_births: _RiskBirths = Field(default=None, min_length=1, max_length=64, exclude=True)
+    session_open: _SessionOpen = Field(default=None, exclude=True)
     inventory: DailyInventoryApiView
     signals: tuple[DailySignalApiView, ...]
     risks: tuple[DailyRiskApiView, ...]

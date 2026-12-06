@@ -31,6 +31,7 @@ from trade_plan_monitor.decision.unified_conditions import (
 from trade_plan_monitor.market_data.aggregation import aggregate_five_minute_bar
 from trade_plan_monitor.market_data.daily_data import DailyExecutionQuote, admit_qfq_daily
 from trade_plan_monitor.market_data.models import DailyBar, DailyLimit, MinuteBar
+from trade_plan_monitor.market_data.opening import OfficialSessionOpen
 from trade_plan_monitor.runtime.daily_service import DailyRuntimeInputs, _eligible
 from trade_plan_monitor.state.daily_state_models import DailyInventoryView
 
@@ -81,11 +82,18 @@ def replay_current(
         with closing(sqlite3.connect(directory / "events.sqlite")) as spool:
             spool.execute("CREATE TABLE event(at TEXT, tie TEXT, kind TEXT, payload TEXT)")
             calendar = {}
+            first = next(iter(plan.ordinary_rules), None)
+            needs_session_open = getattr(first, "execution_open_max_fen", None) is not None
             for day in reader:
                 check_cancelled(cancellation_token, "RUN_DAY_TRANSITION")
                 if day.symbol != plan.symbol:
                     continue
                 calendar[day.trade_date] = day.trading_day
+                if needs_session_open and (opening := day.session_open) is not None:
+                    _insert(
+                        spool, opening.available_at, "SESSION_OPEN",
+                        opening.model_dump_json(), opening.model_dump_json(),
+                    )
                 for kind, values in (
                     ("MINUTE", day.minutes),
                     ("DAILY", () if day.daily_bar is None else (day.daily_bar,)),
@@ -168,6 +176,7 @@ class _Replay:
         self.events, self.outcomes = [], []
         self.minutes, self.five_bars, self.raw_daily, self.limits = {}, {}, {}, {}
         self.latest_quote, self.proof, self.target = None, None, None
+        self.session_open = None
         self.operations = {o.operation_id: o for o in self.frozen.operations}
         self.exception_events = {e.envelope_hash: e for e in getattr(
             self.frozen, "exception_authorization_events", ())}
@@ -354,6 +363,9 @@ class _Replay:
         now = self.session.now
         if kind == "INDEX":
             return None, None
+        if kind == "SESSION_OPEN":
+            self.session_open = OfficialSessionOpen.model_validate_json(payload)
+            return None, None
         if kind == "LIMIT":
             limit = DailyLimit.model_validate_json(payload)
             self.limits[limit.trade_date] = limit
@@ -460,6 +472,8 @@ class _Replay:
             session_dates=session_dates,
             suspended_dates=(),
             quote=quote,
+            session_open=self.session_open if self.session_open is not None
+                and self.session_open.trade_date == now.date() else None,
             data_blockers=tuple(blockers),
             minute_prefix=prefix,
             five_minute_bars=bars,

@@ -44,6 +44,7 @@ from trade_plan_monitor.market_data.aggregation import (
 )
 from trade_plan_monitor.market_data.daily_data import DailyExecutionQuote, DailySeries
 from trade_plan_monitor.market_data.models import AShareSymbol, MinuteBar, ShanghaiDatetime
+from trade_plan_monitor.market_data.opening import OfficialSessionOpen
 from trade_plan_monitor.market_index.canonical import canonical_value
 from trade_plan_monitor.market_index.models import MarketIndexSnapshot
 from trade_plan_monitor.state.market_exception_models import ExceptionCandidateResource
@@ -860,6 +861,7 @@ class DailyEvaluationState(DailyValue):
     data_blockers: tuple[str, ...]
     daily_evidence: DailySeries | None
     quote: DailyExecutionQuote | None
+    session_open: OfficialSessionOpen | None = Field(default=None, exclude_if=lambda v: v is None)
     minute_target: ShanghaiDatetime | None = None
     runtime_generation: str | None = None
     minute_prefix: tuple[MinuteBar, ...] = Field(default=(), max_length=240)
@@ -897,6 +899,12 @@ class DailyEvaluationState(DailyValue):
 
     @model_validator(mode="after")
     def availability(self):
+        if self.session_open is not None and (
+            self.session_open.symbol != self.symbol
+            or self.session_open.trade_date != self.evaluated_at.date()
+            or self.session_open.available_at > self.evaluated_at
+        ):
+            raise ValueError("evaluation contains unrelated or future official opening evidence")
         risk_rows, births = self.risk_evaluations or (), self.risk_births or ()
         for observations in (risk_rows, births):
             if len({row.risk_identity for row in observations}) != len(observations):

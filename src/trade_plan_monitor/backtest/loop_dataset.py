@@ -45,7 +45,9 @@ from trade_plan_monitor.domain.unified_plan_models import (
     UnifiedTradePlan,
     condition_leaves,
 )
+from trade_plan_monitor.market_data.historical_provider import HistoricalOpeningSpecial
 from trade_plan_monitor.market_data.models import DailyBar, DailyLimit, MinuteBar, TradingDay
+from trade_plan_monitor.market_data.opening import OfficialSessionOpen, frozen_session_open
 from trade_plan_monitor.market_data.sessions import expected_minute_ends
 
 LOOP_DATASET_VERSION = "monitor-loop-dataset-v1"
@@ -181,6 +183,7 @@ class LoopDaySelection(ResearchValue):
     minutes: tuple[LoopMinuteReference, ...] = Field(max_length=MAX_LOOP_RECORDS)
     limits: tuple[LoopDailyReference, ...] = Field(max_length=MAX_LOOP_RECORDS)
     daily: tuple[LoopDailyReference, ...] = Field(max_length=MAX_LOOP_RECORDS)
+    session_open: OfficialSessionOpen | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
 class LoopDatasetManifest(ResearchValue):
@@ -232,6 +235,14 @@ class LoopDatasetManifest(ResearchValue):
                 != f"CALENDAR:{exchange_for_symbol(self.scope.symbols[0])}:{day.trade_date}"
             ):
                 raise ValueError("loop calendar reference is invalid")
+            if day.session_open is not None and (
+                day.state not in ("PARTIAL", "COMPLETE") or not day.daily
+                or day.session_open.symbol != self.scope.symbols[0]
+                or day.session_open.trade_date != day.trade_date
+                or day.session_open.source != "FROZEN_TUSHARE_OPENING_SNAPSHOT"
+                or day.session_open.available_at > self.boundary.evidence_cutoff
+            ):
+                raise ValueError("opening evidence exceeds the frozen day identity or cutoff")
             if day.minutes != tuple(
                 sorted(
                     day.minutes,
@@ -284,7 +295,9 @@ class LoopDatasetManifest(ResearchValue):
                 complete = len(expected) == 240 and bool(day.daily)
                 if (day.state == "COMPLETE") != complete:
                     raise ValueError("complete day requires full minutes and official close")
-            count += len(day.minutes) + len(day.daily) + len(day.limits)
+            count += len(day.minutes) + len(day.daily) + len(day.limits) + int(
+                day.session_open is not None
+            )
         if count > MAX_LOOP_RECORDS:
             raise ValueError("LOOP_EVIDENCE_RECORD_LIMIT_EXCEEDED")
         factor_dates = tuple(value.trade_date for value in self.adjustment_factors)
@@ -372,6 +385,35 @@ def _market_rows(connection, key, kind, *, cutoff=None):
         yield row, _validated_market_artifact(row, expected_key=key, expected_kind=kind)
 
 
+def _loop_session_open(connection, scope, day, official_bars, cutoff):
+    """Use the archived opening print only if its independent daily open agrees."""
+    import json
+
+    symbol = scope.symbols[0]
+    key = f"MINUTE:{symbol}:{day.isoformat()}"
+    proof = None
+    for row, payload in _market_rows(connection, key, "MINUTE"):
+        if row[3] != scope.historical_profile.value:
+            continue
+        source = json.loads(payload)
+        if (
+            source["symbol"] != symbol or source["tradeDate"] != day.isoformat()
+            or source["contractVersion"] != scope.historical_profile.value
+        ):
+            return None
+        candidate = frozen_session_open(
+            HistoricalOpeningSpecial.model_validate_json(json.dumps(source["openingSpecial"])),
+            tuple(official_bars),
+        )
+        if (
+            candidate is None or candidate.available_at > cutoff
+            or proof is not None and proof != candidate
+        ):
+            return None
+        proof = candidate
+    return proof
+
+
 def _minute_from_row(row, profile):
     import json
 
@@ -434,6 +476,11 @@ def select_loop_dataset(
     symbol, exchange = scope.symbols[0], exchange_for_symbol(scope.symbols[0])
     requirements = (scheduled_dataset_requirements(request.schedule, boundary) if scheduled else
                     loop_dataset_requirements(request.schedule.entries[0].version.snapshot))
+    needs_session_open = any(
+        getattr(next(iter(entry.version.snapshot.ordinary_rules), None),
+                "execution_open_max_fen", None) is not None
+        for entry in relevant_schedule_entries(request.schedule, boundary)
+    )
     days, calendars, blockers = [], [], []
     warmup_daily, warmup_groups = set(), []
     total_records = 0
@@ -465,7 +512,7 @@ def select_loop_dataset(
             natural_key=key, artifact_hash=head[0], kind="CALENDAR", trade_date=day
         )
         expected = closed_minute_ends(day, boundary.evidence_cutoff, is_open=calendar.is_open)
-        minute_refs, limit_refs, daily_refs, known_limits = [], [], [], []
+        minute_refs, limit_refs, daily_refs, known_limits, official_bars = [], [], [], [], []
         if calendar.is_open:
             for kind, model, target in (
                 ("LIMIT", DailyLimit, limit_refs),
@@ -507,6 +554,8 @@ def select_loop_dataset(
                         known_limits.append((value.received_at, row[0], value))
                     if kind == "DAILY" and value.received_at < boundary.started_at:
                         warmup_daily.add(day)
+                    if kind == "DAILY" and needs_session_open:
+                        official_bars.append(value)
                 target.sort(key=lambda item: (item.available_at, item.item.artifact_hash))
             start, end = (
                 datetime.combine(day, time.min, SHANGHAI),
@@ -576,6 +625,10 @@ def select_loop_dataset(
             if len({ref.bar_end for ref in minute_refs}) == 240 and daily_refs
             else "PARTIAL"
         )
+        session_open = (
+            _loop_session_open(connection, scope, day, official_bars, boundary.evidence_cutoff)
+            if official_bars and day >= scope.start else None
+        )
         days.append(
             LoopDaySelection(
                 trade_date=day,
@@ -584,9 +637,12 @@ def select_loop_dataset(
                 minutes=tuple(minute_refs),
                 limits=tuple(limit_refs),
                 daily=tuple(daily_refs),
+                session_open=session_open,
             )
         )
-        total_records += len(minute_refs) + len(limit_refs) + len(daily_refs)
+        total_records += len(minute_refs) + len(limit_refs) + len(daily_refs) + int(
+            session_open is not None
+        )
         if total_records > MAX_LOOP_RECORDS:
             raise ValueError("LOOP_EVIDENCE_RECORD_LIMIT_EXCEEDED")
         report_progress(
@@ -715,6 +771,10 @@ def read_loop_day(
             if value.received_at != ref.available_at:
                 raise RuntimeError("frozen loop availability reference is invalid")
             target.append(value)
+    if selected.session_open is not None and any(
+        bar.open_fen != selected.session_open.price_fen for bar in daily
+    ):
+        raise RuntimeError("frozen loop opening evidence does not match the daily opening")
     return LoopFrozenSymbolDay(
         symbol=manifest.scope.symbols[0],
         trade_date=selected.trade_date,

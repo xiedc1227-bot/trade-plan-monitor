@@ -245,6 +245,13 @@ def plan_condition_leaves(plan):
 def check_daily_entry_routes(plan):
     routes = tuple(leaf for leaf in plan_condition_leaves(plan)
                    if isinstance(leaf, DailyPullbackRoute | DailyBreakoutRetestRoute))
+    capped_rules = tuple(index for index, rule in enumerate(plan.ordinary_rules)
+                         if getattr(rule, "execution_open_max_fen", None) is not None)
+    if capped_rules and (
+        not routes or capped_rules != (0,)
+        or plan.ordinary_rules[0].execution_window != "NEXT_EXCHANGE_SESSION_ONLY"
+    ):
+        raise ValueError("execution opening ceiling requires the first daily A1 route pair")
     if not routes:
         return
     first = plan.ordinary_rules[0] if plan.ordinary_rules else None
@@ -324,6 +331,7 @@ class UnifiedRule(DailyValue):
     validity: UnifiedValidity
     invalidation: Literal["RISK_OR_REVIEWED_INVALIDATION"]
     independent_signal: UnifiedIndependentSignal
+    execution_open_max_fen: Fen | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def temporal_contract(self) -> Self:

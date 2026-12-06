@@ -184,15 +184,20 @@ async def _extract_output[OutputT: BaseModel](
         )
 
     try:
-        from trade_plan_monitor.ai.source_a1_daily import daily_entry_declarations
+        from trade_plan_monitor.ai.source_a1_daily import (
+            daily_entry_declarations,
+            execution_open_declaration,
+        )
         from trade_plan_monitor.ai.source_route_stop import route_stop_declarations
 
+        current_v14 = config.prompt_version == PLAN_EXTRACTION_PROMPT_V14
+        daily_entry = current_v14 and bool(daily_entry_declarations(source_text))
+        open_ceiling = execution_open_declaration(source_text) if daily_entry else None
         output = _parse_untrusted_output(
             raw.content, prompt_version=config.prompt_version, output_model=output_model,
-            route_stop=(config.prompt_version == PLAN_EXTRACTION_PROMPT_V14
-                        and bool(route_stop_declarations(source_text))),
-            daily_entry=(config.prompt_version == PLAN_EXTRACTION_PROMPT_V14
-                         and bool(daily_entry_declarations(source_text))),
+            route_stop=current_v14 and bool(route_stop_declarations(source_text)),
+            daily_entry=daily_entry,
+            execution_open_max_fen=None if open_ceiling is None else open_ceiling.value,
         )
     except _UntrustedOutputError as error:
         return _failure_result(
@@ -353,6 +358,7 @@ def _parse_untrusted_output[OutputT: BaseModel](
     output_model: type[OutputT] = CurrentPlanExtractionOutput,
     route_stop: bool = False,
     daily_entry: bool = False,
+    execution_open_max_fen: int | None = None,
 ) -> OutputT:
     if len(content.encode("utf-8")) > MAX_EXTRACTION_OUTPUT_BYTES:
         raise _UntrustedOutputError("JSON_BUDGET")
@@ -387,6 +393,12 @@ def _parse_untrusted_output[OutputT: BaseModel](
         getattr(branch, "route_stop", None) is not None
         for branch in getattr(draft, "risk_branches", ())
     ):
+        raise _UntrustedOutputError("SCHEMA")
+    ordinary = getattr(draft, "ordinary_rules", ())
+    opening_ceiling = getattr(ordinary[0], "execution_open_max_fen", None) if ordinary else None
+    allowed_ceiling = (execution_open_max_fen
+                       if daily_entry and prompt_version == PLAN_EXTRACTION_PROMPT_V14 else None)
+    if opening_ceiling != allowed_ceiling:
         raise _UntrustedOutputError("SCHEMA")
     if not daily_entry or prompt_version != PLAN_EXTRACTION_PROMPT_V14:
         from trade_plan_monitor.domain.unified_plan_models import (

@@ -75,6 +75,7 @@ export const fieldLabels: Record<string, string> = {
   retest_sessions: "突破后有效交易日数", retest_low_max_fen: "突破后回踩触及价格上限（分）",
   retest_close_floor_fen: "突破后收盘下限（分）", max_retest_volume_ratio: "相对突破日的最大量比",
   confirmation_close_floor_fen: "再转强收盘下限（分）",
+  execution_open_max_fen: "执行日正式开盘价上限（分，含）",
   window: "窗口长度", parameters: "指标参数", reason: "具体原因", rule_id: "规则名称", conditions: "条件组", condition: "交易条件（日线 / 5分钟 / 混合）", confirmation: "确认方式", execution_window: "执行窗口", timeframe_minutes: "分钟周期", low: "下界（分）", high: "上界（分）", price_fen: "价格阈值（分）", window_bars: "5分钟成交量平均窗口", minimum_ratio: "最小量比", mean_window: "平均量窗口", ratio: "量比阈值",
   planVersionId: "当前不可变计划版本", contentHash: "当前审核内容绑定", expectedRevision: "当前记录版本",
   factId: "本次证据记录编号", kind: "核验事实类型", satisfied: "核验条件实际满足", tradeDate: "事实适用交易日", signalId: "所关联独立信号编号",

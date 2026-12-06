@@ -68,6 +68,10 @@ const reminderDraftState = computed(() => reminderOnly.value && props.version.st
 const reassessedRisk = computed(() => runtime.value?.snapshot?.risks.find(r => r.kind === riskKind.value));
 const hiddenFields = computed(() => selected.value === "POSITION" ? ["symbol", "expectedRevision"] : selected.value === "REASSESSMENT" ? ["symbol", "riskId", "planVersionId", "contentHash", "expectedRevision"] : ["planVersionId", "contentHash", "expectedRevision", "factId", "signalId", "conditionSelection", ...(selectedFact.value ? ["kind"] : [])]);
 const stateLabels: Record<string, string> = { CURRENT: "当前评估", AWAITING_EVALUATION: "等待首次评估", INACTIVE: "未启用", UNSUPPORTED: "历史数据不支持模拟", CONFIRMED: "已确认", READY: "可以模拟交易", SIMULATED: "已完成模拟", EXPIRED: "本次权限已过期", INVALIDATED: "信号已失效", CLEAR: "未触发", PENDING: "等待下一收盘确认", OBSERVATION: "继续观察，停止新增", FULFILLED: "风险退出已完成" };
+const openingBlockerLabels = new Map([
+  ["A1_OPEN_PRICE_UNVERIFIED", "等待核验执行日正式开盘价"],
+  ["A1_OPEN_PRICE_ABOVE_LIMIT", "执行日正式开盘价高于计划上限，今天不买入"],
+]);
 const day = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 const binding = computed<Record<string, Json>>(() => selected.value === "FACT" ? {
   planVersionId: props.version.id, contentHash: props.version.contentHash ?? null, expectedRevision: 0,
@@ -124,10 +128,12 @@ const signals = computed(() => (runtime.value?.snapshot?.signals ?? []).map(sign
     : String(signal.state === "READY" ? signal.executableQty : signal.plannedQty);
   const shares = Number(quantity);
   const fen = priceInFen(price);
-  const command = signal.state === "READY" && fen !== null && /^\d+$/.test(quantity)
+  const openingBlocked = signal.blockers.some(code => openingBlockerLabels.has(code));
+  const blockerText = signal.blockers.map(code => openingBlockerLabels.get(code) ?? code).join("；");
+  const command = !openingBlocked && signal.state === "READY" && fen !== null && /^\d+$/.test(quantity)
     && shares <= signal.executableQty && (editable || shares === signal.plannedQty)
     ? simulationCommand(signal.signalId, signal.revision, shares, fen) : null;
-  return { signal, key, editable, price, quantity, command };
+  return { signal, key, editable, price, quantity, command, openingBlocked, blockerText };
 }));
 const riskCommand = computed(() => riskAction.value?.status === "RISK_EXIT"
   ? simulationCommand(riskAction.value.causeId, riskAction.value.causeRevision, riskQuantity.value) : null);
@@ -223,7 +229,7 @@ onMounted(async () => {
         <PlanExceptionApproval v-for="resource in runtime.snapshot.exceptionCandidates ?? []" :key="resource.candidate.candidate_id"
           :resource="resource" :current="currentVersion && !busy" :authority-revision="authorityRevision" :request="request" @refresh="refreshCurrent" />
         <ul v-if="runtime.snapshot.dataBlockers.length"><li v-for="blocker in runtime.snapshot.dataBlockers" :key="blocker">{{ blocker }}</li></ul>
-        <article v-for="{ signal, key, editable, price, quantity, command } in signals" :key="key" class="daily-signal">
+        <article v-for="{ signal, key, editable, price, quantity, command, openingBlocked, blockerText } in signals" :key="key" class="daily-signal">
           <h4>{{ signal.side === 'BUY' ? '计划买入' : '计划卖出' }} · {{ stateLabels[signal.state] ?? signal.state }}</h4>
           <dl class="daily-operations__inventory"><dt>条件确认日期</dt><dd>{{ signal.confirmedTradeDate }}</dd>
             <dt>执行交易日</dt><dd>{{ signal.executionDate ?? '日历待核验' }}（当天收盘过期）</dd>
@@ -232,14 +238,14 @@ onMounted(async () => {
           <P2RuntimeEvidence v-if="signal.pretrade" :evidence="signal.pretrade" :execution="signal.pretradeExecution" />
           <P3CapitalAssessment v-if="signal.capitalExecution" :assessment="signal.capitalExecution" :historical="!currentVersion || signal.state === 'SIMULATED'" />
           <p v-if="signal.state === 'SIMULATED'">本笔模拟已完成，同一信号不会因刷新或重启再次增加仓位。</p>
-          <p v-else-if="signal.blockers.length">模拟限制：{{ signal.blockers.join('；') }}</p>
-          <div v-if="signal.state === 'READY'" class="daily-operations__fill">
+          <p v-else-if="blockerText">模拟限制：{{ blockerText }}</p>
+          <div v-if="!openingBlocked && signal.state === 'READY'" class="daily-operations__fill">
             <label>实际成交价（元）<input type="text" inputmode="decimal" placeholder="留空使用当前行情价"
               :value="price" :disabled="busy" @input="updateFill(key, 'price', $event)" /></label>
             <label>实际成交数量（股）<input type="number" min="100" step="100" :max="signal.executableQty"
               :value="quantity" :readonly="!editable" :disabled="busy" @input="updateFill(key, 'quantity', $event)" /></label>
           </div>
-          <button v-if="signal.state !== 'SIMULATED'" type="button" :disabled="busy || !command"
+          <button v-if="!openingBlocked && signal.state !== 'SIMULATED'" type="button" :disabled="busy || !command"
             @click="simulate(command)">已在交易软件{{ signal.side === 'BUY' ? '买入' : '卖出' }}，同步 {{ quantity }} 股</button>
           <details><summary>查看逐组条件证据</summary><pre class="daily-operations__evidence">{{ JSON.stringify(signal.evidence, null, 2) }}</pre></details>
         </article>

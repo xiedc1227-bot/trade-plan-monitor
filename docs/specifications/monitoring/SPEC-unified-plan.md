@@ -508,3 +508,17 @@ OpenAPI snapshot SHA-256: `2cb973d79117b8d969048fb262ab15cd4d75df11d0fcde55cc3f4
 Canonical monitor v2 OpenAPI snapshot SHA-256: `d86b83e91b04cdeedacd720b7a5bce6a46389222cde7c289f44a045be328394c`
 
 Generated TypeScript SHA-256: compatibility `fe47ebd9e706b3be7fac071089cfade91eafe9d2cd608493c7e2fbc3ea3803fe`, canonical `c61ed5d50ac5403da7984c2b4fd53deb428910e97b42446564c4c34870e20257`.
+
+### Official opening price on the A1 execution date
+
+An explicit section-A declaration of `ordinary_rules[0].execution_open_max_fen` adds an inclusive opening-price ceiling to the first once-only daily tactical BUY with the two A1 routes. The value is a positive integer in fen. A1 still confirms at the official close and remains executable only on its assigned next exchange session.
+
+During that session, a verified official opening price for the same symbol and session must be available at the evaluation cutoff. The price is compared in nominal fen. A price strictly above the ceiling blocks execution. A price at or below it satisfies this gate. A missing or unverified receipt leaves the buy blocked. The current quote, a resampled candlestick and a manually entered fill price cannot supply the opening price. Readiness, notification and fill authority check the same gate. Existing trading-day, tradability, quantity and risk checks also apply.
+
+The v14 source review binds the ceiling to its exact section-A declaration. Plans without the field retain their previous execution behavior.
+
+OpenAPI snapshot SHA-256: `65046c3816b6195de44b42da54411b5bdef8810ecda7024b4a74ea1a706a509b`
+
+Canonical monitor v2 OpenAPI snapshot SHA-256: `5f8f8b8945ef30a14b63ec9c79980052a3da93bf4ea6b9954ef87af7a8ce217e`
+
+Generated TypeScript SHA-256: compatibility `fb3aaee9fe1b197729b41968fc202f641d021a6d37e365373a81d77e14c59716`, canonical `e49a5f8fc3c0e1c5c2bfb7c3e129e2942c766032d720fec37062511cb8ebc723`.

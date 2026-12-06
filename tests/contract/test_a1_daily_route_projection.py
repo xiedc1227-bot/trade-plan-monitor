@@ -6,6 +6,7 @@ from hashlib import sha256
 
 import pytest
 from scripts.generate_frontend_types import build_openapi_document
+from tests.contract.test_a1_execution_open_projection import FIELD, execution_open_projection
 
 ROUTE_NAMES = {
     "DAILY_BREAKOUT_RETEST_ROUTE": "DailyBreakoutRetestRoute",
@@ -33,7 +34,8 @@ CONDITION_SCHEMAS = (
 
 
 def daily_entry_route_projection(document):
-    result = deepcopy(document)
+    props = document["components"]["schemas"]["UnifiedRule"]["properties"]
+    result = execution_open_projection(document) if FIELD in props else deepcopy(document)
     schemas = result["components"]["schemas"]
     for model, digest in SCHEMA_DIGESTS.items():
         encoded = json.dumps(

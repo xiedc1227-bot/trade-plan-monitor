@@ -9,6 +9,7 @@ from trade_plan_monitor.domain.daily_plan_models import (
     DailyMetadata,
     DailyTradingRules,
     DailyValue,
+    Fen,
     Identifier,
     PositiveQty,
     PositiveWholeQty,
@@ -54,6 +55,7 @@ class UnifiedDraftRule(DailyValue):
     validity: UnifiedValidity | None
     invalidation: Literal["RISK_OR_REVIEWED_INVALIDATION"] | None
     independent_signal: UnifiedIndependentSignal | None
+    execution_open_max_fen: Fen | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class UnifiedDraftRisk(DailyDraftRisk):

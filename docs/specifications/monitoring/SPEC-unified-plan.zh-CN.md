@@ -508,3 +508,17 @@ OpenAPI 快照 SHA-256：`2cb973d79117b8d969048fb262ab15cd4d75df11d0fcde55cc3f43
 安装式监控 v2 OpenAPI 快照 SHA-256：`d86b83e91b04cdeedacd720b7a5bce6a46389222cde7c289f44a045be328394c`
 
 生成 TypeScript SHA-256 为兼容版 `fe47ebd9e706b3be7fac071089cfade91eafe9d2cd608493c7e2fbc3ea3803fe`，安装式 `c61ed5d50ac5403da7984c2b4fd53deb428910e97b42446564c4c34870e20257`。
+
+### A1 执行日正式开盘价
+
+A 段显式声明 `ordinary_rules[0].execution_open_max_fen` 时，为具有两条 A1 路径、按日线确认且仅触发一次的首笔机动仓 BUY 增加含等号的开盘价上限。数值为正整数分。A1 仍在正式收盘时确认，只能在分配的下一交易日执行。
+
+执行日评估截止时须取得同一证券、同一交易日的已核实正式开盘价。以未复权的整数分比较。严格高于上限时禁止执行，等于或低于上限通过此项检查。缺少或未核实开盘凭证时仍不可买入。当前报价、聚合 K 线或手填成交价均不能提供正式开盘价。就绪、提醒和成交权限使用同一门禁，且仍须通过交易日、可交易性、数量和风控检查。
+
+v14 来源审核将该上限逐值绑定到 A 段声明。未填写该字段的计划沿用原有执行规则。
+
+开盘价门禁 OpenAPI 快照 SHA-256：`65046c3816b6195de44b42da54411b5bdef8810ecda7024b4a74ea1a706a509b`
+
+安装式监控 v2 OpenAPI 快照 SHA-256：`5f8f8b8945ef30a14b63ec9c79980052a3da93bf4ea6b9954ef87af7a8ce217e`
+
+生成 TypeScript SHA-256 为兼容版 `fb3aaee9fe1b197729b41968fc202f641d021a6d37e365373a81d77e14c59716`，安装式 `e49a5f8fc3c0e1c5c2bfb7c3e129e2942c766032d720fec37062511cb8ebc723`。
