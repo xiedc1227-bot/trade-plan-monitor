@@ -20,6 +20,7 @@ from tests.integration.test_daily_plan_chain import (
     Chain,
     OfflineRuntime,
 )
+from tests.integration.test_market_linkage_review import source_mapping
 from tests.integration.test_unified_runtime import current_plan, minute_inputs
 from tests.integration.test_web_api import _runtime_health_payload
 from tests.unit.test_ai_plan_extraction_v4 import _config
@@ -286,16 +287,28 @@ def main():
             }
 
         @app.post("/_test/setup")
-        def setup(source_contract: Literal["ABBREVIATED", "COMPLETE_FIELDS"] = "ABBREVIATED"):
-            draft = UnifiedPlanDraft.from_executable(ai.plan)
+        def setup(source_contract: Literal[
+            "ABBREVIATED", "COMPLETE_FIELDS", "MIXED_PERIOD_EDITS"
+        ] = "ABBREVIATED"):
+            expected_draft = UnifiedPlanDraft.from_executable(ai.plan)
             ai.source = abbreviated_source
             ai.complete_source_mapping = None
-            if source_contract == "COMPLETE_FIELDS":
-                if not (args.linked or args.p3):
-                    raise ValueError("Complete FIELD source is limited to linked/P3 browser cases")
-                from tests.integration.test_market_linkage_review import source_mapping
-
-                ai.source, ai.complete_source_mapping = source_mapping(draft)
+            if source_contract == "COMPLETE_FIELDS" and not (args.linked or args.p3):
+                raise ValueError("Complete FIELD source is limited to linked/P3 browser cases")
+            if source_contract == "MIXED_PERIOD_EDITS":
+                if expected_draft.schema_version != 5:
+                    raise ValueError("Mixed-period edits require the ordinary Schema 5 fixture")
+                # The source specifies 40.01 yuan for both periods and 100 shares.
+                # The offline extraction still returns 40.00 for the editor to correct.
+                source_plan = expected_draft.model_dump(mode="json")
+                buy = source_plan["ordinary_rules"][0]
+                buy["quantity"] = 100
+                daily, minute = buy["condition"]["conditions"]
+                daily["reference"]["value"] = "4001"
+                minute["price_fen"] = 4001
+                expected_draft = UnifiedPlanDraft.model_validate(source_plan)
+            if source_contract != "ABBREVIATED":
+                ai.source, ai.complete_source_mapping = source_mapping(expected_draft)
             with chain.plans._unit_of_work() as work:
                 pairs = (
                     (date(2026, 9, 17), FRIDAY),
@@ -313,13 +326,13 @@ def main():
                         )
                     )
                 work.commit()
-            contract_paths = {binding.path for binding in daily_contract_bindings(draft)}
+            contract_paths = {binding.path for binding in daily_contract_bindings(expected_draft)}
             return {"source": ai.source, "originalSource": abbreviated_source,
                     "sourceContract": source_contract,
                     "bindingInputBudgetChars": ai._binding.config.max_input_chars,
-                    "expectedPlan": json.loads(daily_draft_json(draft)),
+                    "expectedPlan": json.loads(daily_draft_json(expected_draft)),
                     "humanDefinitions": [dict(path=path, value=value)
-                        for path, value in semantic_values(draft).items()
+                        for path, value in semantic_values(expected_draft).items()
                         if path not in contract_paths]}
 
         @app.post("/_test/confirm-close")

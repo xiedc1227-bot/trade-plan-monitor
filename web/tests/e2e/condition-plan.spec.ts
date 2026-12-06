@@ -34,7 +34,7 @@ test.afterAll(async ({ request }) => {
 test("one production workspace extracts, edits mixed periods, reviews, explicitly enables and simulates once in SQLite", async ({ page, request }, testInfo) => {
   test.setTimeout(120_000);
   await page.clock.install({ time: new Date("2026-09-22T10:00:00+08:00") });
-  const setup = await (await request.post(`${base}/_test/setup`)).json();
+  const setup = await (await request.post(`${base}/_test/setup?source_contract=MIXED_PERIOD_EDITS`)).json();
   const external: string[] = [];
   page.on("request", req => { if (new URL(req.url()).origin !== base) external.push(req.url()); });
   await page.goto(`${base}/plans`);
