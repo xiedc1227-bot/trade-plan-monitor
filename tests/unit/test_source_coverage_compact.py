@@ -114,10 +114,14 @@ def _patch_case(*, scoped_risk=False):
 def test_server_private_carriers_preserve_both_compact_wire_schemas_and_prompt():
     initial = canonical(response_model().model_json_schema())
     update = canonical(response_model(update=True).model_json_schema())
+    prompt = build_compact_prompt(_PINNED_SOURCE)
 
+    for schema10_type in ("MINUTE_FIRST_BUY_PULLBACK", "MinuteFirstBuyPullback",
+                          "FirstBuyBoardGate"):
+        assert all(schema10_type not in contract for contract in (initial, update, prompt))
     assert sha256(initial.encode("utf-8")).hexdigest() == _INITIAL_SCHEMA_SHA256
     assert sha256(update.encode("utf-8")).hexdigest() == _UPDATE_SCHEMA_SHA256
-    prompt_hash = sha256(build_compact_prompt(_PINNED_SOURCE).encode("utf-8")).hexdigest()
+    prompt_hash = sha256(prompt.encode("utf-8")).hexdigest()
     assert prompt_hash == _PROMPT_SHA256
     assert "_source_preimage_json" not in initial + update
 

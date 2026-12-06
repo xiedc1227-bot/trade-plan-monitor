@@ -2,7 +2,36 @@
 
 import json
 
+from pydantic.json_schema import GenerateJsonSchema
+
+from trade_plan_monitor.ai.daily_review import DailyFieldBinding
 from trade_plan_monitor.ai.review import server_source_clauses
+
+
+class Schema5To9ProviderSchema(GenerateJsonSchema):
+    """Render conditions available to plans preceding the Schema 10 first-buy contract."""
+
+    def tagged_union_schema(self, schema):
+        choices = schema["choices"]
+        if schema["discriminator"] == "type" and "MINUTE_FIRST_BUY_PULLBACK" in choices:
+            choices = {tag: choice for tag, choice in choices.items()
+                       if tag != "MINUTE_FIRST_BUY_PULLBACK"}
+            schema = {**schema, "choices": choices}
+        return super().tagged_union_schema(schema)
+
+
+class LegacyResearchProviderSchema(Schema5To9ProviderSchema):
+    """The legacy full-response fallback predates AI-proposed binding origins."""
+
+    def model_schema(self, schema):
+        rendered = super().model_schema(schema)
+        if schema["cls"] is DailyFieldBinding:
+            rendered["properties"]["origin"]["enum"].remove("AI_PROPOSED")
+        return rendered
+
+
+def legacy_research_outline(model) -> str:
+    return schema_outline(model.model_json_schema(schema_generator=LegacyResearchProviderSchema))
 
 
 def schema_outline(schema: dict) -> str:

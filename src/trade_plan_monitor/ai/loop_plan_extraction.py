@@ -327,11 +327,14 @@ def encode_untrusted_plan_data(value) -> str:
 
 
 def build_loop_plan_prompt(source: str) -> str:
-    from trade_plan_monitor.ai.prompt_encoding import schema_outline, source_clause_evidence
+    from trade_plan_monitor.ai.prompt_encoding import (
+        legacy_research_outline,
+        source_clause_evidence,
+    )
 
     clauses = source_clause_evidence(source)
     data = encode_untrusted_plan_data({"source_text": source, "clauses": clauses})
-    schema = schema_outline(LoopPlanExtractionOutput.model_json_schema())
+    schema = legacy_research_outline(LoopPlanExtractionOutput)
     from trade_plan_monitor.ai.market_linkage_prompt import linkage_prompt_contract
 
     return linkage_prompt_contract() + (

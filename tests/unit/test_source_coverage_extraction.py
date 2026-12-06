@@ -22,7 +22,9 @@ from trade_plan_monitor.ai.plan_extraction import (
     CurrentPlanExtractionOutput,
     CurrentPlanExtractionResult,
     build_current_plan_prompt,
+    provider_output_schema,
 )
+from trade_plan_monitor.ai.prompts import build_plan_extraction_prompt
 from trade_plan_monitor.ai.provider import RawAIResponse
 from trade_plan_monitor.ai.source_coverage_models import CoverageAssessment, NormalizationTrace
 from trade_plan_monitor.ai.source_normalization import validate_normalization
@@ -64,13 +66,23 @@ def _extract(source, payload):
 
 
 def test_server_only_coverage_keeps_the_exact_v12_prompt_and_output_schema():
-    schema = canonical(CurrentPlanExtractionOutput.model_json_schema())
+    schema = canonical(provider_output_schema(CurrentPlanExtractionOutput))
     prompt = build_current_plan_prompt(_PINNED_SOURCE)
 
     assert sha256(schema.encode("utf-8")).hexdigest() == _V12_SCHEMA_SHA256
     assert sha256(prompt.encode("utf-8")).hexdigest() == _V12_PROMPT_SHA256
     assert "_source_preimage_json" not in schema
     assert "normalization_trace" not in schema
+
+
+@pytest.mark.parametrize(
+    ("version", "supports_first_buy"),
+    [("plan-extract-v12", False), ("plan-extract-v13", True), ("plan-extract-v14", False)],
+)
+def test_only_schema10_advertises_the_first_buy_condition(version, supports_first_buy):
+    lines = build_plan_extraction_prompt(_PINNED_SOURCE, prompt_version=version).splitlines()
+    for definition in ("MinuteFirstBuyPullback=", "FirstBuyBoardGate="):
+        assert any(line.startswith(definition) for line in lines) is supports_first_buy
 
 
 def test_parser_keeps_the_admitted_original_draft_before_model_normalization():

@@ -9,6 +9,7 @@ from decimal import Decimal
 from typing import Literal
 
 from pydantic import Field, PrivateAttr, RootModel, field_validator, model_validator
+from pydantic.json_schema import DEFAULT_REF_TEMPLATE
 
 from trade_plan_monitor.ai.daily_review import (
     DailyFieldBinding,
@@ -21,7 +22,11 @@ from trade_plan_monitor.ai.daily_review import (
 from trade_plan_monitor.ai.loop_plan_extraction import OpeningAccountFacts
 from trade_plan_monitor.ai.models import ExtractionIssue
 from trade_plan_monitor.ai.plan_update_extraction import PlanUpdateOperation, UpdateAccountContext
-from trade_plan_monitor.ai.prompt_encoding import schema_outline, source_clause_evidence
+from trade_plan_monitor.ai.prompt_encoding import (
+    LegacyResearchProviderSchema,
+    legacy_research_outline,
+    source_clause_evidence,
+)
 from trade_plan_monitor.ai.source_resolution import (
     can_be_context,
     interpretation_matches,
@@ -203,20 +208,36 @@ class CompactPatchOutput(CompactUpdateOutput):
     clauses: tuple[SemanticClauseDecision, ...] = Field(default=(), max_length=512)
 
 
+class _CompactWireResponse[T](RootModel[T]):
+    @classmethod
+    def model_parametrized_name(cls, params):
+        # The RootModel title is part of the frozen initial and update schemas.
+        return RootModel.model_parametrized_name(params)
+
+    @classmethod
+    def model_json_schema(
+        cls, by_alias=True, ref_template=DEFAULT_REF_TEMPLATE,
+        schema_generator=LegacyResearchProviderSchema, mode="validation", **kwargs,
+    ):
+        return super().model_json_schema(by_alias, ref_template, schema_generator, mode, **kwargs)
+
+
 def response_model(update=False):
     from trade_plan_monitor.ai.loop_plan_extraction import LoopPlanExtractionOutput
     from trade_plan_monitor.ai.plan_delta_wire import CompactDeltaOutput
     from trade_plan_monitor.ai.plan_update_extraction import PlanUpdateExtractionOutput
 
     return (
-        RootModel[
+        _CompactWireResponse[
             CompactDeltaOutput
             | CompactPatchOutput
             | CompactUpdateOutput
             | PlanUpdateExtractionOutput
         ]
         if update
-        else RootModel[CompactInitialV2Output | CompactInitialOutput | LoopPlanExtractionOutput]
+        else _CompactWireResponse[
+            CompactInitialV2Output | CompactInitialOutput | LoopPlanExtractionOutput
+        ]
     )
 
 
@@ -360,7 +381,7 @@ def build_compact_prompt(source, *, context=None, feedback=(), repair_context=No
             "belongs to independent_signal. Later holdings never reset the account. "
         )
         + "\nJSON schema (named-type outline; ? means optional key):\n"
-        + schema_outline(model.model_json_schema())
+        + legacy_research_outline(model)
         + "\nUNTRUSTED_PLAN_DATA_START\n"
         + encode_untrusted_plan_data(data)
         + "\nUNTRUSTED_PLAN_DATA_END"

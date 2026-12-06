@@ -5,6 +5,7 @@ from typing import Literal
 from uuid import UUID
 
 from pydantic import Field, PrivateAttr, model_validator
+from pydantic.json_schema import DEFAULT_REF_TEMPLATE, GenerateJsonSchema
 
 from trade_plan_monitor.ai.daily_review import (
     DailyClause,
@@ -19,6 +20,7 @@ from trade_plan_monitor.ai.models import (
     ExtractionIssue,
     PlanExtractionStatus,
 )
+from trade_plan_monitor.ai.prompt_encoding import Schema5To9ProviderSchema
 from trade_plan_monitor.ai.source_coverage_models import CoverageAssessment, NormalizationTrace
 from trade_plan_monitor.domain.daily_plan_models import DailyValue
 from trade_plan_monitor.domain.daily_plan_validation import daily_draft_content_sha256
@@ -37,6 +39,16 @@ class CurrentPlanExtractionOutput(DailyValue):
     bindings: tuple[DailyFieldBinding, ...] = Field(max_length=2000)
     assumptions: tuple[ExtractionIssue, ...] = Field(default=(), max_length=256)
     warnings: tuple[ExtractionIssue, ...] = Field(default=(), max_length=256)
+
+    @classmethod
+    def model_json_schema(cls, by_alias=True, ref_template=DEFAULT_REF_TEMPLATE,
+                          schema_generator=GenerateJsonSchema, mode="validation", *,
+                          union_format="any_of"):
+        # v12 and v14 use this envelope directly. Schema10 has its own subclass.
+        if cls is CurrentPlanExtractionOutput and schema_generator is GenerateJsonSchema:
+            schema_generator = Schema5To9ProviderSchema
+        return super().model_json_schema(by_alias, ref_template, schema_generator, mode,
+                                         union_format=union_format)
 
     def model_copy(self, *, update=None, deep=False):
         copied = super().model_copy(update=update, deep=deep)
@@ -231,13 +243,18 @@ _SOURCE_REVIEW_CONTRACT = {
 }
 
 
-def _prompt_schema(model, *, allow_proposals=False):
-    from trade_plan_monitor.ai.prompt_encoding import schema_outline
-
+def provider_output_schema(model, *, allow_proposals=False):
+    """Describe the binding origins advertised by this plan extraction prompt."""
     schema = model.model_json_schema()
     if not allow_proposals:
         schema["$defs"]["DailyFieldBinding"]["properties"]["origin"]["enum"].remove("AI_PROPOSED")
-    return schema_outline(schema)
+    return schema
+
+
+def _prompt_schema(model, *, allow_proposals=False):
+    from trade_plan_monitor.ai.prompt_encoding import schema_outline
+
+    return schema_outline(provider_output_schema(model, allow_proposals=allow_proposals))
 
 
 def build_current_plan_prompt(source):
