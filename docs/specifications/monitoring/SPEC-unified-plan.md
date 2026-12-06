@@ -480,3 +480,17 @@ OpenAPI snapshot SHA-256: `f14c421052c0c0fc1531987eb5917ce5662812f30abc5a3c66cc3
 Canonical monitor v2 OpenAPI snapshot SHA-256: `d94df2d42d41c315c75570e4bebebcee2091bd00ca6f33e68aabf6d3d1496789`
 
 Generated TypeScript SHA-256: compatibility `957c0482ac4f0df36a0dd37eb53b582d9f706e25ed62ef26ac5799c98da7e43c`, canonical `a051aa5f589e69ef64ecee9c53b9cc01c3d8afb0e98f71e44c47b254f4619c0c`.
+
+### Ordinary technical stop selected by a filled entry
+
+Schema 5–9 may declare one named ordinary branch with `evidence_mode=ONE_OFFICIAL_CLOSE` and a `route_stop`. Its `entry_rule_id` references the first once-only daily tactical BUY. `lines_fen[0]` and `lines_fen[1]` follow the two top-level `ANY` alternatives in source order. The confirmation evidence must identify exactly one satisfied alternative and one unsatisfied alternative. The synchronized BUY receipt and a surviving tactical lot bind that evidence to the plan version. An unfilled signal, an opening lot or an ambiguous entry cannot select a stop.
+
+One official close strictly below the selected price confirms the exit. The next open exchange session is the only execution window. The protected CORE target stays in place and the entire authorized tactical exit remains subject to sellability and the existing fill gates. An optional `either_after_rule_id` references the explicit `AFTER_RULE_COMPLETED` successor. When both buys are held by the close, either price breach suffices. An expired exit stays visible for review. Ordinary branches without `route_stop` retain two-close confirmation and their existing suspension and execution behavior.
+
+The v14 extraction prompt offers the additional structure when section A explicitly declares the route policy. Each route price and rule reference requires exact source binding. The v12, v13 and default v14 prompt contracts retain their prior schemas.
+
+OpenAPI snapshot SHA-256: `d088173d3122f65209beefd2fcdc807148443dccaa3248f72da3bea88676f876`
+
+Canonical monitor v2 OpenAPI snapshot SHA-256: `a1e35b37256b5aee8486731d2ffa3147c83121a5784f83e2d527a24fd70f3371`
+
+Generated TypeScript SHA-256: compatibility `a8aae22134985ae5f69d68f84a8d5fe0f94b96154c404c4d70184935a0e47c1e`, canonical `9d4d834a84c766661f467a845bbeb537556aad236e900adc90b6cb48dc773e8e`.

@@ -567,6 +567,12 @@ def build_daily_review(draft, mapping, source_text):
         elif clause.remainders:
             raise ValueError("technical remainder requires exact exclusion coverage")
     clauses = {c.clause_id: c for c in mapping.clauses}
+    from trade_plan_monitor.ai.source_route_stop import (
+        route_stop_declarations,
+        supports_route_stop_binding,
+    )
+
+    route_declarations = route_stop_declarations(source_text)
     supplements = {s.supplement_id: s for s in mapping.supplements}
     if len(supplements) != len(mapping.supplements):
         raise ValueError("duplicate supplement")
@@ -581,6 +587,12 @@ def build_daily_review(draft, mapping, source_text):
                 "duplicate or unknown binding path", diagnostic_path + ".path"
             )
         actual = values[binding.path]
+        if ".route_stop." in binding.path and not supports_route_stop_binding(
+            binding, route_declarations, clauses
+        ):
+            raise MappingValidationError(
+                "route stop requires its exact source path and value", diagnostic_path + ".value"
+            )
         if type(actual) is not type(binding.value) or actual != binding.value:
             raise MappingValidationError(
                 "binding value differs from current candidate", diagnostic_path + ".value"

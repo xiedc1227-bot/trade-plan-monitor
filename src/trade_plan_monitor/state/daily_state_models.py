@@ -9,7 +9,11 @@ from pydantic import ConfigDict, Field, field_validator, model_validator
 
 from trade_plan_monitor.ai.daily_review import DailySupplement
 from trade_plan_monitor.decision.daily_conditions import DailyConditionEvidence
-from trade_plan_monitor.decision.daily_risk import DailyRiskBirth, OrdinaryRiskCloseObservation
+from trade_plan_monitor.decision.daily_risk import (
+    DailyRiskBirth,
+    EntryRouteIndex,
+    OrdinaryRiskCloseObservation,
+)
 from trade_plan_monitor.decision.market_exception_decision import MarketExceptionDecision
 from trade_plan_monitor.decision.market_linkage import MarketLinkageDecision
 from trade_plan_monitor.decision.models import EvaluationTarget
@@ -445,12 +449,27 @@ class DailyRiskState(DailyValue):
     technical_evidence: tuple[UnifiedConditionEvidence, ...] = ()
     rule_id: str | None = Field(default=None, exclude_if=lambda v: v is None)
     holding_scope: RiskHoldingScope | None = Field(default=None, exclude_if=lambda v: v is None)
+    entry_route_index: EntryRouteIndex | None = Field(default=None, exclude_if=lambda v: v is None)
+    entry_signal_id: Identifier | None = Field(default=None, exclude_if=lambda v: v is None)
+    second_entry_signal_id: Identifier | None = Field(default=None, exclude_if=lambda v: v is None)
 
     @model_validator(mode="after")
     def branch(self):
         priorities = {"SEVERE_TECHNICAL": 2, "ORDINARY_TECHNICAL": 3}
         if self.priority != priorities[self.kind]:
             raise ValueError("risk priority differs from its branch")
+        if any(value is not None for value in (
+            self.entry_route_index, self.entry_signal_id, self.second_entry_signal_id
+        )) and (
+            self.entry_route_index is None or self.entry_signal_id is None
+            or self.entry_signal_id == self.second_entry_signal_id
+            or self.kind != "ORDINARY_TECHNICAL" or self.status not in {"CONFIRMED", "FULFILLED"}
+            or self.basis_id is None or self.risk_line_fen is None or self.risk_comparison != "LT"
+            or self.breach_trade_date is None or self.breach_trade_date != self.confirmed_trade_date
+            or self.second_close_date is not None or self.suspension_confirmation_policy is not None
+            or self.involves_core or self.target_tactical_qty != 0 or self.holding_scope is not None
+        ):
+            raise ValueError("route stop requires the filled entry and its single official close")
         if self.status == "PENDING" and (
             self.kind != "ORDINARY_TECHNICAL"
             or any(

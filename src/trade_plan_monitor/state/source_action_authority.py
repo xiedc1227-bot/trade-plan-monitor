@@ -16,6 +16,9 @@ from trade_plan_monitor.ai.source_coverage import assess_source_coverage
 from trade_plan_monitor.ai.source_coverage_models import COMPLETE_STATES
 from trade_plan_monitor.decision.daily_risk import _condition_evidence_ids
 from trade_plan_monitor.decision.unified_conditions import UnifiedConditionEvidence
+from trade_plan_monitor.decision.unified_conditions import (
+    condition_evidence_matches as _condition_evidence_matches,
+)
 from trade_plan_monitor.domain.daily_hash import canonical, daily_hash
 from trade_plan_monitor.domain.daily_plan_validation import load_daily_draft_json
 from trade_plan_monitor.domain.plan_codec import load_plan_json
@@ -58,27 +61,6 @@ def _reject(reason="SOURCE_COVERAGE_REQUIRED"):
     raise SourceCoverageAuthorityError(reason)
 
 
-def _condition_evidence_matches(condition, evidence):
-    if canonical(condition.model_dump(mode="json")) != canonical(
-        evidence.condition.model_dump(mode="json")
-    ):
-        return False
-    if condition.type not in {"ALL", "ANY"}:
-        return not evidence.children and (evidence.outcome != "SATISFIED" or bool(
-            evidence.fact_ids if condition.type == "REVIEWED_FACT" else evidence.bar_ids))
-    if len(evidence.children) != len(condition.conditions) or not all(
-        _condition_evidence_matches(child, proof)
-        for child, proof in zip(condition.conditions, evidence.children, strict=True)
-    ):
-        return False
-    statuses = {child.outcome for child in evidence.children}
-    decisive, otherwise = (("UNSATISFIED", "SATISFIED") if condition.type == "ALL"
-                           else ("SATISFIED", "UNSATISFIED"))
-    outcome = (decisive if decisive in statuses else
-               "MISSING_INPUT" if "MISSING_INPUT" in statuses else otherwise)
-    return evidence.outcome == outcome
-
-
 def _risk_policy_values_match(plan, branch, payload):
     """Compare only the native identity, quantities, scope and confirmation policy."""
     if risk_identity(branch) != risk_identity(payload):
@@ -93,6 +75,19 @@ def _risk_policy_values_match(plan, branch, payload):
     ):
         return False
     if branch.kind == "ORDINARY_TECHNICAL":
+        route = getattr(branch, "route_stop", None)
+        index = payload.get("entry_route_index")
+        if route is not None:
+            second_held = payload.get("second_entry_signal_id") is not None
+            return (
+                type(index) is int and index in (0, 1) and bool(payload.get("entry_signal_id"))
+                and (not second_held or route.either_after_rule_id is not None)
+                and payload.get("risk_line_fen") == route.line_for(index, second_held=second_held)
+                and payload.get("risk_comparison") == "LT"
+                and payload.get("suspension_confirmation_policy") is None
+            )
+        if index is not None:
+            return False
         own = getattr(branch, "risk_line_fen", None)
         line = own if own is not None else (
             None if plan.levels is None else plan.levels.risk_line_fen)
@@ -133,6 +128,8 @@ def _risk_dates_match(state, instant):
     if state.kind != "ORDINARY_TECHNICAL":
         return True
     breach, second = state.breach_trade_date, state.second_close_date
+    if state.entry_route_index is not None:
+        return breach == confirmed and second is None
     return (breach is not None and second is not None and breach < second <= confirmed
             and (state.suspension_confirmation_policy != "RESTART_ADJACENT_PAIR"
                  or second == confirmed))
@@ -181,7 +178,7 @@ def _fact_evidence_owned(work, plan, state, instant):
         owner_id=risk_identity(state))
 
 
-def _risk_rows(work, plan, cause):
+def _risk_rows(work, plan, cause, plan_version_id):
     by_id = {}
     for branch in plan.risk_branches:
         by_id.setdefault(risk_identity(branch), []).append(branch)
@@ -204,6 +201,14 @@ def _risk_rows(work, plan, cause):
                 and _risk_dates_match(state, instant)
                 and (state.kind != "SEVERE_TECHNICAL"
                      or _fact_evidence_owned(work, plan, state, instant))):
+            route = getattr(branches[0], "route_stop", None)
+            if route is not None:
+                from trade_plan_monitor.state.entry_route_fills import confirmed_route_fills_match
+
+                if not confirmed_route_fills_match(
+                    work.daily, plan, plan_version_id, route, payload
+                ):
+                    continue
             rows.append(row)
     if cause["id"] not in {row["id"] for row in rows}:
         _reject()
@@ -345,7 +350,7 @@ def _require(work, version_id, cause_id):
     if cause is not None and not technical and not signal_fact_evidence_satisfied(
             work, plan, cause["payload"]):
         _reject()
-    rows = _risk_rows(work, plan, cause) if technical else ()
+    rows = _risk_rows(work, plan, cause, details.id) if technical else ()
     try:
         coverage = require_current_coverage(work, details, require_review=True)
     except SourceCoverageAuthorityError as error:

@@ -6,6 +6,7 @@ from pydantic import Field
 
 from trade_plan_monitor.decision.daily_conditions import evaluate_daily_condition
 from trade_plan_monitor.decision.explicit_conditions import evaluate_explicit_condition
+from trade_plan_monitor.domain.daily_hash import canonical, daily_hash
 from trade_plan_monitor.domain.daily_plan_models import DailyValue
 from trade_plan_monitor.domain.plan_models import (
     CompletedCloseBelowCondition,
@@ -29,6 +30,63 @@ class UnifiedConditionEvidence(DailyValue):
     children: tuple[UnifiedConditionEvidence, ...] = ()
     execution_expires_at: ShanghaiDatetime | None = Field(default=None, exclude_if=lambda v: v is None)
     board_known_at: ShanghaiDatetime | None = Field(default=None, exclude_if=lambda v: v is None)
+
+
+def condition_evidence_matches(condition, evidence, *, verify_negative=False):
+    if canonical(condition.model_dump(mode="json")) != canonical(
+        evidence.condition.model_dump(mode="json")
+    ):
+        return False
+    if condition.type not in {"ALL", "ANY"}:
+        needs_proof = evidence.outcome == "SATISFIED" or (
+            verify_negative and evidence.outcome == "UNSATISFIED")
+        identifiers = evidence.fact_ids if condition.type == "REVIEWED_FACT" else evidence.bar_ids
+        return not evidence.children and (not needs_proof or bool(identifiers))
+    if len(evidence.children) != len(condition.conditions) or not all(
+        condition_evidence_matches(child, proof, verify_negative=verify_negative)
+        for child, proof in zip(condition.conditions, evidence.children, strict=True)
+    ):
+        return False
+    statuses = {child.outcome for child in evidence.children}
+    decisive, otherwise = (("UNSATISFIED", "SATISFIED") if condition.type == "ALL"
+                           else ("SATISFIED", "UNSATISFIED"))
+    outcome = (decisive if decisive in statuses else
+               "MISSING_INPUT" if "MISSING_INPUT" in statuses else otherwise)
+    return evidence.outcome == outcome
+
+
+def entry_route_index(rule, evidence):
+    """Index the unique verified ANY branch; an unknown sibling leaves the fill unattributed."""
+    if (rule.condition.type != "ANY" or len(rule.condition.conditions) != 2
+            or evidence.outcome != "SATISFIED"
+            or not condition_evidence_matches(rule.condition, evidence, verify_negative=True)):
+        return None
+    outcomes = tuple(child.outcome for child in evidence.children)
+    if set(outcomes) == {"SATISFIED", "UNSATISFIED"}:
+        return outcomes.index("SATISFIED")
+    return None
+
+
+def frozen_signal_root(rule, signal):
+    """Check the saved condition tree against the confirmation fingerprint and owning rule."""
+    roots = signal.get("evidence", ())
+    if len(roots) != 1 or daily_hash("condition-signal-evidence-v1", roots) != signal.get(
+            "evidence_fingerprint"):
+        return None
+    try:
+        root = UnifiedConditionEvidence.model_validate(roots[0])
+    except ValueError:
+        return None
+    if root.outcome == "SATISFIED" and condition_evidence_matches(rule.condition, root):
+        return root
+    return None
+
+
+def route_stop_for_entry(plan, rule):
+    return next((stop for branch in plan.risk_branches
+                 if (stop := getattr(branch, "route_stop", None)) is not None
+                 and stop.entry_rule_id == rule.rule_id), None)
+
 
 def evaluate_unified_condition(
     condition,

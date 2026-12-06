@@ -18,6 +18,7 @@ from trade_plan_monitor.notifications.daily_models import DailyAlertEvent
 from trade_plan_monitor.notifications.outbox import OutboxError
 from trade_plan_monitor.state.daily_models import DailyRecord
 from trade_plan_monitor.state.daily_repository import DailyRepository
+from trade_plan_monitor.state.entry_route_fills import replay_route_risk_rows
 from trade_plan_monitor.state.models import ActivePlan, PlanActivationState, PlanSource, PlanVersion
 from trade_plan_monitor.state.models import AlertEvent as AlertEventRow
 from trade_plan_monitor.state.repositories import RepositoryError
@@ -213,7 +214,8 @@ class _LoopSourceAuthority:
             DailyRecord.kind == "RISK").order_by(DailyRecord.created_at, DailyRecord.id)
         risk_rows = tuple(work.daily._value(record) for record in work.daily.session.scalars(
             statement.execution_options(populate_existing=True)))
-        return ReplayObservationBasis(row.id, active.revision, risk_rows)
+        return ReplayObservationBasis(row.id, active.revision,
+            replay_route_risk_rows(work.daily, selected.version.snapshot, row.id, risk_rows))
 
     @_guarded
     def delivery_allowed(self, work, event, now):

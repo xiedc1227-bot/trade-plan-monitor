@@ -18,6 +18,7 @@ from trade_plan_monitor.backtest.research_signal_projection import (
     ResearchSignalReference,
     validate_signal_references,
 )
+from trade_plan_monitor.decision.daily_risk import EntryRouteIndex
 from trade_plan_monitor.decision.market_exception_decision import MarketExceptionDecision
 from trade_plan_monitor.decision.market_linkage import MarketLinkageDecision
 from trade_plan_monitor.decision.p3_capital import CapitalAssessment
@@ -41,6 +42,9 @@ class ResearchConditionEvidence(UnifiedConditionEvidence):
 
 class DailyRiskState(_StoredDailyRiskState):
     origin_evaluation_id: Identifier | None = Field(default=None, exclude=True)
+    entry_route_index: EntryRouteIndex | None = Field(default=None, exclude=True)
+    entry_signal_id: Identifier | None = Field(default=None, exclude=True)
+    second_entry_signal_id: Identifier | None = Field(default=None, exclude=True)
 
     @model_validator(mode="before")
     @classmethod

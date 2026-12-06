@@ -674,6 +674,8 @@ Q0为先依据本标的结构、波动及额度确定的研究单笔数量。不
 
 ## 工具能力边界
 
+原文明示首笔日线买入有两条顶层 `ANY` 路径并分别止损时，v14 的 A 段可写 `risk_branches[i].route_stop.entry_rule_id`、`risk_branches[i].route_stop.lines_fen[0]` 和 `risk_branches[i].route_stop.lines_fen[1]`。两条线按入场路径顺序填写正整数分，普通风险分支写 `evidence_mode=ONE_OFFICIAL_CLOSE`、保留的 CORE 目标和 0 股 TACTICAL 目标。首笔同步成交后按实际路径选线，正式日收盘严格低于该线时，仅下一交易日可退出。只有原文明示首笔与依赖它的第二笔同时持有时任一止损都有效，才填写 `risk_branches[i].route_stop.either_after_rule_id`。
+
 依据实际项目核对能力；无法访问时注明仅依据已有记录。当前Schema 5支持已注册且参数完整的个股条件；普通规则最多2条、仅作用于TACTICAL，同向分批须有先后关联。普通买入不能建立CORE底仓，该方案保留人工处理。普通交易数量和持仓上限须为正的100股整数倍；拟定数量必须同时满足实际市场规则与工具契约，不能同时满足则阻断导入，不擅自凑整。
 
 Schema 6支持原文明确定义的日线BUY联动：按上市板块推导参考指数，判断BROKEN/WEAK/NORMAL_TRANSITION/UNKNOWN，对齐5/20个交易日相对强势，选择S0/S1/S2，并按Q0计算合法向下取整数量。Q0须为正的100股整数倍。正常使用Q0；偏弱普通路径选择不超过0.5*Q0的最大合法数量。Schema 6继续阻断两条例外。明确的Schema 7 / condition-plan-v3 / market-linkage-v2可允许逐机会复评：WEAK_MINIMUM要求STRONG、S1和0.5*Q0 < minimum <= Q0，数量恰为兼容官方最小量；BROKEN_STRONG要求STRONG、S2及另行人工填写不超过Q0和当前容量的合法数量。在market_policy下声明exception_policy=REVIEW_PER_OCCURRENCE，且exception_routes.weak_minimum / exception_routes.broken_strong均明确为DISABLED或PER_OCCURRENCE。这些仅是计划许可，不是批准；每个实际机会仍须另行预览、明确批准，再执行整笔模拟，重试、克隆和迟到批准均不能扩大数量或窗口。官方最小量／递增单位与100股模拟契约取交集；容量不足时整笔阻断冻结数量。联动五分钟确认和自动例外批准仍不支持。Schema 5固定数量行为保持不变。基本面与公告由人工核验，无券商下单能力。

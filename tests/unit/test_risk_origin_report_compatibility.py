@@ -135,3 +135,32 @@ def test_original_risk_bytes_remain_unchanged_without_private_origin():
     assert sha256(original).hexdigest() == (
         "a358bbdcb9df151abc9d0be1a12ba3a4ee6c19076a154f48830c26f1737aba45"
     )
+
+
+@pytest.mark.parametrize("kind,field", POSITIONS)
+def test_routed_report_preserves_price_and_close_without_private_entry_signal_ids(kind, field):
+    data = report_data(kind)
+    row = data[field][0]
+    row.update(
+        rule_id="route-stop", involves_core=False, breach_trade_date=row["confirmed_trade_date"],
+        second_close_date=None, suspension_confirmation_policy=None, risk_line_fen=1970,
+        basis_id="verified-close", risk_comparison="LT", entry_route_index=0,
+        entry_signal_id="first-entry-signal", second_entry_signal_id="second-entry-signal",
+    )
+    native = StoredRisk.model_validate_json(canonical(row))
+    parsed = PARENTS[kind].model_validate_json(canonical(data))
+    output = parsed.model_dump_json()
+    risk = json.loads(output)[field][0]
+    private = {"entry_route_index", "entry_signal_id", "second_entry_signal_id"}
+    assert risk == native.model_dump(mode="json", exclude=private)
+    assert risk["breach_trade_date"] == risk["confirmed_trade_date"]
+    assert risk["risk_line_fen"] == 1970
+    assert (risk["target_core_qty"], risk["target_tactical_qty"]) == (100, 0)
+    assert private <= native.model_dump().keys() and not private.intersection(risk)
+    assert PARENTS[kind].model_validate_json(output).model_dump_json() == output
+    values = parsed.model_dump(mode="python")
+    values[field] = (native,)
+    assert PARENTS[kind].model_validate(values).model_dump_json() == output
+    row["entry_signal_id"] = row["second_entry_signal_id"]
+    with pytest.raises(ValidationError):
+        PARENTS[kind].model_validate_json(canonical(data))

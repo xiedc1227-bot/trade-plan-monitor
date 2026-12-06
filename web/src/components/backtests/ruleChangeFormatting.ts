@@ -15,6 +15,8 @@ const fields: Record<string, string> = {
   target_core_qty: "退出后核心仓目标（股）", target_tactical_qty: "退出后机动仓目标（股）",
   core_target_qty: "核心仓目标（股）", tactical_target_qty: "机动仓目标（股）", involves_core: "涉及核心仓",
   holding_scope: "风险适用持仓", trade_date: "批次划分交易日", end_trade_date: "批次截止交易日（不含）",
+  route_stop: "成交路径止损", entry_rule_id: "入场规则", lines_fen: "路径风险线（元）",
+  either_after_rule_id: "两笔持仓均在时适用任一风险线的后续买入规则",
 };
 const choices: Record<string, string> = {
   ALL: "全部满足", ANY: "任一满足", GT: "高于", GTE: "不低于", LT: "低于", LTE: "不高于",
@@ -25,7 +27,8 @@ const choices: Record<string, string> = {
   REVIEWED_FACT: "需要已核验证据的条件", PROPOSED: "计划建议", REGISTERED: "已登记",
   ONCE_PER_RULE: "每条规则仅执行一笔", AFTER_RULE_COMPLETED: "上一指定规则完全成交后",
   BEFORE_TRADE_DATE: "仅限划分日前的旧仓", FROM_TRADE_DATE: "仅限划分日起的新仓",
-  TWO_OFFICIAL_CLOSES: "连续两个完整日线收盘", RESUME_FIRST_CLOSE: "复牌首个完整收盘继续确认",
+  TWO_OFFICIAL_CLOSES: "连续两个完整日线收盘", ONE_OFFICIAL_CLOSE: "一次正式收盘",
+  RESUME_FIRST_CLOSE: "复牌首个完整收盘继续确认",
   ORDINARY_TECHNICAL: "普通技术风险退出", SEVERE_TECHNICAL: "严重技术风险退出",
   NEXT_EXCHANGE_SESSION: "下一交易日交收（T+1）", TRADE_DATE: "当交易日",
   CURRENT_QUOTE_BASIS: "与当前行情采用相同价格基准", QFQ: "前复权",
@@ -42,9 +45,12 @@ export function resultFieldLabel(path: string): string {
 
 export function resultValue(value: unknown, path: string, flattened: Record<string, unknown>): string {
   if (value == null) return "未设置";
+  if (typeof value === "string" && (path.endsWith("route_stop.entry_rule_id") || path.endsWith("route_stop.either_after_rule_id"))) {
+    return value;
+  }
   if (typeof value === "boolean") return value ? "是" : "否";
   if (Array.isArray(value) && !value.length) return "无";
-  const isFen = /(?:_fen|\.low|\.high)$/.test(path) ||
+  const isFen = /(?:_fen|\.low|\.high)$/.test(path) || /(?:^|\.)lines_fen\.\d+$/.test(path) ||
     (path.endsWith(".value") && flattened[path.replace(/value$/, "unit")] === "FEN");
   if (isFen && (typeof value === "number" || typeof value === "string") && /^-?\d+$/.test(String(value))) {
     return `${formatFenAsYuan(String(value))} 元`;

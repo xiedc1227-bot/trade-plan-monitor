@@ -11,6 +11,15 @@ from trade_plan_monitor.ai.review import server_source_clauses
 class Schema5To9ProviderSchema(GenerateJsonSchema):
     """Render conditions available to plans preceding the Schema 10 first-buy contract."""
 
+    include_route_stop = False
+
+    def union_schema(self, schema):
+        choices = schema["choices"]
+        if (not self.include_route_stop and len(choices) == 2 and isinstance(choices[1], tuple)
+                and choices[1][1] == "filled-route-stop"):
+            return self.generate_inner(choices[0])
+        return super().union_schema(schema)
+
     def tagged_union_schema(self, schema):
         choices = schema["choices"]
         if schema["discriminator"] == "type" and "MINUTE_FIRST_BUY_PULLBACK" in choices:
@@ -18,6 +27,10 @@ class Schema5To9ProviderSchema(GenerateJsonSchema):
                        if tag != "MINUTE_FIRST_BUY_PULLBACK"}
             schema = {**schema, "choices": choices}
         return super().tagged_union_schema(schema)
+
+
+class RouteStopProviderSchema(Schema5To9ProviderSchema):
+    include_route_stop = True
 
 
 class LegacyResearchProviderSchema(Schema5To9ProviderSchema):

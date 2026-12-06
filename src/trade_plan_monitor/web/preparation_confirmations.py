@@ -109,7 +109,7 @@ def confirmation_summary(source, draft, mapping, issues, opening=None):
             "SOURCE_AMBIGUOUS",
             "原文提到了风险退出，但退出范围或数量未完整确定。请明确适用持仓及退出数量，不需要填写内部风险枚举。",
         )
-    if any(branch.kind == "ORDINARY_TECHNICAL"
+    if any(branch.kind == "ORDINARY_TECHNICAL" and getattr(branch, "route_stop", None) is None
            and branch.suspension_confirmation_policy is None for branch in draft.risk_branches):
         ask(
             "risk-suspension", "SOURCE_AMBIGUOUS",

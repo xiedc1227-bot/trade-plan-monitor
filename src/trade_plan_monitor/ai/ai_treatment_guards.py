@@ -38,6 +38,7 @@ _BUY_PROHIBITION = re.compile(
     re.IGNORECASE,
 )
 _NUMBER = re.compile(r"(?<![\d.\-])\d+(?:\.\d+)?(?![\d.])")
+_ROUTE_LINE = re.compile(r"\.route_stop\.lines_fen\[[01]\]\Z")
 
 
 def trading_directive(excerpt: str) -> bool:
@@ -46,7 +47,9 @@ def trading_directive(excerpt: str) -> bool:
 
 def literal_supports(path: str, value: object, excerpt: str, *, unit: object = None) -> bool:
     """Match whole yuan or whole-lot quantities within the cited clause."""
-    if path.endswith("_fen") or (path.endswith(".reference.value") and unit == "FEN"):
+    if path.endswith("_fen") or _ROUTE_LINE.search(path) or (
+        path.endswith(".reference.value") and unit == "FEN"
+    ):
         try:
             fen = Decimal(str(value))
         except InvalidOperation:
@@ -63,7 +66,7 @@ def literal_supports(path: str, value: object, excerpt: str, *, unit: object = N
 
 
 def proposal_allowed(path, values):
-    if (path.endswith(("_fen", "_qty", ".quantity"))
+    if (path.endswith(("_fen", "_qty", ".quantity")) or _ROUTE_LINE.search(path)
             or path.endswith(".reference.value")
             and values.get(path.removesuffix("value") + "unit") == "FEN"):
         return False

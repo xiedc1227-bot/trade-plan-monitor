@@ -21,6 +21,7 @@ from trade_plan_monitor.decision.models import (
     OfficialCloseEvaluationTarget,
 )
 from trade_plan_monitor.decision.unified_conditions import (
+    entry_route_index,
     evaluate_unified_condition,
     requires_daily,
     requires_minutes,
@@ -64,6 +65,11 @@ from trade_plan_monitor.state.daily_state_models import (
     DailyOrdinaryEvaluation,
     DailyRiskEvaluation,
     reviewed_fact_observation_source_hash,
+)
+from trade_plan_monitor.state.entry_route_fills import (
+    held_entry_route_fills,
+    recording_route_births,
+    route_fills_at_close,
 )
 from trade_plan_monitor.state.repositories import MarketHistoryRepository
 from trade_plan_monitor.state.reviewed_fact_authority import signal_fact_evidence_satisfied
@@ -807,6 +813,12 @@ class DailyRuntimeEvaluationService:
             capture_risks = (isinstance(plan, UnifiedTradePlan) and self._observe is not None
                 and inputs.runtime_generation is not None and self._source_authority_reader is None)
             risk_births = {}
+            route_stop = next((branch.route_stop for branch in plan.risk_branches
+                               if getattr(branch, "route_stop", None) is not None), None)
+            held_entries = (() if route_stop is None else held_entry_route_fills(
+                work.daily, plan, active.plan_version_id, route_stop, lots,
+                observed_date=now.date()))
+            entry_history_blockers = set()
             for completed in completed_series or (None,):
                 close_observations, new_births = [], []
                 severe_branches = [b for b in plan.risk_branches if b.kind == "SEVERE_TECHNICAL"]
@@ -824,6 +836,12 @@ class DailyRuntimeEvaluationService:
                         else plan.monitoring.macd_min_observations))
                     for severe in severe_branches}
                     if isinstance(plan, UnifiedTradePlan) else None)
+                route_inputs = {}
+                if route_stop is not None and completed is not None:
+                    entries = route_fills_at_close(held_entries, completed.bars[-1].trade_date)
+                    if entries is None:
+                        entry_history_blockers.add("ENTRY_ROUTE_HOLDING_HISTORY_UNVERIFIED")
+                    route_inputs["entry_route_fills"] = entries
                 risks = advance_daily_risks(
                     plan,
                     previous=risks,
@@ -836,9 +854,15 @@ class DailyRuntimeEvaluationService:
                     effective_start_date=effective_start,
                     allow_new_causes=ordinary_eligible,
                     severe_evidence=severe_evidence,
-                    **({"_evaluation_observer": close_observations.append,
-                        "_birth_observer": new_births.append} if capture_risks else {}),
+                    **route_inputs,
+                    **({"_evaluation_observer": close_observations.append}
+                       if capture_risks else {}),
+                    **({"_birth_observer": new_births.append}
+                       if capture_risks or route_stop is not None else {}),
                 )
+                if not capture_risks:
+                    new_births = [birth for birth in new_births
+                                  if birth.entry_route_index is not None]
                 if new_births:
                     born = {birth.risk_identity for birth in new_births}
                     for birth in new_births:
@@ -1071,6 +1095,7 @@ class DailyRuntimeEvaluationService:
                 source_missing=(ordinary_source is None or series is None
                     or inputs.linked_index is None))
             ordinary_evaluations = {}
+            first_buy_diagnostics = entry_history_blockers
             capture_ordinary = (self._observe is not None and inputs.runtime_generation is not None
                                 and self._source_authority_reader is None)
             if not risk_blocked and ordinary_eligible and ordinary_source is not None:
@@ -1085,6 +1110,8 @@ class DailyRuntimeEvaluationService:
                         daily_rule, confirmations = True, completed_series
                     else:
                         continue
+                    route_entry = (
+                        route_stop is not None and route_stop.entry_rule_id == rule.rule_id)
                     for completed in confirmations:
                         confirmation_day = (
                             completed.bars[-1].trade_date
@@ -1121,7 +1148,8 @@ class DailyRuntimeEvaluationService:
                                 _fact_owner=(plan, active.plan_version_id,
                                              "ORDINARY_RULE", rule.rule_id))
                         observed = []
-                        if capture_ordinary and isinstance(plan, UnifiedTradePlan):
+                        if isinstance(plan, UnifiedTradePlan) and (
+                                capture_ordinary or route_entry):
                             extra["_evaluation_observer"] = observed.append
                         signal = (
                             confirm_signal
@@ -1156,6 +1184,9 @@ class DailyRuntimeEvaluationService:
                                 activation_revision=active.revision, rule_id=rule.rule_id,
                                 target=actual_target, evaluated_at=now, evidence=observed[0],
                             ).model_dump(mode="json")
+                            if (route_entry and observed[0].outcome == "SATISFIED"
+                                    and entry_route_index(rule, observed[0]) is None):
+                                first_buy_diagnostics.add("ENTRY_ROUTE_UNVERIFIED")
                         if signal is not None and candidate_only:
                             row = record_candidate(work, plan, active, binding,
                                 linkage_by_rule[rule.rule_id], signal,
@@ -1283,9 +1314,11 @@ class DailyRuntimeEvaluationService:
                 for s in signals:
                     s["executable_qty"] = 0
                     s["blockers"] = [*s["blockers"], "ORDINARY_CONFLICT_BLOCK_BOTH"]
-            validated_risks, _, risk_source_blockers = _risk_sources(work,
-                active.plan_version_id, (work.daily.get(row["risk_id"]) for row in saved_risks),
-                reader=self._source_authority_reader, activation_revision=active.revision)
+            route_births = (row for row in saved_risks if risk_identity(row) in risk_births)
+            with recording_route_births(work.daily, active.plan_version_id, identity, route_births):
+                validated_risks, _, risk_source_blockers = _risk_sources(work,
+                    active.plan_version_id, (work.daily.get(row["risk_id"]) for row in saved_risks),
+                    reader=self._source_authority_reader, activation_revision=active.revision)
             risk_action = risk_execution(
                 tuple({**row["payload"], "revision": row["revision"]}
                       for row in validated_risks),
@@ -1375,8 +1408,8 @@ class DailyRuntimeEvaluationService:
                 "risks": saved_risks,
                 "risk_action": risk_action,
                 "risk_input_known": risk_known,
-                "data_blockers": [*inputs.data_blockers, *(code for code in source_diagnostics
-                    if code not in inputs.data_blockers)],
+                "data_blockers": [*inputs.data_blockers, *(code for code in dict.fromkeys(
+                    (*source_diagnostics, *sorted(first_buy_diagnostics))) if code not in inputs.data_blockers)],
                 "daily_evidence": None if series is None else series.model_dump(mode="json"),
                 "runtime_generation": inputs.runtime_generation,
                 "minute_target": None

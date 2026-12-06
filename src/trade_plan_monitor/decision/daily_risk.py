@@ -1,9 +1,9 @@
 """Daily risk obligations latch independently from ordinary windows and indicators."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import date, datetime, time
 from decimal import Decimal
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import Field, model_validator
 
@@ -17,6 +17,8 @@ from trade_plan_monitor.domain.daily_plan_models import (
     RiskKind,
 )
 from trade_plan_monitor.domain.risk_scope import risk_identity, scope_contains, scoped_inventory
+
+EntryRouteIndex = Annotated[int, Field(strict=True, ge=0, le=1)]
 
 
 class OrdinaryRiskCloseObservation(DailyValue):
@@ -40,9 +42,24 @@ class OrdinaryRiskCloseObservation(DailyValue):
     second_close_date_after: date | None
     confirmation_close_used: bool = Field(strict=True)
     blockers: tuple[str, ...]
+    entry_route_index: EntryRouteIndex | None = Field(default=None, exclude_if=lambda v: v is None)
 
     @model_validator(mode="after")
     def actual_confirmation_close(self):
+        if self.entry_route_index is not None:
+            if (self.status_before != "CLEAR"
+                    or self.status_after != ("CONFIRMED" if self.below else "CLEAR")
+                    or self.confirmation_close_used != self.below
+                    or self.risk_comparison != "LT"
+                    or self.below != (self.close_fen < self.risk_line_fen)
+                    or not self.current_basis_id or self.latched_basis_id is not None
+                    or any(value is not None for value in (
+                        self.expected_second_close_date, self.second_close_date_before,
+                        self.second_close_date_after, self.breach_trade_date_before,
+                    ))
+                    or self.breach_trade_date_after != (self.close_date if self.below else None)):
+                raise ValueError("filled-route observation requires its single actual close")
+            return self
         if self.confirmation_close_used and (
                 self.status_before != "PENDING" or self.expected_second_close_date is None
                 or self.close_date < self.expected_second_close_date
@@ -59,9 +76,14 @@ class DailyRiskBirth(DailyValue):
     status_before: Literal["CLEAR"]
     status_after: Literal["PENDING", "CONFIRMED"]
     close_date: date
+    entry_route_index: EntryRouteIndex | None = Field(default=None, exclude_if=lambda v: v is None)
 
     @model_validator(mode="after")
     def actual_start(self):
+        if self.entry_route_index is not None:
+            if self.kind != "ORDINARY_TECHNICAL" or self.status_after != "CONFIRMED":
+                raise ValueError("filled-route birth requires immediate ordinary confirmation")
+            return self
         expected = "PENDING" if self.kind == "ORDINARY_TECHNICAL" else "CONFIRMED"
         if self.status_after != expected:
             raise ValueError("birth must use the native new-cause branch")
@@ -90,6 +112,7 @@ def advance_daily_risks(
     effective_start_date=None,
     allow_new_causes=True,
     severe_evidence=None,
+    entry_route_fills: Mapping[str, tuple[str, int | None]] | None = None,
     _evaluation_observer: Callable[[OrdinaryRiskCloseObservation], None] | None = None,
     _birth_observer: Callable[[DailyRiskBirth], None] | None = None,
 ):
@@ -168,7 +191,12 @@ def advance_daily_risks(
             results.append(state)
             continue
         status_before = state["status"]
-        if branch.kind == "SEVERE_TECHNICAL" and close_date is not None:
+        if getattr(branch, "route_stop", None) is not None and status_before == "CLEAR":
+            if (close_date is not None and close_fen is not None
+                    and close_date not in suspended_dates):
+                _compare_route_stop(branch, state, entry_route_fills, close_date, close_fen,
+                                    basis_id, session_dates, _evaluation_observer, _birth_observer)
+        elif branch.kind == "SEVERE_TECHNICAL" and close_date is not None:
             found = [
                 next(
                     (
@@ -208,10 +236,10 @@ def advance_daily_risks(
         elif (
             branch.kind == "ORDINARY_TECHNICAL" and close_date is not None and close_fen is not None
         ):
-            line = state.get("risk_line_fen", getattr(branch, "risk_line_fen", None)
-                or plan.levels.risk_line_fen)
-            op = state.get("risk_comparison", getattr(branch, "risk_comparison", None)
-                or plan.levels.risk_comparison)
+            line = (state.get("risk_line_fen") or getattr(branch, "risk_line_fen", None)
+                    or plan.levels.risk_line_fen)
+            op = (state.get("risk_comparison") or getattr(branch, "risk_comparison", None)
+                  or plan.levels.risk_comparison)
             latched_basis = state.get("basis_id")
             breach_before = state.get("breach_trade_date")
             second_before = expected_second = state.get("second_close_date")
@@ -275,7 +303,8 @@ def advance_daily_risks(
                     risk_line_fen=line,
                     risk_comparison=op,
                     basis_id=basis_id,
-                    suspension_confirmation_policy=branch.suspension_confirmation_policy,
+                    suspension_confirmation_policy=(branch.suspension_confirmation_policy
+                        or state["suspension_confirmation_policy"]),
                 )
                 if status_before == "CLEAR" and _birth_observer is not None:
                     _birth_observer(DailyRiskBirth(risk_identity=risk_identity(branch),
@@ -298,15 +327,71 @@ def advance_daily_risks(
     return tuple(results)
 
 
+def _compare_route_stop(branch, state, fills, close_date, close_fen, basis_id, session_dates,
+                        observe, record_birth):
+    """Only a held, uniquely attributed entry supplies a price to compare."""
+    policy = branch.route_stop
+    fills = fills or {}
+    first = fills.get(policy.entry_rule_id)
+    if first is None or not first[0] or type(first[1]) is not int or first[1] not in (0, 1):
+        state["blockers"] = ["ENTRY_ROUTE_FILL_UNVERIFIED"]
+        return
+    if not basis_id:
+        state["blockers"] = ["OFFICIAL_CLOSE_BASIS_REQUIRED"]
+        return
+    signal_id, index = first
+    second = fills.get(policy.either_after_rule_id) if policy.either_after_rule_id else None
+    second_id = second[0] if second and second[1] is None and second[0] != signal_id else None
+    line = policy.line_for(index, second_held=bool(second_id))
+    below = compare(Decimal(close_fen), "LT", Decimal(line))
+    if below:
+        execution = next_session(close_date, session_dates)
+        state.update(
+            status="CONFIRMED", entry_route_index=index, entry_signal_id=signal_id,
+            breach_trade_date=str(close_date), confirmed_trade_date=str(close_date),
+            risk_line_fen=line, risk_comparison="LT", basis_id=basis_id,
+            earliest_execution_date=None if execution is None else str(execution),
+            blockers=["TRADING_CALENDAR_MISSING"] if execution is None else [],
+        )
+        if second_id:
+            state["second_entry_signal_id"] = second_id
+        if record_birth is not None:
+            record_birth(DailyRiskBirth(
+                risk_identity=risk_identity(branch), kind=branch.kind, status_before="CLEAR",
+                status_after="CONFIRMED", close_date=close_date, entry_route_index=index,
+            ))
+    if observe is not None:
+        observe(OrdinaryRiskCloseObservation(
+            risk_identity=risk_identity(branch), kind=branch.kind, entry_route_index=index,
+            status_before="CLEAR", status_after=state["status"], close_date=close_date,
+            close_fen=close_fen, risk_line_fen=line, risk_comparison="LT", below=below,
+            current_basis_id=basis_id, latched_basis_id=None, expected_second_close_date=None,
+            breach_trade_date_before=None, second_close_date_before=None,
+            second_close_date_after=None,
+            breach_trade_date_after=state.get("breach_trade_date"), confirmation_close_used=below,
+            blockers=tuple(state["blockers"]),
+        ))
+
+
 def risk_execution(risks, *, plan, inventory, evaluated_at, tradable, lots=None):
     """Combine targets by minimum retained amount; never weaken a latched obligation."""
     confirmed = [r for r in risks if r["status"] == "CONFIRMED"]
-    eligible = [
-        r
-        for r in confirmed
-        if r["earliest_execution_date"] is not None
-        and r["earliest_execution_date"] <= str(evaluated_at.date())
-    ]
+    eligible = []
+    blockers = []
+    day = str(evaluated_at.date())
+    clock = evaluated_at.time().replace(tzinfo=None)
+    for risk in confirmed:
+        start = risk["earliest_execution_date"]
+        if start is None or start > day:
+            continue
+        if risk.get("entry_route_index") is not None:
+            if start < day or clock >= time(15):
+                blockers.append("ROUTE_STOP_WINDOW_EXPIRED")
+                continue
+            if not (time(9, 30) <= clock < time(11, 30) or time(13) <= clock < time(15)):
+                blockers.append("OUTSIDE_EXECUTION_SESSION")
+                continue
+        eligible.append(risk)
     if not eligible:
         return {
             "status": "WAITING" if confirmed else "NONE",
@@ -314,7 +399,7 @@ def risk_execution(risks, *, plan, inventory, evaluated_at, tradable, lots=None)
             "tactical_qty": 0,
             "unavailable_core_qty": 0,
             "unavailable_tactical_qty": 0,
-            "blockers": [],
+            "blockers": list(dict.fromkeys(blockers)),
         }
     if any(r.get("holding_scope") is not None for r in eligible):
         return _cohort_execution(eligible, inventory, lots, tradable)

@@ -6,9 +6,12 @@ from trade_plan_monitor.decision.daily_lifecycle import expire_daily_signal, nex
 from trade_plan_monitor.decision.first_buy_pullback import first_buy_execution_end
 from trade_plan_monitor.decision.unified_conditions import (
     UnifiedConditionEvidence,
+    entry_route_index,
     evaluate_unified_condition,
+    frozen_signal_root,
     requires_daily,
     requires_minutes,
+    route_stop_for_entry,
 )
 from trade_plan_monitor.domain.unified_plan_models import (
     AfterRuleCompleted,
@@ -42,6 +45,28 @@ def _signal_occurrence_id(plan, rule, independent=None):
             "independent": independent or "FIRST",
         },
     )
+
+
+def entry_quantity_matches(plan, rule, signal):
+    """Bind route attribution to the native fixed quantity or sealed linked-market sizing."""
+    from trade_plan_monitor.domain.market_linkage_models import MarketLinkedRule
+
+    if not isinstance(rule, MarketLinkedRule):
+        return signal.get("market_linkage") is None and signal["planned_qty"] == rule.quantity
+    from trade_plan_monitor.decision.market_exception_decision import parse_linkage_decision
+    from trade_plan_monitor.domain.plan_hash import daily_plan_content_sha256
+
+    linked = signal.get("market_linkage")
+    if not isinstance(linked, dict):
+        return False
+    try:
+        decision = parse_linkage_decision(linked)
+    except ValueError:
+        return False
+    return (decision.content_hash == daily_plan_content_sha256(plan)
+            and decision.rule_id == rule.rule_id
+            and str(decision.decision_session) == signal["confirmed_trade_date"]
+            and signal["planned_qty"] == decision.calculation.authorized_quantity > 0)
 
 
 def confirm_signal(
@@ -222,6 +247,8 @@ def confirm_signal(
         _evaluation_observer(evidence)
     if evidence.outcome != "SATISFIED":
         return None
+    if route_stop_for_entry(plan, rule) is not None and entry_route_index(rule, evidence) is None:
+        return None
     if timed_pullback and evidence.execution_expires_at is None:
         return None
     if rule.zone is not None:
@@ -333,6 +360,12 @@ def check_execution(
         blockers.append("OUTSIDE_PRICE_ZONE")
     pullbacks = () if rule is None else tuple(leaf for leaf in condition_leaves(rule.condition)
                                               if isinstance(leaf, MinuteFirstBuyPullback))
+    if rule is not None and route_stop_for_entry(plan, rule) is not None:
+        root = frozen_signal_root(rule, signal)
+        if (root is None or entry_route_index(rule, root) is None
+                or signal["signal_id"] != _signal_occurrence_id(plan, rule)
+                or signal["side"] != rule.side or not entry_quantity_matches(plan, rule, signal)):
+            blockers.append("ENTRY_ROUTE_UNVERIFIED")
     if pullbacks:
         if (
             signal.get("lineage") != plan.plan_id

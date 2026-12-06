@@ -360,7 +360,7 @@ def _risk(value, identity, snapshot):
     if quantity == 0:
         return None
     # A severe branch's daily basis date is not its minute condition target.
-    # Preserve no target unless the actual ordinary two-close confirmation proves it.
+    # Use the confirmed close from the recorded ordinary risk proof.
     target = None
     if original.kind == "ORDINARY_TECHNICAL":
         observed = [
@@ -370,7 +370,7 @@ def _risk(value, identity, snapshot):
             and item.get("ordinary_close") is not None
             and item["ordinary_close"]["close_date"] == source["confirmed_trade_date"]
         ]
-        if len(observed) == 1 or (
+        if original.entry_route_index is not None or len(observed) == 1 or (
             original.second_close_date == original.confirmed_trade_date
             and original.breach_trade_date is not None
             and original.breach_trade_date < original.confirmed_trade_date

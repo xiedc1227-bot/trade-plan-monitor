@@ -480,3 +480,17 @@ OpenAPI 快照 SHA-256：`f14c421052c0c0fc1531987eb5917ce5662812f30abc5a3c66cc3e
 安装式监控 v2 OpenAPI 快照 SHA-256：`d94df2d42d41c315c75570e4bebebcee2091bd00ca6f33e68aabf6d3d1496789`
 
 生成 TypeScript SHA-256 为兼容版 `957c0482ac4f0df36a0dd37eb53b582d9f706e25ed62ef26ac5799c98da7e43c`，安装式 `a051aa5f589e69ef64ecee9c53b9cc01c3d8afb0e98f71e44c47b254f4619c0c`。
+
+### 按实际入场路径止损的普通技术风险
+
+Schema 5–9 可声明一个具名普通分支，填写 `evidence_mode=ONE_OFFICIAL_CLOSE` 和 `route_stop`。`entry_rule_id` 引用仅触发一次的首笔日线机动仓 BUY。`lines_fen[0]`、`lines_fen[1]` 按原文顶层 `ANY` 两个子条件的顺序填写。确认证据须能辨别一条成立、一条不成立；已同步的 BUY 成交记录及仍持有的机动仓批次将证据绑定至计划版本。未成交信号、期初持仓或路径不明的入场均不能选线。
+
+正式收盘严格低于对应止损线一次即确认，只能在下一交易所开市日执行。保留 CORE 目标，整笔机动仓退出继续受可卖量及现有成交门禁约束。可选的 `either_after_rule_id` 指向显式 `AFTER_RULE_COMPLETED` 后继。两笔截至该收盘均已成交且仍持有时，跌破任一线即可退出。退出窗口过期后，系统保留待处理记录。省略 `route_stop` 的普通风险沿用原有双收盘、停牌和执行规则。
+
+A 段显式声明路径策略时，v14 提取提示词才提供该结构。每条路径价格与前后规则引用均须有原文精确绑定。v12、v13 和默认 v14 提示词沿用原有契约。
+
+OpenAPI 快照 SHA-256：`d088173d3122f65209beefd2fcdc807148443dccaa3248f72da3bea88676f876`
+
+安装式监控 v2 OpenAPI 快照 SHA-256：`a1e35b37256b5aee8486731d2ffa3147c83121a5784f83e2d527a24fd70f3371`
+
+生成 TypeScript SHA-256 为兼容版 `a8aae22134985ae5f69d68f84a8d5fe0f94b96154c404c4d70184935a0e47c1e`，安装式 `9d4d834a84c766661f467a845bbeb537556aad236e900adc90b6cb48dc773e8e`。

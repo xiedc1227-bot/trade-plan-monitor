@@ -184,8 +184,12 @@ async def _extract_output[OutputT: BaseModel](
         )
 
     try:
+        from trade_plan_monitor.ai.source_route_stop import route_stop_declarations
+
         output = _parse_untrusted_output(
-            raw.content, prompt_version=config.prompt_version, output_model=output_model
+            raw.content, prompt_version=config.prompt_version, output_model=output_model,
+            route_stop=(config.prompt_version == PLAN_EXTRACTION_PROMPT_V14
+                        and bool(route_stop_declarations(source_text))),
         )
     except _UntrustedOutputError as error:
         return _failure_result(
@@ -344,6 +348,7 @@ def _parse_untrusted_output[OutputT: BaseModel](
     *,
     prompt_version: str,
     output_model: type[OutputT] = CurrentPlanExtractionOutput,
+    route_stop: bool = False,
 ) -> OutputT:
     if len(content.encode("utf-8")) > MAX_EXTRACTION_OUTPUT_BYTES:
         raise _UntrustedOutputError("JSON_BUDGET")
@@ -373,6 +378,11 @@ def _parse_untrusted_output[OutputT: BaseModel](
     )
     output = output_model.model_validate_json(normalized)
     target = getattr(output, "root", output)
+    if (not route_stop or prompt_version != PLAN_EXTRACTION_PROMPT_V14) and any(
+        getattr(branch, "route_stop", None) is not None
+        for branch in getattr(getattr(target, "draft", None), "risk_branches", ())
+    ):
+        raise _UntrustedOutputError("SCHEMA")
     if hasattr(target, "_source_preimage_json") and isinstance(parsed, dict):
         original_draft = parsed.get("draft")
         if isinstance(original_draft, dict):

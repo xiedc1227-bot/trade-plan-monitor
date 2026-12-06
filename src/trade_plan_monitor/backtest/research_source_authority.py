@@ -13,6 +13,7 @@ from trade_plan_monitor.backtest.loop_source_authority import ReplayObservationB
 from trade_plan_monitor.domain.plan_codec import dump_plan_json
 from trade_plan_monitor.state.daily_models import DailyRecord
 from trade_plan_monitor.state.daily_repository import DailyRepository
+from trade_plan_monitor.state.entry_route_fills import replay_route_risk_rows
 from trade_plan_monitor.state.models import ActivePlan, PlanActivationState, PlanSource, PlanVersion
 from trade_plan_monitor.state.repositories import RepositoryError
 from trade_plan_monitor.state.source_coverage_authority import SourceCoverageAuthorityError
@@ -127,7 +128,8 @@ class _ResearchSourceAuthority:
             DailyRecord.kind == "RISK").order_by(DailyRecord.created_at, DailyRecord.id)
         risks = tuple(repository._value(row) for row in sql.scalars(
             statement.execution_options(populate_existing=True)))
-        return ReplayObservationBasis(self._version_id, 1, risks)
+        return ReplayObservationBasis(self._version_id, 1,
+            replay_route_risk_rows(work.daily, plan, self._version_id, risks))
 
 
 @_guarded

@@ -246,6 +246,16 @@ def _read(work, cause_id, now):
     ):
         return None
     if state.kind == "ORDINARY_TECHNICAL":
+        if any(
+            getattr(state, field) != getattr(original, field)
+            for field in ("entry_route_index", "entry_signal_id", "second_entry_signal_id")
+        ) or birth.entry_route_index != original.entry_route_index:
+            return None
+        if original.entry_route_index is not None and (
+            original.confirmed_trade_date != birth.close_date
+            or state.confirmed_trade_date != birth.close_date
+        ):
+            return None
         if (
             original.breach_trade_date is None
             or original.breach_trade_date < birth.close_date

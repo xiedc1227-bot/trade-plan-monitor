@@ -379,6 +379,14 @@ def simulate_inventory(
         signal_id=signal_id,
         lot_allocations=tuple(RiskLotAllocation.model_validate(a) for a in lot_allocations or ()),
     )
+    recorded_allocations = lot_allocations
+    if side == "SELL" and recorded_allocations is None and any(
+            getattr(branch, "route_stop", None) is not None for branch in plan.risk_branches):
+        from trade_plan_monitor.state.entry_route_fills import sold_lot_allocations
+
+        recorded_allocations = sold_lot_allocations(lots, position["payload"]["batches"])
+        if sum(item["quantity"] for item in recorded_allocations) != quantity:
+            raise ValueError("RISK_LOT_ALLOCATION_CHANGED")
     work.daily.save(
         identity,
         kind="SIMULATION",
@@ -398,7 +406,7 @@ def simulate_inventory(
             "inventory_revision": position["revision"],
             "inventory": inventory,
             "signal_id": signal_id,
-            **({"lot_allocations": lot_allocations} if lot_allocations else {}),
+            **({"lot_allocations": recorded_allocations} if recorded_allocations else {}),
         },
     )
     return result

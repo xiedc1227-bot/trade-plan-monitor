@@ -19,7 +19,7 @@ from trade_plan_monitor.ai.daily_review import (
     semantic_values,
 )
 from trade_plan_monitor.ai.source_coverage import build_current_daily_review
-from trade_plan_monitor.decision.daily_risk import DailyRiskBirth
+from trade_plan_monitor.decision.daily_risk import DailyRiskBirth, EntryRouteIndex
 from trade_plan_monitor.domain.daily_plan_models import FactKind, Identifier
 from trade_plan_monitor.domain.daily_plan_validation import (
     daily_draft_content_sha256,
@@ -388,6 +388,9 @@ class DailySignalApiView(DailySignalState, ApiValue):
 
 class DailyRiskApiView(DailyRiskState, ApiValue):
     origin_evaluation_id: Identifier | None = Field(default=None, exclude=True)
+    entry_signal_id: Identifier | None = Field(default=None, exclude=True)
+    second_entry_signal_id: Identifier | None = Field(default=None, exclude=True)
+    entry_route_index: EntryRouteIndex | None = Field(default=None, exclude=True)
 
 
 class DailyRiskActionApiView(DailyRiskAction, ApiValue):

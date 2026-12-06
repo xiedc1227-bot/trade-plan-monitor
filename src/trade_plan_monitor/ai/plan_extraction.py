@@ -20,7 +20,7 @@ from trade_plan_monitor.ai.models import (
     ExtractionIssue,
     PlanExtractionStatus,
 )
-from trade_plan_monitor.ai.prompt_encoding import Schema5To9ProviderSchema
+from trade_plan_monitor.ai.prompt_encoding import RouteStopProviderSchema, Schema5To9ProviderSchema
 from trade_plan_monitor.ai.source_coverage_models import CoverageAssessment, NormalizationTrace
 from trade_plan_monitor.domain.daily_plan_models import DailyValue
 from trade_plan_monitor.domain.daily_plan_validation import daily_draft_content_sha256
@@ -243,18 +243,20 @@ _SOURCE_REVIEW_CONTRACT = {
 }
 
 
-def provider_output_schema(model, *, allow_proposals=False):
+def provider_output_schema(model, *, allow_proposals=False, route_stop=False):
     """Describe the binding origins advertised by this plan extraction prompt."""
-    schema = model.model_json_schema()
+    schema = (model.model_json_schema(schema_generator=RouteStopProviderSchema)
+              if route_stop else model.model_json_schema())
     if not allow_proposals:
         schema["$defs"]["DailyFieldBinding"]["properties"]["origin"]["enum"].remove("AI_PROPOSED")
     return schema
 
 
-def _prompt_schema(model, *, allow_proposals=False):
+def _prompt_schema(model, *, allow_proposals=False, route_stop=False):
     from trade_plan_monitor.ai.prompt_encoding import schema_outline
 
-    return schema_outline(provider_output_schema(model, allow_proposals=allow_proposals))
+    return schema_outline(provider_output_schema(model, allow_proposals=allow_proposals,
+                                                route_stop=route_stop))
 
 
 def build_current_plan_prompt(source):
@@ -276,9 +278,20 @@ def _current_plan_prompt(source, *, allow_proposals):
     if not valid_utf8:
         raise ValueError("source_text must be valid UTF-8")
     from trade_plan_monitor.ai.prompt_encoding import source_clause_evidence
+    from trade_plan_monitor.ai.source_route_stop import route_stop_declarations
 
     # Named types avoid repeated JSON Schema syntax; the full parser remains authoritative.
-    schema = _prompt_schema(CurrentPlanExtractionOutput, allow_proposals=allow_proposals)
+    route_stop = allow_proposals and bool(route_stop_declarations(source))
+    schema = _prompt_schema(CurrentPlanExtractionOutput, allow_proposals=allow_proposals,
+                            route_stop=route_stop)
+    if route_stop:
+        schema += (
+            "\nFilledRouteRiskBranch: bind each route_stop leaf to its exact source declaration. "
+            "lines_fen are strict close-below prices in the authored order of the two top-level "
+            "ANY alternatives. A recorded tactical entry on exactly one route selects its line. "
+            "ONE_OFFICIAL_CLOSE exits tactical holdings next session. either_after_rule_id permits "
+            "either line only while the completed dependent tranche and entry are both held."
+        )
     clauses = json.dumps(
         source_clause_evidence(source),
         ensure_ascii=False,

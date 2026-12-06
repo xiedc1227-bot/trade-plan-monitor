@@ -1,0 +1,47 @@
+# Yuegui live acceptance, December 2026
+
+## Run status
+
+On 2026-12-06 (Asia/Shanghai), the user authorized Task 7 for Yuegui (`000833.SZ`) and asked the assistant to draft section A using the README prompt. The local database has no saved version for this symbol. The September research report and the December 1 original-03 verification record both concern earlier plans.
+
+## Preflight
+
+At local commit `30dd17f`, the application loaded `plan-extract-v14` with `accept_ai_clause_treatments: true`. The configured primary model is `deepseek-flash`. The AI and Tushare credentials are present. The packaged Web UI passed its asset check, and all 68 files matched the local Web build by content. A loopback check found no Web listener on port 8765.
+
+## Acceptance steps
+
+| Step | Observed result |
+| --- | --- |
+| 1. Historical source | Version one contains two ordinary buys. Filled-route stops passed offline acceptance. Entry volume and sequencing, execution-session opening price, index conditions and signal lifecycle still block full-plan import. |
+| 2. One live extraction | On hold at the user's request. Zero live v14 calls. No token usage or `finish_reason`. |
+| 3. Review summary | No live candidate was generated. All three summary counts are unavailable. |
+| 4. Holdings, activation and fill | Opening holdings apply only to the historical sample. No activation or actual fill synchronization occurred. Live market-data and Webhook calls both total zero. |
+| 5. User time and outcome | User time was not measured. Task 7 is on hold at offline source verification. |
+
+## Version-one review draft
+
+The sample uses the close of 2026-10-08. Its revised opening holdings are 100 core shares and zero tactical shares under a total cap of 300. The archived plan retains the original flat position. Its source SHA-256 is `f2edac301009b398a8de10b2d20a548cac03992d6a35248b83d53ea114e37356`. The seven revised instructions have SHA-256 `6a293cf0a1bdb67172b9c682526a1ba8fe20f006ed7990524dd4914b551e57df`. The version-one draft for review is stored locally at `data/research/yuegui-000833-case/2026-10-08-minimal-v1-review.zh-CN.txt`.
+
+A1 grants one 100-share tactical buy across the pullback and breakout-retest routes. A2 grants a separate 100-share tactical buy after the full A1 fill. Ordinary technical risk is a separate branch. With only the first tranche held, the filled entry route determines its stop. With both tranches held, either risk trigger exits all 200 tactical shares. Both cases retain the core. The 100-share pressure-zone sell belongs to a later version, to replace the ordinary rules through a plan update after both buys complete. Buy and sell signals use the official daily close and are actionable in the next trading session only. Five-minute data is for risk reminders only. The draft records the proposed threshold values, daily price and volume conditions and constraints on the Tushare Shenzhen Component Index `399001.SZ`.
+
+## Offline verification
+
+| Check | Observation |
+| --- | --- |
+| Two buy rules | A minimal fixture with supported predicates passed the actual v14 draft parser, conversion to an executable plan and deserialization. The A1 `ANY` has one shared `ONCE_PER_RULE` opportunity. A2 references A1 via `AFTER_RULE_COMPLETED`. Of synchronized quantities 0, 50 and 100, only 100 unlocked A2. The A2 closing price >20.30, three consecutive closes each ≥ its own day's MA20, and MA20 above its value five trading days earlier are representable. |
+| Stops and exit scope | An explicit `route_stop` binds 1855 and 1970 fen to the two top-level A1 `ANY` alternatives. A synchronized fill and surviving lot identify the entry route. A single official close strictly below its line confirms the stop. The complete tactical exit is offered during the next trading session only. An explicitly referenced A2 held alongside A1 permits either line to trigger a full tactical exit. Existing ordinary branches retain `TWO_OFFICIAL_CLOSES`. |
+| Two-route fill regression | Each scenario synchronized a 100-share A1 fill at 19.00 on the same date. After the local service reopened the same SQLite ledger, a common official close of 19.00 left the pullback route `CLEAR` and immediately `CONFIRMED` the breakout route. Neither offered a sale that day. The following session offered exits of zero and 100 shares respectively. A third scenario registered the pullback entry and its dependent second buy. The 19.00 close triggered a next-session exit of 200 shares. Both completed sales used the write endpoint and left 100 core and zero tactical shares. |
+| Daily and index predicates | Volume ratios cannot reference October 8 or the matched breakout day. The daily conditions lack direct comparisons of the current close to its open, the previous close or the previous high. They cannot bind the volume breakout to its retest within five sessions, the later strengthening close and per-route invalidation. The execution-session opening veto at 19.20 lacks a native execution check. Standard linkage resolves to `399001.SZ`, but its fixed strength and sizing rules cannot fully express the first-entry index gate and the custom 3-percentage-point A2 five-day return gap. |
+| Expiry and risk exit | An expired A1 signal consumes its single opportunity. The earlier instruction to restore the other route on expiry is incompatible with this behavior. A confirmed risk blocks new buys, but fulfillment releases that block, so a permanent same-version lock on an unused A2 cannot be guaranteed. |
+
+The local review draft includes source declarations for the two ordered stops, the A1 entry and the dependent A2. The actual v14 prompt builder selected the route-stop contract offline. Each declaration matched its source. An A1 buy requires evidence that one route qualified and the other did not. The source gives no stop assignment when both qualify. The pressure-zone reduction for the second version is in the background section.
+
+The stop regressions used synthetic daily bars, temporary SQLite and local endpoints. The decision logic, public endpoints, both offline replay paths, source review and compatibility contracts passed 141 tests. A separate legacy fill and risk integration group passed 119. The top-level research replay generated 148 events over three synthetic trading sessions and verified the 100-share buy and sell receipts and the final 100-share core position.
+
+The full offline invocation `pytest -m "not live" --maxfail=1` stopped at an existing PBS snapshot assertion (17 passed, 1 failed, 4 live tests deselected). The assertion produced `52e04e0a…4882a` against expected `4b606849…e301` both before and after this change. Projecting only the added fields from both OpenAPI profiles restored the pre-change files byte for byte. Ruff findings decreased from 201 to 200 with no added findings.
+
+All 1,862 frontend tests in 104 files passed. Type checking and the production build passed. Both distribution directories contained the same 68 files by path and SHA-256. The backtest summary shows both stop prices, the single official close and the retained core share count.
+
+## A：精简提取正文
+
+暂不提供可导入正文。

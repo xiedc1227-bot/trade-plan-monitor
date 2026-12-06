@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 from scripts import generate_frontend_types as generator
+from tests.contract.test_filled_route_stop_projection import filled_route_stop_projection
 
 # Literal reviewed shapes, independent of the runtime models and generated files.
 ADDED_SHA256 = {
@@ -53,6 +54,8 @@ def _canonical(value):
 
 def buy_suspension_projection(document):
     """Validate every PBS shape, then remove only its exact reviewed changes."""
+    if "FilledRouteStop" in document["components"]["schemas"]:
+        document = filled_route_stop_projection(document)
     schemas = document["components"]["schemas"]
     for name, digest in (ADDED_SHA256 | CHANGED_SHA256).items():
         assert name in schemas, name
@@ -100,7 +103,8 @@ def assert_pre_pbs_hashes(document, version):
 
 @pytest.fixture(scope="module", params=[1, 2], ids=["compatibility-v1", "canonical-v2"])
 def contract(request):
-    return request.param, generator.build_openapi_document(monitor_contract_version=request.param)
+    return request.param, filled_route_stop_projection(
+        generator.build_openapi_document(monitor_contract_version=request.param))
 
 
 def test_exact_pbs_projection_restores_all_four_fixed_prior_bytes_without_mutation(contract):

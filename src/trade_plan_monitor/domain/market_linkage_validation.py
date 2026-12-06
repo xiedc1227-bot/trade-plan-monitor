@@ -26,6 +26,7 @@ from trade_plan_monitor.domain.unified_plan_models import (
     UnifiedConfirmation,
     UnifiedIndependentSignal,
     UnifiedValidity,
+    risk_with_filled_route,
 )
 from trade_plan_monitor.domain.unified_plan_validation import (
     BuySuspensionPlanDraft,
@@ -86,7 +87,7 @@ class MarketLinkedPlanDraft(UnifiedPlanDraft):
     execution_version: Literal["condition-plan-v2"] = "condition-plan-v2"
     reference_market: ReferenceMarketBinding | None
     ordinary_rules: tuple[MarketLinkedDraftRule | UnifiedDraftRule, ...] = Field(max_length=2)
-    risk_branches: tuple[LinkedDraftRisk, ...] = Field(max_length=64)
+    risk_branches: tuple[risk_with_filled_route(LinkedDraftRisk), ...] = Field(max_length=64)
 
     def to_executable(self) -> MarketLinkedTradePlan | None:
         try:

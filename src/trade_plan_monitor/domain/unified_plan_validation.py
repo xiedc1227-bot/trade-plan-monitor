@@ -35,6 +35,7 @@ from trade_plan_monitor.domain.unified_plan_models import (
     UnifiedPositionPolicy,
     UnifiedTradePlan,
     UnifiedValidity,
+    risk_with_filled_route,
 )
 from trade_plan_monitor.market_data.models import ShanghaiDatetime
 
@@ -95,7 +96,7 @@ class UnifiedPlanDraft(DailyPlanDraft):
     monitoring: UnifiedMonitoring | None
     ordinary_rules: tuple[UnifiedDraftRule, ...] = Field(max_length=2)
     alert_rules: tuple[UnifiedDraftAlertRule, ...] = Field(default=(), max_length=10)
-    risk_branches: tuple[UnifiedDraftRisk, ...] = Field(max_length=64)
+    risk_branches: tuple[risk_with_filled_route(UnifiedDraftRisk), ...] = Field(max_length=64)
     execution_policy: UnifiedExecutionPolicy | None
 
     def executable_payload(self):
@@ -136,6 +137,7 @@ class BuySuspensionDraftDefinition(BuySuspensionDefinition):
 class BuySuspensionPlanDraft(UnifiedPlanDraft):
     schema_version: Literal[10] = 10
     execution_version: Literal["condition-plan-v6"] = "condition-plan-v6"
+    risk_branches: tuple[UnifiedDraftRisk, ...] = Field(max_length=64)
     buy_suspension: BuySuspensionDraftDefinition | None = None
 
     def to_executable(self) -> BuySuspensionTradePlan | None:

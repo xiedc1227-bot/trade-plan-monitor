@@ -5,7 +5,7 @@ from datetime import date, time
 from decimal import Decimal
 from typing import Annotated, Literal, Self
 
-from pydantic import Field, field_serializer, field_validator, model_validator
+from pydantic import BeforeValidator, Field, Tag, field_serializer, field_validator, model_validator
 
 from trade_plan_monitor.domain.daily_plan_models import (
     Comparator,
@@ -37,6 +37,7 @@ from trade_plan_monitor.domain.daily_plan_models import (
     WholeQty,
     required_daily_observations,
 )
+from trade_plan_monitor.domain.daily_scope import require_technical_text
 from trade_plan_monitor.domain.risk_scope import RiskHoldingScope, risk_identity
 from trade_plan_monitor.market_data.models import ShanghaiDatetime
 
@@ -330,6 +331,77 @@ class UnifiedRiskBranch(DailyRiskBranch):
         return self
 
 
+class FilledRouteStop(DailyValue):
+    """Strict close-below prices in the order of the entry rule's two ANY children."""
+
+    entry_rule_id: Identifier
+    lines_fen: tuple[Fen, ...] = Field(min_length=2, max_length=2)
+    either_after_rule_id: Identifier | None = Field(default=None, exclude_if=lambda v: v is None)
+
+    def line_for(self, entry_route_index: int, *, second_held: bool) -> int:
+        if type(entry_route_index) is not int or entry_route_index not in (0, 1):
+            raise ValueError("filled route index must identify one of the two entry children")
+        if second_held and self.either_after_rule_id is not None:
+            return max(self.lines_fen)
+        return self.lines_fen[entry_route_index]
+
+
+class FilledRouteRiskBranch(UnifiedRiskBranch):
+    """One official close liquidates tactical holdings under the recorded entry route."""
+
+    rule_id: Identifier
+    kind: Literal["ORDINARY_TECHNICAL"]
+    evidence_mode: Literal["ONE_OFFICIAL_CLOSE"]
+    condition: None
+    suspension_confirmation_policy: None = None
+    holding_scope: None = Field(default=None, exclude_if=lambda v: v is None)
+    risk_line_fen: None = Field(default=None, exclude_if=lambda v: v is None)
+    risk_comparison: None = Field(default=None, exclude_if=lambda v: v is None)
+    route_stop: FilledRouteStop
+
+    @model_validator(mode="after")
+    def branch_contract(self) -> Self:
+        require_technical_text(self.scope_evidence)
+        if self.priority != 3 or self.involves_core or self.target_tactical_qty != 0:
+            raise ValueError("ordinary route stop must close only tactical inventory")
+        return self
+
+    def check_entry_rules(self, plan) -> None:
+        stop = self.route_stop
+        rules = plan.ordinary_rules
+        first = rules[0] if rules else None
+        if (first is None or first.rule_id != stop.entry_rule_id or first.side != "BUY"
+                or first.confirmation.kind != "OFFICIAL_DAILY_CLOSE"
+                or not isinstance(first.independent_signal, OncePerRule)
+                or not isinstance(first.condition, UnifiedAny)
+                or len(first.condition.conditions) != 2):
+            raise ValueError("route stop requires the two alternatives of its daily one-shot BUY")
+        if (self.rule_id in {r.rule_id for r in (*rules, *plan.alert_rules)}
+                or self.target_core_qty != plan.position.core_target_qty
+                or sum(b.kind == self.kind for b in plan.risk_branches) != 1):
+            raise ValueError(
+                "route stop needs a distinct ID, a protected CORE target and one ordinary stop"
+            )
+        if stop.either_after_rule_id is not None and not any(
+            rule.rule_id == stop.either_after_rule_id and rule.side == "BUY"
+            and isinstance(rule.independent_signal, AfterRuleCompleted)
+            and rule.independent_signal.prior_rule_id == first.rule_id for rule in rules
+        ):
+            raise ValueError("either-line permission requires the exact dependent BUY tranche")
+
+
+def risk_with_filled_route(legacy_model):
+    """Preserve legacy validation paths while selecting the optional route contract."""
+    def select(value):
+        if not isinstance(value, dict):
+            return value
+        model = FilledRouteRiskBranch if "route_stop" in value else legacy_model
+        return model.model_validate(value)
+
+    routed = Annotated[FilledRouteRiskBranch, Tag("filled-route-stop")]
+    return Annotated[legacy_model | routed, BeforeValidator(select)]
+
+
 class UnifiedLevels(DailyValue):
     """Observation zones and a liquidation line are independently optional."""
 
@@ -356,7 +428,7 @@ class UnifiedTradePlan(DailyTradePlan):
     monitoring: UnifiedMonitoring | None
     ordinary_rules: tuple[UnifiedRule, ...] = Field(max_length=2)
     alert_rules: tuple[UnifiedAlertRule, ...] = Field(default=(), max_length=10)
-    risk_branches: tuple[UnifiedRiskBranch, ...] = Field(max_length=64)
+    risk_branches: tuple[risk_with_filled_route(UnifiedRiskBranch), ...] = Field(max_length=64)
     execution_policy: UnifiedExecutionPolicy
 
     @model_validator(mode="before")
@@ -405,11 +477,9 @@ class UnifiedTradePlan(DailyTradePlan):
             raise ValueError("duplicate rule identity")
         if len({risk_identity(r) for r in self.risk_branches}) != len(self.risk_branches):
             raise ValueError("duplicate risk branch")
-        if self.levels is None and (
-            any(r.zone for r in self.ordinary_rules)
-            or any(r.kind == "ORDINARY_TECHNICAL" and r.risk_line_fen is None
-                   for r in self.risk_branches)
-        ):
+        needs_risk_level = any(r.kind == "ORDINARY_TECHNICAL" and r.risk_line_fen is None
+            and not isinstance(r, FilledRouteRiskBranch) for r in self.risk_branches)
+        if self.levels is None and (any(r.zone for r in self.ordinary_rules) or needs_risk_level):
             raise ValueError("referenced price zones/risk line require explicit levels")
         for rule in self.ordinary_rules:
             if isinstance(rule.independent_signal, AfterRuleCompleted):
@@ -448,12 +518,13 @@ class UnifiedTradePlan(DailyTradePlan):
                 if (not all(leaf.board_gate is not None for leaf in pullbacks)
                         or not isinstance(root, UnifiedAny) or root.conditions != pullbacks):
                     raise ValueError("dated first-buy requires exactly the two gated routes")
-        if any(r.kind == "ORDINARY_TECHNICAL" and r.risk_line_fen is None
-               for r in self.risk_branches) and (
+        if needs_risk_level and (
             self.levels.risk_line_fen is None or self.levels.risk_comparison is None
         ):
             raise ValueError("ordinary liquidation requires an explicit downside risk line")
         for branch in self.risk_branches:
+            if isinstance(branch, FilledRouteRiskBranch):
+                branch.check_entry_rules(self)
             if (
                 not branch.involves_core
                 and self.position.core_target_qty is not None
@@ -476,6 +547,7 @@ class BuySuspensionTradePlan(UnifiedTradePlan):
 
     schema_version: Literal[10] = 10
     execution_version: Literal["condition-plan-v6"] = "condition-plan-v6"
+    risk_branches: tuple[UnifiedRiskBranch, ...] = Field(max_length=64)
     buy_suspension: BuySuspensionDefinition | None = None
 
 

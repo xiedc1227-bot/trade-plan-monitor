@@ -53,6 +53,12 @@ def supported_policy_text(path, value, values):
     if not isinstance(value, str):
         return True
     if path.endswith(".scope_evidence"):
+        branch = path.removesuffix(".scope_evidence")
+        if (value == "保留核心仓并卖出全部机动仓"
+                and values.get(branch + ".evidence_mode") == "ONE_OFFICIAL_CLOSE"
+                and values.get(branch + ".involves_core") is False
+                and values.get(branch + ".target_tactical_qty") == 0):
+            return True
         return value in _SCOPE_REQUIREMENTS
     if path.endswith(".independent_signal.evidence_requirement"):
         return value in _INDEPENDENT_REQUIREMENTS

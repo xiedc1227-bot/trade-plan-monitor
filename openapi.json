@@ -14883,6 +14883,19 @@
             "title": "Close Date",
             "type": "string"
           },
+          "entry_route_index": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entry Route Index"
+          },
           "kind": {
             "enum": [
               "ORDINARY_TECHNICAL",
@@ -22751,6 +22764,253 @@
         "title": "FieldEvidence",
         "type": "object"
       },
+      "FilledRouteRiskBranch": {
+        "additionalProperties": false,
+        "description": "One official close liquidates tactical holdings under the recorded entry route.",
+        "properties": {
+          "condition": {
+            "title": "Condition",
+            "type": "null"
+          },
+          "evidence_mode": {
+            "const": "ONE_OFFICIAL_CLOSE",
+            "title": "Evidence Mode",
+            "type": "string"
+          },
+          "holding_scope": {
+            "title": "Holding Scope",
+            "type": "null"
+          },
+          "involves_core": {
+            "title": "Involves Core",
+            "type": "boolean"
+          },
+          "kind": {
+            "const": "ORDINARY_TECHNICAL",
+            "title": "Kind",
+            "type": "string"
+          },
+          "priority": {
+            "maximum": 3.0,
+            "minimum": 1.0,
+            "title": "Priority",
+            "type": "integer"
+          },
+          "risk_comparison": {
+            "title": "Risk Comparison",
+            "type": "null"
+          },
+          "risk_line_fen": {
+            "title": "Risk Line Fen",
+            "type": "null"
+          },
+          "route_stop": {
+            "$ref": "#/components/schemas/FilledRouteStop"
+          },
+          "rule_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+            "title": "Rule Id",
+            "type": "string"
+          },
+          "scope_evidence": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Scope Evidence",
+            "type": "string"
+          },
+          "suspension_confirmation_policy": {
+            "title": "Suspension Confirmation Policy",
+            "type": "null"
+          },
+          "target_core_qty": {
+            "maximum": 9007199254740991.0,
+            "minimum": 0.0,
+            "multipleOf": 100.0,
+            "title": "Target Core Qty",
+            "type": "integer"
+          },
+          "target_tactical_qty": {
+            "maximum": 9007199254740991.0,
+            "minimum": 0.0,
+            "multipleOf": 100.0,
+            "title": "Target Tactical Qty",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "involves_core",
+          "scope_evidence",
+          "target_core_qty",
+          "target_tactical_qty",
+          "priority",
+          "evidence_mode",
+          "condition",
+          "rule_id",
+          "route_stop"
+        ],
+        "title": "FilledRouteRiskBranch",
+        "type": "object"
+      },
+      "FilledRouteStop": {
+        "additionalProperties": false,
+        "description": "Strict close-below prices in the order of the entry rule's two ANY children.",
+        "properties": {
+          "either_after_rule_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Either After Rule Id"
+          },
+          "entry_rule_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+            "title": "Entry Rule Id",
+            "type": "string"
+          },
+          "lines_fen": {
+            "items": {
+              "exclusiveMinimum": 0.0,
+              "type": "integer"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "title": "Lines Fen",
+            "type": "array"
+          }
+        },
+        "required": [
+          "entry_rule_id",
+          "lines_fen"
+        ],
+        "title": "FilledRouteStop",
+        "type": "object"
+      },
+      "FirstBuyBoardGate": {
+        "additionalProperties": false,
+        "description": "Reviewed board threshold and route-specific execution calendar.",
+        "properties": {
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "index_code": {
+            "const": "90.BK0968",
+            "title": "Index Code",
+            "type": "string"
+          },
+          "retest_dates": {
+            "default": [],
+            "items": {
+              "format": "date",
+              "type": "string"
+            },
+            "maxItems": 3,
+            "title": "Retest Dates",
+            "type": "array"
+          },
+          "return_limit": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Return Limit",
+            "type": "string"
+          },
+          "selloff_volume_gte": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Selloff Volume Gte"
+          }
+        },
+        "required": [
+          "index_code",
+          "return_limit",
+          "expires_at"
+        ],
+        "title": "FirstBuyBoardGate",
+        "type": "object"
+      },
+      "FirstBuyBoardGateInput": {
+        "additionalProperties": false,
+        "description": "Reviewed board threshold and route-specific execution calendar.",
+        "properties": {
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "index_code": {
+            "const": "90.BK0968",
+            "title": "Index Code",
+            "type": "string"
+          },
+          "retest_dates": {
+            "default": [],
+            "items": {
+              "format": "date",
+              "type": "string"
+            },
+            "maxItems": 3,
+            "title": "Retest Dates",
+            "type": "array"
+          },
+          "return_limit": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": -1.0,
+                "maximum": 0.0,
+                "type": "number"
+              },
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              }
+            ],
+            "title": "Return Limit"
+          },
+          "selloff_volume_gte": {
+            "anyOf": [
+              {
+                "maximum": 10.0,
+                "minimum": 1.0,
+                "type": "number"
+              },
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Selloff Volume Gte"
+          }
+        },
+        "required": [
+          "index_code",
+          "return_limit",
+          "expires_at"
+        ],
+        "title": "FirstBuyBoardGate",
+        "type": "object"
+      },
       "FiveMinuteBar": {
         "additionalProperties": false,
         "description": "Immutable complete session-contained five-minute aggregate.",
@@ -23933,6 +24193,7 @@
                     "DAILY_VOLUME_RATIO": "#/components/schemas/DailyVolumeRatio",
                     "MINUTE_CLOSE_BELOW": "#/components/schemas/MinuteCloseBelow",
                     "MINUTE_CLOSE_IN_RANGE": "#/components/schemas/MinuteCloseInRange",
+                    "MINUTE_FIRST_BUY_PULLBACK": "#/components/schemas/MinuteFirstBuyPullback",
                     "MINUTE_VOLUME_TO_MEAN_GTE": "#/components/schemas/MinuteVolumeToMeanGte",
                     "REVIEWED_FACT": "#/components/schemas/ReviewedDailyFact"
                   },
@@ -23971,6 +24232,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/MinuteVolumeToMeanGte"
+                  },
+                  {
+                    "$ref": "#/components/schemas/MinuteFirstBuyPullback"
                   },
                   {
                     "$ref": "#/components/schemas/UnifiedAll"
@@ -24173,6 +24437,7 @@
                     "DAILY_VOLUME_RATIO": "#/components/schemas/DailyVolumeRatioInput",
                     "MINUTE_CLOSE_BELOW": "#/components/schemas/MinuteCloseBelow",
                     "MINUTE_CLOSE_IN_RANGE": "#/components/schemas/MinuteCloseInRange",
+                    "MINUTE_FIRST_BUY_PULLBACK": "#/components/schemas/MinuteFirstBuyPullbackInput",
                     "MINUTE_VOLUME_TO_MEAN_GTE": "#/components/schemas/MinuteVolumeToMeanGteInput",
                     "REVIEWED_FACT": "#/components/schemas/ReviewedDailyFact"
                   },
@@ -24211,6 +24476,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/MinuteVolumeToMeanGteInput"
+                  },
+                  {
+                    "$ref": "#/components/schemas/MinuteFirstBuyPullbackInput"
                   },
                   {
                     "$ref": "#/components/schemas/UnifiedAllInput"
@@ -26933,6 +27201,7 @@
                     "DAILY_VOLUME_RATIO": "#/components/schemas/DailyVolumeRatio",
                     "MINUTE_CLOSE_BELOW": "#/components/schemas/MinuteCloseBelow",
                     "MINUTE_CLOSE_IN_RANGE": "#/components/schemas/MinuteCloseInRange",
+                    "MINUTE_FIRST_BUY_PULLBACK": "#/components/schemas/MinuteFirstBuyPullback",
                     "MINUTE_VOLUME_TO_MEAN_GTE": "#/components/schemas/MinuteVolumeToMeanGte",
                     "REVIEWED_FACT": "#/components/schemas/ReviewedDailyFact"
                   },
@@ -26971,6 +27240,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/MinuteVolumeToMeanGte"
+                  },
+                  {
+                    "$ref": "#/components/schemas/MinuteFirstBuyPullback"
                   },
                   {
                     "$ref": "#/components/schemas/UnifiedAll"
@@ -27202,6 +27474,7 @@
                     "DAILY_VOLUME_RATIO": "#/components/schemas/DailyVolumeRatioInput",
                     "MINUTE_CLOSE_BELOW": "#/components/schemas/MinuteCloseBelow",
                     "MINUTE_CLOSE_IN_RANGE": "#/components/schemas/MinuteCloseInRange",
+                    "MINUTE_FIRST_BUY_PULLBACK": "#/components/schemas/MinuteFirstBuyPullbackInput",
                     "MINUTE_VOLUME_TO_MEAN_GTE": "#/components/schemas/MinuteVolumeToMeanGteInput",
                     "REVIEWED_FACT": "#/components/schemas/ReviewedDailyFact"
                   },
@@ -27240,6 +27513,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/MinuteVolumeToMeanGteInput"
+                  },
+                  {
+                    "$ref": "#/components/schemas/MinuteFirstBuyPullbackInput"
                   },
                   {
                     "$ref": "#/components/schemas/UnifiedAllInput"
@@ -27578,7 +27854,14 @@
           },
           "risk_branches": {
             "items": {
-              "$ref": "#/components/schemas/LinkedDraftRisk"
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/LinkedDraftRisk"
+                },
+                {
+                  "$ref": "#/components/schemas/FilledRouteRiskBranch"
+                }
+              ]
             },
             "maxItems": 64,
             "title": "Risk Branches",
@@ -27761,7 +28044,14 @@
           },
           "risk_branches": {
             "items": {
-              "$ref": "#/components/schemas/LinkedDraftRiskInput"
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/LinkedDraftRiskInput"
+                },
+                {
+                  "$ref": "#/components/schemas/FilledRouteRiskBranch"
+                }
+              ]
             },
             "maxItems": 64,
             "title": "Risk Branches",
@@ -27859,6 +28149,7 @@
                 "DAILY_VOLUME_RATIO": "#/components/schemas/DailyVolumeRatio",
                 "MINUTE_CLOSE_BELOW": "#/components/schemas/MinuteCloseBelow",
                 "MINUTE_CLOSE_IN_RANGE": "#/components/schemas/MinuteCloseInRange",
+                "MINUTE_FIRST_BUY_PULLBACK": "#/components/schemas/MinuteFirstBuyPullback",
                 "MINUTE_VOLUME_TO_MEAN_GTE": "#/components/schemas/MinuteVolumeToMeanGte",
                 "REVIEWED_FACT": "#/components/schemas/ReviewedDailyFact"
               },
@@ -27897,6 +28188,9 @@
               },
               {
                 "$ref": "#/components/schemas/MinuteVolumeToMeanGte"
+              },
+              {
+                "$ref": "#/components/schemas/MinuteFirstBuyPullback"
               },
               {
                 "$ref": "#/components/schemas/UnifiedAll"
@@ -28121,7 +28415,14 @@
           },
           "risk_branches": {
             "items": {
-              "$ref": "#/components/schemas/UnifiedRiskBranch"
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/UnifiedRiskBranch"
+                },
+                {
+                  "$ref": "#/components/schemas/FilledRouteRiskBranch"
+                }
+              ]
             },
             "maxItems": 64,
             "title": "Risk Branches",
@@ -29280,6 +29581,7 @@
                     "DAILY_VOLUME_RATIO": "#/components/schemas/DailyVolumeRatio",
                     "MINUTE_CLOSE_BELOW": "#/components/schemas/MinuteCloseBelow",
                     "MINUTE_CLOSE_IN_RANGE": "#/components/schemas/MinuteCloseInRange",
+                    "MINUTE_FIRST_BUY_PULLBACK": "#/components/schemas/MinuteFirstBuyPullback",
                     "MINUTE_VOLUME_TO_MEAN_GTE": "#/components/schemas/MinuteVolumeToMeanGte",
                     "REVIEWED_FACT": "#/components/schemas/ReviewedDailyFact"
                   },
@@ -29318,6 +29620,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/MinuteVolumeToMeanGte"
+                  },
+                  {
+                    "$ref": "#/components/schemas/MinuteFirstBuyPullback"
                   },
                   {
                     "$ref": "#/components/schemas/UnifiedAll"
@@ -29549,6 +29854,7 @@
                     "DAILY_VOLUME_RATIO": "#/components/schemas/DailyVolumeRatioInput",
                     "MINUTE_CLOSE_BELOW": "#/components/schemas/MinuteCloseBelow",
                     "MINUTE_CLOSE_IN_RANGE": "#/components/schemas/MinuteCloseInRange",
+                    "MINUTE_FIRST_BUY_PULLBACK": "#/components/schemas/MinuteFirstBuyPullbackInput",
                     "MINUTE_VOLUME_TO_MEAN_GTE": "#/components/schemas/MinuteVolumeToMeanGteInput",
                     "REVIEWED_FACT": "#/components/schemas/ReviewedDailyFact"
                   },
@@ -29587,6 +29893,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/MinuteVolumeToMeanGteInput"
+                  },
+                  {
+                    "$ref": "#/components/schemas/MinuteFirstBuyPullbackInput"
                   },
                   {
                     "$ref": "#/components/schemas/UnifiedAllInput"
@@ -29925,7 +30234,14 @@
           },
           "risk_branches": {
             "items": {
-              "$ref": "#/components/schemas/LinkedDraftRisk"
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/LinkedDraftRisk"
+                },
+                {
+                  "$ref": "#/components/schemas/FilledRouteRiskBranch"
+                }
+              ]
             },
             "maxItems": 64,
             "title": "Risk Branches",
@@ -30108,7 +30424,14 @@
           },
           "risk_branches": {
             "items": {
-              "$ref": "#/components/schemas/LinkedDraftRiskInput"
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/LinkedDraftRiskInput"
+                },
+                {
+                  "$ref": "#/components/schemas/FilledRouteRiskBranch"
+                }
+              ]
             },
             "maxItems": 64,
             "title": "Risk Branches",
@@ -30176,6 +30499,7 @@
                 "DAILY_VOLUME_RATIO": "#/components/schemas/DailyVolumeRatio",
                 "MINUTE_CLOSE_BELOW": "#/components/schemas/MinuteCloseBelow",
                 "MINUTE_CLOSE_IN_RANGE": "#/components/schemas/MinuteCloseInRange",
+                "MINUTE_FIRST_BUY_PULLBACK": "#/components/schemas/MinuteFirstBuyPullback",
                 "MINUTE_VOLUME_TO_MEAN_GTE": "#/components/schemas/MinuteVolumeToMeanGte",
                 "REVIEWED_FACT": "#/components/schemas/ReviewedDailyFact"
               },
@@ -30214,6 +30538,9 @@
               },
               {
                 "$ref": "#/components/schemas/MinuteVolumeToMeanGte"
+              },
+              {
+                "$ref": "#/components/schemas/MinuteFirstBuyPullback"
               },
               {
                 "$ref": "#/components/schemas/UnifiedAll"
@@ -30439,7 +30766,14 @@
           },
           "risk_branches": {
             "items": {
-              "$ref": "#/components/schemas/UnifiedRiskBranch"
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/UnifiedRiskBranch"
+                },
+                {
+                  "$ref": "#/components/schemas/FilledRouteRiskBranch"
+                }
+              ]
             },
             "maxItems": 64,
             "title": "Risk Branches",
@@ -31046,6 +31380,257 @@
           "include_high"
         ],
         "title": "MinuteCloseInRange",
+        "type": "object"
+      },
+      "MinuteFirstBuyPullback": {
+        "additionalProperties": false,
+        "description": "Technical evidence for one route of a staged first purchase.",
+        "properties": {
+          "a_decline_volume_gt": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "A Decline Volume Gt",
+            "type": "string"
+          },
+          "a_entry_zone": {
+            "$ref": "#/components/schemas/DailyZone"
+          },
+          "a_volume_lt": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "A Volume Lt",
+            "type": "string"
+          },
+          "b_retest_volume_lte": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "B Retest Volume Lte",
+            "type": "string"
+          },
+          "board_gate": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FirstBuyBoardGate"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "breakout_fen": {
+            "exclusiveMinimum": 0.0,
+            "title": "Breakout Fen",
+            "type": "integer"
+          },
+          "breakout_volume_gte": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Breakout Volume Gte",
+            "type": "string"
+          },
+          "effective_from": {
+            "format": "date-time",
+            "title": "Effective From",
+            "type": "string"
+          },
+          "ema_tolerance_fen": {
+            "exclusiveMinimum": 0.0,
+            "title": "Ema Tolerance Fen",
+            "type": "integer"
+          },
+          "lower_wick_ratio": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Lower Wick Ratio",
+            "type": "string"
+          },
+          "reclaim_fen": {
+            "exclusiveMinimum": 0.0,
+            "title": "Reclaim Fen",
+            "type": "integer"
+          },
+          "route": {
+            "enum": [
+              "A",
+              "B"
+            ],
+            "title": "Route",
+            "type": "string"
+          },
+          "timeframe_minutes": {
+            "const": 5,
+            "title": "Timeframe Minutes",
+            "type": "integer"
+          },
+          "type": {
+            "const": "MINUTE_FIRST_BUY_PULLBACK",
+            "title": "Type",
+            "type": "string"
+          },
+          "zone": {
+            "$ref": "#/components/schemas/DailyZone"
+          }
+        },
+        "required": [
+          "type",
+          "timeframe_minutes",
+          "route",
+          "effective_from",
+          "zone",
+          "a_entry_zone",
+          "lower_wick_ratio",
+          "reclaim_fen",
+          "ema_tolerance_fen",
+          "a_volume_lt",
+          "a_decline_volume_gt",
+          "b_retest_volume_lte",
+          "breakout_fen",
+          "breakout_volume_gte"
+        ],
+        "title": "MinuteFirstBuyPullback",
+        "type": "object"
+      },
+      "MinuteFirstBuyPullbackInput": {
+        "additionalProperties": false,
+        "description": "Technical evidence for one route of a staged first purchase.",
+        "properties": {
+          "a_decline_volume_gt": {
+            "anyOf": [
+              {
+                "maximum": 10.0,
+                "minimum": 1.0,
+                "type": "number"
+              },
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              }
+            ],
+            "title": "A Decline Volume Gt"
+          },
+          "a_entry_zone": {
+            "$ref": "#/components/schemas/DailyZone"
+          },
+          "a_volume_lt": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 1.0,
+                "type": "number"
+              },
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              }
+            ],
+            "title": "A Volume Lt"
+          },
+          "b_retest_volume_lte": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 1.0,
+                "type": "number"
+              },
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              }
+            ],
+            "title": "B Retest Volume Lte"
+          },
+          "board_gate": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FirstBuyBoardGateInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "breakout_fen": {
+            "exclusiveMinimum": 0.0,
+            "title": "Breakout Fen",
+            "type": "integer"
+          },
+          "breakout_volume_gte": {
+            "anyOf": [
+              {
+                "maximum": 10.0,
+                "minimum": 1.0,
+                "type": "number"
+              },
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              }
+            ],
+            "title": "Breakout Volume Gte"
+          },
+          "effective_from": {
+            "format": "date-time",
+            "title": "Effective From",
+            "type": "string"
+          },
+          "ema_tolerance_fen": {
+            "exclusiveMinimum": 0.0,
+            "title": "Ema Tolerance Fen",
+            "type": "integer"
+          },
+          "lower_wick_ratio": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 1.0,
+                "type": "number"
+              },
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              }
+            ],
+            "title": "Lower Wick Ratio"
+          },
+          "reclaim_fen": {
+            "exclusiveMinimum": 0.0,
+            "title": "Reclaim Fen",
+            "type": "integer"
+          },
+          "route": {
+            "enum": [
+              "A",
+              "B"
+            ],
+            "title": "Route",
+            "type": "string"
+          },
+          "timeframe_minutes": {
+            "const": 5,
+            "title": "Timeframe Minutes",
+            "type": "integer"
+          },
+          "type": {
+            "const": "MINUTE_FIRST_BUY_PULLBACK",
+            "title": "Type",
+            "type": "string"
+          },
+          "zone": {
+            "$ref": "#/components/schemas/DailyZone"
+          }
+        },
+        "required": [
+          "type",
+          "timeframe_minutes",
+          "route",
+          "effective_from",
+          "zone",
+          "a_entry_zone",
+          "lower_wick_ratio",
+          "reclaim_fen",
+          "ema_tolerance_fen",
+          "a_volume_lt",
+          "a_decline_volume_gt",
+          "b_retest_volume_lte",
+          "breakout_fen",
+          "breakout_volume_gte"
+        ],
+        "title": "MinuteFirstBuyPullback",
         "type": "object"
       },
       "MinuteVolumeToMeanGte": {
@@ -32182,6 +32767,19 @@
             ],
             "title": "Current Basis Id"
           },
+          "entry_route_index": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entry Route Index"
+          },
           "expected_second_close_date": {
             "anyOf": [
               {
@@ -32328,6 +32926,7 @@
                     "DAILY_VOLUME_RATIO": "#/components/schemas/DailyVolumeRatio",
                     "MINUTE_CLOSE_BELOW": "#/components/schemas/MinuteCloseBelow",
                     "MINUTE_CLOSE_IN_RANGE": "#/components/schemas/MinuteCloseInRange",
+                    "MINUTE_FIRST_BUY_PULLBACK": "#/components/schemas/MinuteFirstBuyPullback",
                     "MINUTE_VOLUME_TO_MEAN_GTE": "#/components/schemas/MinuteVolumeToMeanGte",
                     "REVIEWED_FACT": "#/components/schemas/ReviewedDailyFact"
                   },
@@ -32366,6 +32965,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/MinuteVolumeToMeanGte"
+                  },
+                  {
+                    "$ref": "#/components/schemas/MinuteFirstBuyPullback"
                   },
                   {
                     "$ref": "#/components/schemas/UnifiedAll"
@@ -32612,6 +33214,7 @@
                     "DAILY_VOLUME_RATIO": "#/components/schemas/DailyVolumeRatioInput",
                     "MINUTE_CLOSE_BELOW": "#/components/schemas/MinuteCloseBelow",
                     "MINUTE_CLOSE_IN_RANGE": "#/components/schemas/MinuteCloseInRange",
+                    "MINUTE_FIRST_BUY_PULLBACK": "#/components/schemas/MinuteFirstBuyPullbackInput",
                     "MINUTE_VOLUME_TO_MEAN_GTE": "#/components/schemas/MinuteVolumeToMeanGteInput",
                     "REVIEWED_FACT": "#/components/schemas/ReviewedDailyFact"
                   },
@@ -32650,6 +33253,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/MinuteVolumeToMeanGteInput"
+                  },
+                  {
+                    "$ref": "#/components/schemas/MinuteFirstBuyPullbackInput"
                   },
                   {
                     "$ref": "#/components/schemas/UnifiedAllInput"
@@ -33060,7 +33666,14 @@
           },
           "risk_branches": {
             "items": {
-              "$ref": "#/components/schemas/LinkedDraftRisk"
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/LinkedDraftRisk"
+                },
+                {
+                  "$ref": "#/components/schemas/FilledRouteRiskBranch"
+                }
+              ]
             },
             "maxItems": 64,
             "title": "Risk Branches",
@@ -33243,7 +33856,14 @@
           },
           "risk_branches": {
             "items": {
-              "$ref": "#/components/schemas/LinkedDraftRiskInput"
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/LinkedDraftRiskInput"
+                },
+                {
+                  "$ref": "#/components/schemas/FilledRouteRiskBranch"
+                }
+              ]
             },
             "maxItems": 64,
             "title": "Risk Branches",
@@ -33408,6 +34028,7 @@
                 "DAILY_VOLUME_RATIO": "#/components/schemas/DailyVolumeRatio",
                 "MINUTE_CLOSE_BELOW": "#/components/schemas/MinuteCloseBelow",
                 "MINUTE_CLOSE_IN_RANGE": "#/components/schemas/MinuteCloseInRange",
+                "MINUTE_FIRST_BUY_PULLBACK": "#/components/schemas/MinuteFirstBuyPullback",
                 "MINUTE_VOLUME_TO_MEAN_GTE": "#/components/schemas/MinuteVolumeToMeanGte",
                 "REVIEWED_FACT": "#/components/schemas/ReviewedDailyFact"
               },
@@ -33446,6 +34067,9 @@
               },
               {
                 "$ref": "#/components/schemas/MinuteVolumeToMeanGte"
+              },
+              {
+                "$ref": "#/components/schemas/MinuteFirstBuyPullback"
               },
               {
                 "$ref": "#/components/schemas/UnifiedAll"
@@ -33689,7 +34313,14 @@
           },
           "risk_branches": {
             "items": {
-              "$ref": "#/components/schemas/UnifiedRiskBranch"
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/UnifiedRiskBranch"
+                },
+                {
+                  "$ref": "#/components/schemas/FilledRouteRiskBranch"
+                }
+              ]
             },
             "maxItems": 64,
             "title": "Risk Branches",
@@ -33873,7 +34504,14 @@
           },
           "risk_branches": {
             "items": {
-              "$ref": "#/components/schemas/LinkedDraftRisk"
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/LinkedDraftRisk"
+                },
+                {
+                  "$ref": "#/components/schemas/FilledRouteRiskBranch"
+                }
+              ]
             },
             "maxItems": 64,
             "title": "Risk Branches",
@@ -34056,7 +34694,14 @@
           },
           "risk_branches": {
             "items": {
-              "$ref": "#/components/schemas/LinkedDraftRiskInput"
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/LinkedDraftRiskInput"
+                },
+                {
+                  "$ref": "#/components/schemas/FilledRouteRiskBranch"
+                }
+              ]
             },
             "maxItems": 64,
             "title": "Risk Branches",
@@ -34302,7 +34947,14 @@
           },
           "risk_branches": {
             "items": {
-              "$ref": "#/components/schemas/UnifiedRiskBranch"
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/UnifiedRiskBranch"
+                },
+                {
+                  "$ref": "#/components/schemas/FilledRouteRiskBranch"
+                }
+              ]
             },
             "maxItems": 64,
             "title": "Risk Branches",
@@ -39922,6 +40574,18 @@
             ],
             "title": "Basis Id"
           },
+          "board_known_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Board Known At"
+          },
           "children": {
             "default": [],
             "items": {
@@ -39944,6 +40608,7 @@
                 "DAILY_VOLUME_RATIO": "#/components/schemas/DailyVolumeRatio",
                 "MINUTE_CLOSE_BELOW": "#/components/schemas/MinuteCloseBelow",
                 "MINUTE_CLOSE_IN_RANGE": "#/components/schemas/MinuteCloseInRange",
+                "MINUTE_FIRST_BUY_PULLBACK": "#/components/schemas/MinuteFirstBuyPullback",
                 "MINUTE_VOLUME_TO_MEAN_GTE": "#/components/schemas/MinuteVolumeToMeanGte",
                 "REVIEWED_FACT": "#/components/schemas/ReviewedDailyFact"
               },
@@ -39984,6 +40649,9 @@
                 "$ref": "#/components/schemas/MinuteVolumeToMeanGte"
               },
               {
+                "$ref": "#/components/schemas/MinuteFirstBuyPullback"
+              },
+              {
                 "$ref": "#/components/schemas/UnifiedAll"
               },
               {
@@ -39991,6 +40659,18 @@
               }
             ],
             "title": "Condition"
+          },
+          "execution_expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Execution Expires At"
           },
           "fact_ids": {
             "default": [],
@@ -45012,6 +45692,7 @@
                 "DAILY_VOLUME_RATIO": "#/components/schemas/DailyVolumeRatio",
                 "MINUTE_CLOSE_BELOW": "#/components/schemas/MinuteCloseBelow",
                 "MINUTE_CLOSE_IN_RANGE": "#/components/schemas/MinuteCloseInRange",
+                "MINUTE_FIRST_BUY_PULLBACK": "#/components/schemas/MinuteFirstBuyPullback",
                 "MINUTE_VOLUME_TO_MEAN_GTE": "#/components/schemas/MinuteVolumeToMeanGte",
                 "REVIEWED_FACT": "#/components/schemas/ReviewedDailyFact"
               },
@@ -45050,6 +45731,9 @@
               },
               {
                 "$ref": "#/components/schemas/MinuteVolumeToMeanGte"
+              },
+              {
+                "$ref": "#/components/schemas/MinuteFirstBuyPullback"
               },
               {
                 "$ref": "#/components/schemas/UnifiedAll"
@@ -45118,6 +45802,7 @@
                   "DAILY_VOLUME_RATIO": "#/components/schemas/DailyVolumeRatio",
                   "MINUTE_CLOSE_BELOW": "#/components/schemas/MinuteCloseBelow",
                   "MINUTE_CLOSE_IN_RANGE": "#/components/schemas/MinuteCloseInRange",
+                  "MINUTE_FIRST_BUY_PULLBACK": "#/components/schemas/MinuteFirstBuyPullback",
                   "MINUTE_VOLUME_TO_MEAN_GTE": "#/components/schemas/MinuteVolumeToMeanGte",
                   "REVIEWED_FACT": "#/components/schemas/ReviewedDailyFact"
                 },
@@ -45156,6 +45841,9 @@
                 },
                 {
                   "$ref": "#/components/schemas/MinuteVolumeToMeanGte"
+                },
+                {
+                  "$ref": "#/components/schemas/MinuteFirstBuyPullback"
                 },
                 {
                   "$ref": "#/components/schemas/UnifiedAll"
@@ -45201,6 +45889,7 @@
                   "DAILY_VOLUME_RATIO": "#/components/schemas/DailyVolumeRatioInput",
                   "MINUTE_CLOSE_BELOW": "#/components/schemas/MinuteCloseBelow",
                   "MINUTE_CLOSE_IN_RANGE": "#/components/schemas/MinuteCloseInRange",
+                  "MINUTE_FIRST_BUY_PULLBACK": "#/components/schemas/MinuteFirstBuyPullbackInput",
                   "MINUTE_VOLUME_TO_MEAN_GTE": "#/components/schemas/MinuteVolumeToMeanGteInput",
                   "REVIEWED_FACT": "#/components/schemas/ReviewedDailyFact"
                 },
@@ -45239,6 +45928,9 @@
                 },
                 {
                   "$ref": "#/components/schemas/MinuteVolumeToMeanGteInput"
+                },
+                {
+                  "$ref": "#/components/schemas/MinuteFirstBuyPullbackInput"
                 },
                 {
                   "$ref": "#/components/schemas/UnifiedAllInput"
@@ -45284,6 +45976,7 @@
                   "DAILY_VOLUME_RATIO": "#/components/schemas/DailyVolumeRatio",
                   "MINUTE_CLOSE_BELOW": "#/components/schemas/MinuteCloseBelow",
                   "MINUTE_CLOSE_IN_RANGE": "#/components/schemas/MinuteCloseInRange",
+                  "MINUTE_FIRST_BUY_PULLBACK": "#/components/schemas/MinuteFirstBuyPullback",
                   "MINUTE_VOLUME_TO_MEAN_GTE": "#/components/schemas/MinuteVolumeToMeanGte",
                   "REVIEWED_FACT": "#/components/schemas/ReviewedDailyFact"
                 },
@@ -45322,6 +46015,9 @@
                 },
                 {
                   "$ref": "#/components/schemas/MinuteVolumeToMeanGte"
+                },
+                {
+                  "$ref": "#/components/schemas/MinuteFirstBuyPullback"
                 },
                 {
                   "$ref": "#/components/schemas/UnifiedAll"
@@ -45367,6 +46063,7 @@
                   "DAILY_VOLUME_RATIO": "#/components/schemas/DailyVolumeRatioInput",
                   "MINUTE_CLOSE_BELOW": "#/components/schemas/MinuteCloseBelow",
                   "MINUTE_CLOSE_IN_RANGE": "#/components/schemas/MinuteCloseInRange",
+                  "MINUTE_FIRST_BUY_PULLBACK": "#/components/schemas/MinuteFirstBuyPullbackInput",
                   "MINUTE_VOLUME_TO_MEAN_GTE": "#/components/schemas/MinuteVolumeToMeanGteInput",
                   "REVIEWED_FACT": "#/components/schemas/ReviewedDailyFact"
                 },
@@ -45405,6 +46102,9 @@
                 },
                 {
                   "$ref": "#/components/schemas/MinuteVolumeToMeanGteInput"
+                },
+                {
+                  "$ref": "#/components/schemas/MinuteFirstBuyPullbackInput"
                 },
                 {
                   "$ref": "#/components/schemas/UnifiedAllInput"
@@ -45454,6 +46154,18 @@
             ],
             "title": "Basis Id"
           },
+          "board_known_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Board Known At"
+          },
           "children": {
             "default": [],
             "items": {
@@ -45476,6 +46188,7 @@
                 "DAILY_VOLUME_RATIO": "#/components/schemas/DailyVolumeRatio",
                 "MINUTE_CLOSE_BELOW": "#/components/schemas/MinuteCloseBelow",
                 "MINUTE_CLOSE_IN_RANGE": "#/components/schemas/MinuteCloseInRange",
+                "MINUTE_FIRST_BUY_PULLBACK": "#/components/schemas/MinuteFirstBuyPullback",
                 "MINUTE_VOLUME_TO_MEAN_GTE": "#/components/schemas/MinuteVolumeToMeanGte",
                 "REVIEWED_FACT": "#/components/schemas/ReviewedDailyFact"
               },
@@ -45516,6 +46229,9 @@
                 "$ref": "#/components/schemas/MinuteVolumeToMeanGte"
               },
               {
+                "$ref": "#/components/schemas/MinuteFirstBuyPullback"
+              },
+              {
                 "$ref": "#/components/schemas/UnifiedAll"
               },
               {
@@ -45523,6 +46239,18 @@
               }
             ],
             "title": "Condition"
+          },
+          "execution_expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Execution Expires At"
           },
           "fact_ids": {
             "default": [],
@@ -45596,6 +46324,18 @@
             ],
             "title": "Basis Id"
           },
+          "board_known_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Board Known At"
+          },
           "children": {
             "default": [],
             "items": {
@@ -45618,6 +46358,7 @@
                 "DAILY_VOLUME_RATIO": "#/components/schemas/DailyVolumeRatioInput",
                 "MINUTE_CLOSE_BELOW": "#/components/schemas/MinuteCloseBelow",
                 "MINUTE_CLOSE_IN_RANGE": "#/components/schemas/MinuteCloseInRange",
+                "MINUTE_FIRST_BUY_PULLBACK": "#/components/schemas/MinuteFirstBuyPullbackInput",
                 "MINUTE_VOLUME_TO_MEAN_GTE": "#/components/schemas/MinuteVolumeToMeanGteInput",
                 "REVIEWED_FACT": "#/components/schemas/ReviewedDailyFact"
               },
@@ -45658,6 +46399,9 @@
                 "$ref": "#/components/schemas/MinuteVolumeToMeanGteInput"
               },
               {
+                "$ref": "#/components/schemas/MinuteFirstBuyPullbackInput"
+              },
+              {
                 "$ref": "#/components/schemas/UnifiedAllInput"
               },
               {
@@ -45665,6 +46409,18 @@
               }
             ],
             "title": "Condition"
+          },
+          "execution_expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Execution Expires At"
           },
           "fact_ids": {
             "default": [],
@@ -45735,6 +46491,7 @@
                     "DAILY_VOLUME_RATIO": "#/components/schemas/DailyVolumeRatio",
                     "MINUTE_CLOSE_BELOW": "#/components/schemas/MinuteCloseBelow",
                     "MINUTE_CLOSE_IN_RANGE": "#/components/schemas/MinuteCloseInRange",
+                    "MINUTE_FIRST_BUY_PULLBACK": "#/components/schemas/MinuteFirstBuyPullback",
                     "MINUTE_VOLUME_TO_MEAN_GTE": "#/components/schemas/MinuteVolumeToMeanGte",
                     "REVIEWED_FACT": "#/components/schemas/ReviewedDailyFact"
                   },
@@ -45773,6 +46530,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/MinuteVolumeToMeanGte"
+                  },
+                  {
+                    "$ref": "#/components/schemas/MinuteFirstBuyPullback"
                   },
                   {
                     "$ref": "#/components/schemas/UnifiedAll"
@@ -45868,6 +46628,7 @@
                     "DAILY_VOLUME_RATIO": "#/components/schemas/DailyVolumeRatioInput",
                     "MINUTE_CLOSE_BELOW": "#/components/schemas/MinuteCloseBelow",
                     "MINUTE_CLOSE_IN_RANGE": "#/components/schemas/MinuteCloseInRange",
+                    "MINUTE_FIRST_BUY_PULLBACK": "#/components/schemas/MinuteFirstBuyPullbackInput",
                     "MINUTE_VOLUME_TO_MEAN_GTE": "#/components/schemas/MinuteVolumeToMeanGteInput",
                     "REVIEWED_FACT": "#/components/schemas/ReviewedDailyFact"
                   },
@@ -45906,6 +46667,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/MinuteVolumeToMeanGteInput"
+                  },
+                  {
+                    "$ref": "#/components/schemas/MinuteFirstBuyPullbackInput"
                   },
                   {
                     "$ref": "#/components/schemas/UnifiedAllInput"
@@ -46141,6 +46905,7 @@
                     "DAILY_VOLUME_RATIO": "#/components/schemas/DailyVolumeRatio",
                     "MINUTE_CLOSE_BELOW": "#/components/schemas/MinuteCloseBelow",
                     "MINUTE_CLOSE_IN_RANGE": "#/components/schemas/MinuteCloseInRange",
+                    "MINUTE_FIRST_BUY_PULLBACK": "#/components/schemas/MinuteFirstBuyPullback",
                     "MINUTE_VOLUME_TO_MEAN_GTE": "#/components/schemas/MinuteVolumeToMeanGte",
                     "REVIEWED_FACT": "#/components/schemas/ReviewedDailyFact"
                   },
@@ -46179,6 +46944,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/MinuteVolumeToMeanGte"
+                  },
+                  {
+                    "$ref": "#/components/schemas/MinuteFirstBuyPullback"
                   },
                   {
                     "$ref": "#/components/schemas/UnifiedAll"
@@ -46382,6 +47150,7 @@
                     "DAILY_VOLUME_RATIO": "#/components/schemas/DailyVolumeRatioInput",
                     "MINUTE_CLOSE_BELOW": "#/components/schemas/MinuteCloseBelow",
                     "MINUTE_CLOSE_IN_RANGE": "#/components/schemas/MinuteCloseInRange",
+                    "MINUTE_FIRST_BUY_PULLBACK": "#/components/schemas/MinuteFirstBuyPullbackInput",
                     "MINUTE_VOLUME_TO_MEAN_GTE": "#/components/schemas/MinuteVolumeToMeanGteInput",
                     "REVIEWED_FACT": "#/components/schemas/ReviewedDailyFact"
                   },
@@ -46420,6 +47189,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/MinuteVolumeToMeanGteInput"
+                  },
+                  {
+                    "$ref": "#/components/schemas/MinuteFirstBuyPullbackInput"
                   },
                   {
                     "$ref": "#/components/schemas/UnifiedAllInput"
@@ -46635,6 +47407,7 @@
                     "DAILY_VOLUME_RATIO": "#/components/schemas/DailyVolumeRatio",
                     "MINUTE_CLOSE_BELOW": "#/components/schemas/MinuteCloseBelow",
                     "MINUTE_CLOSE_IN_RANGE": "#/components/schemas/MinuteCloseInRange",
+                    "MINUTE_FIRST_BUY_PULLBACK": "#/components/schemas/MinuteFirstBuyPullback",
                     "MINUTE_VOLUME_TO_MEAN_GTE": "#/components/schemas/MinuteVolumeToMeanGte",
                     "REVIEWED_FACT": "#/components/schemas/ReviewedDailyFact"
                   },
@@ -46673,6 +47446,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/MinuteVolumeToMeanGte"
+                  },
+                  {
+                    "$ref": "#/components/schemas/MinuteFirstBuyPullback"
                   },
                   {
                     "$ref": "#/components/schemas/UnifiedAll"
@@ -46899,6 +47675,7 @@
                     "DAILY_VOLUME_RATIO": "#/components/schemas/DailyVolumeRatioInput",
                     "MINUTE_CLOSE_BELOW": "#/components/schemas/MinuteCloseBelow",
                     "MINUTE_CLOSE_IN_RANGE": "#/components/schemas/MinuteCloseInRange",
+                    "MINUTE_FIRST_BUY_PULLBACK": "#/components/schemas/MinuteFirstBuyPullbackInput",
                     "MINUTE_VOLUME_TO_MEAN_GTE": "#/components/schemas/MinuteVolumeToMeanGteInput",
                     "REVIEWED_FACT": "#/components/schemas/ReviewedDailyFact"
                   },
@@ -46937,6 +47714,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/MinuteVolumeToMeanGteInput"
+                  },
+                  {
+                    "$ref": "#/components/schemas/MinuteFirstBuyPullbackInput"
                   },
                   {
                     "$ref": "#/components/schemas/UnifiedAllInput"
@@ -47488,7 +48268,14 @@
           },
           "risk_branches": {
             "items": {
-              "$ref": "#/components/schemas/UnifiedDraftRisk"
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/UnifiedDraftRisk"
+                },
+                {
+                  "$ref": "#/components/schemas/FilledRouteRiskBranch"
+                }
+              ]
             },
             "maxItems": 64,
             "title": "Risk Branches",
@@ -47653,7 +48440,14 @@
           },
           "risk_branches": {
             "items": {
-              "$ref": "#/components/schemas/UnifiedDraftRiskInput"
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/UnifiedDraftRiskInput"
+                },
+                {
+                  "$ref": "#/components/schemas/FilledRouteRiskBranch"
+                }
+              ]
             },
             "maxItems": 64,
             "title": "Risk Branches",
@@ -48004,6 +48798,7 @@
                 "DAILY_VOLUME_RATIO": "#/components/schemas/DailyVolumeRatio",
                 "MINUTE_CLOSE_BELOW": "#/components/schemas/MinuteCloseBelow",
                 "MINUTE_CLOSE_IN_RANGE": "#/components/schemas/MinuteCloseInRange",
+                "MINUTE_FIRST_BUY_PULLBACK": "#/components/schemas/MinuteFirstBuyPullback",
                 "MINUTE_VOLUME_TO_MEAN_GTE": "#/components/schemas/MinuteVolumeToMeanGte",
                 "REVIEWED_FACT": "#/components/schemas/ReviewedDailyFact"
               },
@@ -48044,6 +48839,9 @@
                 "$ref": "#/components/schemas/MinuteVolumeToMeanGte"
               },
               {
+                "$ref": "#/components/schemas/MinuteFirstBuyPullback"
+              },
+              {
                 "$ref": "#/components/schemas/UnifiedAll"
               },
               {
@@ -48082,6 +48880,7 @@
                 "DAILY_VOLUME_RATIO": "#/components/schemas/DailyVolumeRatioInput",
                 "MINUTE_CLOSE_BELOW": "#/components/schemas/MinuteCloseBelow",
                 "MINUTE_CLOSE_IN_RANGE": "#/components/schemas/MinuteCloseInRange",
+                "MINUTE_FIRST_BUY_PULLBACK": "#/components/schemas/MinuteFirstBuyPullbackInput",
                 "MINUTE_VOLUME_TO_MEAN_GTE": "#/components/schemas/MinuteVolumeToMeanGteInput",
                 "REVIEWED_FACT": "#/components/schemas/ReviewedDailyFact"
               },
@@ -48122,6 +48921,9 @@
                 "$ref": "#/components/schemas/MinuteVolumeToMeanGteInput"
               },
               {
+                "$ref": "#/components/schemas/MinuteFirstBuyPullbackInput"
+              },
+              {
                 "$ref": "#/components/schemas/UnifiedAllInput"
               },
               {
@@ -48157,6 +48959,7 @@
                     "DAILY_VOLUME_RATIO": "#/components/schemas/DailyVolumeRatio",
                     "MINUTE_CLOSE_BELOW": "#/components/schemas/MinuteCloseBelow",
                     "MINUTE_CLOSE_IN_RANGE": "#/components/schemas/MinuteCloseInRange",
+                    "MINUTE_FIRST_BUY_PULLBACK": "#/components/schemas/MinuteFirstBuyPullback",
                     "MINUTE_VOLUME_TO_MEAN_GTE": "#/components/schemas/MinuteVolumeToMeanGte",
                     "REVIEWED_FACT": "#/components/schemas/ReviewedDailyFact"
                   },
@@ -48195,6 +48998,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/MinuteVolumeToMeanGte"
+                  },
+                  {
+                    "$ref": "#/components/schemas/MinuteFirstBuyPullback"
                   },
                   {
                     "$ref": "#/components/schemas/UnifiedAll"
@@ -48358,6 +49164,7 @@
                 "DAILY_VOLUME_RATIO": "#/components/schemas/DailyVolumeRatio",
                 "MINUTE_CLOSE_BELOW": "#/components/schemas/MinuteCloseBelow",
                 "MINUTE_CLOSE_IN_RANGE": "#/components/schemas/MinuteCloseInRange",
+                "MINUTE_FIRST_BUY_PULLBACK": "#/components/schemas/MinuteFirstBuyPullback",
                 "MINUTE_VOLUME_TO_MEAN_GTE": "#/components/schemas/MinuteVolumeToMeanGte",
                 "REVIEWED_FACT": "#/components/schemas/ReviewedDailyFact"
               },
@@ -48396,6 +49203,9 @@
               },
               {
                 "$ref": "#/components/schemas/MinuteVolumeToMeanGte"
+              },
+              {
+                "$ref": "#/components/schemas/MinuteFirstBuyPullback"
               },
               {
                 "$ref": "#/components/schemas/UnifiedAll"
@@ -48641,7 +49451,14 @@
           },
           "risk_branches": {
             "items": {
-              "$ref": "#/components/schemas/UnifiedRiskBranch"
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/UnifiedRiskBranch"
+                },
+                {
+                  "$ref": "#/components/schemas/FilledRouteRiskBranch"
+                }
+              ]
             },
             "maxItems": 64,
             "title": "Risk Branches",
