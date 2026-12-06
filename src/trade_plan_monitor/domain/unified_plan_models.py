@@ -167,6 +167,42 @@ class DailyPriorClose(DailyValue):
     comparator: Literal["GT", "GTE"]
 
 
+class DailyPullbackRoute(DailyValue):
+    """Official pullback measured against a particular session's full-day volume."""
+
+    type: Literal["DAILY_PULLBACK_ROUTE"]
+    start_date: date
+    volume_reference_date: date
+    entry_low_max_fen: Fen
+    close_floor_fen: Fen
+    max_volume_ratio: Decimal = Field(gt=0, le=1, allow_inf_nan=False)
+    min_lower_wick_ratio: Decimal = Field(gt=0, le=1, allow_inf_nan=False)
+
+    @model_validator(mode="after")
+    def earlier_volume_reference(self) -> Self:
+        if self.volume_reference_date >= self.start_date:
+            raise ValueError("the fixed volume reference must precede entry monitoring")
+        return self
+
+
+class DailyBreakoutRetestRoute(DailyValue):
+    """Official breakout, bounded retest and later renewed strength."""
+
+    type: Literal["DAILY_BREAKOUT_RETEST_ROUTE"]
+    start_date: date
+    breakout_close_fen: Fen
+    breakout_volume_window: int = Field(strict=True, ge=1, le=499)
+    min_breakout_volume_ratio: Decimal = Field(ge=1, le=10, allow_inf_nan=False)
+    retest_sessions: int = Field(strict=True, ge=2, le=60)
+    retest_low_max_fen: Fen
+    retest_close_floor_fen: Fen
+    max_retest_volume_ratio: Decimal = Field(gt=0, le=1, allow_inf_nan=False)
+    confirmation_close_floor_fen: Fen
+
+
+DAILY_ENTRY_ROUTE_TYPES = frozenset(("DAILY_PULLBACK_ROUTE", "DAILY_BREAKOUT_RETEST_ROUTE"))
+
+
 UnifiedCondition = Annotated[
     UnifiedPriceCompare
     | DailyPriceInRange
@@ -175,6 +211,8 @@ UnifiedCondition = Annotated[
     | DailyIndicatorCompare
     | DailyCloseSequence
     | DailyPriorClose
+    | DailyPullbackRoute
+    | DailyBreakoutRetestRoute
     | ReviewedDailyFact
     | MinuteCloseInRange
     | MinuteCloseBelow
@@ -202,6 +240,23 @@ def plan_condition_leaves(plan):
         if isinstance(rule.independent_signal, UnifiedResetPolicy):
             roots.append(rule.independent_signal.reset_condition)
     return (leaf for root in roots for leaf in condition_leaves(root))
+
+
+def check_daily_entry_routes(plan):
+    routes = tuple(leaf for leaf in plan_condition_leaves(plan)
+                   if isinstance(leaf, DailyPullbackRoute | DailyBreakoutRetestRoute))
+    if not routes:
+        return
+    first = plan.ordinary_rules[0] if plan.ordinary_rules else None
+    if (plan.schema_version not in {5, 6, 7, 8, 9} or first is None or first.side != "BUY"
+            or getattr(first.confirmation, "kind", None) != "OFFICIAL_DAILY_CLOSE"
+            or first.zone is not None
+            or not isinstance(first.independent_signal, OncePerRule)
+            or not isinstance(first.condition, UnifiedAny) or first.condition.conditions != routes
+            or tuple(type(route) for route in routes) != (
+                DailyPullbackRoute, DailyBreakoutRetestRoute)
+            or routes[0].start_date != routes[1].start_date):
+        raise ValueError("the first one-shot daily BUY requires both ordered A1 routes")
 
 
 class OfficialDailyConfirmation(DailyValue):
@@ -531,6 +586,7 @@ class UnifiedTradePlan(DailyTradePlan):
                 and branch.target_core_qty != self.position.core_target_qty
             ):
                 raise ValueError("protected CORE target must be retained")
+        check_daily_entry_routes(self)
         for leaf in plan_condition_leaves(self):
             if leaf.type.startswith("DAILY_"):
                 if self.monitoring is None:

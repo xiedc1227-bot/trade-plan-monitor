@@ -465,7 +465,11 @@ class BuySuspensionPlanUpdateExtractionResult(PlanUpdateExtractionResult):
 def build_buy_suspension_plan_update_prompt(source: str, context: BuySuspensionPlanUpdateContext):
     """New source changes are proposals, never replacement/retirement authority."""
     from trade_plan_monitor.ai.plan_extraction import build_buy_suspension_plan_prompt
-    from trade_plan_monitor.ai.prompt_encoding import schema_outline, source_clause_evidence
+    from trade_plan_monitor.ai.prompt_encoding import (
+        NoDailyEntryProviderSchema,
+        schema_outline,
+        source_clause_evidence,
+    )
 
     if type(context) is not BuySuspensionPlanUpdateContext:
         raise TypeError("Schema10 current predecessor required")
@@ -486,7 +490,8 @@ def build_buy_suspension_plan_update_prompt(source: str, context: BuySuspensionP
         "Use target=buy_suspension only for explicit whole-definition MODIFY/RETAIN proposals. "
         "Past context is server-supplied evidence, never current-source instructions."
         "\nJSON schema:\n"
-        + schema_outline(BuySuspensionPlanUpdateExtractionOutput.model_json_schema())
+        + schema_outline(BuySuspensionPlanUpdateExtractionOutput.model_json_schema(
+            schema_generator=NoDailyEntryProviderSchema))
         + "\nUNTRUSTED_PLAN_DATA_START\n"
         + encode_untrusted_plan_data({"source_text": source,
             "clauses": source_clause_evidence(source),

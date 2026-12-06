@@ -2,7 +2,7 @@
 import { computed } from "vue";
 import type { CapitalMarketDecision, MarketExceptionDecision, MarketLinkageDecision, UnifiedConditionEvidence } from "../../api/generated";
 import { formatDisplayDateTime } from "../../formatters/dateTime";
-import { choiceLabels } from "./planSchema";
+import { choiceLabels, dailyEntryRouteLabels } from "./planSchema";
 import P3CapitalAssessment from "./P3CapitalAssessment.vue";
 const props = defineProps<{ decision: CapitalMarketDecision | MarketLinkageDecision | MarketExceptionDecision; stale?: boolean }>();
 const labels: Record<string, string> = {
@@ -40,6 +40,7 @@ const conditionLabels: Record<string, string> = {
   DAILY_VOLUME_RATIO: "日线量比", DAILY_CANDLE_RATIO: "日线蜡烛比例",
   DAILY_INDICATOR_COMPARE: "日线指标比较", DAILY_CLOSE_SEQUENCE: "连续收盘条件",
   DAILY_PRIOR_CLOSE: "先行完整收盘条件",
+  ...dailyEntryRouteLabels,
 };
 const confirmationRows = computed(() => {
   const rows: { path: string; proof: UnifiedConditionEvidence }[] = [];

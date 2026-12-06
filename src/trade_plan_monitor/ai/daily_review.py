@@ -567,12 +567,19 @@ def build_daily_review(draft, mapping, source_text):
         elif clause.remainders:
             raise ValueError("technical remainder requires exact exclusion coverage")
     clauses = {c.clause_id: c for c in mapping.clauses}
+    from trade_plan_monitor.ai.source_a1_daily import A1_ROOT, daily_entry_declarations
     from trade_plan_monitor.ai.source_route_stop import (
         route_stop_declarations,
-        supports_route_stop_binding,
+        supports_exact_declaration_binding,
     )
+    from trade_plan_monitor.domain.unified_plan_models import DAILY_ENTRY_ROUTE_TYPES
 
     route_declarations = route_stop_declarations(source_text)
+    a1_declarations = daily_entry_declarations(source_text)
+    a1_leaf_paths = tuple(
+        f"{A1_ROOT}[{index}]." for index in (0, 1)
+        if values.get(f"{A1_ROOT}[{index}].type") in DAILY_ENTRY_ROUTE_TYPES
+    )
     supplements = {s.supplement_id: s for s in mapping.supplements}
     if len(supplements) != len(mapping.supplements):
         raise ValueError("duplicate supplement")
@@ -587,11 +594,17 @@ def build_daily_review(draft, mapping, source_text):
                 "duplicate or unknown binding path", diagnostic_path + ".path"
             )
         actual = values[binding.path]
-        if ".route_stop." in binding.path and not supports_route_stop_binding(
+        if ".route_stop." in binding.path and not supports_exact_declaration_binding(
             binding, route_declarations, clauses
         ):
             raise MappingValidationError(
                 "route stop requires its exact source path and value", diagnostic_path + ".value"
+            )
+        if binding.path.startswith(a1_leaf_paths) and not supports_exact_declaration_binding(
+            binding, a1_declarations, clauses
+        ):
+            raise MappingValidationError(
+                "daily route requires its exact source path and value", diagnostic_path + ".value"
             )
         if type(actual) is not type(binding.value) or actual != binding.value:
             raise MappingValidationError(

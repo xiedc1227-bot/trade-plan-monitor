@@ -11788,6 +11788,168 @@
         "title": "DailyAny",
         "type": "object"
       },
+      "DailyBreakoutRetestRoute": {
+        "additionalProperties": false,
+        "description": "Official breakout, bounded retest and later renewed strength.",
+        "properties": {
+          "breakout_close_fen": {
+            "exclusiveMinimum": 0.0,
+            "title": "Breakout Close Fen",
+            "type": "integer"
+          },
+          "breakout_volume_window": {
+            "maximum": 499.0,
+            "minimum": 1.0,
+            "title": "Breakout Volume Window",
+            "type": "integer"
+          },
+          "confirmation_close_floor_fen": {
+            "exclusiveMinimum": 0.0,
+            "title": "Confirmation Close Floor Fen",
+            "type": "integer"
+          },
+          "max_retest_volume_ratio": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Max Retest Volume Ratio",
+            "type": "string"
+          },
+          "min_breakout_volume_ratio": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Min Breakout Volume Ratio",
+            "type": "string"
+          },
+          "retest_close_floor_fen": {
+            "exclusiveMinimum": 0.0,
+            "title": "Retest Close Floor Fen",
+            "type": "integer"
+          },
+          "retest_low_max_fen": {
+            "exclusiveMinimum": 0.0,
+            "title": "Retest Low Max Fen",
+            "type": "integer"
+          },
+          "retest_sessions": {
+            "maximum": 60.0,
+            "minimum": 2.0,
+            "title": "Retest Sessions",
+            "type": "integer"
+          },
+          "start_date": {
+            "format": "date",
+            "title": "Start Date",
+            "type": "string"
+          },
+          "type": {
+            "const": "DAILY_BREAKOUT_RETEST_ROUTE",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "start_date",
+          "breakout_close_fen",
+          "breakout_volume_window",
+          "min_breakout_volume_ratio",
+          "retest_sessions",
+          "retest_low_max_fen",
+          "retest_close_floor_fen",
+          "max_retest_volume_ratio",
+          "confirmation_close_floor_fen"
+        ],
+        "title": "DailyBreakoutRetestRoute",
+        "type": "object"
+      },
+      "DailyBreakoutRetestRouteInput": {
+        "additionalProperties": false,
+        "description": "Official breakout, bounded retest and later renewed strength.",
+        "properties": {
+          "breakout_close_fen": {
+            "exclusiveMinimum": 0.0,
+            "title": "Breakout Close Fen",
+            "type": "integer"
+          },
+          "breakout_volume_window": {
+            "maximum": 499.0,
+            "minimum": 1.0,
+            "title": "Breakout Volume Window",
+            "type": "integer"
+          },
+          "confirmation_close_floor_fen": {
+            "exclusiveMinimum": 0.0,
+            "title": "Confirmation Close Floor Fen",
+            "type": "integer"
+          },
+          "max_retest_volume_ratio": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 1.0,
+                "type": "number"
+              },
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              }
+            ],
+            "title": "Max Retest Volume Ratio"
+          },
+          "min_breakout_volume_ratio": {
+            "anyOf": [
+              {
+                "maximum": 10.0,
+                "minimum": 1.0,
+                "type": "number"
+              },
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              }
+            ],
+            "title": "Min Breakout Volume Ratio"
+          },
+          "retest_close_floor_fen": {
+            "exclusiveMinimum": 0.0,
+            "title": "Retest Close Floor Fen",
+            "type": "integer"
+          },
+          "retest_low_max_fen": {
+            "exclusiveMinimum": 0.0,
+            "title": "Retest Low Max Fen",
+            "type": "integer"
+          },
+          "retest_sessions": {
+            "maximum": 60.0,
+            "minimum": 2.0,
+            "title": "Retest Sessions",
+            "type": "integer"
+          },
+          "start_date": {
+            "format": "date",
+            "title": "Start Date",
+            "type": "string"
+          },
+          "type": {
+            "const": "DAILY_BREAKOUT_RETEST_ROUTE",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "start_date",
+          "breakout_close_fen",
+          "breakout_volume_window",
+          "min_breakout_volume_ratio",
+          "retest_sessions",
+          "retest_low_max_fen",
+          "retest_close_floor_fen",
+          "max_retest_volume_ratio",
+          "confirmation_close_floor_fen"
+        ],
+        "title": "DailyBreakoutRetestRoute",
+        "type": "object"
+      },
       "DailyBuySuspensionState": {
         "additionalProperties": false,
         "description": "One immutable original guard owner with resumable coverage and a durable latch.",
@@ -14077,6 +14239,128 @@
           "comparator"
         ],
         "title": "DailyPriorClose",
+        "type": "object"
+      },
+      "DailyPullbackRoute": {
+        "additionalProperties": false,
+        "description": "Official pullback measured against a particular session's full-day volume.",
+        "properties": {
+          "close_floor_fen": {
+            "exclusiveMinimum": 0.0,
+            "title": "Close Floor Fen",
+            "type": "integer"
+          },
+          "entry_low_max_fen": {
+            "exclusiveMinimum": 0.0,
+            "title": "Entry Low Max Fen",
+            "type": "integer"
+          },
+          "max_volume_ratio": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Max Volume Ratio",
+            "type": "string"
+          },
+          "min_lower_wick_ratio": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Min Lower Wick Ratio",
+            "type": "string"
+          },
+          "start_date": {
+            "format": "date",
+            "title": "Start Date",
+            "type": "string"
+          },
+          "type": {
+            "const": "DAILY_PULLBACK_ROUTE",
+            "title": "Type",
+            "type": "string"
+          },
+          "volume_reference_date": {
+            "format": "date",
+            "title": "Volume Reference Date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "start_date",
+          "volume_reference_date",
+          "entry_low_max_fen",
+          "close_floor_fen",
+          "max_volume_ratio",
+          "min_lower_wick_ratio"
+        ],
+        "title": "DailyPullbackRoute",
+        "type": "object"
+      },
+      "DailyPullbackRouteInput": {
+        "additionalProperties": false,
+        "description": "Official pullback measured against a particular session's full-day volume.",
+        "properties": {
+          "close_floor_fen": {
+            "exclusiveMinimum": 0.0,
+            "title": "Close Floor Fen",
+            "type": "integer"
+          },
+          "entry_low_max_fen": {
+            "exclusiveMinimum": 0.0,
+            "title": "Entry Low Max Fen",
+            "type": "integer"
+          },
+          "max_volume_ratio": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 1.0,
+                "type": "number"
+              },
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              }
+            ],
+            "title": "Max Volume Ratio"
+          },
+          "min_lower_wick_ratio": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 1.0,
+                "type": "number"
+              },
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              }
+            ],
+            "title": "Min Lower Wick Ratio"
+          },
+          "start_date": {
+            "format": "date",
+            "title": "Start Date",
+            "type": "string"
+          },
+          "type": {
+            "const": "DAILY_PULLBACK_ROUTE",
+            "title": "Type",
+            "type": "string"
+          },
+          "volume_reference_date": {
+            "format": "date",
+            "title": "Volume Reference Date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "start_date",
+          "volume_reference_date",
+          "entry_low_max_fen",
+          "close_floor_fen",
+          "max_volume_ratio",
+          "min_lower_wick_ratio"
+        ],
+        "title": "DailyPullbackRoute",
         "type": "object"
       },
       "DailyRangeActivation": {
@@ -24184,12 +24468,14 @@
                   "mapping": {
                     "ALL": "#/components/schemas/UnifiedAll",
                     "ANY": "#/components/schemas/UnifiedAny",
+                    "DAILY_BREAKOUT_RETEST_ROUTE": "#/components/schemas/DailyBreakoutRetestRoute",
                     "DAILY_CANDLE_RATIO": "#/components/schemas/DailyCandleRatio",
                     "DAILY_CLOSE_SEQUENCE": "#/components/schemas/DailyCloseSequence",
                     "DAILY_INDICATOR_COMPARE": "#/components/schemas/DailyIndicatorCompare",
                     "DAILY_PRICE_COMPARE": "#/components/schemas/UnifiedPriceCompare",
                     "DAILY_PRICE_IN_RANGE": "#/components/schemas/DailyPriceInRange",
                     "DAILY_PRIOR_CLOSE": "#/components/schemas/DailyPriorClose",
+                    "DAILY_PULLBACK_ROUTE": "#/components/schemas/DailyPullbackRoute",
                     "DAILY_VOLUME_RATIO": "#/components/schemas/DailyVolumeRatio",
                     "MINUTE_CLOSE_BELOW": "#/components/schemas/MinuteCloseBelow",
                     "MINUTE_CLOSE_IN_RANGE": "#/components/schemas/MinuteCloseInRange",
@@ -24220,6 +24506,12 @@
                   },
                   {
                     "$ref": "#/components/schemas/DailyPriorClose"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DailyPullbackRoute"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DailyBreakoutRetestRoute"
                   },
                   {
                     "$ref": "#/components/schemas/ReviewedDailyFact"
@@ -24428,12 +24720,14 @@
                   "mapping": {
                     "ALL": "#/components/schemas/UnifiedAllInput",
                     "ANY": "#/components/schemas/UnifiedAnyInput",
+                    "DAILY_BREAKOUT_RETEST_ROUTE": "#/components/schemas/DailyBreakoutRetestRouteInput",
                     "DAILY_CANDLE_RATIO": "#/components/schemas/DailyCandleRatioInput",
                     "DAILY_CLOSE_SEQUENCE": "#/components/schemas/DailyCloseSequenceInput",
                     "DAILY_INDICATOR_COMPARE": "#/components/schemas/DailyIndicatorCompareInput",
                     "DAILY_PRICE_COMPARE": "#/components/schemas/UnifiedPriceCompareInput",
                     "DAILY_PRICE_IN_RANGE": "#/components/schemas/DailyPriceInRange",
                     "DAILY_PRIOR_CLOSE": "#/components/schemas/DailyPriorClose",
+                    "DAILY_PULLBACK_ROUTE": "#/components/schemas/DailyPullbackRouteInput",
                     "DAILY_VOLUME_RATIO": "#/components/schemas/DailyVolumeRatioInput",
                     "MINUTE_CLOSE_BELOW": "#/components/schemas/MinuteCloseBelow",
                     "MINUTE_CLOSE_IN_RANGE": "#/components/schemas/MinuteCloseInRange",
@@ -24464,6 +24758,12 @@
                   },
                   {
                     "$ref": "#/components/schemas/DailyPriorClose"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DailyPullbackRouteInput"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DailyBreakoutRetestRouteInput"
                   },
                   {
                     "$ref": "#/components/schemas/ReviewedDailyFact"
@@ -27192,12 +27492,14 @@
                   "mapping": {
                     "ALL": "#/components/schemas/UnifiedAll",
                     "ANY": "#/components/schemas/UnifiedAny",
+                    "DAILY_BREAKOUT_RETEST_ROUTE": "#/components/schemas/DailyBreakoutRetestRoute",
                     "DAILY_CANDLE_RATIO": "#/components/schemas/DailyCandleRatio",
                     "DAILY_CLOSE_SEQUENCE": "#/components/schemas/DailyCloseSequence",
                     "DAILY_INDICATOR_COMPARE": "#/components/schemas/DailyIndicatorCompare",
                     "DAILY_PRICE_COMPARE": "#/components/schemas/UnifiedPriceCompare",
                     "DAILY_PRICE_IN_RANGE": "#/components/schemas/DailyPriceInRange",
                     "DAILY_PRIOR_CLOSE": "#/components/schemas/DailyPriorClose",
+                    "DAILY_PULLBACK_ROUTE": "#/components/schemas/DailyPullbackRoute",
                     "DAILY_VOLUME_RATIO": "#/components/schemas/DailyVolumeRatio",
                     "MINUTE_CLOSE_BELOW": "#/components/schemas/MinuteCloseBelow",
                     "MINUTE_CLOSE_IN_RANGE": "#/components/schemas/MinuteCloseInRange",
@@ -27228,6 +27530,12 @@
                   },
                   {
                     "$ref": "#/components/schemas/DailyPriorClose"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DailyPullbackRoute"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DailyBreakoutRetestRoute"
                   },
                   {
                     "$ref": "#/components/schemas/ReviewedDailyFact"
@@ -27465,12 +27773,14 @@
                   "mapping": {
                     "ALL": "#/components/schemas/UnifiedAllInput",
                     "ANY": "#/components/schemas/UnifiedAnyInput",
+                    "DAILY_BREAKOUT_RETEST_ROUTE": "#/components/schemas/DailyBreakoutRetestRouteInput",
                     "DAILY_CANDLE_RATIO": "#/components/schemas/DailyCandleRatioInput",
                     "DAILY_CLOSE_SEQUENCE": "#/components/schemas/DailyCloseSequenceInput",
                     "DAILY_INDICATOR_COMPARE": "#/components/schemas/DailyIndicatorCompareInput",
                     "DAILY_PRICE_COMPARE": "#/components/schemas/UnifiedPriceCompareInput",
                     "DAILY_PRICE_IN_RANGE": "#/components/schemas/DailyPriceInRange",
                     "DAILY_PRIOR_CLOSE": "#/components/schemas/DailyPriorClose",
+                    "DAILY_PULLBACK_ROUTE": "#/components/schemas/DailyPullbackRouteInput",
                     "DAILY_VOLUME_RATIO": "#/components/schemas/DailyVolumeRatioInput",
                     "MINUTE_CLOSE_BELOW": "#/components/schemas/MinuteCloseBelow",
                     "MINUTE_CLOSE_IN_RANGE": "#/components/schemas/MinuteCloseInRange",
@@ -27501,6 +27811,12 @@
                   },
                   {
                     "$ref": "#/components/schemas/DailyPriorClose"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DailyPullbackRouteInput"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DailyBreakoutRetestRouteInput"
                   },
                   {
                     "$ref": "#/components/schemas/ReviewedDailyFact"
@@ -28140,12 +28456,14 @@
               "mapping": {
                 "ALL": "#/components/schemas/UnifiedAll",
                 "ANY": "#/components/schemas/UnifiedAny",
+                "DAILY_BREAKOUT_RETEST_ROUTE": "#/components/schemas/DailyBreakoutRetestRoute",
                 "DAILY_CANDLE_RATIO": "#/components/schemas/DailyCandleRatio",
                 "DAILY_CLOSE_SEQUENCE": "#/components/schemas/DailyCloseSequence",
                 "DAILY_INDICATOR_COMPARE": "#/components/schemas/DailyIndicatorCompare",
                 "DAILY_PRICE_COMPARE": "#/components/schemas/UnifiedPriceCompare",
                 "DAILY_PRICE_IN_RANGE": "#/components/schemas/DailyPriceInRange",
                 "DAILY_PRIOR_CLOSE": "#/components/schemas/DailyPriorClose",
+                "DAILY_PULLBACK_ROUTE": "#/components/schemas/DailyPullbackRoute",
                 "DAILY_VOLUME_RATIO": "#/components/schemas/DailyVolumeRatio",
                 "MINUTE_CLOSE_BELOW": "#/components/schemas/MinuteCloseBelow",
                 "MINUTE_CLOSE_IN_RANGE": "#/components/schemas/MinuteCloseInRange",
@@ -28176,6 +28494,12 @@
               },
               {
                 "$ref": "#/components/schemas/DailyPriorClose"
+              },
+              {
+                "$ref": "#/components/schemas/DailyPullbackRoute"
+              },
+              {
+                "$ref": "#/components/schemas/DailyBreakoutRetestRoute"
               },
               {
                 "$ref": "#/components/schemas/ReviewedDailyFact"
@@ -29572,12 +29896,14 @@
                   "mapping": {
                     "ALL": "#/components/schemas/UnifiedAll",
                     "ANY": "#/components/schemas/UnifiedAny",
+                    "DAILY_BREAKOUT_RETEST_ROUTE": "#/components/schemas/DailyBreakoutRetestRoute",
                     "DAILY_CANDLE_RATIO": "#/components/schemas/DailyCandleRatio",
                     "DAILY_CLOSE_SEQUENCE": "#/components/schemas/DailyCloseSequence",
                     "DAILY_INDICATOR_COMPARE": "#/components/schemas/DailyIndicatorCompare",
                     "DAILY_PRICE_COMPARE": "#/components/schemas/UnifiedPriceCompare",
                     "DAILY_PRICE_IN_RANGE": "#/components/schemas/DailyPriceInRange",
                     "DAILY_PRIOR_CLOSE": "#/components/schemas/DailyPriorClose",
+                    "DAILY_PULLBACK_ROUTE": "#/components/schemas/DailyPullbackRoute",
                     "DAILY_VOLUME_RATIO": "#/components/schemas/DailyVolumeRatio",
                     "MINUTE_CLOSE_BELOW": "#/components/schemas/MinuteCloseBelow",
                     "MINUTE_CLOSE_IN_RANGE": "#/components/schemas/MinuteCloseInRange",
@@ -29608,6 +29934,12 @@
                   },
                   {
                     "$ref": "#/components/schemas/DailyPriorClose"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DailyPullbackRoute"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DailyBreakoutRetestRoute"
                   },
                   {
                     "$ref": "#/components/schemas/ReviewedDailyFact"
@@ -29845,12 +30177,14 @@
                   "mapping": {
                     "ALL": "#/components/schemas/UnifiedAllInput",
                     "ANY": "#/components/schemas/UnifiedAnyInput",
+                    "DAILY_BREAKOUT_RETEST_ROUTE": "#/components/schemas/DailyBreakoutRetestRouteInput",
                     "DAILY_CANDLE_RATIO": "#/components/schemas/DailyCandleRatioInput",
                     "DAILY_CLOSE_SEQUENCE": "#/components/schemas/DailyCloseSequenceInput",
                     "DAILY_INDICATOR_COMPARE": "#/components/schemas/DailyIndicatorCompareInput",
                     "DAILY_PRICE_COMPARE": "#/components/schemas/UnifiedPriceCompareInput",
                     "DAILY_PRICE_IN_RANGE": "#/components/schemas/DailyPriceInRange",
                     "DAILY_PRIOR_CLOSE": "#/components/schemas/DailyPriorClose",
+                    "DAILY_PULLBACK_ROUTE": "#/components/schemas/DailyPullbackRouteInput",
                     "DAILY_VOLUME_RATIO": "#/components/schemas/DailyVolumeRatioInput",
                     "MINUTE_CLOSE_BELOW": "#/components/schemas/MinuteCloseBelow",
                     "MINUTE_CLOSE_IN_RANGE": "#/components/schemas/MinuteCloseInRange",
@@ -29881,6 +30215,12 @@
                   },
                   {
                     "$ref": "#/components/schemas/DailyPriorClose"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DailyPullbackRouteInput"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DailyBreakoutRetestRouteInput"
                   },
                   {
                     "$ref": "#/components/schemas/ReviewedDailyFact"
@@ -30490,12 +30830,14 @@
               "mapping": {
                 "ALL": "#/components/schemas/UnifiedAll",
                 "ANY": "#/components/schemas/UnifiedAny",
+                "DAILY_BREAKOUT_RETEST_ROUTE": "#/components/schemas/DailyBreakoutRetestRoute",
                 "DAILY_CANDLE_RATIO": "#/components/schemas/DailyCandleRatio",
                 "DAILY_CLOSE_SEQUENCE": "#/components/schemas/DailyCloseSequence",
                 "DAILY_INDICATOR_COMPARE": "#/components/schemas/DailyIndicatorCompare",
                 "DAILY_PRICE_COMPARE": "#/components/schemas/UnifiedPriceCompare",
                 "DAILY_PRICE_IN_RANGE": "#/components/schemas/DailyPriceInRange",
                 "DAILY_PRIOR_CLOSE": "#/components/schemas/DailyPriorClose",
+                "DAILY_PULLBACK_ROUTE": "#/components/schemas/DailyPullbackRoute",
                 "DAILY_VOLUME_RATIO": "#/components/schemas/DailyVolumeRatio",
                 "MINUTE_CLOSE_BELOW": "#/components/schemas/MinuteCloseBelow",
                 "MINUTE_CLOSE_IN_RANGE": "#/components/schemas/MinuteCloseInRange",
@@ -30526,6 +30868,12 @@
               },
               {
                 "$ref": "#/components/schemas/DailyPriorClose"
+              },
+              {
+                "$ref": "#/components/schemas/DailyPullbackRoute"
+              },
+              {
+                "$ref": "#/components/schemas/DailyBreakoutRetestRoute"
               },
               {
                 "$ref": "#/components/schemas/ReviewedDailyFact"
@@ -32917,12 +33265,14 @@
                   "mapping": {
                     "ALL": "#/components/schemas/UnifiedAll",
                     "ANY": "#/components/schemas/UnifiedAny",
+                    "DAILY_BREAKOUT_RETEST_ROUTE": "#/components/schemas/DailyBreakoutRetestRoute",
                     "DAILY_CANDLE_RATIO": "#/components/schemas/DailyCandleRatio",
                     "DAILY_CLOSE_SEQUENCE": "#/components/schemas/DailyCloseSequence",
                     "DAILY_INDICATOR_COMPARE": "#/components/schemas/DailyIndicatorCompare",
                     "DAILY_PRICE_COMPARE": "#/components/schemas/UnifiedPriceCompare",
                     "DAILY_PRICE_IN_RANGE": "#/components/schemas/DailyPriceInRange",
                     "DAILY_PRIOR_CLOSE": "#/components/schemas/DailyPriorClose",
+                    "DAILY_PULLBACK_ROUTE": "#/components/schemas/DailyPullbackRoute",
                     "DAILY_VOLUME_RATIO": "#/components/schemas/DailyVolumeRatio",
                     "MINUTE_CLOSE_BELOW": "#/components/schemas/MinuteCloseBelow",
                     "MINUTE_CLOSE_IN_RANGE": "#/components/schemas/MinuteCloseInRange",
@@ -32953,6 +33303,12 @@
                   },
                   {
                     "$ref": "#/components/schemas/DailyPriorClose"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DailyPullbackRoute"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DailyBreakoutRetestRoute"
                   },
                   {
                     "$ref": "#/components/schemas/ReviewedDailyFact"
@@ -33205,12 +33561,14 @@
                   "mapping": {
                     "ALL": "#/components/schemas/UnifiedAllInput",
                     "ANY": "#/components/schemas/UnifiedAnyInput",
+                    "DAILY_BREAKOUT_RETEST_ROUTE": "#/components/schemas/DailyBreakoutRetestRouteInput",
                     "DAILY_CANDLE_RATIO": "#/components/schemas/DailyCandleRatioInput",
                     "DAILY_CLOSE_SEQUENCE": "#/components/schemas/DailyCloseSequenceInput",
                     "DAILY_INDICATOR_COMPARE": "#/components/schemas/DailyIndicatorCompareInput",
                     "DAILY_PRICE_COMPARE": "#/components/schemas/UnifiedPriceCompareInput",
                     "DAILY_PRICE_IN_RANGE": "#/components/schemas/DailyPriceInRange",
                     "DAILY_PRIOR_CLOSE": "#/components/schemas/DailyPriorClose",
+                    "DAILY_PULLBACK_ROUTE": "#/components/schemas/DailyPullbackRouteInput",
                     "DAILY_VOLUME_RATIO": "#/components/schemas/DailyVolumeRatioInput",
                     "MINUTE_CLOSE_BELOW": "#/components/schemas/MinuteCloseBelow",
                     "MINUTE_CLOSE_IN_RANGE": "#/components/schemas/MinuteCloseInRange",
@@ -33241,6 +33599,12 @@
                   },
                   {
                     "$ref": "#/components/schemas/DailyPriorClose"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DailyPullbackRouteInput"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DailyBreakoutRetestRouteInput"
                   },
                   {
                     "$ref": "#/components/schemas/ReviewedDailyFact"
@@ -34019,12 +34383,14 @@
               "mapping": {
                 "ALL": "#/components/schemas/UnifiedAll",
                 "ANY": "#/components/schemas/UnifiedAny",
+                "DAILY_BREAKOUT_RETEST_ROUTE": "#/components/schemas/DailyBreakoutRetestRoute",
                 "DAILY_CANDLE_RATIO": "#/components/schemas/DailyCandleRatio",
                 "DAILY_CLOSE_SEQUENCE": "#/components/schemas/DailyCloseSequence",
                 "DAILY_INDICATOR_COMPARE": "#/components/schemas/DailyIndicatorCompare",
                 "DAILY_PRICE_COMPARE": "#/components/schemas/UnifiedPriceCompare",
                 "DAILY_PRICE_IN_RANGE": "#/components/schemas/DailyPriceInRange",
                 "DAILY_PRIOR_CLOSE": "#/components/schemas/DailyPriorClose",
+                "DAILY_PULLBACK_ROUTE": "#/components/schemas/DailyPullbackRoute",
                 "DAILY_VOLUME_RATIO": "#/components/schemas/DailyVolumeRatio",
                 "MINUTE_CLOSE_BELOW": "#/components/schemas/MinuteCloseBelow",
                 "MINUTE_CLOSE_IN_RANGE": "#/components/schemas/MinuteCloseInRange",
@@ -34055,6 +34421,12 @@
               },
               {
                 "$ref": "#/components/schemas/DailyPriorClose"
+              },
+              {
+                "$ref": "#/components/schemas/DailyPullbackRoute"
+              },
+              {
+                "$ref": "#/components/schemas/DailyBreakoutRetestRoute"
               },
               {
                 "$ref": "#/components/schemas/ReviewedDailyFact"
@@ -40599,12 +40971,14 @@
               "mapping": {
                 "ALL": "#/components/schemas/UnifiedAll",
                 "ANY": "#/components/schemas/UnifiedAny",
+                "DAILY_BREAKOUT_RETEST_ROUTE": "#/components/schemas/DailyBreakoutRetestRoute",
                 "DAILY_CANDLE_RATIO": "#/components/schemas/DailyCandleRatio",
                 "DAILY_CLOSE_SEQUENCE": "#/components/schemas/DailyCloseSequence",
                 "DAILY_INDICATOR_COMPARE": "#/components/schemas/DailyIndicatorCompare",
                 "DAILY_PRICE_COMPARE": "#/components/schemas/UnifiedPriceCompare",
                 "DAILY_PRICE_IN_RANGE": "#/components/schemas/DailyPriceInRange",
                 "DAILY_PRIOR_CLOSE": "#/components/schemas/DailyPriorClose",
+                "DAILY_PULLBACK_ROUTE": "#/components/schemas/DailyPullbackRoute",
                 "DAILY_VOLUME_RATIO": "#/components/schemas/DailyVolumeRatio",
                 "MINUTE_CLOSE_BELOW": "#/components/schemas/MinuteCloseBelow",
                 "MINUTE_CLOSE_IN_RANGE": "#/components/schemas/MinuteCloseInRange",
@@ -40635,6 +41009,12 @@
               },
               {
                 "$ref": "#/components/schemas/DailyPriorClose"
+              },
+              {
+                "$ref": "#/components/schemas/DailyPullbackRoute"
+              },
+              {
+                "$ref": "#/components/schemas/DailyBreakoutRetestRoute"
               },
               {
                 "$ref": "#/components/schemas/ReviewedDailyFact"
@@ -45683,12 +46063,14 @@
               "mapping": {
                 "ALL": "#/components/schemas/UnifiedAll",
                 "ANY": "#/components/schemas/UnifiedAny",
+                "DAILY_BREAKOUT_RETEST_ROUTE": "#/components/schemas/DailyBreakoutRetestRoute",
                 "DAILY_CANDLE_RATIO": "#/components/schemas/DailyCandleRatio",
                 "DAILY_CLOSE_SEQUENCE": "#/components/schemas/DailyCloseSequence",
                 "DAILY_INDICATOR_COMPARE": "#/components/schemas/DailyIndicatorCompare",
                 "DAILY_PRICE_COMPARE": "#/components/schemas/UnifiedPriceCompare",
                 "DAILY_PRICE_IN_RANGE": "#/components/schemas/DailyPriceInRange",
                 "DAILY_PRIOR_CLOSE": "#/components/schemas/DailyPriorClose",
+                "DAILY_PULLBACK_ROUTE": "#/components/schemas/DailyPullbackRoute",
                 "DAILY_VOLUME_RATIO": "#/components/schemas/DailyVolumeRatio",
                 "MINUTE_CLOSE_BELOW": "#/components/schemas/MinuteCloseBelow",
                 "MINUTE_CLOSE_IN_RANGE": "#/components/schemas/MinuteCloseInRange",
@@ -45719,6 +46101,12 @@
               },
               {
                 "$ref": "#/components/schemas/DailyPriorClose"
+              },
+              {
+                "$ref": "#/components/schemas/DailyPullbackRoute"
+              },
+              {
+                "$ref": "#/components/schemas/DailyBreakoutRetestRoute"
               },
               {
                 "$ref": "#/components/schemas/ReviewedDailyFact"
@@ -45793,12 +46181,14 @@
                 "mapping": {
                   "ALL": "#/components/schemas/UnifiedAll",
                   "ANY": "#/components/schemas/UnifiedAny",
+                  "DAILY_BREAKOUT_RETEST_ROUTE": "#/components/schemas/DailyBreakoutRetestRoute",
                   "DAILY_CANDLE_RATIO": "#/components/schemas/DailyCandleRatio",
                   "DAILY_CLOSE_SEQUENCE": "#/components/schemas/DailyCloseSequence",
                   "DAILY_INDICATOR_COMPARE": "#/components/schemas/DailyIndicatorCompare",
                   "DAILY_PRICE_COMPARE": "#/components/schemas/UnifiedPriceCompare",
                   "DAILY_PRICE_IN_RANGE": "#/components/schemas/DailyPriceInRange",
                   "DAILY_PRIOR_CLOSE": "#/components/schemas/DailyPriorClose",
+                  "DAILY_PULLBACK_ROUTE": "#/components/schemas/DailyPullbackRoute",
                   "DAILY_VOLUME_RATIO": "#/components/schemas/DailyVolumeRatio",
                   "MINUTE_CLOSE_BELOW": "#/components/schemas/MinuteCloseBelow",
                   "MINUTE_CLOSE_IN_RANGE": "#/components/schemas/MinuteCloseInRange",
@@ -45829,6 +46219,12 @@
                 },
                 {
                   "$ref": "#/components/schemas/DailyPriorClose"
+                },
+                {
+                  "$ref": "#/components/schemas/DailyPullbackRoute"
+                },
+                {
+                  "$ref": "#/components/schemas/DailyBreakoutRetestRoute"
                 },
                 {
                   "$ref": "#/components/schemas/ReviewedDailyFact"
@@ -45880,12 +46276,14 @@
                 "mapping": {
                   "ALL": "#/components/schemas/UnifiedAllInput",
                   "ANY": "#/components/schemas/UnifiedAnyInput",
+                  "DAILY_BREAKOUT_RETEST_ROUTE": "#/components/schemas/DailyBreakoutRetestRouteInput",
                   "DAILY_CANDLE_RATIO": "#/components/schemas/DailyCandleRatioInput",
                   "DAILY_CLOSE_SEQUENCE": "#/components/schemas/DailyCloseSequenceInput",
                   "DAILY_INDICATOR_COMPARE": "#/components/schemas/DailyIndicatorCompareInput",
                   "DAILY_PRICE_COMPARE": "#/components/schemas/UnifiedPriceCompareInput",
                   "DAILY_PRICE_IN_RANGE": "#/components/schemas/DailyPriceInRange",
                   "DAILY_PRIOR_CLOSE": "#/components/schemas/DailyPriorClose",
+                  "DAILY_PULLBACK_ROUTE": "#/components/schemas/DailyPullbackRouteInput",
                   "DAILY_VOLUME_RATIO": "#/components/schemas/DailyVolumeRatioInput",
                   "MINUTE_CLOSE_BELOW": "#/components/schemas/MinuteCloseBelow",
                   "MINUTE_CLOSE_IN_RANGE": "#/components/schemas/MinuteCloseInRange",
@@ -45916,6 +46314,12 @@
                 },
                 {
                   "$ref": "#/components/schemas/DailyPriorClose"
+                },
+                {
+                  "$ref": "#/components/schemas/DailyPullbackRouteInput"
+                },
+                {
+                  "$ref": "#/components/schemas/DailyBreakoutRetestRouteInput"
                 },
                 {
                   "$ref": "#/components/schemas/ReviewedDailyFact"
@@ -45967,12 +46371,14 @@
                 "mapping": {
                   "ALL": "#/components/schemas/UnifiedAll",
                   "ANY": "#/components/schemas/UnifiedAny",
+                  "DAILY_BREAKOUT_RETEST_ROUTE": "#/components/schemas/DailyBreakoutRetestRoute",
                   "DAILY_CANDLE_RATIO": "#/components/schemas/DailyCandleRatio",
                   "DAILY_CLOSE_SEQUENCE": "#/components/schemas/DailyCloseSequence",
                   "DAILY_INDICATOR_COMPARE": "#/components/schemas/DailyIndicatorCompare",
                   "DAILY_PRICE_COMPARE": "#/components/schemas/UnifiedPriceCompare",
                   "DAILY_PRICE_IN_RANGE": "#/components/schemas/DailyPriceInRange",
                   "DAILY_PRIOR_CLOSE": "#/components/schemas/DailyPriorClose",
+                  "DAILY_PULLBACK_ROUTE": "#/components/schemas/DailyPullbackRoute",
                   "DAILY_VOLUME_RATIO": "#/components/schemas/DailyVolumeRatio",
                   "MINUTE_CLOSE_BELOW": "#/components/schemas/MinuteCloseBelow",
                   "MINUTE_CLOSE_IN_RANGE": "#/components/schemas/MinuteCloseInRange",
@@ -46003,6 +46409,12 @@
                 },
                 {
                   "$ref": "#/components/schemas/DailyPriorClose"
+                },
+                {
+                  "$ref": "#/components/schemas/DailyPullbackRoute"
+                },
+                {
+                  "$ref": "#/components/schemas/DailyBreakoutRetestRoute"
                 },
                 {
                   "$ref": "#/components/schemas/ReviewedDailyFact"
@@ -46054,12 +46466,14 @@
                 "mapping": {
                   "ALL": "#/components/schemas/UnifiedAllInput",
                   "ANY": "#/components/schemas/UnifiedAnyInput",
+                  "DAILY_BREAKOUT_RETEST_ROUTE": "#/components/schemas/DailyBreakoutRetestRouteInput",
                   "DAILY_CANDLE_RATIO": "#/components/schemas/DailyCandleRatioInput",
                   "DAILY_CLOSE_SEQUENCE": "#/components/schemas/DailyCloseSequenceInput",
                   "DAILY_INDICATOR_COMPARE": "#/components/schemas/DailyIndicatorCompareInput",
                   "DAILY_PRICE_COMPARE": "#/components/schemas/UnifiedPriceCompareInput",
                   "DAILY_PRICE_IN_RANGE": "#/components/schemas/DailyPriceInRange",
                   "DAILY_PRIOR_CLOSE": "#/components/schemas/DailyPriorClose",
+                  "DAILY_PULLBACK_ROUTE": "#/components/schemas/DailyPullbackRouteInput",
                   "DAILY_VOLUME_RATIO": "#/components/schemas/DailyVolumeRatioInput",
                   "MINUTE_CLOSE_BELOW": "#/components/schemas/MinuteCloseBelow",
                   "MINUTE_CLOSE_IN_RANGE": "#/components/schemas/MinuteCloseInRange",
@@ -46090,6 +46504,12 @@
                 },
                 {
                   "$ref": "#/components/schemas/DailyPriorClose"
+                },
+                {
+                  "$ref": "#/components/schemas/DailyPullbackRouteInput"
+                },
+                {
+                  "$ref": "#/components/schemas/DailyBreakoutRetestRouteInput"
                 },
                 {
                   "$ref": "#/components/schemas/ReviewedDailyFact"
@@ -46179,12 +46599,14 @@
               "mapping": {
                 "ALL": "#/components/schemas/UnifiedAll",
                 "ANY": "#/components/schemas/UnifiedAny",
+                "DAILY_BREAKOUT_RETEST_ROUTE": "#/components/schemas/DailyBreakoutRetestRoute",
                 "DAILY_CANDLE_RATIO": "#/components/schemas/DailyCandleRatio",
                 "DAILY_CLOSE_SEQUENCE": "#/components/schemas/DailyCloseSequence",
                 "DAILY_INDICATOR_COMPARE": "#/components/schemas/DailyIndicatorCompare",
                 "DAILY_PRICE_COMPARE": "#/components/schemas/UnifiedPriceCompare",
                 "DAILY_PRICE_IN_RANGE": "#/components/schemas/DailyPriceInRange",
                 "DAILY_PRIOR_CLOSE": "#/components/schemas/DailyPriorClose",
+                "DAILY_PULLBACK_ROUTE": "#/components/schemas/DailyPullbackRoute",
                 "DAILY_VOLUME_RATIO": "#/components/schemas/DailyVolumeRatio",
                 "MINUTE_CLOSE_BELOW": "#/components/schemas/MinuteCloseBelow",
                 "MINUTE_CLOSE_IN_RANGE": "#/components/schemas/MinuteCloseInRange",
@@ -46215,6 +46637,12 @@
               },
               {
                 "$ref": "#/components/schemas/DailyPriorClose"
+              },
+              {
+                "$ref": "#/components/schemas/DailyPullbackRoute"
+              },
+              {
+                "$ref": "#/components/schemas/DailyBreakoutRetestRoute"
               },
               {
                 "$ref": "#/components/schemas/ReviewedDailyFact"
@@ -46349,12 +46777,14 @@
               "mapping": {
                 "ALL": "#/components/schemas/UnifiedAllInput",
                 "ANY": "#/components/schemas/UnifiedAnyInput",
+                "DAILY_BREAKOUT_RETEST_ROUTE": "#/components/schemas/DailyBreakoutRetestRouteInput",
                 "DAILY_CANDLE_RATIO": "#/components/schemas/DailyCandleRatioInput",
                 "DAILY_CLOSE_SEQUENCE": "#/components/schemas/DailyCloseSequenceInput",
                 "DAILY_INDICATOR_COMPARE": "#/components/schemas/DailyIndicatorCompareInput",
                 "DAILY_PRICE_COMPARE": "#/components/schemas/UnifiedPriceCompareInput",
                 "DAILY_PRICE_IN_RANGE": "#/components/schemas/DailyPriceInRange",
                 "DAILY_PRIOR_CLOSE": "#/components/schemas/DailyPriorClose",
+                "DAILY_PULLBACK_ROUTE": "#/components/schemas/DailyPullbackRouteInput",
                 "DAILY_VOLUME_RATIO": "#/components/schemas/DailyVolumeRatioInput",
                 "MINUTE_CLOSE_BELOW": "#/components/schemas/MinuteCloseBelow",
                 "MINUTE_CLOSE_IN_RANGE": "#/components/schemas/MinuteCloseInRange",
@@ -46385,6 +46815,12 @@
               },
               {
                 "$ref": "#/components/schemas/DailyPriorClose"
+              },
+              {
+                "$ref": "#/components/schemas/DailyPullbackRouteInput"
+              },
+              {
+                "$ref": "#/components/schemas/DailyBreakoutRetestRouteInput"
               },
               {
                 "$ref": "#/components/schemas/ReviewedDailyFact"
@@ -46482,12 +46918,14 @@
                   "mapping": {
                     "ALL": "#/components/schemas/UnifiedAll",
                     "ANY": "#/components/schemas/UnifiedAny",
+                    "DAILY_BREAKOUT_RETEST_ROUTE": "#/components/schemas/DailyBreakoutRetestRoute",
                     "DAILY_CANDLE_RATIO": "#/components/schemas/DailyCandleRatio",
                     "DAILY_CLOSE_SEQUENCE": "#/components/schemas/DailyCloseSequence",
                     "DAILY_INDICATOR_COMPARE": "#/components/schemas/DailyIndicatorCompare",
                     "DAILY_PRICE_COMPARE": "#/components/schemas/UnifiedPriceCompare",
                     "DAILY_PRICE_IN_RANGE": "#/components/schemas/DailyPriceInRange",
                     "DAILY_PRIOR_CLOSE": "#/components/schemas/DailyPriorClose",
+                    "DAILY_PULLBACK_ROUTE": "#/components/schemas/DailyPullbackRoute",
                     "DAILY_VOLUME_RATIO": "#/components/schemas/DailyVolumeRatio",
                     "MINUTE_CLOSE_BELOW": "#/components/schemas/MinuteCloseBelow",
                     "MINUTE_CLOSE_IN_RANGE": "#/components/schemas/MinuteCloseInRange",
@@ -46518,6 +46956,12 @@
                   },
                   {
                     "$ref": "#/components/schemas/DailyPriorClose"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DailyPullbackRoute"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DailyBreakoutRetestRoute"
                   },
                   {
                     "$ref": "#/components/schemas/ReviewedDailyFact"
@@ -46619,12 +47063,14 @@
                   "mapping": {
                     "ALL": "#/components/schemas/UnifiedAllInput",
                     "ANY": "#/components/schemas/UnifiedAnyInput",
+                    "DAILY_BREAKOUT_RETEST_ROUTE": "#/components/schemas/DailyBreakoutRetestRouteInput",
                     "DAILY_CANDLE_RATIO": "#/components/schemas/DailyCandleRatioInput",
                     "DAILY_CLOSE_SEQUENCE": "#/components/schemas/DailyCloseSequenceInput",
                     "DAILY_INDICATOR_COMPARE": "#/components/schemas/DailyIndicatorCompareInput",
                     "DAILY_PRICE_COMPARE": "#/components/schemas/UnifiedPriceCompareInput",
                     "DAILY_PRICE_IN_RANGE": "#/components/schemas/DailyPriceInRange",
                     "DAILY_PRIOR_CLOSE": "#/components/schemas/DailyPriorClose",
+                    "DAILY_PULLBACK_ROUTE": "#/components/schemas/DailyPullbackRouteInput",
                     "DAILY_VOLUME_RATIO": "#/components/schemas/DailyVolumeRatioInput",
                     "MINUTE_CLOSE_BELOW": "#/components/schemas/MinuteCloseBelow",
                     "MINUTE_CLOSE_IN_RANGE": "#/components/schemas/MinuteCloseInRange",
@@ -46655,6 +47101,12 @@
                   },
                   {
                     "$ref": "#/components/schemas/DailyPriorClose"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DailyPullbackRouteInput"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DailyBreakoutRetestRouteInput"
                   },
                   {
                     "$ref": "#/components/schemas/ReviewedDailyFact"
@@ -46896,12 +47348,14 @@
                   "mapping": {
                     "ALL": "#/components/schemas/UnifiedAll",
                     "ANY": "#/components/schemas/UnifiedAny",
+                    "DAILY_BREAKOUT_RETEST_ROUTE": "#/components/schemas/DailyBreakoutRetestRoute",
                     "DAILY_CANDLE_RATIO": "#/components/schemas/DailyCandleRatio",
                     "DAILY_CLOSE_SEQUENCE": "#/components/schemas/DailyCloseSequence",
                     "DAILY_INDICATOR_COMPARE": "#/components/schemas/DailyIndicatorCompare",
                     "DAILY_PRICE_COMPARE": "#/components/schemas/UnifiedPriceCompare",
                     "DAILY_PRICE_IN_RANGE": "#/components/schemas/DailyPriceInRange",
                     "DAILY_PRIOR_CLOSE": "#/components/schemas/DailyPriorClose",
+                    "DAILY_PULLBACK_ROUTE": "#/components/schemas/DailyPullbackRoute",
                     "DAILY_VOLUME_RATIO": "#/components/schemas/DailyVolumeRatio",
                     "MINUTE_CLOSE_BELOW": "#/components/schemas/MinuteCloseBelow",
                     "MINUTE_CLOSE_IN_RANGE": "#/components/schemas/MinuteCloseInRange",
@@ -46932,6 +47386,12 @@
                   },
                   {
                     "$ref": "#/components/schemas/DailyPriorClose"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DailyPullbackRoute"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DailyBreakoutRetestRoute"
                   },
                   {
                     "$ref": "#/components/schemas/ReviewedDailyFact"
@@ -47141,12 +47601,14 @@
                   "mapping": {
                     "ALL": "#/components/schemas/UnifiedAllInput",
                     "ANY": "#/components/schemas/UnifiedAnyInput",
+                    "DAILY_BREAKOUT_RETEST_ROUTE": "#/components/schemas/DailyBreakoutRetestRouteInput",
                     "DAILY_CANDLE_RATIO": "#/components/schemas/DailyCandleRatioInput",
                     "DAILY_CLOSE_SEQUENCE": "#/components/schemas/DailyCloseSequenceInput",
                     "DAILY_INDICATOR_COMPARE": "#/components/schemas/DailyIndicatorCompareInput",
                     "DAILY_PRICE_COMPARE": "#/components/schemas/UnifiedPriceCompareInput",
                     "DAILY_PRICE_IN_RANGE": "#/components/schemas/DailyPriceInRange",
                     "DAILY_PRIOR_CLOSE": "#/components/schemas/DailyPriorClose",
+                    "DAILY_PULLBACK_ROUTE": "#/components/schemas/DailyPullbackRouteInput",
                     "DAILY_VOLUME_RATIO": "#/components/schemas/DailyVolumeRatioInput",
                     "MINUTE_CLOSE_BELOW": "#/components/schemas/MinuteCloseBelow",
                     "MINUTE_CLOSE_IN_RANGE": "#/components/schemas/MinuteCloseInRange",
@@ -47177,6 +47639,12 @@
                   },
                   {
                     "$ref": "#/components/schemas/DailyPriorClose"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DailyPullbackRouteInput"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DailyBreakoutRetestRouteInput"
                   },
                   {
                     "$ref": "#/components/schemas/ReviewedDailyFact"
@@ -47398,12 +47866,14 @@
                   "mapping": {
                     "ALL": "#/components/schemas/UnifiedAll",
                     "ANY": "#/components/schemas/UnifiedAny",
+                    "DAILY_BREAKOUT_RETEST_ROUTE": "#/components/schemas/DailyBreakoutRetestRoute",
                     "DAILY_CANDLE_RATIO": "#/components/schemas/DailyCandleRatio",
                     "DAILY_CLOSE_SEQUENCE": "#/components/schemas/DailyCloseSequence",
                     "DAILY_INDICATOR_COMPARE": "#/components/schemas/DailyIndicatorCompare",
                     "DAILY_PRICE_COMPARE": "#/components/schemas/UnifiedPriceCompare",
                     "DAILY_PRICE_IN_RANGE": "#/components/schemas/DailyPriceInRange",
                     "DAILY_PRIOR_CLOSE": "#/components/schemas/DailyPriorClose",
+                    "DAILY_PULLBACK_ROUTE": "#/components/schemas/DailyPullbackRoute",
                     "DAILY_VOLUME_RATIO": "#/components/schemas/DailyVolumeRatio",
                     "MINUTE_CLOSE_BELOW": "#/components/schemas/MinuteCloseBelow",
                     "MINUTE_CLOSE_IN_RANGE": "#/components/schemas/MinuteCloseInRange",
@@ -47434,6 +47904,12 @@
                   },
                   {
                     "$ref": "#/components/schemas/DailyPriorClose"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DailyPullbackRoute"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DailyBreakoutRetestRoute"
                   },
                   {
                     "$ref": "#/components/schemas/ReviewedDailyFact"
@@ -47666,12 +48142,14 @@
                   "mapping": {
                     "ALL": "#/components/schemas/UnifiedAllInput",
                     "ANY": "#/components/schemas/UnifiedAnyInput",
+                    "DAILY_BREAKOUT_RETEST_ROUTE": "#/components/schemas/DailyBreakoutRetestRouteInput",
                     "DAILY_CANDLE_RATIO": "#/components/schemas/DailyCandleRatioInput",
                     "DAILY_CLOSE_SEQUENCE": "#/components/schemas/DailyCloseSequenceInput",
                     "DAILY_INDICATOR_COMPARE": "#/components/schemas/DailyIndicatorCompareInput",
                     "DAILY_PRICE_COMPARE": "#/components/schemas/UnifiedPriceCompareInput",
                     "DAILY_PRICE_IN_RANGE": "#/components/schemas/DailyPriceInRange",
                     "DAILY_PRIOR_CLOSE": "#/components/schemas/DailyPriorClose",
+                    "DAILY_PULLBACK_ROUTE": "#/components/schemas/DailyPullbackRouteInput",
                     "DAILY_VOLUME_RATIO": "#/components/schemas/DailyVolumeRatioInput",
                     "MINUTE_CLOSE_BELOW": "#/components/schemas/MinuteCloseBelow",
                     "MINUTE_CLOSE_IN_RANGE": "#/components/schemas/MinuteCloseInRange",
@@ -47702,6 +48180,12 @@
                   },
                   {
                     "$ref": "#/components/schemas/DailyPriorClose"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DailyPullbackRouteInput"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DailyBreakoutRetestRouteInput"
                   },
                   {
                     "$ref": "#/components/schemas/ReviewedDailyFact"
@@ -48789,12 +49273,14 @@
               "mapping": {
                 "ALL": "#/components/schemas/UnifiedAll",
                 "ANY": "#/components/schemas/UnifiedAny",
+                "DAILY_BREAKOUT_RETEST_ROUTE": "#/components/schemas/DailyBreakoutRetestRoute",
                 "DAILY_CANDLE_RATIO": "#/components/schemas/DailyCandleRatio",
                 "DAILY_CLOSE_SEQUENCE": "#/components/schemas/DailyCloseSequence",
                 "DAILY_INDICATOR_COMPARE": "#/components/schemas/DailyIndicatorCompare",
                 "DAILY_PRICE_COMPARE": "#/components/schemas/UnifiedPriceCompare",
                 "DAILY_PRICE_IN_RANGE": "#/components/schemas/DailyPriceInRange",
                 "DAILY_PRIOR_CLOSE": "#/components/schemas/DailyPriorClose",
+                "DAILY_PULLBACK_ROUTE": "#/components/schemas/DailyPullbackRoute",
                 "DAILY_VOLUME_RATIO": "#/components/schemas/DailyVolumeRatio",
                 "MINUTE_CLOSE_BELOW": "#/components/schemas/MinuteCloseBelow",
                 "MINUTE_CLOSE_IN_RANGE": "#/components/schemas/MinuteCloseInRange",
@@ -48825,6 +49311,12 @@
               },
               {
                 "$ref": "#/components/schemas/DailyPriorClose"
+              },
+              {
+                "$ref": "#/components/schemas/DailyPullbackRoute"
+              },
+              {
+                "$ref": "#/components/schemas/DailyBreakoutRetestRoute"
               },
               {
                 "$ref": "#/components/schemas/ReviewedDailyFact"
@@ -48871,12 +49363,14 @@
               "mapping": {
                 "ALL": "#/components/schemas/UnifiedAllInput",
                 "ANY": "#/components/schemas/UnifiedAnyInput",
+                "DAILY_BREAKOUT_RETEST_ROUTE": "#/components/schemas/DailyBreakoutRetestRouteInput",
                 "DAILY_CANDLE_RATIO": "#/components/schemas/DailyCandleRatioInput",
                 "DAILY_CLOSE_SEQUENCE": "#/components/schemas/DailyCloseSequenceInput",
                 "DAILY_INDICATOR_COMPARE": "#/components/schemas/DailyIndicatorCompareInput",
                 "DAILY_PRICE_COMPARE": "#/components/schemas/UnifiedPriceCompareInput",
                 "DAILY_PRICE_IN_RANGE": "#/components/schemas/DailyPriceInRange",
                 "DAILY_PRIOR_CLOSE": "#/components/schemas/DailyPriorClose",
+                "DAILY_PULLBACK_ROUTE": "#/components/schemas/DailyPullbackRouteInput",
                 "DAILY_VOLUME_RATIO": "#/components/schemas/DailyVolumeRatioInput",
                 "MINUTE_CLOSE_BELOW": "#/components/schemas/MinuteCloseBelow",
                 "MINUTE_CLOSE_IN_RANGE": "#/components/schemas/MinuteCloseInRange",
@@ -48907,6 +49401,12 @@
               },
               {
                 "$ref": "#/components/schemas/DailyPriorClose"
+              },
+              {
+                "$ref": "#/components/schemas/DailyPullbackRouteInput"
+              },
+              {
+                "$ref": "#/components/schemas/DailyBreakoutRetestRouteInput"
               },
               {
                 "$ref": "#/components/schemas/ReviewedDailyFact"
@@ -48950,12 +49450,14 @@
                   "mapping": {
                     "ALL": "#/components/schemas/UnifiedAll",
                     "ANY": "#/components/schemas/UnifiedAny",
+                    "DAILY_BREAKOUT_RETEST_ROUTE": "#/components/schemas/DailyBreakoutRetestRoute",
                     "DAILY_CANDLE_RATIO": "#/components/schemas/DailyCandleRatio",
                     "DAILY_CLOSE_SEQUENCE": "#/components/schemas/DailyCloseSequence",
                     "DAILY_INDICATOR_COMPARE": "#/components/schemas/DailyIndicatorCompare",
                     "DAILY_PRICE_COMPARE": "#/components/schemas/UnifiedPriceCompare",
                     "DAILY_PRICE_IN_RANGE": "#/components/schemas/DailyPriceInRange",
                     "DAILY_PRIOR_CLOSE": "#/components/schemas/DailyPriorClose",
+                    "DAILY_PULLBACK_ROUTE": "#/components/schemas/DailyPullbackRoute",
                     "DAILY_VOLUME_RATIO": "#/components/schemas/DailyVolumeRatio",
                     "MINUTE_CLOSE_BELOW": "#/components/schemas/MinuteCloseBelow",
                     "MINUTE_CLOSE_IN_RANGE": "#/components/schemas/MinuteCloseInRange",
@@ -48986,6 +49488,12 @@
                   },
                   {
                     "$ref": "#/components/schemas/DailyPriorClose"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DailyPullbackRoute"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DailyBreakoutRetestRoute"
                   },
                   {
                     "$ref": "#/components/schemas/ReviewedDailyFact"
@@ -49155,12 +49663,14 @@
               "mapping": {
                 "ALL": "#/components/schemas/UnifiedAll",
                 "ANY": "#/components/schemas/UnifiedAny",
+                "DAILY_BREAKOUT_RETEST_ROUTE": "#/components/schemas/DailyBreakoutRetestRoute",
                 "DAILY_CANDLE_RATIO": "#/components/schemas/DailyCandleRatio",
                 "DAILY_CLOSE_SEQUENCE": "#/components/schemas/DailyCloseSequence",
                 "DAILY_INDICATOR_COMPARE": "#/components/schemas/DailyIndicatorCompare",
                 "DAILY_PRICE_COMPARE": "#/components/schemas/UnifiedPriceCompare",
                 "DAILY_PRICE_IN_RANGE": "#/components/schemas/DailyPriceInRange",
                 "DAILY_PRIOR_CLOSE": "#/components/schemas/DailyPriorClose",
+                "DAILY_PULLBACK_ROUTE": "#/components/schemas/DailyPullbackRoute",
                 "DAILY_VOLUME_RATIO": "#/components/schemas/DailyVolumeRatio",
                 "MINUTE_CLOSE_BELOW": "#/components/schemas/MinuteCloseBelow",
                 "MINUTE_CLOSE_IN_RANGE": "#/components/schemas/MinuteCloseInRange",
@@ -49191,6 +49701,12 @@
               },
               {
                 "$ref": "#/components/schemas/DailyPriorClose"
+              },
+              {
+                "$ref": "#/components/schemas/DailyPullbackRoute"
+              },
+              {
+                "$ref": "#/components/schemas/DailyBreakoutRetestRoute"
               },
               {
                 "$ref": "#/components/schemas/ReviewedDailyFact"

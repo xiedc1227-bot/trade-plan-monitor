@@ -18,7 +18,7 @@ def route_stop_declarations(source):
                  if _PATH.fullmatch(d.path) and partition_at(partitions, d.start) == "A")
 
 
-def supports_route_stop_binding(binding, declarations, clauses):
+def supports_exact_declaration_binding(binding, declarations, clauses):
     if binding.origin != "SOURCE" or not binding.clause_ids:
         return False
     for declaration in declarations:

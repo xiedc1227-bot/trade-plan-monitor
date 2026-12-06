@@ -2,7 +2,7 @@
 
 from typing import Literal
 
-from pydantic import Field, ValidationError
+from pydantic import Field, ValidationError, model_validator
 
 from trade_plan_monitor.domain.daily_plan_models import (
     DailyActivation,
@@ -35,6 +35,7 @@ from trade_plan_monitor.domain.unified_plan_models import (
     UnifiedPositionPolicy,
     UnifiedTradePlan,
     UnifiedValidity,
+    check_daily_entry_routes,
     risk_with_filled_route,
 )
 from trade_plan_monitor.market_data.models import ShanghaiDatetime
@@ -98,6 +99,11 @@ class UnifiedPlanDraft(DailyPlanDraft):
     alert_rules: tuple[UnifiedDraftAlertRule, ...] = Field(default=(), max_length=10)
     risk_branches: tuple[risk_with_filled_route(UnifiedDraftRisk), ...] = Field(max_length=64)
     execution_policy: UnifiedExecutionPolicy | None
+
+    @model_validator(mode="after")
+    def daily_entry_owner(self):
+        check_daily_entry_routes(self)
+        return self
 
     def executable_payload(self):
         return self.model_dump(mode="json")

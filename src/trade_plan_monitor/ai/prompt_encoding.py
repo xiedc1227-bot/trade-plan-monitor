@@ -6,12 +6,30 @@ from pydantic.json_schema import GenerateJsonSchema
 
 from trade_plan_monitor.ai.daily_review import DailyFieldBinding
 from trade_plan_monitor.ai.review import server_source_clauses
+from trade_plan_monitor.domain.unified_plan_models import DAILY_ENTRY_ROUTE_TYPES
 
 
-class Schema5To9ProviderSchema(GenerateJsonSchema):
+class NoDailyEntryProviderSchema(GenerateJsonSchema):
+    include_daily_entry = False
+    unsupported_conditions = frozenset()
+
+    def tagged_union_schema(self, schema):
+        excluded = self.unsupported_conditions
+        if not self.include_daily_entry:
+            excluded = excluded | DAILY_ENTRY_ROUTE_TYPES
+        choices = schema["choices"]
+        if schema["discriminator"] == "type" and excluded.intersection(choices):
+            schema = {**schema, "choices": {
+                tag: choice for tag, choice in choices.items() if tag not in excluded
+            }}
+        return super().tagged_union_schema(schema)
+
+
+class Schema5To9ProviderSchema(NoDailyEntryProviderSchema):
     """Render conditions available to plans preceding the Schema 10 first-buy contract."""
 
     include_route_stop = False
+    unsupported_conditions = frozenset(("MINUTE_FIRST_BUY_PULLBACK",))
 
     def union_schema(self, schema):
         choices = schema["choices"]
@@ -20,16 +38,15 @@ class Schema5To9ProviderSchema(GenerateJsonSchema):
             return self.generate_inner(choices[0])
         return super().union_schema(schema)
 
-    def tagged_union_schema(self, schema):
-        choices = schema["choices"]
-        if schema["discriminator"] == "type" and "MINUTE_FIRST_BUY_PULLBACK" in choices:
-            choices = {tag: choice for tag, choice in choices.items()
-                       if tag != "MINUTE_FIRST_BUY_PULLBACK"}
-            schema = {**schema, "choices": choices}
-        return super().tagged_union_schema(schema)
-
-
 class RouteStopProviderSchema(Schema5To9ProviderSchema):
+    include_route_stop = True
+
+
+class DailyEntryProviderSchema(Schema5To9ProviderSchema):
+    include_daily_entry = True
+
+
+class DailyEntryAndRouteStopProviderSchema(DailyEntryProviderSchema):
     include_route_stop = True
 
 

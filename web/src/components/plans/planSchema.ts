@@ -68,6 +68,13 @@ export const fieldLabels: Record<string, string> = {
   evidence_requirement: "人工证据的明确判定要求", validity: "规则有效期", start_date: "开始日期", end_date: "结束日期",
   fact_kind: "核验事实类型", validity_scope: "事实适用范围",
   since_date: "先行条件起始交易日（已确认）",
+  volume_reference_date: "全天成交量基准日", entry_low_max_fen: "回踩触及价格上限（分）",
+  close_floor_fen: "回踩收盘下限（分）", max_volume_ratio: "相对基准日的最大量比",
+  min_lower_wick_ratio: "下影线占振幅的最小比例", breakout_close_fen: "突破收盘须高于（分）",
+  breakout_volume_window: "突破前均量交易日数", min_breakout_volume_ratio: "突破最小量比",
+  retest_sessions: "突破后有效交易日数", retest_low_max_fen: "突破后回踩触及价格上限（分）",
+  retest_close_floor_fen: "突破后收盘下限（分）", max_retest_volume_ratio: "相对突破日的最大量比",
+  confirmation_close_floor_fen: "再转强收盘下限（分）",
   window: "窗口长度", parameters: "指标参数", reason: "具体原因", rule_id: "规则名称", conditions: "条件组", condition: "交易条件（日线 / 5分钟 / 混合）", confirmation: "确认方式", execution_window: "执行窗口", timeframe_minutes: "分钟周期", low: "下界（分）", high: "上界（分）", price_fen: "价格阈值（分）", window_bars: "5分钟成交量平均窗口", minimum_ratio: "最小量比", mean_window: "平均量窗口", ratio: "量比阈值",
   planVersionId: "当前不可变计划版本", contentHash: "当前审核内容绑定", expectedRevision: "当前记录版本",
   factId: "本次证据记录编号", kind: "核验事实类型", satisfied: "核验条件实际满足", tradeDate: "事实适用交易日", signalId: "所关联独立信号编号",
@@ -78,6 +85,11 @@ export const fieldLabels: Record<string, string> = {
   removalEvidence: "移除风险的官方核验证据", targetCoreQty: "重评后CORE目标（股）", targetTacticalQty: "重评后TACTICAL目标（股）",
   involvesCore: "重评是否涉及CORE", scopeEvidence: "重评范围具体依据",
 };
+export const dailyEntryRouteLabels = {
+  DAILY_PULLBACK_ROUTE: "日线缩量回踩路径",
+  DAILY_BREAKOUT_RETEST_ROUTE: "日线突破后回踩路径",
+};
+
 export const choiceLabels: Record<string, string> = {
   BuySuspensionDraftDefinition: "完整5分钟收盘触发持续禁买",
   CAPITAL_ONLY: "仅金额上限", QUANTITY_AND_CAPITAL: "股数与金额同时限制",
@@ -98,6 +110,9 @@ export const choiceLabels: Record<string, string> = {
   PLAN_ACTIVE: "随当前计划持续有效", MANUAL: "人工启用或停用",
   ReviewedDailyFact: "人工核验条件", DailyAll: "ALL全部满足", DailyAny: "ANY任一满足",
   DailyPriorClose: "先行完整收盘条件", DAILY_PRIOR_CLOSE: "先行完整收盘条件",
+  ...dailyEntryRouteLabels,
+  DailyPullbackRoute: dailyEntryRouteLabels.DAILY_PULLBACK_ROUTE,
+  DailyBreakoutRetestRoute: dailyEntryRouteLabels.DAILY_BREAKOUT_RETEST_ROUTE,
   UnifiedAll: "ALL全部满足（日线 / 5分钟可混合）", UnifiedAny: "ANY任一满足（日线 / 5分钟可混合）",
   MinuteCloseInRange: "5分钟收盘价区间", MinuteVolumeToMeanGte: "5分钟量比", MinuteCloseBelow: "5分钟收盘价跌破",
   OFFICIAL_DAILY_CLOSE: "正式日线收盘确认", COMPLETED_BAR_CLOSE: "完整5分钟收盘确认", NEXT_EXCHANGE_SESSION_ONLY: "下一交易日", CURRENT_SESSION: "当前交易时段",

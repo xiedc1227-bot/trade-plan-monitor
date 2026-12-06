@@ -5,6 +5,7 @@ from typing import Literal
 from pydantic import Field
 
 from trade_plan_monitor.decision.daily_conditions import evaluate_daily_condition
+from trade_plan_monitor.decision.daily_entry_routes import evaluate_daily_entry_route
 from trade_plan_monitor.decision.explicit_conditions import evaluate_explicit_condition
 from trade_plan_monitor.domain.daily_hash import canonical, daily_hash
 from trade_plan_monitor.domain.daily_plan_models import DailyValue
@@ -14,7 +15,11 @@ from trade_plan_monitor.domain.plan_models import (
     VolumeToMeanGteCondition,
 )
 from trade_plan_monitor.domain.reviewed_fact_targets import matches_reviewed_fact_condition
-from trade_plan_monitor.domain.unified_plan_models import MinuteFirstBuyPullback, UnifiedCondition
+from trade_plan_monitor.domain.unified_plan_models import (
+    DAILY_ENTRY_ROUTE_TYPES,
+    MinuteFirstBuyPullback,
+    UnifiedCondition,
+)
 from trade_plan_monitor.market_data.models import ShanghaiDatetime
 
 
@@ -166,6 +171,10 @@ def evaluate_unified_condition(
                 "CONFLICTING_REVIEWED_FACT" if len(outcomes) != 1 else None))
     if tag == "DAILY_PRIOR_CLOSE":
         return _prior_close(condition, series)
+    if tag in DAILY_ENTRY_ROUTE_TYPES:
+        return UnifiedConditionEvidence(
+            condition=condition, **evaluate_daily_entry_route(condition, series),
+        )
     if isinstance(condition, MinuteFirstBuyPullback):
         from trade_plan_monitor.decision.first_buy_pullback import evaluate_first_buy_pullback
 

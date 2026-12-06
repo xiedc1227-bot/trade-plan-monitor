@@ -347,6 +347,10 @@ def required_daily_observations(condition, macd_min_observations):
     if condition.type == "DAILY_PRIOR_CLOSE":
         # Variable history is bounded by since_date and checked by its evaluator.
         return 1
+    if condition.type == "DAILY_PULLBACK_ROUTE":
+        return 2
+    if condition.type == "DAILY_BREAKOUT_RETEST_ROUTE":
+        return condition.breakout_volume_window + 1
     offset = condition.offset
     needed = offset + 1
     if isinstance(condition, DailyIndicatorCompare):

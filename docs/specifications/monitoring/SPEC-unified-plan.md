@@ -494,3 +494,17 @@ OpenAPI snapshot SHA-256: `d088173d3122f65209beefd2fcdc807148443dccaa3248f72da3b
 Canonical monitor v2 OpenAPI snapshot SHA-256: `a1e35b37256b5aee8486731d2ffa3147c83121a5784f83e2d527a24fd70f3371`
 
 Generated TypeScript SHA-256: compatibility `a8aae22134985ae5f69d68f84a8d5fe0f94b96154c404c4d70184935a0e47c1e`, canonical `9d4d834a84c766661f467a845bbeb537556aad236e900adc90b6cb48dc773e8e`.
+
+### Daily confirmation of the first buy's two routes
+
+An opted-in Schema 5–9 first tactical BUY with `ONCE_PER_RULE` and `OFFICIAL_DAILY_CLOSE` uses a top-level `ANY` in source order. The two children are `DAILY_PULLBACK_ROUTE` and `DAILY_BREAKOUT_RETEST_ROUTE`. The v14 provider contract includes these children when the source explicitly declares them in section A. Source binding is exact at each leaf field. A missing declaration, a background declaration or an AI proposal cannot supply a route parameter.
+
+- The pullback checks an inclusive low-price ceiling and a close at or above the floor. The current full-day volume may be at most the stated ratio of the named date's certified full-day volume. The same daily bar must show a lower wick meeting or exceeding its share of a positive range, a close strictly above both the open and the previous exchange session's official close, or a low strictly below the floor followed by a close at or above it. A close below the floor from the observation start invalidates the route.
+- The breakout is the first close strictly above the breakout price that meets or exceeds the specified volume multiple of the preceding exchange sessions' mean. From the next exchange session through the final session of the reviewed window, the retest must touch its inclusive low ceiling, close at or above its floor and remain at or below its ratio of that breakout day's full volume. A strictly later close within the same window must exceed the previous exchange session's high and meet the confirmation floor. A post-breakout close below the support floor or expiry ends the route for this plan version. A later breakout does not restart it.
+- A verified suspension counts toward the window. A missing official bar cannot supply a comparison or volume baseline. Route confirmation uses certified bars available at the evaluation cutoff, and execution retains the next-session limit. Prior plan conditions retain their existing evaluation rules.
+
+OpenAPI snapshot SHA-256: `2cb973d79117b8d969048fb262ab15cd4d75df11d0fcde55cc3f43b99ab49a2d`
+
+Canonical monitor v2 OpenAPI snapshot SHA-256: `d86b83e91b04cdeedacd720b7a5bce6a46389222cde7c289f44a045be328394c`
+
+Generated TypeScript SHA-256: compatibility `fe47ebd9e706b3be7fac071089cfade91eafe9d2cd608493c7e2fbc3ea3803fe`, canonical `c61ed5d50ac5403da7984c2b4fd53deb428910e97b42446564c4c34870e20257`.

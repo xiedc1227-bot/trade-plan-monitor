@@ -6,10 +6,12 @@ from hashlib import sha256
 
 import pytest
 from scripts.generate_frontend_types import build_openapi_document
+from tests.contract.test_a1_daily_route_projection import daily_entry_route_projection
 
 
 def filled_route_stop_projection(document):
-    result = deepcopy(document)
+    result = (daily_entry_route_projection(document)
+              if "DailyPullbackRoute" in document["components"]["schemas"] else deepcopy(document))
     schemas = result["components"]["schemas"]
     for name, digest in {
         "FilledRouteStop": "c216d65693c171d7b418b1ac385221da9b36aceaec4cf52f459723556f56aad7",

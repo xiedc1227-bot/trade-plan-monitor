@@ -20,7 +20,13 @@ from trade_plan_monitor.ai.models import (
     ExtractionIssue,
     PlanExtractionStatus,
 )
-from trade_plan_monitor.ai.prompt_encoding import RouteStopProviderSchema, Schema5To9ProviderSchema
+from trade_plan_monitor.ai.prompt_encoding import (
+    DailyEntryAndRouteStopProviderSchema,
+    DailyEntryProviderSchema,
+    NoDailyEntryProviderSchema,
+    RouteStopProviderSchema,
+    Schema5To9ProviderSchema,
+)
 from trade_plan_monitor.ai.source_coverage_models import CoverageAssessment, NormalizationTrace
 from trade_plan_monitor.domain.daily_plan_models import DailyValue
 from trade_plan_monitor.domain.daily_plan_validation import daily_draft_content_sha256
@@ -45,8 +51,9 @@ class CurrentPlanExtractionOutput(DailyValue):
                           schema_generator=GenerateJsonSchema, mode="validation", *,
                           union_format="any_of"):
         # v12 and v14 use this envelope directly. Schema10 has its own subclass.
-        if cls is CurrentPlanExtractionOutput and schema_generator is GenerateJsonSchema:
-            schema_generator = Schema5To9ProviderSchema
+        if schema_generator is GenerateJsonSchema:
+            schema_generator = (Schema5To9ProviderSchema if cls is CurrentPlanExtractionOutput
+                                else NoDailyEntryProviderSchema)
         return super().model_json_schema(by_alias, ref_template, schema_generator, mode,
                                          union_format=union_format)
 
@@ -243,20 +250,25 @@ _SOURCE_REVIEW_CONTRACT = {
 }
 
 
-def provider_output_schema(model, *, allow_proposals=False, route_stop=False):
+def provider_output_schema(model, *, allow_proposals=False, route_stop=False, daily_entry=False):
     """Describe the binding origins advertised by this plan extraction prompt."""
-    schema = (model.model_json_schema(schema_generator=RouteStopProviderSchema)
-              if route_stop else model.model_json_schema())
+    generator = {
+        (True, False): RouteStopProviderSchema,
+        (False, True): DailyEntryProviderSchema,
+        (True, True): DailyEntryAndRouteStopProviderSchema,
+    }.get((route_stop, daily_entry))
+    schema = (model.model_json_schema(schema_generator=generator) if generator
+              else model.model_json_schema())
     if not allow_proposals:
         schema["$defs"]["DailyFieldBinding"]["properties"]["origin"]["enum"].remove("AI_PROPOSED")
     return schema
 
 
-def _prompt_schema(model, *, allow_proposals=False, route_stop=False):
+def _prompt_schema(model, *, allow_proposals=False, route_stop=False, daily_entry=False):
     from trade_plan_monitor.ai.prompt_encoding import schema_outline
 
     return schema_outline(provider_output_schema(model, allow_proposals=allow_proposals,
-                                                route_stop=route_stop))
+                                                route_stop=route_stop, daily_entry=daily_entry))
 
 
 def build_current_plan_prompt(source):
@@ -278,12 +290,14 @@ def _current_plan_prompt(source, *, allow_proposals):
     if not valid_utf8:
         raise ValueError("source_text must be valid UTF-8")
     from trade_plan_monitor.ai.prompt_encoding import source_clause_evidence
+    from trade_plan_monitor.ai.source_a1_daily import daily_entry_declarations
     from trade_plan_monitor.ai.source_route_stop import route_stop_declarations
 
     # Named types avoid repeated JSON Schema syntax; the full parser remains authoritative.
     route_stop = allow_proposals and bool(route_stop_declarations(source))
+    daily_entry = allow_proposals and bool(daily_entry_declarations(source))
     schema = _prompt_schema(CurrentPlanExtractionOutput, allow_proposals=allow_proposals,
-                            route_stop=route_stop)
+                            route_stop=route_stop, daily_entry=daily_entry)
     if route_stop:
         schema += (
             "\nFilledRouteRiskBranch: bind each route_stop leaf to its exact source declaration. "
@@ -291,6 +305,15 @@ def _current_plan_prompt(source, *, allow_proposals):
             "ANY alternatives. A recorded tactical entry on exactly one route selects its line. "
             "ONE_OFFICIAL_CLOSE exits tactical holdings next session. either_after_rule_id permits "
             "either line only while the completed dependent tranche and entry are both held."
+        )
+    if daily_entry:
+        schema += (
+            "\nA1 daily routes are the two direct top-level ANY children in order: "
+            "DAILY_PULLBACK_ROUTE, then DAILY_BREAKOUT_RETEST_ROUTE. Use ONCE_PER_RULE, "
+            "OFFICIAL_DAILY_CLOSE and NEXT_EXCHANGE_SESSION_ONLY. Bind each route field "
+            "as SOURCE to its exact section-A declaration. Use the declared earlier "
+            "full-session volume for pullback and the same qualifying breakout session's "
+            "full-session volume for its retest. Decimal bindings remain JSON strings."
         )
     clauses = json.dumps(
         source_clause_evidence(source),
