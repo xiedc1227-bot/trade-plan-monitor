@@ -3,7 +3,7 @@
 from collections.abc import Mapping
 from ipaddress import ip_address
 from pathlib import Path
-from typing import Literal, Self
+from typing import Annotated, Literal, Self
 from uuid import UUID, uuid5
 
 import yaml
@@ -66,6 +66,15 @@ class TushareConfiguration(_ConfigurationModel):
     connect_ip: str | None = Field(default=None, min_length=1, max_length=45)
     timeout_seconds: int = Field(default=30, ge=1, le=120)
     token: str | None = Field(default=None, min_length=1, max_length=8_192)
+    qfq_factor_continuity_plan_hashes: tuple[
+        Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")], ...
+    ] = Field(default=(), max_length=100, exclude_if=lambda hashes: not hashes)
+
+    @field_validator("qfq_factor_continuity_plan_hashes", mode="before")
+    @classmethod
+    def read_qfq_plan_hashes(cls, value):
+        # YAML has sequences but no native tuple syntax.
+        return tuple(value) if isinstance(value, list) else value
 
     @model_validator(mode="wrap")
     @classmethod

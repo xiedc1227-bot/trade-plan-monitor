@@ -5,7 +5,7 @@ from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import ConfigDict, Field, field_validator, model_validator
+from pydantic import ConfigDict, Field, JsonValue, field_validator, model_validator
 from pydantic.json_schema import SkipJsonSchema
 
 from trade_plan_monitor.ai.daily_review import DailySupplement
@@ -911,6 +911,15 @@ class DailyEvaluationState(DailyValue):
     daily_evidence: DailySeries | None
     route_stop_nominal_close: SkipJsonSchema[_RouteStopNominalClose] = Field(
         default=None, exclude=True)
+    qfq_factor_evidence: dict[str, JsonValue] | None = Field(
+        default=None, exclude_if=lambda value: value is None)
+    nominal_price_review_rules: tuple[Identifier, ...] = Field(
+        default=(), max_length=2, exclude_if=lambda value: not value)
+
+    @field_validator("nominal_price_review_rules", mode="before")
+    @classmethod
+    def nominal_rules_from_json(cls, value):
+        return tuple(value) if isinstance(value, list) else value
 
     @field_validator("route_stop_nominal_close", mode="before")
     @classmethod

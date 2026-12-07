@@ -63,6 +63,11 @@ from trade_plan_monitor.market_data.daily_data import (
 from trade_plan_monitor.market_data.historical_provider import HistoricalMinuteProfile
 from trade_plan_monitor.market_data.models import MinuteBar, TradingDay
 from trade_plan_monitor.market_data.opening import OfficialSessionOpen
+from trade_plan_monitor.market_data.qfq_factors import (
+    QFQ_FACTOR_CONTRACT,
+    QfqFactorResolutionError,
+    resolve_qfq_factors,
+)
 from trade_plan_monitor.market_data.sdk_call_boundary import (
     PermissionEndpointResolver,
     resolve_permission_endpoint,
@@ -575,6 +580,8 @@ class ProductionMonitorPipeline:
     ) -> None:
         self._clock = clock
         self._controller = request_controller
+        self._qfq_factor_continuity_plan_hashes = frozenset(
+            configuration.qfq_factor_continuity_plan_hashes)
         self._configuration_current = configuration_current or (lambda: True)
         self._generation_current = generation_current or (lambda: True)
         self._admission_revoked = admission_revoked or (lambda: False)
@@ -4964,6 +4971,9 @@ class ProductionMonitorPipeline:
         needs_daily = not isinstance(plan, UnifiedTradePlan) or _unified_daily_required(plan)
         series = None
         stored = None if not needs_daily or head is None else head["payload"].get("daily_evidence")
+        continuity_hashes = getattr(self, "_qfq_factor_continuity_plan_hashes", ())
+        continuity = bool(continuity_hashes) and plan_sha256(plan) in continuity_hashes
+        qfq_evidence = None
         route_stop_close = None
         has_route_stop = any(getattr(branch, "route_stop", None) is not None
                              for branch in plan.risk_branches)
@@ -4973,6 +4983,20 @@ class ProductionMonitorPipeline:
             and head["payload"].get("activation_revision") == active.revision
             and head["payload"].get("runtime_generation") == str(self._runtime_generation)
         )
+        if stored is not None:
+            prior_proof = head["payload"].get("qfq_factor_evidence")
+            if continuity:
+                if (prior_proof is not None and current_owner
+                        and head["payload"].get("plan_hash") == plan_sha256(plan)
+                        and prior_proof.get("contract") == QFQ_FACTOR_CONTRACT
+                        and prior_proof.get("blocker") is None
+                        and prior_proof.get("anchor_date") == str(observed.date())):
+                    qfq_evidence = prior_proof
+                else:
+                    stored = None
+            elif prior_proof is not None:
+                # A strict plan cannot inherit a series admitted only under opt-in.
+                stored = None
         if stored is not None:
             series = DailySeries.model_validate(stored)
         latest_completed = next((day for day in reversed(session_dates)
@@ -4999,6 +5023,7 @@ class ProductionMonitorPipeline:
         # Preserve same-context admission/backoff keys; isolate different source contexts.
         source_key = "" if captured is None else f":owner-{captured[1]}"
         if needs_daily and official_trade_date is not None and not stored_current:
+            qfq_evidence = None
             try:
                 historical_sessions = tuple(
                     day for day in session_dates if day <= official_trade_date
@@ -5043,15 +5068,36 @@ class ProductionMonitorPipeline:
                         priority=RequestPriority.MARKET_DEADLINE,
                     )
                 )[-_DAILY_HISTORY_LIMIT:]
-                factors, receipt = await self._controller.execute(
-                    TushareOperation.DAILY_BARS,
-                    lambda: provider.daily_adjustment_factors(
-                        plan.symbol, start, observed.date()
-                    ),
-                    work_key=f"daily-qfq-factors:{plan.symbol}:{official_trade_date}{source_key}",
-                    priority=RequestPriority.MARKET_DEADLINE,
-                )
-                observed = max(observed, receipt, self._clock.now())
+                anchor_date = observed.date()
+                if continuity:
+                    factor_start = next(
+                        (day for day in reversed(session_dates) if day < start), start)
+                    batch = await self._controller.execute(
+                        TushareOperation.DAILY_BARS,
+                        lambda: provider.daily_adjustment_factor_candidates(
+                            plan.symbol, factor_start, anchor_date),
+                        work_key=(f"daily-qfq-factor-candidates:{plan.symbol}:"
+                                  f"{official_trade_date}:{anchor_date}{source_key}"),
+                        priority=RequestPriority.MARKET_DEADLINE,
+                    )
+                    observed = max(observed, batch.received_at, self._clock.now())
+                    resolved = resolve_qfq_factors(
+                        batch=batch, raw_bars=raw,
+                        session_dates=tuple(day for day in session_dates
+                                            if factor_start <= day <= anchor_date),
+                        adjustment_as_of=anchor_date, cutoff=observed,
+                    )
+                    factors, qfq_evidence = resolved.factors, resolved.evidence
+                else:
+                    factors, receipt = await self._controller.execute(
+                        TushareOperation.DAILY_BARS,
+                        lambda: provider.daily_adjustment_factors(plan.symbol, start, anchor_date),
+                        work_key=f"daily-qfq-factors:{plan.symbol}:{official_trade_date}{source_key}",
+                        priority=RequestPriority.MARKET_DEADLINE,
+                    )
+                    observed = max(observed, receipt, self._clock.now())
+                if continuity and observed.date() != anchor_date:
+                    raise DailyAdmissionError("CURRENT_QUOTE_BASIS_UNVERIFIED")
                 series = admit_qfq_daily(
                     raw_bars=raw,
                     factors=factors,
@@ -5077,12 +5123,22 @@ class ProductionMonitorPipeline:
             except DailyAdmissionError as error:
                 blockers.append(error.code)
                 series = None
+                if isinstance(error, QfqFactorResolutionError):
+                    qfq_evidence = error.evidence
+                elif qfq_evidence is not None:
+                    qfq_evidence = {**qfq_evidence, "blocker": error.code}
                 self._daily_source_finish(plan, captured, None, self._clock.now())
             except Exception:
                 blockers.append("DAILY_QFQ_PROVIDER_UNAVAILABLE")
                 series = None
+                if continuity:
+                    qfq_evidence = {
+                        "contract": QFQ_FACTOR_CONTRACT, "symbol": plan.symbol,
+                        "anchor_date": str(observed.date()), "cutoff": observed.isoformat(),
+                        "blocker": "DAILY_QFQ_PROVIDER_UNAVAILABLE",
+                    }
                 self._daily_source_finish(plan, captured, None, self._clock.now())
-        elif series is not None:
+        elif series is not None and not continuity:
             key = (plan.symbol, observed.date())
             try:
                 cached = self._daily_basis_cache.get(key)
@@ -5111,7 +5167,7 @@ class ProductionMonitorPipeline:
                 series = None
                 blockers.append("CURRENT_QUOTE_BASIS_UNVERIFIED")
                 self._daily_source_finish(plan, captured, None, self._clock.now())
-        elif needs_daily:
+        elif needs_daily and series is None:
             blockers.append("PRICE_BASIS_UNVERIFIED")
         session_open = None
         if opening_request is not None:
@@ -5178,6 +5234,7 @@ class ProductionMonitorPipeline:
             runtime_generation=str(self._runtime_generation),
             buy_suspension_revision=None if guard is None else guard["revision"],
             confirmation_index=confirmation_index,
+            qfq_factor_evidence=qfq_evidence,
             route_stop_nominal_close=route_stop_close if series is not None else None,
             linked_index=(self.index_service.latest_snapshots().get(plan.reference_market.index_code)
                           if plan.schema_version in {6, 7, 8, 9} else None),

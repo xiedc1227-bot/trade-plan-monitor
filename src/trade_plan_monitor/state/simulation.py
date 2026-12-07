@@ -6,6 +6,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from trade_plan_monitor.decision.nominal_price_basis import data_blockers_for_rule
 from trade_plan_monitor.decision.unified_lifecycle import check_execution
 from trade_plan_monitor.domain.daily_plan_models import PositiveWholeQty, Qty
 from trade_plan_monitor.domain.risk_scope import blocks_new_entry, risk_fulfilled
@@ -183,6 +184,7 @@ def simulate_inventory(
         inventory=inventory,
         now=now,
         require_daily_data=cause["kind"] == "SIGNAL",
+        ordinary_rule_id=cause["payload"].get("rule_id"),
     ):
         _reject("DAILY_SIMULATION_CURRENT_FACTS_REQUIRED")
     try:
@@ -240,7 +242,7 @@ def simulate_inventory(
         ):
             _reject("MARKET_LINKAGE_SOURCE_CHANGED")
         if any(code != BUY_LOCKED_AFTER_RISK_EXIT or signal["side"] == "BUY"
-               for code in state["data_blockers"]):
+               for code in data_blockers_for_rule(state, signal["rule_id"])):
             _reject("DAILY_SIMULATION_CURRENT_EVALUATION_REQUIRED")
         if signal["plan_version_id"] != details.id or signal["state"] == "SIMULATED":
             _reject("DAILY_SIMULATION_SIGNAL_CONSUMED_OR_REPLACED")

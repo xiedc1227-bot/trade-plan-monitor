@@ -5,7 +5,7 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Query, Request
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field, JsonValue, field_validator, model_validator
 
 from trade_plan_monitor.ai.daily_review import (
     DailyFieldBinding,
@@ -403,6 +403,7 @@ type _OrdinaryEvaluations = tuple[DailyOrdinaryEvaluation, ...] | None
 type _RiskEvaluations = tuple[DailyRiskEvaluation, ...] | None
 type _RiskBirths = tuple[DailyRiskBirth, ...] | None
 type _SessionOpen = OfficialSessionOpen | None
+type _QfqFactorEvidence = dict[str, JsonValue] | None
 
 
 class DailyEvaluationApiView(DailyEvaluationState, ApiValue):
@@ -413,6 +414,9 @@ class DailyEvaluationApiView(DailyEvaluationState, ApiValue):
         default=None, min_length=1, max_length=64, exclude=True)
     risk_births: _RiskBirths = Field(default=None, min_length=1, max_length=64, exclude=True)
     session_open: _SessionOpen = Field(default=None, exclude=True)
+    qfq_factor_evidence: _QfqFactorEvidence = Field(default=None, exclude=True)
+    nominal_price_review_rules: tuple[Identifier, ...] = Field(
+        default=(), max_length=2, exclude=True)
     inventory: DailyInventoryApiView
     signals: tuple[DailySignalApiView, ...]
     risks: tuple[DailyRiskApiView, ...]

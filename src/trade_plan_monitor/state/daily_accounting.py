@@ -5,6 +5,7 @@ from datetime import date, datetime
 
 from sqlalchemy import case, func, or_, select, text
 
+from trade_plan_monitor.decision.nominal_price_basis import data_blockers_for_rule
 from trade_plan_monitor.state.daily_models import DailyRecord
 from trade_plan_monitor.state.models import TradingCalendar
 from trade_plan_monitor.state.repositories import RevisionConflictError
@@ -94,12 +95,12 @@ class DailyAccounting:
                    for r in self.repo.list(symbol=symbol, kind="RISK"))
 
     def evaluation_current(self, snapshot, *, plan_version_id, content_hash, inventory, now,
-                           require_daily_data):
+                           require_daily_data, ordinary_rule_id=None):
         """Shared simulation/delivery fence over current facts and simulated inventory."""
         if (snapshot.get("plan_version_id") != plan_version_id
             or snapshot.get("content_hash") != content_hash
             or snapshot.get("inventory", {}).get("revision") != inventory["revision"]
-            or require_daily_data and snapshot.get("data_blockers")):
+            or require_daily_data and data_blockers_for_rule(snapshot, ordinary_rule_id)):
             return False
         facts = [r for r in self.repo.list(symbol=inventory["symbol"], kind="FACT")
             if r["payload"]["plan_version_id"] == plan_version_id

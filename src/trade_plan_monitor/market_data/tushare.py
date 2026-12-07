@@ -32,6 +32,7 @@ from trade_plan_monitor.market_data.models import (
     TradingDay,
 )
 from trade_plan_monitor.market_data.opening import OfficialSessionOpen
+from trade_plan_monitor.market_data.qfq_factors import QfqFactorBatch
 from trade_plan_monitor.market_data.sdk_call_boundary import resolve_permission_endpoint
 from trade_plan_monitor.market_data.sessions import (
     DEFAULT_DATA_GRACE,
@@ -830,16 +831,7 @@ class TushareMarketDataProvider:
         """Normalize same-provider factors with receipt proof; no raw-price fallback."""
         symbol = self._validated_symbol(symbol)
         self._validated_date_range(start, end)
-        frame = self._fetch_frame(
-            "adj_factor",
-            fields="ts_code,trade_date,adj_factor",
-            ts_code=symbol,
-            start_date=self._date_argument(start),
-            end_date=self._date_argument(end),
-        )
-        self._require_columns(frame, "adj_factor", {"ts_code", "trade_date", "adj_factor"})
-        if len(frame) > 1000:
-            raise TushareProviderError(TushareErrorCode.INVALID_RESPONSE, "adj_factor")
+        frame = self._adjustment_factor_frame(symbol, start, end)
         factors = {}
         for row in frame.to_dict(orient="records"):
             try:
@@ -862,6 +854,43 @@ class TushareMarketDataProvider:
         if self._adjustment_observer is not None:
             self._adjustment_observer(symbol, start, end, dict(factors), received)
         return factors, received
+
+    def daily_adjustment_factor_candidates(
+        self, symbol: str, start: date, end: date,
+    ) -> QfqFactorBatch:
+        """Keep same-date candidates for QFQ proof without certifying guard factors."""
+        symbol = self._validated_symbol(symbol)
+        self._validated_date_range(start, end)
+        frame = self._adjustment_factor_frame(symbol, start, end)
+        rows = []
+        for row in frame.to_dict(orient="records"):
+            try:
+                day = self._source_date(row["trade_date"])
+                value = row["adj_factor"]
+                if (
+                    row["ts_code"] != symbol or not start <= day <= end
+                    or type(value) not in (str, int, float, Decimal)
+                ):
+                    raise ValueError("invalid adjustment factor candidate")
+                rows.append((day, str(value)))
+            except _ROW_ERRORS:
+                raise TushareProviderError(
+                    TushareErrorCode.INVALID_RESPONSE, "adj_factor"
+                ) from None
+        return QfqFactorBatch(symbol, start, end, self._received_at(), tuple(rows))
+
+    def _adjustment_factor_frame(self, symbol: str, start: date, end: date) -> pd.DataFrame:
+        frame = self._fetch_frame(
+            "adj_factor",
+            fields="ts_code,trade_date,adj_factor",
+            ts_code=symbol,
+            start_date=self._date_argument(start),
+            end_date=self._date_argument(end),
+        )
+        self._require_columns(frame, "adj_factor", {"ts_code", "trade_date", "adj_factor"})
+        if len(frame) > 1000:
+            raise TushareProviderError(TushareErrorCode.INVALID_RESPONSE, "adj_factor")
+        return frame
 
     def historical_daily_bars(
         self,

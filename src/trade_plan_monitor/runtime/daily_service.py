@@ -5,7 +5,7 @@ from collections.abc import Callable
 from datetime import date, datetime, time, timedelta
 from uuid import UUID, uuid4
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field, JsonValue, field_validator, model_validator
 
 from trade_plan_monitor.decision.daily_conditions import evaluate_daily_condition
 from trade_plan_monitor.decision.daily_lifecycle import (
@@ -21,7 +21,13 @@ from trade_plan_monitor.decision.models import (
     IntradayEvaluationTarget,
     OfficialCloseEvaluationTarget,
 )
+from trade_plan_monitor.decision.nominal_price_basis import (
+    NOMINAL_PRICE_REVIEW_REQUIRED,
+    nominal_price_review_rules,
+    uses_nominal_condition,
+)
 from trade_plan_monitor.decision.unified_conditions import (
+    UnifiedConditionEvidence,
     entry_route_index,
     evaluate_unified_condition,
     requires_daily,
@@ -60,6 +66,7 @@ from trade_plan_monitor.market_data.aggregation import (
 from trade_plan_monitor.market_data.daily_data import DailyExecutionQuote, DailySeries
 from trade_plan_monitor.market_data.models import DailyBar, MinuteBar, ShanghaiDatetime, TradingDay
 from trade_plan_monitor.market_data.opening import OfficialSessionOpen
+from trade_plan_monitor.market_data.qfq_factors import QFQ_FACTOR_CONTRACT
 from trade_plan_monitor.market_index.models import MarketIndexSnapshot
 from trade_plan_monitor.notifications.daily_models import DailyAlertPayload, daily_alert_key
 from trade_plan_monitor.state.daily_accounting import DailyAccounting
@@ -171,6 +178,28 @@ class DailyRuntimeInputs(DailyValue):
     linked_index: MarketIndexSnapshot | None = None
     confirmation_index: MarketIndexSnapshot | None = Field(
         default=None, exclude_if=lambda value: value is None)
+    qfq_factor_evidence: dict[str, JsonValue] | None = Field(
+        default=None, exclude_if=lambda value: value is None)
+
+    @model_validator(mode="after")
+    def qfq_window_identity(self):
+        proof = self.qfq_factor_evidence
+        if proof is None:
+            return self
+        if proof.get("contract") != QFQ_FACTOR_CONTRACT:
+            raise ValueError("unknown daily factor evidence contract")
+        if proof.get("blocker") is not None and not isinstance(proof["blocker"], str):
+            raise ValueError("invalid daily factor blocker")
+        if self.series is not None and (
+            proof.get("blocker") is not None
+            or proof.get("symbol") != self.series.symbol
+            or proof.get("anchor_date") != str(self.series.adjustment_as_of)
+            or proof.get("window_start") != str(self.series.bars[0].trade_date)
+            or proof.get("window_end") != str(self.series.bars[-1].trade_date)
+            or proof.get("cutoff") != self.series.cutoff.isoformat()
+        ):
+            raise ValueError("daily factor evidence does not match the series")
+        return self
 
     @field_validator("linked_index", "confirmation_index", mode="before")
     @classmethod
@@ -619,6 +648,7 @@ class DailyRuntimeEvaluationService:
             trading_calendar=trading_calendar,
             runtime_generation=data.get("runtime_generation"),
             linked_index=data.get("linked_index_source"),
+            qfq_factor_evidence=data.get("qfq_factor_evidence"),
             buy_suspension_revision=data.get("buy_suspension_revision"),
         )
         try:
@@ -668,6 +698,11 @@ class DailyRuntimeEvaluationService:
                    for rule in plan.ordinary_rules) else None
         )
         series = inputs.series
+        qfq_evidence = inputs.qfq_factor_evidence
+        qfq_blocker = None if qfq_evidence is None else qfq_evidence.get("blocker")
+        data_blockers = list(inputs.data_blockers)
+        if qfq_blocker is not None and qfq_blocker not in data_blockers:
+            data_blockers.append(qfq_blocker)
         if series is not None and series.cutoff > now:
             raise ValueError("daily series cutoff follows evaluation")
         quote = inputs.quote
@@ -711,6 +746,9 @@ class DailyRuntimeEvaluationService:
                 work, plan, max(now, self._clock()) if callable(self._clock) else now,
                 self._buy_suspension_current,
                 expected_revision=inputs.buy_suspension_revision)
+            corporate_action = bool(
+                qfq_evidence and qfq_blocker is None and qfq_evidence.get("corporate_action_dates"))
+            review_rules = nominal_price_review_rules(plan, corporate_action)
             ordinary_eligible = _eligible(plan, now.date()) and not ordinary_authority_ended
             accounting = DailyAccounting(work.daily)
             legacy_reason = None if _alert_only(plan) else accounting.legacy_reason(plan.symbol)
@@ -815,6 +853,8 @@ class DailyRuntimeEvaluationService:
             if index_gated:
                 target["confirmation_index"] = (
                     None if confirmation_index is None else confirmation_index.snapshot_hash)
+            if qfq_evidence is not None:
+                target["qfq_factor_evidence"] = daily_hash("qfq-factor-proof-v1", qfq_evidence)
             if nominal_close is not None:
                 target["route_stop_nominal_close"] = nominal_close[1]
             linked_source_current = True
@@ -1162,7 +1202,8 @@ class DailyRuntimeEvaluationService:
                 if datetime.combine(day, time(15), now.tzinfo) <= now), None)
             if isinstance(plan, MarketLinkedTradePlan) and linked_day is not None:
                 for rule in plan.ordinary_rules:
-                    if rule.side == "BUY" and not buy_allowed:
+                    if (qfq_blocker or rule.rule_id in review_rules
+                            or rule.side == "BUY" and not buy_allowed):
                         continue
                     if isinstance(rule, MarketLinkedRule):
                         decision = evaluate_linked(
@@ -1197,9 +1238,11 @@ class DailyRuntimeEvaluationService:
             index_diagnostics = set()
             capture_ordinary = (self._observe is not None and inputs.runtime_generation is not None
                                 and self._source_authority_reader is None)
-            if not risk_blocked and ordinary_eligible and ordinary_source is not None:
+            if (not risk_blocked and ordinary_eligible and ordinary_source is not None
+                    and qfq_blocker is None):
                 for rule in plan.ordinary_rules:
-                    if version_buy_locked and rule.side == "BUY":
+                    if (rule.rule_id in review_rules
+                            or version_buy_locked and rule.side == "BUY"):
                         continue
                     if isinstance(plan, UnifiedTradePlan):
                         daily_rule = rule.confirmation.kind == "OFFICIAL_DAILY_CLOSE"
@@ -1412,6 +1455,12 @@ class DailyRuntimeEvaluationService:
                         and checked["state"] not in {"SIMULATED", "EXPIRED"}):
                     checked = {**checked, "state": "INVALIDATED", "executable_qty": 0,
                         "blockers": [BUY_LOCKED_AFTER_RISK_EXIT, *checked["blockers"]]}
+                basis_blocker = (NOMINAL_PRICE_REVIEW_REQUIRED if signal["rule_id"] in review_rules
+                                 else qfq_blocker)
+                if (basis_blocker is not None
+                        and checked["state"] not in {"SIMULATED", "INVALIDATED", "EXPIRED"}):
+                    checked = {**checked, "executable_qty": 0, "state": signal["state"],
+                        "blockers": [basis_blocker, *checked["blockers"]]}
                 if (exception_unknown and checked["state"] not in {
                         "SIMULATED", "INVALIDATED", "EXPIRED"}):
                     checked = {**checked, "executable_qty": 0, "blockers": [
@@ -1472,6 +1521,7 @@ class DailyRuntimeEvaluationService:
                                 and alert_series.bars[-1].trade_date == latest_official)
                         )
                     )
+                    nominal_review = corporate_action and uses_nominal_condition(rule.condition)
                     evidence = (evaluate_unified_condition(rule.condition, alert_series,
                         facts=facts, bars=inputs.five_minute_bars,
                         target=minute_target if not daily or minute_target is not None
@@ -1479,7 +1529,12 @@ class DailyRuntimeEvaluationService:
                         trading_calendar=inputs.trading_calendar,
                         macd_min_observations=500 if plan.monitoring is None
                             else plan.monitoring.macd_min_observations)
-                        if period_valid else None)
+                        if period_valid and not nominal_review else None)
+                    if nominal_review:
+                        evidence = UnifiedConditionEvidence(
+                            outcome="MISSING_INPUT", condition=rule.condition,
+                            reason=NOMINAL_PRICE_REVIEW_REQUIRED,
+                        )
                     outcome = "MISSING_INPUT" if evidence is None else evidence.outcome
                     cause_id = (None if day is None else daily_hash(
                         "condition-alert-occurrence-v1", {
@@ -1532,16 +1587,19 @@ class DailyRuntimeEvaluationService:
                 "risks": saved_risks,
                 "risk_action": risk_action,
                 "risk_input_known": risk_known,
-                "data_blockers": [*inputs.data_blockers, *(code for code in dict.fromkeys(
+                "data_blockers": [*data_blockers, *(code for code in dict.fromkeys(
                     (*source_diagnostics, *sorted(first_buy_diagnostics),
                      *sorted(index_diagnostics),
+                     *((NOMINAL_PRICE_REVIEW_REQUIRED,) if review_rules else ()),
                      *((BUY_LOCKED_AFTER_RISK_EXIT,) if version_buy_locked else ()))
-                ) if code not in inputs.data_blockers)],
+                ) if code not in data_blockers)],
                 **({"session_open": session_open.model_dump(mode="json")}
                    if session_open is not None else {}),
                 "daily_evidence": None if series is None else series.model_dump(mode="json"),
                 **({"route_stop_nominal_close": nominal_bar.model_dump(mode="json")}
                    if nominal_bar is not None else {}),
+                **({"qfq_factor_evidence": qfq_evidence} if qfq_evidence is not None else {}),
+                **({"nominal_price_review_rules": sorted(review_rules)} if review_rules else {}),
                 "runtime_generation": inputs.runtime_generation,
                 "minute_target": None
                 if inputs.minute_target is None
@@ -1889,6 +1947,7 @@ def _daily_delivery_allowed(session, event, now, source, *, buy_suspension_curre
         inventory=inventory,
         now=now,
         require_daily_data=True,
+        ordinary_rule_id=s["rule_id"],
     ):
         return False
     try:
