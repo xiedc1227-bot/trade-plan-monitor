@@ -3,6 +3,7 @@ import { RouterLink } from "vue-router";
 import { computed } from "vue";
 import ExplicitConditionEvidence from "../components/plans/ExplicitConditionEvidence.vue";
 import MarketLinkageEvidence from "../components/plans/MarketLinkageEvidence.vue";
+import { planBlockerLabel } from "../formatters/planBlocker";
 import { useRuntimeContext } from "./context";
 import { displayTime, reasonLabel } from "./presentation";
 import type { PlanEntry } from "./store";
@@ -57,7 +58,7 @@ function actionable(ruleId?: string): boolean {
       <p v-if="row.availability === 'CACHED'">历史缓存，等待当前权威输入。</p>
       <p :data-actionable="actionable()">{{ actionable() ? '当前提醒有效' : '当前提醒无效' }}</p>
       <ul><li v-for="signal in row.planRuntime.signals" :key="signal.signalId">{{ signal.side === 'BUY' ? '买入' : '卖出' }} · {{ signal.state }} · 计划{{ signal.plannedQty }}股 · 已模拟{{ signal.simulatedQty }}股</li></ul>
-      <ul v-if="row.planRuntime.dataBlockers.length"><li v-for="blocker in row.planRuntime.dataBlockers" :key="blocker">{{ blocker }}</li></ul>
+      <ul v-if="row.planRuntime.dataBlockers.length"><li v-for="blocker in row.planRuntime.dataBlockers" :key="blocker">{{ planBlockerLabel(blocker) }}</li></ul>
       <RouterLink :to="`/plans/${row.planVersionId}`">核对条件证据与模拟交易</RouterLink>
     </template>
     <template v-else>

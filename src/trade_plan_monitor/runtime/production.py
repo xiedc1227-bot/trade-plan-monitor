@@ -78,8 +78,9 @@ from trade_plan_monitor.market_data.tushare_client import (
     create_tushare_client,
 )
 from trade_plan_monitor.market_data.tushare_historical import TushareHistoricalMinuteProvider
+from trade_plan_monitor.market_index.confirmation import confirmation_index_binding
 from trade_plan_monitor.market_index.identity import MarketIndexCode
-from trade_plan_monitor.market_index.models import MarketIndexHealth
+from trade_plan_monitor.market_index.models import MarketIndexHealth, MarketIndexSnapshot
 from trade_plan_monitor.market_index.snapshots import MarketIndexSnapshotCoordinator
 from trade_plan_monitor.market_index.tushare import (
     TushareMarketIndexCapabilityStatus,
@@ -717,6 +718,7 @@ class ProductionMonitorPipeline:
                 progress_owner=self._status_progress_owner,
             )
         )
+        self._confirmation_index: dict[MarketIndexCode, MarketIndexSnapshot] = {}
         self.index_source_identity = sha256((self._recovery_configuration_revision + ":" + (
             self._index_semantics.semantic_revision if self._index_semantics is not None
             else str(self._index_evidence)
@@ -4833,6 +4835,31 @@ class ProductionMonitorPipeline:
         except RequestControlError:
             return None
 
+    async def _prepare_confirmation_index(self, plan, day, session_dates, observed):
+        binding = confirmation_index_binding(plan)
+        if binding is None or day is None or not self._index_certification_current():
+            return None
+        expected = tuple(session for session in session_dates if session <= day)[-60:]
+        if len(expected) != 60 or expected[-1] != day:
+            return None
+        code = binding.index_code
+        cutoff = datetime.combine(day, time(15), observed.tzinfo)
+        retained = self._confirmation_index.get(code)
+        if (retained is not None and retained.decision_cutoff == cutoff
+                and retained.observed_at <= observed):
+            return retained
+        try:
+            snapshot = await self.index_provider.acquire_confirmation_snapshot(
+                index_code=code, decision_cutoff=cutoff,
+            )
+        except TushareMarketIndexProviderError:
+            return None
+        if not self._index_certification_current():
+            return None
+        if set(expected) <= {bar.bar_at.date() for bar in snapshot.official_daily_bars}:
+            self._confirmation_index[code] = snapshot
+        return snapshot
+
     async def prepare_daily_inputs(self, plan, evaluated_at, official_trade_date, minutes):
         """Real same-provider adapter; offline tests inject the SDK, not another runtime."""
         blockers = []
@@ -4918,9 +4945,12 @@ class ProductionMonitorPipeline:
                     }
                 )
             )
-            opening_request = self._execution_opening_request(
-                work, plan, observed, active, head, session_dates, suspended,
-            )
+            opening_request = None
+            first = next(iter(plan.ordinary_rules), None)
+            if getattr(first, "execution_open_max_fen", None) is not None:
+                opening_request = self._execution_opening_request(
+                    work, plan, observed, active, head, session_dates, suspended,
+                )
         needs_daily = not isinstance(plan, UnifiedTradePlan) or _unified_daily_required(plan)
         series = None
         stored = None if not needs_daily or head is None else head["payload"].get("daily_evidence")
@@ -5060,10 +5090,17 @@ class ProductionMonitorPipeline:
                 self._daily_source_finish(plan, captured, None, self._clock.now())
         elif needs_daily:
             blockers.append("PRICE_BASIS_UNVERIFIED")
-        session_open = await self._prepare_execution_opening(
-            provider, plan.symbol, observed, opening_request, source_key,
-        )
+        session_open = None
         if opening_request is not None:
+            session_open = await self._prepare_execution_opening(
+                provider, plan.symbol, observed, opening_request, source_key,
+            )
+            observed = max(observed, self._clock.now())
+        confirmation_index = None
+        if series is not None and confirmation_index_binding(plan) is not None:
+            confirmation_index = await self._prepare_confirmation_index(
+                plan, latest_completed, session_dates, observed,
+            )
             observed = max(observed, self._clock.now())
         quote = None
         trading_fact = next(
@@ -5117,6 +5154,7 @@ class ProductionMonitorPipeline:
             trading_calendar=days, minute_target=minute_target,
             runtime_generation=str(self._runtime_generation),
             buy_suspension_revision=None if guard is None else guard["revision"],
+            confirmation_index=confirmation_index,
             linked_index=(self.index_service.latest_snapshots().get(plan.reference_market.index_code)
                           if plan.schema_version in {6, 7, 8, 9} else None),
         )

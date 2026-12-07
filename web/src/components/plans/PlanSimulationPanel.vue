@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, reactive, shallowRef, useTemplateRef, watch } from "vue";
 import type { DailyStateView, DailyInventoryResource, PlanVersionView, DailySimulationCommand, DailySimulationReceipt, DailyRuleReminderState } from "../../api/generated";
+import { planBlockerLabel } from "../../formatters/planBlocker";
 import PlanOperationForm from "./PlanOperationForm.vue";
 import ReviewedFactSelection from "./ReviewedFactSelection.vue";
 import { reviewedFactChoices } from "./reviewedFactSelection";
@@ -129,7 +130,7 @@ const signals = computed(() => (runtime.value?.snapshot?.signals ?? []).map(sign
   const shares = Number(quantity);
   const fen = priceInFen(price);
   const openingBlocked = signal.blockers.some(code => openingBlockerLabels.has(code));
-  const blockerText = signal.blockers.map(code => openingBlockerLabels.get(code) ?? code).join("；");
+  const blockerText = signal.blockers.map(code => openingBlockerLabels.get(code) ?? planBlockerLabel(code)).join("；");
   const command = !openingBlocked && signal.state === "READY" && fen !== null && /^\d+$/.test(quantity)
     && shares <= signal.executableQty && (editable || shares === signal.plannedQty)
     ? simulationCommand(signal.signalId, signal.revision, shares, fen) : null;
@@ -228,7 +229,7 @@ onMounted(async () => {
           :manual-quantity="runtime.snapshot.exceptionCandidates?.some(c => c.candidate.binding.rule_id === entry.rule_id && c.candidate.binding.route === 'BROKEN_STRONG') ?? false" /></template>
         <PlanExceptionApproval v-for="resource in runtime.snapshot.exceptionCandidates ?? []" :key="resource.candidate.candidate_id"
           :resource="resource" :current="currentVersion && !busy" :authority-revision="authorityRevision" :request="request" @refresh="refreshCurrent" />
-        <ul v-if="runtime.snapshot.dataBlockers.length"><li v-for="blocker in runtime.snapshot.dataBlockers" :key="blocker">{{ blocker }}</li></ul>
+        <ul v-if="runtime.snapshot.dataBlockers.length"><li v-for="blocker in runtime.snapshot.dataBlockers" :key="blocker">{{ planBlockerLabel(blocker) }}</li></ul>
         <article v-for="{ signal, key, editable, price, quantity, command, openingBlocked, blockerText } in signals" :key="key" class="daily-signal">
           <h4>{{ signal.side === 'BUY' ? '计划买入' : '计划卖出' }} · {{ stateLabels[signal.state] ?? signal.state }}</h4>
           <dl class="daily-operations__inventory"><dt>条件确认日期</dt><dd>{{ signal.confirmedTradeDate }}</dd>

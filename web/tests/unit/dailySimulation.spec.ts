@@ -134,6 +134,17 @@ describe("daily simulation operations", () => {
     expect(request.mock.calls.filter(([, body]) => body !== undefined)).toHaveLength(0);
   });
 
+  it("explains a confirmation-day index veto before there is a buy signal", async () => {
+    const request = fixture({ status: "CURRENT", snapshot: {
+      planVersionId: version.id, dataBlockers: ["CONFIRMATION_INDEX_WEAK"], signals: [],
+      risks: [], riskAction: { status: "NONE" },
+    } }, true);
+    const wrapper = mount(DailyOperationsPanel, { props: { version, request: apiRequest(request) } });
+    await flushPromises();
+    expect(wrapper.text()).toContain("确认日指数偏弱，未确认买入");
+    expect(wrapper.find(".daily-signal").exists()).toBe(false);
+  });
+
   it("reuses the exact idempotency key when a simulation response is unavailable", async () => {
     const request = fixture({ status: "CURRENT", snapshot: { planVersionId: version.id, dataBlockers: [], risks: [], riskAction: { status: "NONE" },
       signals: [{ signalId: "ordinary-1", side: "BUY", state: "READY", revision: 2, plannedQty: 100, simulatedQty: 0, executableQty: 100, blockers: [], evidence: [] }] } }, true);

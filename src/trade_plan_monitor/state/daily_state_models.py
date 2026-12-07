@@ -8,6 +8,7 @@ from typing import Literal
 from pydantic import ConfigDict, Field, field_validator, model_validator
 
 from trade_plan_monitor.ai.daily_review import DailySupplement
+from trade_plan_monitor.decision.confirmation_index_gate import ConfirmationIndexProof
 from trade_plan_monitor.decision.daily_conditions import DailyConditionEvidence
 from trade_plan_monitor.decision.daily_risk import (
     DailyRiskBirth,
@@ -332,7 +333,11 @@ def permits_partial_signal_fill(schema_version: int, signal: Mapping[str, object
     )
 
 
+type _ConfirmationIndexProof = ConfirmationIndexProof | None
+
+
 class DailySignalState(DailyValue):
+    confirmation_index_proof: _ConfirmationIndexProof = Field(default=None, exclude=True)
     capital_execution: CapitalAssessment | None = Field(
         default=None, exclude_if=lambda v: v is None)
     pretrade: FrozenPretrade | None = Field(default=None, exclude_if=lambda v: v is None)
@@ -375,6 +380,12 @@ class DailySignalState(DailyValue):
     )
     confirmed_at: ShanghaiDatetime | None = None
     revision: Qty | None = None
+
+    @field_validator("confirmation_index_proof", mode="before")
+    @classmethod
+    def index_proof_json(cls, value):
+        return (ConfirmationIndexProof.model_validate_json(canonical(value))
+                if isinstance(value, dict) else value)
 
     def validate_pretrade_linkage(self):
         """Bind pretrade sizing to its full proof; report references validate after resolution."""

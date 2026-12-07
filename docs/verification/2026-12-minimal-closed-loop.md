@@ -12,7 +12,7 @@ At local commit `30dd17f`, the application loaded `plan-extract-v14` with `accep
 
 | Step | Observed result |
 | --- | --- |
-| 1. Historical source | Version one contains two ordinary buys. Filled-route stops, A1 daily entry conditions and the A1 execution-session opening-price ceiling passed offline acceptance. Index conditions and signal lifecycle still block full-plan import. |
+| 1. Historical source | Version one contains two ordinary buys. Filled-route stops, A1 daily entry, the A1 execution opening-price ceiling and both confirmation-date index gates passed offline acceptance. Signal lifecycle still blocks full-plan import. |
 | 2. One live extraction | On hold at the user's request. Zero live v14 calls. No token usage or `finish_reason`. |
 | 3. Review summary | No live candidate was generated. All three summary counts are unavailable. |
 | 4. Holdings, activation and fill | Opening holdings apply only to the historical sample. No activation or actual fill synchronization occurred. Live market-data and Webhook calls both total zero. |
@@ -33,7 +33,7 @@ A1 grants one 100-share tactical buy across the pullback and breakout-retest rou
 | Two-route fill regression | Each scenario synchronized a 100-share A1 fill at 19.00 on the same date. After the local service reopened the same SQLite ledger, a common official close of 19.00 left the pullback route `CLEAR` and immediately `CONFIRMED` the breakout route. Neither offered a sale that day. The following session offered exits of zero and 100 shares respectively. A third scenario registered the pullback entry and its dependent second buy. The 19.00 close triggered a next-session exit of 200 shares. Both completed sales used the write endpoint and left 100 core and zero tactical shares. |
 | A1 daily predicates | Pullback volume uses the official full-day volume from October 8. Retest volume uses the matched breakout day's official volume. Both routes use strict close comparisons where required. The retest and its later strength confirmation use sessions 1–5, count suspensions and respect the route's closing floor. |
 | A1 execution-session opening price | Section A declares the ceiling of 1920 fen. An official opening price of 1919 or 1920 passes this gate. An opening of 1921 or an unavailable opening price blocks buy synchronization. A later lower quote or fill price cannot override the gate. |
-| Index predicates | Standard linkage resolves to `399001.SZ`, but its fixed strength and sizing rules cannot fully express the first-entry index gate and the A2 requirement that the stock's five-day return be no more than 3 percentage points below the index. |
+| Index predicates | A1 and A2 explicitly reference `399001.SZ` on the confirmation date and require a verified `NORMAL_TRANSITION` state. A2 compares five-session returns on matching dates and accepts underperformance of 3 percentage points exactly. A larger lag or missing required data prevents confirmation. |
 | Expiry and risk exit | An expired A1 signal consumes its single opportunity. The earlier instruction to restore the other route on expiry is incompatible with this behavior. A confirmed risk blocks new buys, but fulfillment releases that block, so a permanent same-version lock on an unused A2 cannot be guaranteed. |
 
 The local review draft includes source declarations for the two ordered stops, the A1 entry and the dependent A2. The actual v14 prompt builder selected the route-stop contract offline. Each declaration matched its source. An A1 buy requires evidence that one route qualified and the other did not. The source gives no stop assignment when both qualify. The pressure-zone reduction for the second version is in the background section.
@@ -59,6 +59,16 @@ The A1 daily-condition work was committed separately to local `main` as `17add79
 The execution gate uses only a verified same-session opening receipt. The live adapter uses an isolated 09:30 print from the verified end-labeled Tushare source. The replay adapters use the isolated frozen opening print after checking it against the archived official opening price, and make only the opening price available from the opening receipt time. The offline checks used local data and test adapters.
 
 The opening-gate and compatibility run passed 128 backend tests. The production evidence, market-source and frozen replay group passed 65 tests, with some overlap between the two runs. All 1,864 frontend tests, type checking and the production build passed. The full offline pytest run stopped at the existing PBS snapshot error with the same actual and expected digests (21 passed, 1 failed, 4 live tests deselected). This round made no live v14, market or Webhook requests.
+
+## Confirmation-index follow-up
+
+The A1 opening-price gate was committed separately to local `main` as `db19fc4`. The local review draft now has explicit index gates for both buys and a 300-basis-point limit for A2. The v14 schema exposes these gates only for a source with the corresponding section-A declarations. Projecting out only the new fields recovered both earlier OpenAPI and TypeScript profiles byte for byte.
+
+Separate cutoff-admitted index evidence adds a confirmation gate to the existing fixed quantities. The accepted reference session and the exact five-session A2 comparison remain attached to the buy for its next-session write. The synthetic replay and local interface checks use admitted data or fail closed when the required evidence is unavailable.
+
+The focused backend run passed 136 tests and the legacy loop and production group passed 29. Another 28-test data run passed. The final daily-only research recheck passed two scenarios, and the frozen loop cutoff check passed. In the replay, the 15:20 stock close was insufficient, the same-day 16:00 official index receipt admitted a qualifying A1, and a missing receipt kept A1 blocked.
+
+The compatibility run found that an old synthetic production adapter was being called for an unconfigured opening gate. The workspace now calls the opening and index adapters only for opted-in plans, and the old case passed its retry. All 1,865 frontend tests, type checking and the production build passed. The fail-fast offline pytest run repeated the existing PBS snapshot failure and the same actual and expected digests (23 passed, 1 failed, 4 live tests deselected). No real v14, market-data or Webhook calls were made.
 
 ## A：精简提取正文
 

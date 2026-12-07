@@ -27,6 +27,7 @@ from trade_plan_monitor.market_data.daily_data import (
 )
 from trade_plan_monitor.market_data.models import DailyBar, DailyLimit, MinuteBar
 from trade_plan_monitor.market_data.opening import OfficialSessionOpen
+from trade_plan_monitor.market_index.confirmation import confirmation_index_binding
 from trade_plan_monitor.runtime.daily_service import DailyRuntimeInputs
 
 
@@ -76,11 +77,18 @@ def run_frozen_loop(store, reference, *, cancellation_token: CancellationToken, 
             run = stored.run_input
             linked_source = stored.dataset.linked_index_source
             for row in run.schedule.entries:
-                if row.version.snapshot.schema_version in {6, 7, 8, 9} and (
+                plan = row.version.snapshot
+                if plan.schema_version in {6, 7, 8, 9} and (
                     linked_source is None
-                    or linked_source.reference_market != row.version.snapshot.reference_market
+                    or linked_source.reference_market != plan.reference_market
                 ):
                     raise ValueError("LINKED_INDEX_REPLAY_HISTORY_MISSING")
+                binding = confirmation_index_binding(plan)
+                if (
+                    linked_source is not None and binding is not None
+                    and binding != linked_source.reference_market
+                ):
+                    raise ValueError("LINKED_INDEX_REPLAY_BINDING_MISMATCH")
             if linked_source is not None:
                 for bar in linked_source.bars:
                     _insert(spool, bar.observed_at, "INDEX", bar.model_dump_json())
@@ -311,11 +319,13 @@ class _Frames:
                 special_state_verified=minute.bar_end.date() in self.limits,
             )
         series, blockers = self._daily_series(now, calendar)
+        session_dates = tuple(day.cal_date for day in calendar if day.is_open)
+        confirmation_gated = confirmation_index_binding(self.plan) is not None
         return DailyRuntimeInputs(
             evaluated_at=now,
             official_trade_date=official,
             series=series,
-            session_dates=tuple(day.cal_date for day in calendar if day.is_open),
+            session_dates=session_dates,
             suspended_dates=(),
             quote=quote,
             session_open=self.session_open if self.session_open is not None
@@ -328,12 +338,13 @@ class _Frames:
             minute_target=target,
             trading_calendar=calendar,
             linked_index=(
-                self.linked_source.snapshot_at(
-                    now, tuple(day.cal_date for day in calendar if day.is_open)
-                )
+                self.linked_source.snapshot_at(now, session_dates)
                 if self.plan.schema_version in {6, 7, 8, 9} and self.linked_source is not None
                 else None
             ),
+            confirmation_index=(self.linked_source.snapshot_at(
+                now, session_dates, for_confirmation=True,
+            ) if self.linked_source is not None and confirmation_gated else None),
         )
 
     def _daily_series(self, now, calendar):

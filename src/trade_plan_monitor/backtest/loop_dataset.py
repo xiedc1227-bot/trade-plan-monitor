@@ -49,6 +49,7 @@ from trade_plan_monitor.market_data.historical_provider import HistoricalOpening
 from trade_plan_monitor.market_data.models import DailyBar, DailyLimit, MinuteBar, TradingDay
 from trade_plan_monitor.market_data.opening import OfficialSessionOpen, frozen_session_open
 from trade_plan_monitor.market_data.sessions import expected_minute_ends
+from trade_plan_monitor.market_index.confirmation import confirmation_index_binding
 
 LOOP_DATASET_VERSION = "monitor-loop-dataset-v1"
 
@@ -656,10 +657,18 @@ def select_loop_dataset(
     linked_source = None
     linked_plan = next((row.version.snapshot for row in request.schedule.entries
                         if row.version.snapshot.schema_version in {6, 7, 8, 9}), None)
-    if linked_plan is not None:
+    confirmation_plan = next(
+        (row.version.snapshot for row in request.schedule.entries
+         if confirmation_index_binding(row.version.snapshot) is not None),
+        None,
+    )
+    index_plan = linked_plan if linked_plan is not None else confirmation_plan
+    if index_plan is not None:
         try:
-            linked_source = freeze_linked_index(connection, plan=linked_plan, calendar=calendars,
-                started_at=boundary.started_at, cutoff=boundary.evidence_cutoff)
+            linked_source = freeze_linked_index(
+                connection, plan=index_plan, calendar=calendars, started_at=boundary.started_at,
+                cutoff=boundary.evidence_cutoff, require_full_window=linked_plan is not None,
+            )
         except ValueError as error:
             blockers.append(str(error))
     if scheduled:

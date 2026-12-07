@@ -41,6 +41,7 @@ from trade_plan_monitor.backtest.research_input import ResearchValue
 from trade_plan_monitor.backtest.workbench_selection import (
     WorkbenchPlanSelection,
 )
+from trade_plan_monitor.market_index.confirmation import confirmation_index_binding
 
 if TYPE_CHECKING:
     from trade_plan_monitor.backtest.market_store import BacktestMarketStore
@@ -62,15 +63,23 @@ def _validate_linked_source(schedule, dataset):
         row.version.snapshot for row in schedule.entries
         if row.version.snapshot.schema_version in {6, 7, 8, 9}
     ]
+    bindings = {plan.reference_market for plan in linked}
+    bindings.update(
+        binding for row in schedule.entries
+        if (binding := confirmation_index_binding(row.version.snapshot)) is not None
+    )
     source = dataset.linked_index_source
     if linked and source is None:
         raise ValueError("LINKED_INDEX_REPLAY_HISTORY_MISSING")
     if source is not None:
-        if not linked or any(plan.reference_market != source.reference_market for plan in linked):
+        if bindings != {source.reference_market}:
             raise ValueError("LINKED_INDEX_REPLAY_BINDING_MISMATCH")
-        source.validate_scope(binding=linked[0].reference_market,
+        source.validate_scope(
+            binding=source.reference_market,
             session_dates=tuple(day.trade_date for day in dataset.days if day.state != "CLOSED"),
-            started_at=dataset.boundary.started_at, cutoff=dataset.boundary.evidence_cutoff)
+            started_at=dataset.boundary.started_at, cutoff=dataset.boundary.evidence_cutoff,
+            require_full_window=bool(linked),
+        )
 
 
 class StoredLoopInput(ResearchValue):

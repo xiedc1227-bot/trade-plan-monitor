@@ -234,12 +234,13 @@ class Chain:
         )
 
     def position(self, core=100, tactical=0):
-        return self.post("daily-position-confirmations", {"symbol": SYMBOL,
+        return self.post("daily-position-confirmations", {"symbol": self.plan.symbol,
             "coreQty": core, "tacticalQty": tactical, "expectedRevision": 0})
 
     def simulate(self, signal, quantity=None, *, actual_price_fen=None, key=None, status=200):
         inventory = self.client.get("/api/v1/simulation-position-inventory",
-            params={"symbol": SYMBOL, "asOfTradeDate": str(self.now.date())}).json()["snapshot"]
+            params={"symbol": self.plan.symbol, "asOfTradeDate": str(self.now.date())},
+        ).json()["snapshot"]
         return self.post("daily-simulated-trades", {"planVersionId": self.version["id"],
             "causeId": signal.get("signal_id", signal.get("cause_id")),
             "expectedCauseRevision": signal.get("revision", signal.get("cause_revision")),

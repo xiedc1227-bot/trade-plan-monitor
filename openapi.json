@@ -12569,6 +12569,38 @@
         "title": "DailyConditionEvidence",
         "type": "object"
       },
+      "DailyConfirmationIndexGate": {
+        "additionalProperties": false,
+        "description": "Reference-index confirmation on the signal's official close, with optional relative lag.",
+        "properties": {
+          "index_code": {
+            "$ref": "#/components/schemas/MarketIndexCode"
+          },
+          "max_lag_bps": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Lag Bps"
+          },
+          "mode": {
+            "const": "EXCLUDE_WEAK_BROKEN",
+            "title": "Mode",
+            "type": "string"
+          }
+        },
+        "required": [
+          "mode",
+          "index_code"
+        ],
+        "title": "DailyConfirmationIndexGate",
+        "type": "object"
+      },
       "DailyDayActivation": {
         "additionalProperties": false,
         "properties": {
@@ -47965,6 +47997,16 @@
             ],
             "title": "Confirmation"
           },
+          "confirmation_index_gate": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DailyConfirmationIndexGate"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "execution_open_max_fen": {
             "anyOf": [
               {
@@ -48252,6 +48294,16 @@
               }
             ],
             "title": "Confirmation"
+          },
+          "confirmation_index_gate": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DailyConfirmationIndexGate"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "execution_open_max_fen": {
             "anyOf": [
@@ -49773,6 +49825,16 @@
               }
             ],
             "title": "Confirmation"
+          },
+          "confirmation_index_gate": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DailyConfirmationIndexGate"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "execution_open_max_fen": {
             "anyOf": [

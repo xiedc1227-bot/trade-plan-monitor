@@ -54,11 +54,11 @@ def _plan():
     return UnifiedTradePlan.model_validate(raw)
 
 
-def _calendar(chain):
-    previous = (SESSIONS[0] - timedelta(days=3), *SESSIONS[:-1])
+def _calendar(chain, sessions=SESSIONS):
+    previous = (sessions[0] - timedelta(days=3), *sessions[:-1])
     calendar = tuple(TradingDay(exchange=chain.plan.market, cal_date=day, is_open=True,
                                previous_trade_date=prior)
-                     for prior, day in zip(previous, SESSIONS, strict=True))
+                     for prior, day in zip(previous, sessions, strict=True))
     with chain.plans._unit_of_work() as work:
         for day in calendar:
             work.daily.session.add(TradingCalendar(**day.model_dump()))
@@ -67,11 +67,12 @@ def _calendar(chain):
 
 
 def _evaluate(chain, calendar, *, through, overrides, official=True, price=None,
-              first=SESSIONS[0], suspended=(), session_open=None):
+              first=SESSIONS[0], suspended=(), session_open=None, confirmation_index=None):
     symbol = chain.plan.symbol
     cutoff = datetime.combine(through, time(16), SH)
     bars = []
-    for day in SESSIONS:
+    sessions = tuple(day.cal_date for day in calendar)
+    for day in sessions:
         if not first <= day <= through or day in suspended:
             continue
         open_, high, low, close, volume = overrides.get(day, BASE)
@@ -88,8 +89,8 @@ def _evaluate(chain, calendar, *, through, overrides, official=True, price=None,
             evaluated_at=chain.now, official_trade_date=through if official else None,
             series=DailySeries(symbol=symbol, bars=tuple(bars), basis_id="offline-qfq",
                                adjustment_as_of=through, provider="offline", quote_comparable=True,
-                               session_dates=SESSIONS, suspended_dates=suspended, cutoff=cutoff),
-            session_dates=SESSIONS, suspended_dates=suspended, trading_calendar=calendar,
+                               session_dates=sessions, suspended_dates=suspended, cutoff=cutoff),
+            session_dates=sessions, suspended_dates=suspended, trading_calendar=calendar,
             quote=None if price is None else DailyExecutionQuote(
                 symbol=symbol, price_fen=price, quote_at=chain.now, available_at=chain.now,
                 evaluated_at=chain.now, tradable=True, special_state_verified=True,
@@ -97,6 +98,7 @@ def _evaluate(chain, calendar, *, through, overrides, official=True, price=None,
             ),
             data_blockers=(),
             **({"session_open": session_open} if session_open is not None else {}),
+            confirmation_index=confirmation_index,
         ),
     ).snapshot
 

@@ -522,3 +522,35 @@ v14 来源审核将该上限逐值绑定到 A 段声明。未填写该字段的�
 安装式监控 v2 OpenAPI 快照 SHA-256：`5f8f8b8945ef30a14b63ec9c79980052a3da93bf4ea6b9954ef87af7a8ce217e`
 
 生成 TypeScript SHA-256 为兼容版 `fb3aaee9fe1b197729b41968fc202f641d021a6d37e365373a81d77e14c59716`，安装式 `e49a5f8fc3c0e1c5c2bfb7c3e129e2942c766032d720fec37062511cb8ebc723`。
+
+### 买入确认日指数条件
+
+固定股数的 Schema 5 机动仓 BUY 可选用 `confirmation_index_gate`，须在正式日线收盘确认并在下一个交易日执行。A 段原文声明匹配的 Tushare 指数代码及 `EXCLUDE_WEAK_BROKEN` 模式。确认日指数状态为 `NORMAL_TRANSITION` 时通过此项门禁。处于 `WEAK`、`BROKEN`、`UNKNOWN`，或正式指数行情缺失、未核实时，不予确认。
+
+可选的 `max_lag_bps` 增加五个交易日的涨幅比较。个股和指数均使用确认日和往前第 5 个交易日的已核实收盘价，个股使用一致的前复权口径。指数涨幅减个股涨幅不得超过声明的基点数。粤桂 A1 使用 `399001.SZ` 的指数状态，A2 还要求个股落后不超过 300 个基点，等于阈值通过。
+
+门禁在确认日核验，并随已接受的买入信号冻结证据。下一交易日执行使用冻结证据，并继续检查原有的交易条件、数量、风控及开盘价。后续指数状态不替代该证据，计划股数不随指数调整。未选择该门禁的计划沿用原规则，包括既有联动数量与例外策略。
+
+OpenAPI 快照 SHA-256：`4691c5ae243389fb1121c4dbe9085efc52a90598e332349b13605273dff4fd28`
+
+安装式监控 v2 OpenAPI 快照 SHA-256：`9d37b83ccd81321dfe85fbd35c27a73fbaf7c1ada908ee186cab4b3ab04b72ca`
+
+生成 TypeScript SHA-256 为兼容版 `6026d6a4b7437b01891c617792699c2771a2934ca388638e28e57dc1d942c64e`，安装式 `a2c54db9b2570aec96ef0e64f2f5749aec84f3cf71ebdeb4b9d769f7e64ef247`。
+
+OpenAPI 快照 SHA-256：`a65e6c448d6d80aeb90be1b453fec62a38b93f130c6f5242fe46bbad8dffc58f`
+
+安装式监控 v2 OpenAPI 快照 SHA-256：`c1029559ef6c6d040e08f210a7a6d84ebb95e17e5c2914147c8a6d9a4688ea24`
+
+生成 TypeScript SHA-256 为兼容版 `6ae9ba14d487972a0a820cbcd07dcb215b902b8af75a01a2bc376fc52e73cf9f`，安装式 `3cc9340a88443f7aea1e6d4112a8c85c77ab15493d75661827269a22b1e9207e`。
+
+开盘价门禁 OpenAPI 快照 SHA-256：`dafbeb25bc16a3ac60b8a76b4c7b2b963af78159721acfbf057af1c0d40993b0`
+
+安装式监控 v2 OpenAPI 快照 SHA-256：`0f614bdb222e3886bdc81d29c6d5ae6e0901059a0bb7df717500bd349779331b`
+
+开盘价门禁生成 TypeScript SHA-256 为兼容版 `9c090d70173ebcd60a31146683b98fe318bd06245ce5fcd0d420fa5c94174025`，安装式 `7865dfa80547c7702bd41b7313c72dc5d782f3a7308a9f351d7eaaa32d9940cc`。
+
+确认日指数条件 OpenAPI 快照 SHA-256：`e65d106eeb46e7f205ea1546a471af6323f7b9b513e6fd8b9c5dbe9500b7d1d1`
+
+安装式监控 v2 OpenAPI 快照 SHA-256：`65ea0c1a4f25af5ac8999d4a81e79525516bc6d4e1ce198cce4f2b1d0a383a44`
+
+生成 TypeScript SHA-256 为兼容版 `cd134444f476712b7176b81c46bdaf85876400d321b9262ce906946fb6267c13`，安装式 `44f677d0c40331110ff6affa8d724103dfd6e88afff1dbe5fc3ac7d49249ce78`。

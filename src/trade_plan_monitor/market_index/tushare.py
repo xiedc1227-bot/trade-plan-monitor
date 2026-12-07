@@ -33,11 +33,16 @@ from trade_plan_monitor.market_data.tushare import (
     TushareMarketDataProvider,
     TushareProviderError,
 )
+from trade_plan_monitor.market_index.confirmation import (
+    CONFIRMATION_INDEX_DAILY_LIMIT,
+    build_daily_confirmation_snapshot,
+)
 from trade_plan_monitor.market_index.identity import MarketIndexCode
 from trade_plan_monitor.market_index.models import (
     MarketIndexBar,
     MarketIndexInterval,
     MarketIndexIssueCode,
+    MarketIndexSnapshot,
     MarketIndexSourceKind,
     _validate_decimal_expansion,
 )
@@ -250,6 +255,48 @@ class TushareMarketIndexProvider:
     def historical_minutes_cached(self, index_code: MarketIndexCode, trade_date: date) -> bool:
         """Whether this index can proceed without a new historical minute request."""
         return (index_code, trade_date) in self._historical_minute_cache
+
+    async def acquire_confirmation_snapshot(
+        self, *, index_code: MarketIndexCode, decision_cutoff: datetime,
+    ) -> MarketIndexSnapshot:
+        """Fetch official confirmation history without requiring either minute endpoint."""
+        if (
+            not isinstance(index_code, MarketIndexCode)
+            or self._profile.capabilities[index_code]
+            is not TushareMarketIndexCapabilityStatus.READY
+            or self._client is None or self._request_controller is None or self._now is None
+            or decision_cutoff.utcoffset() != timedelta(hours=8)
+            or decision_cutoff.time() != time(15)
+            or decision_cutoff > self._observed_at()
+        ):
+            raise TushareMarketIndexProviderError(stage="OFFICIAL_DAILY")
+        try:
+            async with self._batch_slots:
+                frame, _ = await self._official_daily(
+                    index_code=index_code, cutoff=decision_cutoff,
+                    work_key=f"confirmation-index:{index_code.value}:{decision_cutoff:%Y%m%d}",
+                )
+                if not isinstance(frame, pd.DataFrame):
+                    raise ValueError("index daily response is not tabular")
+                observed = self._observed_at()
+                revision = self._content_revision(pd.DataFrame(), frame)
+                bars = self._daily_bars(
+                    frame, index_code=index_code, decision_cutoff=decision_cutoff,
+                    observed_at=observed, revision=revision,
+                    required_bar_count=CONFIRMATION_INDEX_DAILY_LIMIT,
+                )
+            return build_daily_confirmation_snapshot(
+                index_code=index_code, decision_cutoff=decision_cutoff,
+                bars=bars, content_revision=revision,
+                observed_at=observed, observed_no_later_than=observed,
+            )
+        except RequestControlError as error:
+            raise TushareMarketIndexProviderError(
+                stage="OFFICIAL_DAILY", reason=error.code, next_retry_at=error.next_retry_at,
+                request_started=error.attempts > 0,
+            ) from None
+        except (ValueError, TypeError):
+            raise TushareMarketIndexProviderError(stage="OFFICIAL_DAILY") from None
 
     async def acquire_index_data(
         self,

@@ -50,6 +50,7 @@ LOOP_REPORT_VERSION = "backtest-report-v4"
 SCHEDULED_LOOP_REPORT_VERSION = "backtest-report-v5"
 LOOP_EVENT_VERSION = "monitor-loop-event-v1"
 MAX_AUDIT_EVENTS = 6 * MAX_LOOP_RECORDS + 1
+MAX_EVALUATION_BLOCKERS = 20
 _EVENT_SET_DOMAIN = b"monitor-loop-event-set-v1\0"
 _METRIC_CONTEXT = Context(prec=28, rounding=ROUND_HALF_EVEN)
 
@@ -208,7 +209,7 @@ class LoopEvaluation(ResearchValue):
     alerts: tuple[ResearchReminder, ...] = Field(max_length=10)
     risk_action: DailyRiskAction
     conditions: tuple[ResearchRuleEvidence, ...] = Field(max_length=12)
-    blockers: tuple[str, ...] = Field(max_length=20)
+    blockers: tuple[str, ...] = Field(max_length=MAX_EVALUATION_BLOCKERS)
 
 
 class LoopReminder(ResearchValue):
@@ -603,6 +604,11 @@ class LoopReportWriter:
             for rule in (*self.session.plan.ordinary_rules, *self.session.plan.alert_rules)
         )
         snapshot = result.snapshot
+        index_blockers = tuple(
+            code for code in snapshot.get("data_blockers", ())
+            if code.startswith("CONFIRMATION_INDEX_") and code not in inputs.data_blockers
+        )
+        blockers = (*index_blockers, *inputs.data_blockers)[:MAX_EVALUATION_BLOCKERS]
         value = LoopEvaluation.model_validate_json(
             canonical_json(
                 dict(
@@ -618,7 +624,7 @@ class LoopReportWriter:
                     conditions=conditions,
                     market_linkage=(tuple(snapshot["market_linkage"])
                                     if snapshot.get("market_linkage") is not None else None),
-                    blockers=inputs.data_blockers,
+                    blockers=blockers,
                 )
             )
         )

@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal
+from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
 import pandas as pd
@@ -385,6 +386,86 @@ def test_certified_index_profile_requires_dedicated_evidence_values() -> None:
         for code, status in profile.capabilities.items()
         if code is not MarketIndexCode.BSE_50
     )
+
+
+def test_confirmation_snapshot_uses_only_official_daily_endpoint() -> None:
+    client = _Client()
+    controller = _Controller()
+    shanghai = ZoneInfo("Asia/Shanghai")
+    cutoff = datetime(2026, 9, 4, 15, tzinfo=shanghai)
+    received = datetime(2026, 9, 4, 15, 25, tzinfo=shanghai)
+    provider = TushareMarketIndexProvider(
+        client=client, profile=_ready_profile(), request_controller=controller,
+        now=lambda: received,
+    )
+
+    snapshot = asyncio.run(provider.acquire_confirmation_snapshot(
+        index_code=MarketIndexCode.SHENZHEN_COMPONENT, decision_cutoff=cutoff,
+    ))
+
+    assert [operation for operation, _ in controller.calls] == [TushareOperation.INDEX_DAILY]
+    assert not client.idx_calls and not client.realtime_idx_calls
+    assert client.daily_calls[0]["ts_code"] == "399001.SZ"
+    assert not snapshot.five_minute_bars and snapshot.observed_at == received
+    assert [(bar.bar_at, bar.observed_at) for bar in snapshot.official_daily_bars] == [
+        (datetime(2026, 9, 3, 15, tzinfo=shanghai), received), (cutoff, received),
+    ]
+
+
+def test_confirmation_snapshot_never_requests_an_unfinished_index_session() -> None:
+    client = _Client()
+    shanghai = ZoneInfo("Asia/Shanghai")
+    provider = TushareMarketIndexProvider(
+        client=client, profile=_ready_profile(), request_controller=_Controller(),
+        now=lambda: datetime(2026, 9, 4, 14, 59, tzinfo=shanghai),
+    )
+    with pytest.raises(TushareMarketIndexProviderError):
+        asyncio.run(provider.acquire_confirmation_snapshot(
+            index_code=MarketIndexCode.SHENZHEN_COMPONENT,
+            decision_cutoff=datetime(2026, 9, 4, 15, tzinfo=shanghai),
+        ))
+    assert not client.daily_calls
+
+
+def test_production_retries_missing_confirmation_day_and_retains_known_receipt() -> None:
+    from trade_plan_monitor.runtime.production import ProductionMonitorPipeline
+
+    shanghai = ZoneInfo("Asia/Shanghai")
+    observed = datetime(2026, 10, 8, 16, tzinfo=shanghai)
+    cutoff = observed.replace(hour=15)
+    times = tuple(cutoff - timedelta(days=offset) for offset in reversed(range(60)))
+    calendar = tuple(value.date() for value in times)
+    bars = tuple(SimpleNamespace(bar_at=value) for value in times)
+    partial = SimpleNamespace(decision_cutoff=cutoff, observed_at=observed,
+                              official_daily_bars=bars[:-1])
+    complete = SimpleNamespace(decision_cutoff=cutoff, observed_at=observed,
+                               official_daily_bars=bars)
+    receipts = iter((partial, complete))
+    calls = []
+
+    async def acquire(**query):
+        calls.append(query)
+        return next(receipts)
+
+    pipeline = SimpleNamespace(
+        _index_certification_current=lambda: True, _confirmation_index={},
+        index_provider=SimpleNamespace(acquire_confirmation_snapshot=acquire),
+    )
+    gate = SimpleNamespace(index_code=MarketIndexCode.SHENZHEN_COMPONENT)
+    plan = SimpleNamespace(ordinary_rules=(SimpleNamespace(confirmation_index_gate=gate),))
+
+    def prepare(snapshot=plan):
+        return asyncio.run(ProductionMonitorPipeline._prepare_confirmation_index(
+            pipeline, snapshot, cutoff.date(), calendar, observed,
+        ))
+
+    assert prepare(SimpleNamespace(ordinary_rules=())) is None
+    assert prepare() is partial
+    assert prepare() is complete
+    assert prepare() is complete
+    assert calls == [{"index_code": gate.index_code, "decision_cutoff": cutoff}] * 2
+    pipeline._index_certification_current = lambda: False
+    assert prepare() is None
 
 
 def test_certified_index_provider_fetches_each_endpoint_once_and_normalizes_units() -> None:

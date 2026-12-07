@@ -162,8 +162,10 @@ def _minute_condition_facts(plan, rule, version_id, inputs, facts):
 
 class DailyRuntimeInputs(DailyValue):
     linked_index: MarketIndexSnapshot | None = None
+    confirmation_index: MarketIndexSnapshot | None = Field(
+        default=None, exclude_if=lambda value: value is None)
 
-    @field_validator("linked_index", mode="before")
+    @field_validator("linked_index", "confirmation_index", mode="before")
     @classmethod
     def index_json(cls, value):
         if isinstance(value, dict):
@@ -600,6 +602,18 @@ class DailyRuntimeEvaluationService:
     ):
         inputs = DailyRuntimeInputs.model_validate(inputs.model_dump())
         now = inputs.evaluated_at
+        index_gated = any(getattr(rule, "confirmation_index_gate", None) is not None
+                          for rule in plan.ordinary_rules)
+        confirmation_index = inputs.confirmation_index if index_gated else None
+        if confirmation_index is not None:
+            from trade_plan_monitor.market_index.canonical import (
+                validate_market_index_snapshot_integrity,
+            )
+
+            try:
+                validate_market_index_snapshot_integrity(confirmation_index)
+            except (TypeError, ValueError):
+                confirmation_index = None
         session_open = (
             current_session_open(inputs.session_open, symbol=plan.symbol, evaluated_at=now)
             if any(getattr(rule, "execution_open_max_fen", None) is not None
@@ -745,6 +759,9 @@ class DailyRuntimeEvaluationService:
                     "risks": risk_source_generation}}
                    if not _alert_only(plan) and not replay_observation else {}),
             }
+            if index_gated:
+                target["confirmation_index"] = (
+                    None if confirmation_index is None else confirmation_index.snapshot_hash)
             linked_source_current = True
             if isinstance(plan, MarketLinkedTradePlan):
                 target["linked_index"] = (None if inputs.linked_index is None
@@ -1108,6 +1125,7 @@ class DailyRuntimeEvaluationService:
                     or inputs.linked_index is None))
             ordinary_evaluations = {}
             first_buy_diagnostics = entry_history_blockers
+            index_diagnostics = set()
             capture_ordinary = (self._observe is not None and inputs.runtime_generation is not None
                                 and self._source_authority_reader is None)
             if not risk_blocked and ordinary_eligible and ordinary_source is not None:
@@ -1152,6 +1170,13 @@ class DailyRuntimeEvaluationService:
                             and linkage_by_rule[rule.rule_id].calculation.route is not None)
                         if candidate_only:
                             extra["candidate_only"] = True
+                        index_blockers = []
+                        if getattr(rule, "confirmation_index_gate", None) is not None:
+                            extra.update(
+                                evaluated_at=now,
+                                confirmation_index=confirmation_index,
+                                _index_blocker_observer=index_blockers.append,
+                            )
                         if condition_facts is not None and supports_ordinary_condition_facts(plan, rule):
                             scoped_facts = (condition_facts if daily_rule else
                                 _minute_condition_facts(plan, rule, active.plan_version_id,
@@ -1180,6 +1205,9 @@ class DailyRuntimeEvaluationService:
                                if isinstance(rule, MarketLinkedRule) else {}),
                             **extra,
                         )
+                        if (index_blockers and completed is not None and series is not None
+                                and confirmation_day == series.bars[-1].trade_date):
+                            index_diagnostics.update(index_blockers)
                         if observed and (not daily_rule
                                 or completed is not None and series is not None
                                 and completed.bars[-1].trade_date == series.bars[-1].trade_date):
@@ -1422,7 +1450,9 @@ class DailyRuntimeEvaluationService:
                 "risk_action": risk_action,
                 "risk_input_known": risk_known,
                 "data_blockers": [*inputs.data_blockers, *(code for code in dict.fromkeys(
-                    (*source_diagnostics, *sorted(first_buy_diagnostics))) if code not in inputs.data_blockers)],
+                    (*source_diagnostics, *sorted(first_buy_diagnostics),
+                     *sorted(index_diagnostics))
+                ) if code not in inputs.data_blockers)],
                 **({"session_open": session_open.model_dump(mode="json")}
                    if session_open is not None else {}),
                 "daily_evidence": None if series is None else series.model_dump(mode="json"),

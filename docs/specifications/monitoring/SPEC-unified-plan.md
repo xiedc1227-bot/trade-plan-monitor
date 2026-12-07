@@ -522,3 +522,35 @@ OpenAPI snapshot SHA-256: `65046c3816b6195de44b42da54411b5bdef8810ecda7024b4a74e
 Canonical monitor v2 OpenAPI snapshot SHA-256: `5f8f8b8945ef30a14b63ec9c79980052a3da93bf4ea6b9954ef87af7a8ce217e`
 
 Generated TypeScript SHA-256: compatibility `fb3aaee9fe1b197729b41968fc202f641d021a6d37e365373a81d77e14c59716`, canonical `e49a5f8fc3c0e1c5c2bfb7c3e129e2942c766032d720fec37062511cb8ebc723`.
+
+### Index conditions on a buy's confirmation date
+
+A fixed-quantity Schema 5 tactical BUY that confirms on the official daily close and executes on the next exchange session can opt in to `confirmation_index_gate`. Its section-A source declares the matching Tushare index code and the `EXCLUDE_WEAK_BROKEN` mode. A confirmed index state of `NORMAL_TRANSITION` satisfies this part of the gate. `WEAK`, `BROKEN`, `UNKNOWN` and missing or unverified official index data do not.
+
+An optional `max_lag_bps` adds a five-session return comparison. For stock and index, use the same exchange sessions at confirmation and five sessions earlier, with certified closes and a consistent stock QFQ basis. The index return minus the stock return must be at most the declared number of basis points. For `399001.SZ`, Yuegui A1 uses only the regime check. A2 also limits underperformance to 300 basis points, including equality.
+
+The gate checks the confirmation session and freezes the supporting evidence with the accepted buy. Next-session execution uses that evidence with the existing trading, quantity, risk and opening-price gates. It does not substitute a later index state or change the planned quantity. Plans without the opt-in keep their prior behavior, including the existing market-linked sizing and exception policies.
+
+OpenAPI snapshot SHA-256: `4691c5ae243389fb1121c4dbe9085efc52a90598e332349b13605273dff4fd28`
+
+Canonical monitor v2 OpenAPI snapshot SHA-256: `9d37b83ccd81321dfe85fbd35c27a73fbaf7c1ada908ee186cab4b3ab04b72ca`
+
+Generated TypeScript SHA-256: compatibility `6026d6a4b7437b01891c617792699c2771a2934ca388638e28e57dc1d942c64e`, canonical `a2c54db9b2570aec96ef0e64f2f5749aec84f3cf71ebdeb4b9d769f7e64ef247`.
+
+OpenAPI snapshot SHA-256: `a65e6c448d6d80aeb90be1b453fec62a38b93f130c6f5242fe46bbad8dffc58f`
+
+Canonical monitor v2 OpenAPI snapshot SHA-256: `c1029559ef6c6d040e08f210a7a6d84ebb95e17e5c2914147c8a6d9a4688ea24`
+
+Generated TypeScript SHA-256: compatibility `6ae9ba14d487972a0a820cbcd07dcb215b902b8af75a01a2bc376fc52e73cf9f`, canonical `3cc9340a88443f7aea1e6d4112a8c85c77ab15493d75661827269a22b1e9207e`.
+
+Opening-gate OpenAPI snapshot SHA-256: `dafbeb25bc16a3ac60b8a76b4c7b2b963af78159721acfbf057af1c0d40993b0`
+
+Canonical monitor v2 OpenAPI snapshot SHA-256: `0f614bdb222e3886bdc81d29c6d5ae6e0901059a0bb7df717500bd349779331b`
+
+Opening-gate generated TypeScript SHA-256: compatibility `9c090d70173ebcd60a31146683b98fe318bd06245ce5fcd0d420fa5c94174025`, canonical `7865dfa80547c7702bd41b7313c72dc5d782f3a7308a9f351d7eaaa32d9940cc`.
+
+OpenAPI snapshot SHA-256: `e65d106eeb46e7f205ea1546a471af6323f7b9b513e6fd8b9c5dbe9500b7d1d1`
+
+Canonical monitor v2 OpenAPI snapshot SHA-256: `65ea0c1a4f25af5ac8999d4a81e79525516bc6d4e1ce198cce4f2b1d0a383a44`
+
+Generated TypeScript SHA-256: compatibility `cd134444f476712b7176b81c46bdaf85876400d321b9262ce906946fb6267c13`, canonical `44f677d0c40331110ff6affa8d724103dfd6e88afff1dbe5fc3ac7d49249ce78`.

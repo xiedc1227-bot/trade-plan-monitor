@@ -188,16 +188,27 @@ async def _extract_output[OutputT: BaseModel](
             daily_entry_declarations,
             execution_open_declaration,
         )
+        from trade_plan_monitor.ai.source_confirmation_index import (
+            confirmation_index_declarations,
+            declared_confirmation_index_gates,
+        )
         from trade_plan_monitor.ai.source_route_stop import route_stop_declarations
 
         current_v14 = config.prompt_version == PLAN_EXTRACTION_PROMPT_V14
         daily_entry = current_v14 and bool(daily_entry_declarations(source_text))
         open_ceiling = execution_open_declaration(source_text) if daily_entry else None
+        try:
+            index_gates = declared_confirmation_index_gates(
+                confirmation_index_declarations(source_text),
+            ) if current_v14 else {}
+        except ValueError:
+            raise _UntrustedOutputError("SCHEMA") from None
         output = _parse_untrusted_output(
             raw.content, prompt_version=config.prompt_version, output_model=output_model,
             route_stop=current_v14 and bool(route_stop_declarations(source_text)),
             daily_entry=daily_entry,
             execution_open_max_fen=None if open_ceiling is None else open_ceiling.value,
+            confirmation_index_gates=index_gates,
         )
     except _UntrustedOutputError as error:
         return _failure_result(
@@ -359,6 +370,7 @@ def _parse_untrusted_output[OutputT: BaseModel](
     route_stop: bool = False,
     daily_entry: bool = False,
     execution_open_max_fen: int | None = None,
+    confirmation_index_gates=None,
 ) -> OutputT:
     if len(content.encode("utf-8")) > MAX_EXTRACTION_OUTPUT_BYTES:
         raise _UntrustedOutputError("JSON_BUDGET")
@@ -399,6 +411,12 @@ def _parse_untrusted_output[OutputT: BaseModel](
     allowed_ceiling = (execution_open_max_fen
                        if daily_entry and prompt_version == PLAN_EXTRACTION_PROMPT_V14 else None)
     if opening_ceiling != allowed_ceiling:
+        raise _UntrustedOutputError("SCHEMA")
+    from trade_plan_monitor.domain.unified_plan_models import configured_confirmation_index_gates
+
+    allowed_index_gates = (confirmation_index_gates or {}
+                           if prompt_version == PLAN_EXTRACTION_PROMPT_V14 else {})
+    if configured_confirmation_index_gates(draft) != allowed_index_gates:
         raise _UntrustedOutputError("SCHEMA")
     if not daily_entry or prompt_version != PLAN_EXTRACTION_PROMPT_V14:
         from trade_plan_monitor.domain.unified_plan_models import (

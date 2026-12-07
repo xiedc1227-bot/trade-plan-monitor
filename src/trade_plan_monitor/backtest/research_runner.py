@@ -11,7 +11,7 @@ from tempfile import TemporaryDirectory
 
 from trade_plan_monitor.backtest.canonical import canonical_json
 from trade_plan_monitor.backtest.control import check_cancelled
-from trade_plan_monitor.backtest.dataset import DatasetManifest
+from trade_plan_monitor.backtest.dataset import DatasetManifest, FrozenMarketIndexDatasetReader
 from trade_plan_monitor.backtest.exception_replay import apply_frozen_exception
 from trade_plan_monitor.backtest.market_linkage_input import LinkedIndexReplaySource
 from trade_plan_monitor.backtest.research_input import ResearchAdjustmentProof
@@ -32,6 +32,8 @@ from trade_plan_monitor.market_data.aggregation import aggregate_five_minute_bar
 from trade_plan_monitor.market_data.daily_data import DailyExecutionQuote, admit_qfq_daily
 from trade_plan_monitor.market_data.models import DailyBar, DailyLimit, MinuteBar
 from trade_plan_monitor.market_data.opening import OfficialSessionOpen
+from trade_plan_monitor.market_index.confirmation import confirmation_index_binding
+from trade_plan_monitor.market_index.models import MarketIndexInterval
 from trade_plan_monitor.runtime.daily_service import DailyRuntimeInputs, _eligible
 from trade_plan_monitor.state.daily_state_models import DailyInventoryView
 
@@ -61,22 +63,9 @@ def replay_current(
     )
     if plan.symbol not in reader.scope.symbols:
         raise ValueError("PLAN_SYMBOL_NOT_IN_DATASET")
-    linked_source = None
-    if plan.schema_version in {6, 7, 8, 9}:
-        from trade_plan_monitor.market_index.models import MarketIndexInterval
-        linked_source = LinkedIndexReplaySource(
-            reference_market=plan.reference_market,
-            bars=tuple(
-                sorted(
-                    (
-                        bar
-                        for bar in reader.market_index_bars(plan.reference_market.index_code)
-                        if bar.interval == MarketIndexInterval.OFFICIAL_DAILY
-                    ),
-                    key=lambda bar: (bar.observed_at, bar.bar_at, bar.provider_revision),
-                )
-            ),
-        )
+    linked = plan.schema_version in {6, 7, 8, 9}
+    gate_binding = confirmation_index_binding(plan)
+    linked_source = _frozen_index_source(reader, plan, gate_binding, linked)
     with TemporaryDirectory(prefix="unified-research-") as temporary:
         directory = Path(temporary)
         with closing(sqlite3.connect(directory / "events.sqlite")) as spool:
@@ -120,10 +109,13 @@ def replay_current(
             for proof in research_input.adjustment_proofs:
                 _insert(spool, proof.received_at, "PROOF", proof.proof_id, proof.model_dump_json())
             if linked_source is not None:
-                linked_source.validate_scope(binding=plan.reference_market,
+                linked_source.validate_scope(
+                    binding=plan.reference_market if linked else gate_binding,
                     session_dates=tuple(day.cal_date for day in calendar.values() if day.is_open),
                     started_at=research_input.started_at,
-                    cutoff=datetime.combine(reader.scope.end, time.max, SHANGHAI))
+                    cutoff=datetime.combine(reader.scope.end, time.max, SHANGHAI),
+                    require_full_window=linked,
+                )
                 for bar in linked_source.bars:
                     _insert(
                         spool,
@@ -159,6 +151,30 @@ def replay_current(
                 session.close()
 
 
+def _frozen_index_source(reader, plan, gate_binding, linked):
+    if linked:
+        binding = plan.reference_market
+    elif gate_binding is not None and isinstance(reader, FrozenMarketIndexDatasetReader):
+        if reader.manifest.dataset_hash != reader.dataset_hash or not any(
+            row.symbol == plan.symbol and row.index_code == gate_binding.index_code
+            for row in reader.manifest.reference_market_bindings
+        ):
+            return None
+        binding = gate_binding
+    else:
+        return None
+    cutoff = datetime.combine(reader.scope.end, time.max, SHANGHAI)
+    bars = tuple(sorted(
+        (bar for bar in reader.market_index_bars(binding.index_code)
+         if bar.interval == MarketIndexInterval.OFFICIAL_DAILY
+         and (linked or bar.observed_at <= cutoff)),
+        key=lambda bar: (bar.observed_at, bar.bar_at, bar.provider_revision),
+    ))
+    if not bars and not linked:
+        return None
+    return LinkedIndexReplaySource(reference_market=binding, bars=bars)
+
+
 def _insert(spool, at, kind, tie, payload):
     spool.execute(
         "INSERT INTO event VALUES (?, ?, ?, ?)", (format_shanghai_datetime(at), tie, kind, payload)
@@ -184,6 +200,7 @@ class _Replay:
         self.ended = False
         self.valuation = ResearchValuation(session.run_input)
         self.linked_source = linked_source
+        self.confirmation_gated = confirmation_index_binding(self.plan) is not None
 
     def run(self):
         with closing(self.spool.execute("SELECT * FROM event ORDER BY at, tie")) as cursor:
@@ -479,9 +496,12 @@ class _Replay:
             five_minute_bars=bars,
             minute_target=target,
             trading_calendar=calendar,
-            linked_index=None
-            if self.linked_source is None
-            else self.linked_source.snapshot_at(now, session_dates),
+            linked_index=(self.linked_source.snapshot_at(now, session_dates)
+                          if self.linked_source is not None and not self.confirmation_gated
+                          else None),
+            confirmation_index=(self.linked_source.snapshot_at(
+                now, session_dates, for_confirmation=True,
+            ) if self.linked_source is not None and self.confirmation_gated else None),
         )
 
     def evaluate(self, official, target, group):
@@ -517,6 +537,13 @@ class _Replay:
             )
             for rule in (*self.plan.ordinary_rules, *self.plan.alert_rules)
         )
+        confirmation_blockers = tuple(
+            code for code in result.snapshot["data_blockers"]
+            if code.startswith("CONFIRMATION_INDEX_")
+        )
+        blockers = tuple(inputs.data_blockers)
+        if confirmation_blockers:
+            blockers = tuple(dict.fromkeys((*confirmation_blockers, *blockers)))[:20]
         self.events.append(
             ResearchDecisionEvent.model_validate(
                 {
@@ -559,7 +586,7 @@ class _Replay:
                     "conditions": conditions,
                     **({"market_linkage": tuple(result.snapshot["market_linkage"])}
                        if "market_linkage" in result.snapshot else {}),
-                    "blockers": tuple(inputs.data_blockers),
+                    "blockers": blockers,
                     "inventory_before": before,
                     "inventory_after": DailyInventoryView.model_validate(self.session.inventory()),
                 }

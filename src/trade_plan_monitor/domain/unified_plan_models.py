@@ -40,6 +40,7 @@ from trade_plan_monitor.domain.daily_plan_models import (
 from trade_plan_monitor.domain.daily_scope import require_technical_text
 from trade_plan_monitor.domain.risk_scope import RiskHoldingScope, risk_identity
 from trade_plan_monitor.market_data.models import ShanghaiDatetime
+from trade_plan_monitor.market_index.identity import MarketIndexCode, resolve_board_reference
 
 
 class MinuteCloseInRange(DailyValue):
@@ -318,6 +319,40 @@ class PlanActiveValidity(DailyValue):
 UnifiedValidity = PlanActiveValidity | DailyValidity
 
 
+class DailyConfirmationIndexGate(DailyValue):
+    """Reference-index confirmation on the signal's official close, with optional relative lag."""
+
+    mode: Literal["EXCLUDE_WEAK_BROKEN"]
+    index_code: MarketIndexCode
+    max_lag_bps: int | None = Field(default=None, strict=True, ge=0,
+                                   exclude_if=lambda value: value is None)
+
+
+def configured_confirmation_index_gates(plan):
+    return {
+        ordinal: gate
+        for ordinal, rule in enumerate(getattr(plan, "ordinary_rules", ()))
+        if (gate := getattr(rule, "confirmation_index_gate", None)) is not None
+    }
+
+
+def check_confirmation_index_gates(plan):
+    gates = configured_confirmation_index_gates(plan)
+    if not gates:
+        return
+    if plan.schema_version != 5 or plan.monitoring is None:
+        raise ValueError("confirmation index gate needs a monitored fixed-quantity Schema 5 plan")
+    index_code = resolve_board_reference(plan.symbol).index_code
+    for ordinal, gate in gates.items():
+        rule = plan.ordinary_rules[ordinal]
+        if (rule.side != "BUY" or rule.bucket != "TACTICAL"
+                or not isinstance(rule.confirmation, OfficialDailyConfirmation)
+                or rule.execution_window != "NEXT_EXCHANGE_SESSION_ONLY"):
+            raise ValueError("confirmation index gate requires a next-session daily tactical BUY")
+        if gate.index_code != index_code:
+            raise ValueError("confirmation index gate differs from the stock board")
+
+
 class UnifiedRule(DailyValue):
     status: Literal["ENABLED"]
     side: Literal["BUY", "SELL"]
@@ -332,6 +367,9 @@ class UnifiedRule(DailyValue):
     invalidation: Literal["RISK_OR_REVIEWED_INVALIDATION"]
     independent_signal: UnifiedIndependentSignal
     execution_open_max_fen: Fen | None = Field(default=None, exclude_if=lambda value: value is None)
+    confirmation_index_gate: DailyConfirmationIndexGate | None = Field(
+        default=None, exclude_if=lambda value: value is None,
+    )
 
     @model_validator(mode="after")
     def temporal_contract(self) -> Self:
@@ -595,6 +633,7 @@ class UnifiedTradePlan(DailyTradePlan):
             ):
                 raise ValueError("protected CORE target must be retained")
         check_daily_entry_routes(self)
+        check_confirmation_index_gates(self)
         for leaf in plan_condition_leaves(self):
             if leaf.type.startswith("DAILY_"):
                 if self.monitoring is None:

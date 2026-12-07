@@ -4,13 +4,15 @@ from copy import deepcopy
 
 import pytest
 from scripts.generate_frontend_types import build_openapi_document
+from tests.contract.test_confirmation_index_projection import GATE, confirmation_index_projection
 
 FIELD = "execution_open_max_fen"
 RULE_SCHEMAS = ("UnifiedDraftRule", "UnifiedDraftRuleInput", "UnifiedRule")
 
 
 def execution_open_projection(document):
-    result = deepcopy(document)
+    result = (confirmation_index_projection(document)
+              if GATE in document["components"]["schemas"] else deepcopy(document))
     schemas = result["components"]["schemas"]
     for name in RULE_SCHEMAS:
         schema = schemas[name]

@@ -76,6 +76,7 @@ export const fieldLabels: Record<string, string> = {
   retest_close_floor_fen: "突破后收盘下限（分）", max_retest_volume_ratio: "相对突破日的最大量比",
   confirmation_close_floor_fen: "再转强收盘下限（分）",
   execution_open_max_fen: "执行日正式开盘价上限（分，含）",
+  confirmation_index_gate: "买入确认日指数条件", max_lag_bps: "五日涨幅最多落后（基点）",
   window: "窗口长度", parameters: "指标参数", reason: "具体原因", rule_id: "规则名称", conditions: "条件组", condition: "交易条件（日线 / 5分钟 / 混合）", confirmation: "确认方式", execution_window: "执行窗口", timeframe_minutes: "分钟周期", low: "下界（分）", high: "上界（分）", price_fen: "价格阈值（分）", window_bars: "5分钟成交量平均窗口", minimum_ratio: "最小量比", mean_window: "平均量窗口", ratio: "量比阈值",
   planVersionId: "当前不可变计划版本", contentHash: "当前审核内容绑定", expectedRevision: "当前记录版本",
   factId: "本次证据记录编号", kind: "核验事实类型", satisfied: "核验条件实际满足", tradeDate: "事实适用交易日", signalId: "所关联独立信号编号",
@@ -92,6 +93,7 @@ export const dailyEntryRouteLabels = {
 };
 
 export const choiceLabels: Record<string, string> = {
+  EXCLUDE_WEAK_BROKEN: "排除指数偏弱和破位",
   BuySuspensionDraftDefinition: "完整5分钟收盘触发持续禁买",
   CAPITAL_ONLY: "仅金额上限", QUANTITY_AND_CAPITAL: "股数与金额同时限制",
   OPEN_COST_CAP: "持仓成本占用上限", MARKET_VALUE_CAP: "持仓市值上限",

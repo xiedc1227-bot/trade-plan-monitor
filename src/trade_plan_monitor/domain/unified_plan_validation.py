@@ -24,6 +24,7 @@ from trade_plan_monitor.domain.risk_scope import RiskHoldingScope
 from trade_plan_monitor.domain.unified_plan_models import (
     BuySuspensionDefinition,
     BuySuspensionTradePlan,
+    DailyConfirmationIndexGate,
     MinuteCloseBelow,
     Schema11Condition,
     Schema11PlanVersion,
@@ -36,6 +37,7 @@ from trade_plan_monitor.domain.unified_plan_models import (
     UnifiedPositionPolicy,
     UnifiedTradePlan,
     UnifiedValidity,
+    check_confirmation_index_gates,
     check_daily_entry_routes,
     risk_with_filled_route,
 )
@@ -56,6 +58,9 @@ class UnifiedDraftRule(DailyValue):
     invalidation: Literal["RISK_OR_REVIEWED_INVALIDATION"] | None
     independent_signal: UnifiedIndependentSignal | None
     execution_open_max_fen: Fen | None = Field(default=None, exclude_if=lambda value: value is None)
+    confirmation_index_gate: DailyConfirmationIndexGate | None = Field(
+        default=None, exclude_if=lambda value: value is None,
+    )
 
 
 class UnifiedDraftRisk(DailyDraftRisk):
@@ -105,6 +110,7 @@ class UnifiedPlanDraft(DailyPlanDraft):
     @model_validator(mode="after")
     def daily_entry_owner(self):
         check_daily_entry_routes(self)
+        check_confirmation_index_gates(self)
         return self
 
     def executable_payload(self):

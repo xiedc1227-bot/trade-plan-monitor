@@ -6,6 +6,7 @@ from datetime import date, datetime, time
 
 from sqlalchemy import func, select
 
+from trade_plan_monitor.decision.confirmation_index_gate import confirmation_index_proof_matches
 from trade_plan_monitor.decision.unified_conditions import entry_route_index, frozen_signal_root
 from trade_plan_monitor.decision.unified_lifecycle import (
     _signal_occurrence_id,
@@ -67,6 +68,7 @@ def _entry_fill(repo, plan, version_id, stop, receipt):
             and (fill["quantity"] == signal["planned_qty"]
                  or permits_partial_signal_fill(plan.schema_version, signal))
             and signal["execution_date"] == str(at.date())
+            and confirmation_index_proof_matches(plan, rule, signal, at)
             and (signal["confirmation_kind"], signal["execution_window"]) == (
                 rule.confirmation.kind, rule.execution_window)):
         return None

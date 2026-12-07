@@ -2,6 +2,13 @@
 
 from datetime import datetime, time
 
+from trade_plan_monitor.decision.confirmation_index_gate import (
+    INDEX_PROOF_INVALID,
+    INDEX_UNVERIFIED,
+    ConfirmationIndexProof,
+    confirmation_index_proof_matches,
+    evaluate_confirmation_index,
+)
 from trade_plan_monitor.decision.daily_lifecycle import expire_daily_signal, next_session
 from trade_plan_monitor.decision.first_buy_pullback import first_buy_execution_end
 from trade_plan_monitor.decision.unified_conditions import (
@@ -89,6 +96,8 @@ def confirm_signal(
     _condition_facts=None,
     _fact_owner=None,
     _evaluation_observer=None,
+    confirmation_index=None,
+    _index_blocker_observer=None,
     buy_suspension_allowed=None,
 ):
     """Optionally observe the actual frozen root without changing admission.
@@ -284,8 +293,28 @@ def confirm_signal(
             independent = event["id"]
     execution = next_session(day, session_dates) if daily else day
     packed = [evidence.model_dump(mode="json")]
+    fingerprint = daily_hash("condition-signal-evidence-v1", packed)
     identity = _signal_occurrence_id(plan, rule, independent)
+    index_proof = None
+    if (index_gate := getattr(rule, "confirmation_index_gate", None)) is not None:
+        if not daily or series.symbol != plan.symbol:
+            proof, blocker = None, INDEX_UNVERIFIED
+        else:
+            proof, blocker = evaluate_confirmation_index(
+                index_gate, snapshot=confirmation_index, series=series,
+                session_dates=session_dates, cutoff=evaluated_at,
+            )
+        if blocker is not None:
+            if _index_blocker_observer is not None:
+                _index_blocker_observer(blocker)
+            return None
+        index_proof = ConfirmationIndexProof(
+            symbol=plan.symbol, rule_id=rule.rule_id, plan_version_id=plan_version_id,
+            review_id=review_id, signal_id=identity, condition_evidence_fingerprint=fingerprint,
+            **proof,
+        ).model_dump(mode="json")
     return {
+        **({"confirmation_index_proof": index_proof} if index_proof is not None else {}),
         **({"execution_expires_at": evidence.execution_expires_at.isoformat()}
            if evidence.execution_expires_at is not None else {}),
         **({"pretrade": pretrade.model_dump(mode="json")} if pretrade is not None else {}),
@@ -303,7 +332,7 @@ def confirm_signal(
         "simulated_qty": 0,
         "confirmed_trade_date": str(day),
         "execution_date": None if execution is None else str(execution),
-        "evidence_fingerprint": daily_hash("condition-signal-evidence-v1", packed),
+        "evidence_fingerprint": fingerprint,
         "evidence": packed,
         "plan_version_id": plan_version_id,
         "review_id": review_id,
@@ -360,6 +389,9 @@ def check_execution(
         )
     ):
         blockers.append("OUTSIDE_PRICE_ZONE")
+    if (rule is not None
+            and not confirmation_index_proof_matches(plan, rule, signal, evaluated_at)):
+        blockers.append(INDEX_PROOF_INVALID)
     max_open_fen = getattr(rule, "execution_open_max_fen", None)
     if (max_open_fen is not None and signal["side"] == "BUY" and in_execution_session
             and state not in {"SIMULATED", "INVALIDATED", "EXPIRED"}):

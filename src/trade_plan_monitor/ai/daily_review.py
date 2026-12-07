@@ -573,15 +573,31 @@ def build_daily_review(draft, mapping, source_text):
         daily_entry_declarations,
         execution_open_declaration,
     )
+    from trade_plan_monitor.ai.source_confirmation_index import (
+        confirmation_index_declarations,
+        declared_confirmation_index_gates,
+        is_confirmation_index_gate_path,
+    )
     from trade_plan_monitor.ai.source_route_stop import (
         route_stop_declarations,
         supports_exact_declaration_binding,
     )
-    from trade_plan_monitor.domain.unified_plan_models import DAILY_ENTRY_ROUTE_TYPES
+    from trade_plan_monitor.domain.unified_plan_models import (
+        DAILY_ENTRY_ROUTE_TYPES,
+        configured_confirmation_index_gates,
+    )
 
     route_declarations = route_stop_declarations(source_text)
     a1_declarations = daily_entry_declarations(source_text)
     opening_declaration = execution_open_declaration(source_text) if a1_declarations else None
+    index_declarations = confirmation_index_declarations(source_text)
+    index_error = "index gate requires its exact source path and value"
+    try:
+        expected_gates = declared_confirmation_index_gates(index_declarations)
+    except ValueError:
+        raise MappingValidationError(index_error, "draft.ordinary_rules") from None
+    if configured_confirmation_index_gates(draft) != expected_gates:
+        raise MappingValidationError(index_error, "draft.ordinary_rules")
     if opening_declaration is not None and values.get(A1_EXECUTION_OPEN_PATH) != (
         opening_declaration.value
     ):
@@ -628,6 +644,10 @@ def build_daily_review(draft, mapping, source_text):
                 "A1 opening ceiling requires its exact source path and value",
                 diagnostic_path + ".value",
             )
+        if is_confirmation_index_gate_path(binding.path) and not supports_exact_declaration_binding(
+            binding, index_declarations, clauses,
+        ):
+            raise MappingValidationError(index_error, diagnostic_path + ".value")
         if type(actual) is not type(binding.value) or actual != binding.value:
             raise MappingValidationError(
                 "binding value differs from current candidate", diagnostic_path + ".value"
