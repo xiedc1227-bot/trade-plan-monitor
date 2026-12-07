@@ -16,7 +16,7 @@ from tests.unit.test_pma_x05_offline_output import (
 from tests.unit.test_pma_x05_sizing_order import FIXTURES, SOURCE_SHA256
 
 from trade_plan_monitor.ai.loop_plan_extraction import encode_untrusted_plan_data
-from trade_plan_monitor.ai.prompt_encoding import source_clause_evidence
+from trade_plan_monitor.ai.prompt_encoding import NoDailyEntryProviderSchema, source_clause_evidence
 from trade_plan_monitor.ai.prompts import build_plan_extraction_prompt
 from trade_plan_monitor.ai.provider import PlanExtractionRequest
 from trade_plan_monitor.domain.daily_hash import canonical
@@ -59,6 +59,11 @@ _SEMANTIC_EQUIVALENCE = (
 )
 
 
+def _offline_response_schema():
+    """Keep the frozen X05 prompt on the condition set before v14's A1 routes."""
+    return _CompactOutput.model_json_schema(schema_generator=NoDailyEntryProviderSchema)
+
+
 def _assemble_offline_prompt(source_bytes, scope):
     source = source_bytes.decode("utf-8")
     interpretation = _RuleValidityInterpretation.model_validate(scope)
@@ -71,7 +76,7 @@ def _assemble_offline_prompt(source_bytes, scope):
         _INSTRUCTIONS + "\n" + _SEMANTIC_EQUIVALENCE
         + _CONTEXT + canonical(interpretation.model_dump(mode="json"))
         + _PREFIXES + canonical(_PATH_PREFIXES)
-        + _SCHEMA + canonical(_CompactOutput.model_json_schema())
+        + _SCHEMA + canonical(_offline_response_schema())
         + "\n" + _START + "\n" + data + "\n" + _END
     )
 
@@ -102,7 +107,7 @@ def test_x05_full_plan_active_prompt_matches_schema_source_and_budget():
     assert instructions == _INSTRUCTIONS + "\n" + _SEMANTIC_EQUIVALENCE
     assert json.loads(context) == scope
     assert json.loads(prefixes) == list(_PATH_PREFIXES)
-    assert json.loads(serialized_schema) == _CompactOutput.model_json_schema()
+    assert json.loads(serialized_schema) == _offline_response_schema()
 
     # The evaluator's fixed draft, independent truth and expected responses stay out of input.
     case = json.loads((FIXTURES / _PLAN_ACTIVE_CROSSWALK).read_bytes())

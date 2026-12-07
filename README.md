@@ -320,6 +320,9 @@ Run summaries, assumptions, final metrics, and fill ledgers are retained long-te
 
 ## AI Configuration and Credentials
 
+`ai.max_input_chars` defaults to 100,000 Unicode characters. The limit applies to the complete
+rendered extraction prompt, including the source, instructions and embedded response schema.
+
 `ai.api_key` is optional unless AI-assisted drafting is enabled and may be stored directly in the
 ignored `config/app.yaml`. The default `DEEPSEEK`
 profile sends DeepSeek's current `max_tokens`, `thinking={"type":"disabled"}`, and JSON-output

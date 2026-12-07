@@ -216,7 +216,7 @@ def test_ai_config_uses_bounded_non_secret_defaults() -> None:
 
     assert config.timeout_seconds == 30
     assert config.max_retries == 2
-    assert config.max_input_chars == 50_000
+    assert config.max_input_chars == 100_000
     assert config.max_output_tokens == 8_192
     assert config.temperature == 0
     assert config.prompt_version == "plan-extract-v3"

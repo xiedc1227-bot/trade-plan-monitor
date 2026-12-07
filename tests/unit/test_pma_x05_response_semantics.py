@@ -9,7 +9,6 @@ from pydantic import ValidationError
 from tests.unit.test_pma_x05_offline_output import (
     _PATH_PREFIXES,
     _compact_paths,
-    _CompactOutput,
     _cover,
     _encode_sample,
     _expand_paths,
@@ -30,6 +29,7 @@ from tests.unit.test_pma_x05_prompt_readiness import (
     _START,
     _assemble_offline_prompt,
     _confirmed_scope,
+    _offline_response_schema,
 )
 from tests.unit.test_pma_x05_sizing_order import schema12_payload as schema12_payload
 from tests.unit.test_pma_x05_sizing_order import schema12_plan as schema12_plan
@@ -334,7 +334,7 @@ def _score_synthetic_prompt_control(prompt, response, oracle):
         raise ValueError("prompt instructions mismatch")
     if json.loads(prefixes) != list(_PATH_PREFIXES):
         raise ValueError("prompt path prefixes mismatch")
-    if json.loads(schema) != _CompactOutput.model_json_schema():
+    if json.loads(schema) != _offline_response_schema():
         raise ValueError("prompt response schema mismatch")
     data = json.loads(payload.removesuffix("\n" + _END))
     text = data["source_text"]

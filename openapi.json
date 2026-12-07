@@ -30,7 +30,7 @@
             "type": "boolean"
           },
           "maxInputChars": {
-            "default": 50000,
+            "default": 100000,
             "maximum": 200000.0,
             "minimum": 1.0,
             "title": "Maxinputchars",

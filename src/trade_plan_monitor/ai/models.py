@@ -14,7 +14,7 @@ from collections.abc import Mapping
 from datetime import datetime
 from enum import StrEnum
 from ipaddress import ip_address
-from typing import Annotated, Literal, Self, get_args
+from typing import Annotated, Final, Literal, Self, get_args
 from uuid import UUID
 
 from pydantic import (
@@ -49,6 +49,8 @@ from trade_plan_monitor.domain.plan_validation import (
     ReviewIssueKind,
     ValidationIssue,
 )
+
+DEFAULT_AI_MAX_INPUT_CHARS: Final = 100_000
 
 DisplayName = Annotated[
     str,
@@ -128,7 +130,7 @@ class AIProviderConfig(_AIValue):
     transport_timeout_seconds: int | None = Field(default=None, ge=1, le=120)
     read_timeout_seconds: int | None = Field(default=None, ge=1, le=120)
     max_retries: int = Field(default=2, ge=0, le=2)
-    max_input_chars: int = Field(default=50_000, ge=1, le=200_000)
+    max_input_chars: int = Field(default=DEFAULT_AI_MAX_INPUT_CHARS, ge=1, le=200_000)
     max_output_tokens: int = Field(default=8_192, ge=1, le=16_384)
     temperature: float = Field(default=0, ge=0, le=0.3)
     prompt_version: PromptVersion = "plan-extract-v12"

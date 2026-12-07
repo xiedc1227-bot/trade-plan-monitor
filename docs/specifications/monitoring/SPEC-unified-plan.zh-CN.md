@@ -574,3 +574,15 @@ MA20 仍使用 `daily-ta-v2` 公式。指数门禁继续独立核验各自的证
 安装式监控 v2 OpenAPI 快照 SHA-256：`de2399c76015dae0916af0923f08ea21f12d63d2ed3b8e664d9773fa74c9c273`
 
 买入生命周期生成 TypeScript SHA-256 为兼容版 `6dc60494762f1d886ecef384ace265fea9142f2c50e1147f7af2dc668b09e966`，安装式 `0f1476d901e949d9dac2b357f6fceba3036cbf312fd7b9628dc72db6463da2eb`。
+
+### 当前提取输入预算
+
+应用、供应商和 API 配置命令的默认上限为 100,000 个 Unicode 字符，适用于完整生成的提取提示词。
+调用供应商之前仍会检查此上限。粤桂 v14 回归在默认上限下保留 20% 余量。冻结的 X05 历史配置
+继续采用自身的 50,000 字符上限及精确响应投影。
+
+输入预算 OpenAPI 快照 SHA-256：`abb40e332abf21d6886d971af2322f93eeee76209139a75684dbef33ba915fb6`
+
+安装式监控 v2 OpenAPI 快照 SHA-256：`2396dfc98abecc2985649663ce31c1ed99a1f8a2bd101ac6120bdb87e7222d1f`
+
+输入预算生成 TypeScript SHA-256 为兼容版 `6dc60494762f1d886ecef384ace265fea9142f2c50e1147f7af2dc668b09e966`，安装式 `0f1476d901e949d9dac2b357f6fceba3036cbf312fd7b9628dc72db6463da2eb`。

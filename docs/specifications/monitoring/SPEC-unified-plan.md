@@ -574,3 +574,16 @@ Buy-lifecycle OpenAPI snapshot SHA-256: `be56ad658897b4a3aed267844dfb3d48029abd0
 Canonical monitor v2 OpenAPI snapshot SHA-256: `de2399c76015dae0916af0923f08ea21f12d63d2ed3b8e664d9773fa74c9c273`
 
 Buy-lifecycle generated TypeScript SHA-256: compatibility `6dc60494762f1d886ecef384ace265fea9142f2c50e1147f7af2dc668b09e966`, canonical `0f1476d901e949d9dac2b357f6fceba3036cbf312fd7b9628dc72db6463da2eb`.
+
+### Current extraction input budget
+
+The application, provider and API configuration command default to 100,000 Unicode characters
+for the complete rendered extraction prompt. The limit still applies before a provider call. The
+v14 Yuegui regression reserves 20% headroom under the default. The frozen X05 historical profile
+keeps its own 50,000-character limit and exact response projection.
+
+Input-budget OpenAPI snapshot SHA-256: `abb40e332abf21d6886d971af2322f93eeee76209139a75684dbef33ba915fb6`
+
+Canonical monitor v2 OpenAPI snapshot SHA-256: `2396dfc98abecc2985649663ce31c1ed99a1f8a2bd101ac6120bdb87e7222d1f`
+
+Input-budget generated TypeScript SHA-256: compatibility `6dc60494762f1d886ecef384ace265fea9142f2c50e1147f7af2dc668b09e966`, canonical `0f1476d901e949d9dac2b357f6fceba3036cbf312fd7b9628dc72db6463da2eb`.

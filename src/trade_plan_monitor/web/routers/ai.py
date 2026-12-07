@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from pydantic import AnyHttpUrl, Field, model_validator
 
 from trade_plan_monitor.ai.models import (
+    DEFAULT_AI_MAX_INPUT_CHARS,
     AIProviderConfig,
     AIProviderType,
     SecretReference,
@@ -81,7 +82,9 @@ class AIProviderConfiguration(ApiValue):
     secret_reference: SecretReferenceView
     timeout_seconds: Annotated[int, Field(strict=True, ge=1, le=120)] = 30
     max_retries: Annotated[int, Field(strict=True, ge=0, le=2)] = 2
-    max_input_chars: Annotated[int, Field(strict=True, ge=1, le=200_000)] = 50_000
+    max_input_chars: Annotated[int, Field(strict=True, ge=1, le=200_000)] = (
+        DEFAULT_AI_MAX_INPUT_CHARS
+    )
     max_output_tokens: Annotated[int, Field(strict=True, ge=1, le=16_384)] = 8_192
     temperature: Annotated[float, Field(strict=True, ge=0, le=0.3)] = 0
     prompt_version: Annotated[

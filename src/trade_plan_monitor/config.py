@@ -19,6 +19,7 @@ from pydantic import (
 )
 
 from trade_plan_monitor.ai.models import (
+    DEFAULT_AI_MAX_INPUT_CHARS,
     AIProviderConfig,
     AIProviderProfile,
     SecretReference,
@@ -153,7 +154,7 @@ class AIConfiguration(_ConfigurationModel):
     api_key: str | None = Field(default=None, min_length=1, max_length=8_192)
     timeout_seconds: int = Field(default=30, ge=1, le=120)
     max_retries: int = Field(default=2, ge=0, le=2)
-    max_input_chars: int = Field(default=50_000, ge=1, le=200_000)
+    max_input_chars: int = Field(default=DEFAULT_AI_MAX_INPUT_CHARS, ge=1, le=200_000)
     max_output_tokens: int = Field(default=8_192, ge=1, le=16_384)
     backtest_max_output_tokens: int = Field(default=16_384, ge=1, le=16_384)
     backtest_timeout_seconds: int = Field(default=120, ge=1, le=120)

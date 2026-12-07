@@ -275,6 +275,9 @@ python -m pytest tests/integration/test_tushare_contract.py -q -m "not live"
 
 ## AI 配置与凭证
 
+`ai.max_input_chars` 默认为 100,000 个 Unicode 字符，适用于完整生成的提取提示词，包括原文、
+指令和内嵌响应 schema。
+
 仅在启用 AI 辅助草稿时才需要 `ai.api_key`，它可直接保存在被 Git 忽略的
 `config/app.yaml`。默认 `DEEPSEEK` profile 按 DeepSeek 当前接口发送 `max_tokens`、
 `thinking={"type":"disabled"}` 和 JSON 输出字段。若要使用其他兼容服务，可把 `profile` 改为

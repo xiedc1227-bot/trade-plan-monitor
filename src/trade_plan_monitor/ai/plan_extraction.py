@@ -41,7 +41,6 @@ from trade_plan_monitor.domain.market_linkage_validation import (
 from trade_plan_monitor.domain.plan_validation import ValidationIssue
 from trade_plan_monitor.domain.unified_plan_validation import BuySuspensionPlanDraft
 
-
 _FIRST_RISK_CORE_SCOPE = "risk_branches[0].involves_core"
 
 

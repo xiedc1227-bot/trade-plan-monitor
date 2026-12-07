@@ -27,7 +27,7 @@ ai:
   api_key: replace-with-your-deepseek-api-key
   timeout_seconds: 30
   max_retries: 2
-  max_input_chars: 50000
+  max_input_chars: 100000
   max_output_tokens: 8192
   prompt_version: plan-extract-v14
   accept_ai_clause_treatments: false

@@ -5,10 +5,16 @@ import json
 from copy import deepcopy
 from datetime import datetime
 from difflib import unified_diff
+from hashlib import sha256
+from os import getenv
+from pathlib import Path
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
+import pytest
+from tests.integration.test_market_linkage_review import source_mapping
 from tests.unit.test_ai_plan_extraction_v4 import _config
+from tests.unit.test_buy_lifecycle_contract import lifecycle_payload
 from tests.unit.test_current_review_contract import FIXTURES, SOURCE
 
 from trade_plan_monitor.ai import plan_extraction, prompt_encoding
@@ -16,8 +22,11 @@ from trade_plan_monitor.ai.daily_review import DailyFieldBinding
 from trade_plan_monitor.ai.extraction import extract_plan
 from trade_plan_monitor.ai.models import PlanExtractionStatus
 from trade_plan_monitor.ai.prompts import build_plan_extraction_prompt
-from trade_plan_monitor.ai.provider import AIUsage, RawAIResponse
+from trade_plan_monitor.ai.provider import AIUsage, PlanExtractionRequest, RawAIResponse
+from trade_plan_monitor.config import AIConfiguration, load_application_config
+from trade_plan_monitor.domain.unified_plan_validation import UnifiedPlanDraft
 from trade_plan_monitor.web.ai_service import _completed_extraction_view
+from trade_plan_monitor.web.routers.ai import AIProviderConfiguration
 
 MISSING = "Other missing parameters remain null and source clauses remain unresolved."
 CLASSIFY = (
@@ -92,6 +101,41 @@ def test_v12_prompt_bytes_unchanged(monkeypatch):
 def test_v13_prompt_bytes_unchanged(monkeypatch):
     assert_historical_prompt_filter(monkeypatch, "plan-extract-v13",
                                     plan_extraction.BuySuspensionPlanExtractionOutput)
+
+
+def test_v14_full_route_prompt_fits_new_default_configuration():
+    draft = UnifiedPlanDraft.model_validate(lifecycle_payload())
+    source, _mapping = source_mapping(draft)
+    prompt = build_plan_extraction_prompt(source, prompt_version="plan-extract-v14")
+    config = _config().model_copy(update={"prompt_version": "plan-extract-v14"})
+    example = load_application_config(Path(__file__).parents[2] / "config/app.example.yaml")
+
+    assert "DailyBreakoutRetestRoute=" in prompt and "DailyBuyLifecycle=" in prompt
+    assert config.max_input_chars == 100_000
+    assert AIConfiguration().max_input_chars == config.max_input_chars
+    assert AIProviderConfiguration.model_fields["max_input_chars"].default == config.max_input_chars
+    assert example.ai.max_input_chars == config.max_input_chars
+    prompt_chars = len(prompt)
+    assert prompt_chars * 5 <= config.max_input_chars * 4
+    PlanExtractionRequest(request_id=uuid4(), config=config, prompt=prompt)
+
+
+def test_v14_yuegui_confirmed_source_keeps_twenty_percent_headroom():
+    archive = getenv("TPM_YUEGUI_V14_REGRESSION_ARCHIVE")
+    if archive is None:
+        pytest.skip("Supply the local confirmed draft readback archive to test its private source.")
+    readback = json.loads(Path(archive).read_bytes())
+    source = readback["sourceText"]
+    source_digest = sha256(source.encode("utf-8")).hexdigest()
+    assert source_digest == readback["sourceHash"]
+    assert source_digest == "3a274389995535bed69f13d789ff0bd584d32bce4852533c1143dac9e1d8f6e6"
+    assert len(source) == 6301
+
+    prompt = build_plan_extraction_prompt(source, prompt_version="plan-extract-v14")
+    config = _config().model_copy(update={"prompt_version": "plan-extract-v14"})
+    prompt_chars = len(prompt)
+    assert prompt_chars * 5 <= config.max_input_chars * 4
+    PlanExtractionRequest(request_id=uuid4(), config=config, prompt=prompt)
 
 
 def test_extract_plan_keeps_v14_prompt_version():
