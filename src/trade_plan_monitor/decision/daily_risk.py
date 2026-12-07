@@ -113,6 +113,8 @@ def advance_daily_risks(
     allow_new_causes=True,
     severe_evidence=None,
     entry_route_fills: Mapping[str, tuple[str, int | None]] | None = None,
+    allow_route_stop_close=True,
+    nominal_route_close: tuple[int, str] | None = None,
     _evaluation_observer: Callable[[OrdinaryRiskCloseObservation], None] | None = None,
     _birth_observer: Callable[[DailyRiskBirth], None] | None = None,
 ):
@@ -120,6 +122,16 @@ def advance_daily_risks(
     by_kind = {risk_identity(r): r for r in previous}
     for branch in sorted(plan.risk_branches, key=lambda b: b.priority):
         old = by_kind.get(risk_identity(branch))
+        route_stop = getattr(branch, "route_stop", None)
+        last_route_close = (None if route_stop is None or old is None
+                            else old.get("last_evaluated_route_close"))
+        new_route_close = (
+            allow_route_stop_close
+            and close_date is not None
+            and close_fen is not None
+            and close_date not in suspended_dates
+            and (last_route_close is None or str(close_date) > last_route_close)
+        )
         cutover_at = (
             None
             if old is None or old.get("cause_cutover_at") is None
@@ -135,6 +147,7 @@ def advance_daily_risks(
             and old["status"] == "FULFILLED"
             and close_date is not None
             and close_after_cutover
+            and (route_stop is None or new_route_close)
         )
         state = (
             dict(old)
@@ -156,6 +169,8 @@ def advance_daily_risks(
             state["rule_id"] = branch.rule_id
         if getattr(branch, "holding_scope", None) is not None:
             state["holding_scope"] = branch.holding_scope.model_dump(mode="json")
+        if last_route_close is not None:
+            state["last_evaluated_route_close"] = last_route_close
         if old is not None:
             for field in (
                 "reassessment_id",
@@ -191,11 +206,13 @@ def advance_daily_risks(
             results.append(state)
             continue
         status_before = state["status"]
-        if getattr(branch, "route_stop", None) is not None and status_before == "CLEAR":
-            if (close_date is not None and close_fen is not None
-                    and close_date not in suspended_dates):
-                _compare_route_stop(branch, state, entry_route_fills, close_date, close_fen,
-                                    basis_id, session_dates, _evaluation_observer, _birth_observer)
+        if route_stop is not None and status_before == "CLEAR":
+            if new_route_close:
+                price, basis = nominal_route_close or (close_fen, basis_id)
+                _compare_route_stop(branch, state, entry_route_fills, close_date, price,
+                                    basis, session_dates, _evaluation_observer, _birth_observer)
+            elif old is not None:
+                state["blockers"] = old["blockers"]
         elif branch.kind == "SEVERE_TECHNICAL" and close_date is not None:
             found = [
                 next(
@@ -344,6 +361,7 @@ def _compare_route_stop(branch, state, fills, close_date, close_fen, basis_id, s
     second_id = second[0] if second and second[1] is None and second[0] != signal_id else None
     line = policy.line_for(index, second_held=bool(second_id))
     below = compare(Decimal(close_fen), "LT", Decimal(line))
+    state["last_evaluated_route_close"] = str(close_date)
     if below:
         execution = next_session(close_date, session_dates)
         state.update(

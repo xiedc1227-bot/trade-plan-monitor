@@ -58,7 +58,7 @@ from trade_plan_monitor.market_data.aggregation import (
     expected_five_minute_ends,
 )
 from trade_plan_monitor.market_data.daily_data import DailyExecutionQuote, DailySeries
-from trade_plan_monitor.market_data.models import MinuteBar, ShanghaiDatetime, TradingDay
+from trade_plan_monitor.market_data.models import DailyBar, MinuteBar, ShanghaiDatetime, TradingDay
 from trade_plan_monitor.market_data.opening import OfficialSessionOpen
 from trade_plan_monitor.market_index.models import MarketIndexSnapshot
 from trade_plan_monitor.notifications.daily_models import DailyAlertPayload, daily_alert_key
@@ -68,6 +68,7 @@ from trade_plan_monitor.state.daily_state_models import (
     DailyOrdinaryEvaluation,
     DailyRiskEvaluation,
     reviewed_fact_observation_source_hash,
+    route_stop_close_values,
 )
 from trade_plan_monitor.state.entry_route_attempts import read_entry_route_attempts
 from trade_plan_monitor.state.entry_route_fills import (
@@ -183,6 +184,7 @@ class DailyRuntimeInputs(DailyValue):
     evaluated_at: ShanghaiDatetime
     official_trade_date: date | None
     series: DailySeries | None
+    route_stop_nominal_close: DailyBar | None = Field(default=None, exclude_if=lambda v: v is None)
     # The production calendar is bounded to 3000 history days plus 32 future
     # days (inclusive). Keep this proof complete for recovery/next-session timing;
     # each separate DailySeries still carries only its own <=1000-date window.
@@ -198,6 +200,13 @@ class DailyRuntimeInputs(DailyValue):
     runtime_generation: str | None = None
     buy_suspension_revision: int | None = Field(
         default=None, exclude_if=lambda value: value is None)
+
+    @field_validator("route_stop_nominal_close", mode="before")
+    @classmethod
+    def nominal_close_json(cls, value):
+        if isinstance(value, dict) and isinstance(value.get("trade_date"), str):
+            return DailyBar.model_validate_json(json.dumps(value))
+        return value
 
     @model_validator(mode="after")
     def exact_minute_evidence(self):
@@ -263,6 +272,38 @@ def _alert_inventory(symbol):
     return {"symbol": symbol, "revision": 0, "known": False,
             "total_qty": None, "core_qty": None, "tactical_qty": None,
             "sellable_core": None, "sellable_tactical": None}
+
+
+def _legacy_route_close(snapshot, active, identity):
+    """Find a definite pre-upgrade comparison in one owned evaluation."""
+    if (snapshot.get("plan_version_id") != active.plan_version_id
+            or snapshot.get("activation_revision") != active.revision
+            or not snapshot.get("daily_evidence")):
+        return None
+    prior = next((risk for risk in snapshot["risks"] if risk_identity(risk) == identity), None)
+    if prior is None or prior["status"] != "CLEAR" or prior["blockers"]:
+        return None
+    return snapshot["daily_evidence"]["bars"][-1]["trade_date"]
+
+
+def _recover_legacy_route_close(work, plan, active, branch, previous):
+    identity = risk_identity(branch)
+    state = next((risk for risk in previous if risk_identity(risk) == identity), None)
+    if (state is None or state["status"] != "CLEAR" or state["blockers"]
+            or state.get("last_evaluated_route_close") is not None):
+        return previous
+    head = work.daily.get("evaluation-head-" + plan.symbol)
+    close_day = None if head is None else _legacy_route_close(head["payload"], active, identity)
+    if close_day is None:
+        records = work.daily.iter_records(
+            symbol=plan.symbol, kind="EVALUATION", lineage=plan.plan_id)
+        close_day = max((day for row in records
+                         if (day := _legacy_route_close(row["payload"], active, identity))),
+                        default=None)
+    if close_day is None:
+        return previous
+    return tuple({**risk, "last_evaluated_route_close": close_day}
+                 if risk is state else risk for risk in previous)
 
 
 def minute_source_current(session, snapshot, now, *, required_history=None):
@@ -557,6 +598,7 @@ class DailyRuntimeEvaluationService:
             evaluated_at=now,
             official_trade_date=None if series is None else series.bars[-1].trade_date,
             series=series,
+            route_stop_nominal_close=data.get("route_stop_nominal_close"),
             session_dates=sessions,
             suspended_dates=suspended,
             quote=quote,
@@ -636,6 +678,9 @@ class DailyRuntimeEvaluationService:
         if series is not None and series.symbol != plan.symbol:
             raise ValueError("daily series symbol mismatch")
         official = inputs.official_trade_date
+        nominal_bar = inputs.route_stop_nominal_close
+        nominal_close = (None if nominal_bar is None else
+                         route_stop_close_values(nominal_bar, series, official))
         with self._work() as work:
             work.daily.lock_symbol(plan.symbol)
             if expected_activation_revision is not None:
@@ -770,6 +815,8 @@ class DailyRuntimeEvaluationService:
             if index_gated:
                 target["confirmation_index"] = (
                     None if confirmation_index is None else confirmation_index.snapshot_hash)
+            if nominal_close is not None:
+                target["route_stop_nominal_close"] = nominal_close[1]
             linked_source_current = True
             if isinstance(plan, MarketLinkedTradePlan):
                 target["linked_index"] = (None if inputs.linked_index is None
@@ -846,13 +893,22 @@ class DailyRuntimeEvaluationService:
                 if series is not None
                 else ()
             )
-            risks = previous_risks
             capture_risks = (isinstance(plan, UnifiedTradePlan) and self._observe is not None
                 and inputs.runtime_generation is not None and self._source_authority_reader is None)
             risk_births = {}
-            route_stop = next((branch.route_stop for branch in plan.risk_branches
-                               if getattr(branch, "route_stop", None) is not None), None)
-            held_entries = (() if route_stop is None else held_entry_route_fills(
+            route_branch = next((branch for branch in plan.risk_branches
+                                 if getattr(branch, "route_stop", None) is not None), None)
+            route_stop = None if route_branch is None else route_branch.route_stop
+            # A current anchor revalues every historical prefix. A filled-route
+            # stop consumes only the newly targeted official close.
+            route_close_target = (
+                official if route_stop is not None and series is not None
+                and series.bars[-1].trade_date == official
+                and (nominal_close is not None or series.adjustment_as_of == official) else None
+            )
+            risks = (previous_risks if route_close_target is None else
+                     _recover_legacy_route_close(work, plan, active, route_branch, previous_risks))
+            held_entries = (() if route_close_target is None else held_entry_route_fills(
                 work.daily, plan, active.plan_version_id, route_stop, lots,
                 observed_date=now.date()))
             entry_history_blockers = set()
@@ -873,12 +929,13 @@ class DailyRuntimeEvaluationService:
                         else plan.monitoring.macd_min_observations))
                     for severe in severe_branches}
                     if isinstance(plan, UnifiedTradePlan) else None)
-                route_inputs = {}
-                if route_stop is not None and completed is not None:
-                    entries = route_fills_at_close(held_entries, completed.bars[-1].trade_date)
+                route_close = (route_close_target is not None and completed is not None
+                               and completed.bars[-1].trade_date == route_close_target)
+                entries = None
+                if route_close:
+                    entries = route_fills_at_close(held_entries, route_close_target)
                     if entries is None:
                         entry_history_blockers.add("ENTRY_ROUTE_HOLDING_HISTORY_UNVERIFIED")
-                    route_inputs["entry_route_fills"] = entries
                 risks = advance_daily_risks(
                     plan,
                     previous=risks,
@@ -891,7 +948,9 @@ class DailyRuntimeEvaluationService:
                     effective_start_date=effective_start,
                     allow_new_causes=ordinary_eligible,
                     severe_evidence=severe_evidence,
-                    **route_inputs,
+                    entry_route_fills=entries,
+                    allow_route_stop_close=route_close,
+                    nominal_route_close=nominal_close if route_close else None,
                     **({"_evaluation_observer": close_observations.append}
                        if capture_risks else {}),
                     **({"_birth_observer": new_births.append}
@@ -1481,6 +1540,8 @@ class DailyRuntimeEvaluationService:
                 **({"session_open": session_open.model_dump(mode="json")}
                    if session_open is not None else {}),
                 "daily_evidence": None if series is None else series.model_dump(mode="json"),
+                **({"route_stop_nominal_close": nominal_bar.model_dump(mode="json")}
+                   if nominal_bar is not None else {}),
                 "runtime_generation": inputs.runtime_generation,
                 "minute_target": None
                 if inputs.minute_target is None

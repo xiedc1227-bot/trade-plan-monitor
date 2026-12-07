@@ -6,6 +6,7 @@ from decimal import Decimal
 from typing import Literal
 
 from pydantic import ConfigDict, Field, field_validator, model_validator
+from pydantic.json_schema import SkipJsonSchema
 
 from trade_plan_monitor.ai.daily_review import DailySupplement
 from trade_plan_monitor.decision.confirmation_index_gate import ConfirmationIndexProof
@@ -44,7 +45,12 @@ from trade_plan_monitor.market_data.aggregation import (
     expected_five_minute_ends,
 )
 from trade_plan_monitor.market_data.daily_data import DailyExecutionQuote, DailySeries
-from trade_plan_monitor.market_data.models import AShareSymbol, MinuteBar, ShanghaiDatetime
+from trade_plan_monitor.market_data.models import (
+    AShareSymbol,
+    DailyBar,
+    MinuteBar,
+    ShanghaiDatetime,
+)
 from trade_plan_monitor.market_data.opening import OfficialSessionOpen
 from trade_plan_monitor.market_index.canonical import canonical_value
 from trade_plan_monitor.market_index.models import MarketIndexSnapshot
@@ -464,12 +470,21 @@ class DailyRiskState(DailyValue):
     entry_route_index: EntryRouteIndex | None = Field(default=None, exclude_if=lambda v: v is None)
     entry_signal_id: Identifier | None = Field(default=None, exclude_if=lambda v: v is None)
     second_entry_signal_id: Identifier | None = Field(default=None, exclude_if=lambda v: v is None)
+    last_evaluated_route_close: SkipJsonSchema[date | None] = Field(default=None, exclude=True)
 
     @model_validator(mode="after")
     def branch(self):
         priorities = {"SEVERE_TECHNICAL": 2, "ORDINARY_TECHNICAL": 3}
         if self.priority != priorities[self.kind]:
             raise ValueError("risk priority differs from its branch")
+        if self.last_evaluated_route_close is not None and (
+            self.kind != "ORDINARY_TECHNICAL" or self.involves_core
+            or self.target_tactical_qty != 0 or self.holding_scope is not None
+            or self.status not in {"CLEAR", "CONFIRMED", "FULFILLED"}
+            or (self.status != "CLEAR"
+                and self.last_evaluated_route_close != self.confirmed_trade_date)
+        ):
+            raise ValueError("route close checkpoint differs from its branch")
         if any(value is not None for value in (
             self.entry_route_index, self.entry_signal_id, self.second_entry_signal_id
         )) and (
@@ -821,6 +836,22 @@ class DailyRiskEvaluation(DailyValue):
         return self
 
 
+def route_stop_close_values(bar, series, official_trade_date):
+    """Bind raw official price evidence to exactly the latest certified bar."""
+    if series is None or not bar.is_official or bar.trade_date != official_trade_date:
+        raise ValueError("route stop lacks its corresponding official daily price")
+    latest = series.bars[-1]
+    if (bar.symbol != latest.symbol or bar.trade_date != latest.trade_date
+            or bar.volume_shares != latest.volume_shares or bar.received_at != latest.received_at
+            or (series.adjustment_as_of == bar.trade_date and bar.close_fen != latest.close)):
+        raise ValueError("route stop raw price differs from its certified source bar")
+    basis = daily_hash("route-stop-nominal-close-v1", bar.model_dump(mode="json"))
+    return bar.close_fen, basis
+
+
+type _RouteStopNominalClose = DailyBar | None
+
+
 class DailyEvaluationState(DailyValue):
     buy_suspension_owner_plan_version_id: str | None = Field(
         default=None, exclude_if=lambda v: v is None)
@@ -878,6 +909,16 @@ class DailyEvaluationState(DailyValue):
     risk_input_known: bool | None = None
     data_blockers: tuple[str, ...]
     daily_evidence: DailySeries | None
+    route_stop_nominal_close: SkipJsonSchema[_RouteStopNominalClose] = Field(
+        default=None, exclude=True)
+
+    @field_validator("route_stop_nominal_close", mode="before")
+    @classmethod
+    def nominal_close_from_json(cls, value):
+        if isinstance(value, dict) and isinstance(value.get("trade_date"), str):
+            return DailyBar.model_validate_json(canonical(value))
+        return value
+
     quote: DailyExecutionQuote | None
     session_open: OfficialSessionOpen | None = Field(default=None, exclude_if=lambda v: v is None)
     minute_target: ShanghaiDatetime | None = None
@@ -923,6 +964,9 @@ class DailyEvaluationState(DailyValue):
             or self.session_open.available_at > self.evaluated_at
         ):
             raise ValueError("evaluation contains unrelated or future official opening evidence")
+        nominal = self.route_stop_nominal_close
+        nominal_values = (None if nominal is None else route_stop_close_values(
+            nominal, self.daily_evidence, self.official_trade_date))
         risk_rows, births = self.risk_evaluations or (), self.risk_births or ()
         for observations in (risk_rows, births):
             if len({row.risk_identity for row in observations}) != len(observations):
@@ -943,10 +987,13 @@ class DailyEvaluationState(DailyValue):
                 elif (self.daily_evidence is None
                       or row.target.trade_date != self.daily_evidence.bars[-1].trade_date):
                     raise ValueError("risk official observation crosses its actual target")
-            if row.ordinary_close is not None and (
-                    row.ordinary_close.close_fen != self.daily_evidence.bars[-1].close
-                    or row.ordinary_close.current_basis_id != self.daily_evidence.basis_id):
-                raise ValueError("risk comparison differs from its actual daily input")
+            close = row.ordinary_close
+            if close is not None:
+                expected = (nominal_values if nominal_values is not None
+                            and close.entry_route_index is not None else
+                            (self.daily_evidence.bars[-1].close, self.daily_evidence.basis_id))
+                if (close.close_fen, close.current_basis_id) != expected:
+                    raise ValueError("risk comparison differs from its actual daily input")
         birth_dates = ({bar.trade_date for bar in self.daily_evidence.bars}
                        if births and self.daily_evidence is not None else set())
         for birth in births:

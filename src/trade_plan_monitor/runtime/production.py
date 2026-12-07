@@ -4964,6 +4964,15 @@ class ProductionMonitorPipeline:
         needs_daily = not isinstance(plan, UnifiedTradePlan) or _unified_daily_required(plan)
         series = None
         stored = None if not needs_daily or head is None else head["payload"].get("daily_evidence")
+        route_stop_close = None
+        has_route_stop = any(getattr(branch, "route_stop", None) is not None
+                             for branch in plan.risk_branches)
+        current_owner = (
+            head is not None and active is not None
+            and head["payload"].get("plan_version_id") == active.plan_version_id
+            and head["payload"].get("activation_revision") == active.revision
+            and head["payload"].get("runtime_generation") == str(self._runtime_generation)
+        )
         if stored is not None:
             series = DailySeries.model_validate(stored)
         latest_completed = next((day for day in reversed(session_dates)
@@ -4981,6 +4990,8 @@ class ProductionMonitorPipeline:
             and series.bars[-1].trade_date == official_trade_date
             and series.cutoff <= observed
         )
+        if stored_current and current_owner and has_route_stop:
+            route_stop_close = head["payload"].get("route_stop_nominal_close")
         captured = (self._daily_source_begin(plan, observed, official_trade_date,
                         complete=official_trade_date is not None and not stored_current)
                     if needs_daily else None)
@@ -5057,6 +5068,8 @@ class ProductionMonitorPipeline:
                     ),
                     cutoff=observed,
                 )
+                if has_route_stop and raw[-1].trade_date == official_trade_date:
+                    route_stop_close = raw[-1]
                 self._daily_source_finish(plan, captured, series, self._clock.now())
             except asyncio.CancelledError:
                 self._daily_source_finish(plan, captured, None, self._clock.now())
@@ -5165,6 +5178,7 @@ class ProductionMonitorPipeline:
             runtime_generation=str(self._runtime_generation),
             buy_suspension_revision=None if guard is None else guard["revision"],
             confirmation_index=confirmation_index,
+            route_stop_nominal_close=route_stop_close if series is not None else None,
             linked_index=(self.index_service.latest_snapshots().get(plan.reference_market.index_code)
                           if plan.schema_version in {6, 7, 8, 9} else None),
         )
