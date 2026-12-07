@@ -85,3 +85,11 @@ The generated local artifact `data/research/yuegui-000833-case/2026-10-08-minima
 With default v1 coverage, the same source extracts but four issues on `position.allocation_evidence` and `ordinary_rules[1].condition.conditions[0].reference.source` block review. V2 must be configured before the first save. A restart with v2 preserves an already pinned v1 assessment. The README grouped wording still produces independent coverage failures, so the verified A uses individual field declarations.
 
 A2's existing MA20 predicates count certified stock bars. A synthetic suspension on November 4 shifted the three-session sample from November 3–5 to November 2, 3 and 5, and shifted the five-session reference from October 29 to October 28. Both existing predicates still passed. This execution-semantics gap remains after the successful import and activation check. No real v14, market or Webhook call was made.
+
+## A2 exchange-calendar follow-up
+
+The previous buy-lifecycle change was committed separately to local `main` as `d8719ee`. Follow-up `3df177d` keeps the Schema 11 offline codec compatible when its model has no lifecycle field. A2 now uses the exchange's three consecutive sessions through the confirmation close and the exact fifth prior session. A required suspended session or missing official stock close prevents confirmation. MA20 still uses `daily-ta-v2`, and plans without `buy_lifecycle` keep their bar-based offsets.
+
+The isolated pre-fix build reproduced five failures in the new tests. All eight cases passed after the fix, covering a weekend, suspension on a required or unrelated session, a missing latest close, exact recorded evidence dates and compatibility for old plans. The revised working tree passed 98 focused cases, including all eight additions, and the isolated Schema 11 compatibility check passed 62. The full offline run again stopped at the existing PBS projection hash (25 passed, 1 failed, 4 live cases deselected).
+
+The same A source and content hashes passed static v14 import, fresh v2 save, complete review and activation in isolated SQLite. Default v1 coverage still blocks review on the two annotation fields described above. No real v14, market-data or Webhook call was made.

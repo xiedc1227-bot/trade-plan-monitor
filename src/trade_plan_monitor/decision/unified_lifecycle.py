@@ -84,6 +84,23 @@ def entry_quantity_matches(plan, rule, signal):
             and signal["planned_qty"] == decision.calculation.authorized_quantity > 0)
 
 
+def evaluate_rule_condition(plan, rule, series, *, session_dates=(), session_cutoff=None, **kwargs):
+    """Use the exchange close for an opted-in A2, including in replay evidence."""
+    ma20_sessions = None
+    if (isinstance(getattr(rule, "independent_signal", None), AfterRuleCompleted)
+            and lifecycle_scopes_buy(plan, rule)
+            and rule.confirmation.kind == "OFFICIAL_DAILY_CLOSE"):
+        ma20_sessions = ()
+        if session_cutoff is not None:
+            day = session_cutoff.date()
+            after_close = session_cutoff.time() >= time(15)
+            ma20_sessions = tuple(
+                session for session in sorted(set(session_dates))
+                if session < day or (session == day and after_close)
+            )
+    return evaluate_unified_condition(rule.condition, series, ma20_sessions=ma20_sessions, **kwargs)
+
+
 def confirm_signal(
     plan,
     rule,
@@ -252,9 +269,12 @@ def confirm_signal(
         return None
     if timed_pullback and series is not None and series.symbol != plan.symbol:
         return None
-    evidence = evaluate_unified_condition(
-        rule.condition,
+    evidence = evaluate_rule_condition(
+        plan,
+        rule,
         series,
+        session_dates=session_dates,
+        session_cutoff=evaluated_at,
         facts=condition_facts,
         macd_min_observations=500
         if plan.monitoring is None

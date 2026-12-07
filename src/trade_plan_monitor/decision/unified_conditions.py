@@ -105,6 +105,7 @@ def evaluate_unified_condition(
     trading_calendar=(),
     first_buy_board_bars=(),
     evaluated_at=None,
+    ma20_sessions=None,
     _fact_owner=None,
     _condition_path=None,
 ):
@@ -123,6 +124,7 @@ def evaluate_unified_condition(
                 trading_calendar=trading_calendar,
                 first_buy_board_bars=first_buy_board_bars,
                 evaluated_at=evaluated_at,
+                ma20_sessions=ma20_sessions,
                 _fact_owner=_fact_owner,
                 _condition_path=(None if _condition_path is None else
                                  f"{_condition_path}.conditions[{index}]"),
@@ -190,6 +192,7 @@ def evaluate_unified_condition(
             signal_id=signal_id,
             macd_min_observations=macd_min_observations,
             evidence_model=UnifiedConditionEvidence,
+            ma20_sessions=ma20_sessions,
         )
         return UnifiedConditionEvidence.model_validate(evidence.model_dump())
     if target is None or not bars:

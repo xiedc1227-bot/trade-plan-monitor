@@ -563,6 +563,12 @@ One accepted A1 path holds the entry opportunity through its execution window. A
 
 A completed risk exit records the buy lock with its sale in the same transaction. In the enabled plan version the lock blocks new BUY confirmations, queued BUY reminders and BUY synchronization, including A2 that has never triggered. Re-evaluation and service restart preserve the lock. A newly enabled version has its own occurrences and lock state. Existing inventory and all risk, quantity and review checks still apply.
 
+### A2 MA20 dates on the exchange calendar
+
+For an official-close BUY that depends on completed A1 under `buy_lifecycle`, MA20 comparisons use the exchange calendar. Yuegui's three-day condition compares the close with that day's MA20 on the confirmation session and its two immediately preceding sessions. The slope compares the confirmation session's MA20 with the MA20 exactly five exchange sessions earlier. A required session with a suspension or no certified stock close prevents confirmation. The evaluator also requires the scheduled confirmation close itself, so a missing latest close does not start a signal from an earlier date.
+
+The MA20 calculation remains `daily-ta-v2`. The index confirmation gate still checks its own independent evidence. Signal confirmation and both replay evidence paths use the same date selection. Plans without `buy_lifecycle` retain their earlier bar-based offsets.
+
 Buy-lifecycle OpenAPI snapshot SHA-256: `be56ad658897b4a3aed267844dfb3d48029abd07b332aa5486300f4d157f18e0`
 
 Canonical monitor v2 OpenAPI snapshot SHA-256: `de2399c76015dae0916af0923f08ea21f12d63d2ed3b8e664d9773fa74c9c273`

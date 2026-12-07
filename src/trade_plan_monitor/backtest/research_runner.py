@@ -24,10 +24,8 @@ from trade_plan_monitor.backtest.research_session import ResearchSession
 from trade_plan_monitor.backtest.research_valuation import ResearchValuation
 from trade_plan_monitor.backtest.run_input import BacktestRunInput
 from trade_plan_monitor.backtest.time import SHANGHAI, format_shanghai_datetime
-from trade_plan_monitor.decision.unified_conditions import (
-    evaluate_unified_condition,
-    requires_daily,
-)
+from trade_plan_monitor.decision.unified_conditions import requires_daily
+from trade_plan_monitor.decision.unified_lifecycle import evaluate_rule_condition
 from trade_plan_monitor.market_data.aggregation import aggregate_five_minute_bar
 from trade_plan_monitor.market_data.daily_data import DailyExecutionQuote, admit_qfq_daily
 from trade_plan_monitor.market_data.models import DailyBar, DailyLimit, MinuteBar
@@ -523,9 +521,12 @@ class _Replay:
         conditions = tuple(
             ResearchRuleEvidence(
                 rule_id=rule.rule_id,
-                evidence=evaluate_unified_condition(
-                    rule.condition,
+                evidence=evaluate_rule_condition(
+                    self.plan,
+                    rule,
                     inputs.series,
+                    session_dates=inputs.session_dates,
+                    session_cutoff=inputs.evaluated_at,
                     facts=facts,
                     bars=inputs.five_minute_bars,
                     target=target,

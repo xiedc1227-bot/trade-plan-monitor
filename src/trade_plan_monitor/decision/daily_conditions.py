@@ -57,6 +57,31 @@ def compare(left: Decimal, op: str, right: Decimal) -> bool:
     }[op]
 
 
+def _ma20_session_indices(condition, series, session_dates):
+    """Resolve the required calendar dates to existing certified bar indices."""
+    if not session_dates or series.bars[-1].trade_date != session_dates[-1]:
+        return None
+    count = condition.sessions if isinstance(condition, DailyCloseSequence) else 1
+    end = len(session_dates) - 1 - condition.offset
+    start = end + 1 - count
+    lag = condition.reference.offset
+    if start < lag:
+        return None
+    calendar_window = session_dates[start - lag:]
+    if calendar_window != tuple(day for day in series.session_dates
+                                if calendar_window[0] <= day <= calendar_window[-1]):
+        return None
+    dates = session_dates[start:end + 1]
+    references = session_dates[start - lag:end + 1 - lag]
+    indices = {bar.trade_date: i for i, bar in enumerate(series.bars)}
+    if not set(dates + references) <= indices.keys():
+        return None
+    return {
+        indices[day]: indices[reference]
+        for day, reference in zip(dates, references, strict=True)
+    }
+
+
 def evaluate_daily_condition(
     condition: DailyCondition,
     series: DailySeries | None,
@@ -65,12 +90,13 @@ def evaluate_daily_condition(
     signal_id: str | None = None,
     macd_min_observations: int = 500,
     evidence_model=DailyConditionEvidence,
+    ma20_sessions: tuple[date, ...] | None = None,
 ) -> DailyConditionEvidence:
     """Evaluate a legacy daily condition, with its existing customizable evidence shape."""
     return _evaluate_daily_condition(
         condition, series, facts=facts, signal_id=signal_id,
         macd_min_observations=macd_min_observations, evidence_model=evidence_model,
-        schema11=False,
+        schema11=False, ma20_sessions=ma20_sessions,
     )
 
 
@@ -83,6 +109,7 @@ def _evaluate_daily_condition(
     macd_min_observations,
     evidence_model,
     schema11,
+    ma20_sessions=None,
 ):
     """Evaluate all children; missing branches remain visible even on a decisive root."""
     if not schema11 and (
@@ -102,6 +129,7 @@ def _evaluate_daily_condition(
                 macd_min_observations=macd_min_observations,
                 evidence_model=evidence_model,
                 schema11=schema11,
+                ma20_sessions=ma20_sessions,
             )
             for c in condition.conditions
         )
@@ -160,6 +188,16 @@ def _evaluate_daily_condition(
     if offset >= len(series.bars):
         return missing("DAILY_HISTORY_MISSING")
     index = len(series.bars) - 1 - offset
+    ma20_references = None
+    if (ma20_sessions is not None
+            and isinstance(condition, DailyCloseSequence | DailyIndicatorCompare)
+            and isinstance(condition.reference, DynamicDailyReference)
+            and condition.reference.indicator == "MA20"
+            and (isinstance(condition, DailyCloseSequence) or condition.indicator == "MA20")):
+        ma20_references = _ma20_session_indices(condition, series, ma20_sessions)
+        if ma20_references is None:
+            return missing("MA20_EXCHANGE_SESSION_UNVERIFIED")
+        index = next(reversed(ma20_references))
     bar = series.bars[index]
     used = [bar]
     indicators = None
@@ -180,7 +218,8 @@ def _evaluate_daily_condition(
         ):
             return ref.value
         if isinstance(ref, DynamicDailyReference):
-            point_index = at_index - ref.offset
+            point_index = (at_index - ref.offset if ma20_references is None
+                           else ma20_references[at_index])
             value = indicator(ref.indicator, ref.parameters, point_index)
             if point_index >= 0:
                 used.append(series.bars[point_index])
@@ -243,7 +282,9 @@ def _evaluate_daily_condition(
         operands = [numerator, denominator, ratio, condition.ratio]
         satisfied = compare(ratio, condition.comparator, condition.ratio)
     elif isinstance(condition, DailyCloseSequence):
-        window = series.bars[max(0, index - condition.sessions + 1) : index + 1]
+        window_indices = (range(max(0, index - condition.sessions + 1), index + 1)
+                          if ma20_references is None else tuple(ma20_references))
+        window = tuple(series.bars[point] for point in window_indices)
         if len(window) != condition.sessions:
             return missing("DAILY_HISTORY_MISSING")
         used.extend(window)
@@ -253,10 +294,7 @@ def _evaluate_daily_condition(
                 a.close <= b.close for a, b in zip(window[:-1], window[1:], strict=True)
             )
         else:
-            refs = [
-                reference(condition.reference, index - condition.sessions + 1 + i)
-                for i in range(len(window))
-            ]
+            refs = [reference(condition.reference, point) for point in window_indices]
             if any(r is None for r in refs):
                 return missing("INDICATOR_HISTORY_OR_PARAMETERS_UNVERIFIED")
             if isinstance(condition.reference, DynamicDailyReference):

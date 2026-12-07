@@ -38,7 +38,7 @@ from trade_plan_monitor.backtest.research_report import (
 from trade_plan_monitor.decision.market_exception_decision import MarketExceptionDecision
 from trade_plan_monitor.decision.market_linkage import MarketLinkageDecision
 from trade_plan_monitor.decision.p3_composition import CapitalMarketDecision
-from trade_plan_monitor.decision.unified_conditions import evaluate_unified_condition
+from trade_plan_monitor.decision.unified_lifecycle import evaluate_rule_condition
 from trade_plan_monitor.market_data.models import MinuteBar
 from trade_plan_monitor.state.daily_state_models import (
     DailyInventoryView,
@@ -589,9 +589,12 @@ class LoopReportWriter:
         conditions = tuple(
             ResearchRuleEvidence(
                 rule_id=rule.rule_id,
-                evidence=evaluate_unified_condition(
-                    rule.condition,
+                evidence=evaluate_rule_condition(
+                    self.session.plan,
+                    rule,
                     inputs.series,
+                    session_dates=inputs.session_dates,
+                    session_cutoff=inputs.evaluated_at,
                     facts=facts,
                     bars=inputs.five_minute_bars,
                     target=inputs.minute_target,
