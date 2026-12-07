@@ -913,6 +913,8 @@ class DailyEvaluationState(DailyValue):
         default=None, exclude=True)
     qfq_factor_evidence: dict[str, JsonValue] | None = Field(
         default=None, exclude_if=lambda value: value is None)
+    nominal_price_basis_evidence: SkipJsonSchema[dict[str, JsonValue] | None] = Field(
+        default=None, exclude=True)
     nominal_price_review_rules: tuple[Identifier, ...] = Field(
         default=(), max_length=2, exclude_if=lambda value: not value)
 

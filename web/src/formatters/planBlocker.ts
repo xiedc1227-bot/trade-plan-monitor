@@ -5,7 +5,7 @@ const planBlockerLabels = new Map([
   ["CONFIRMATION_INDEX_RELATIVE_LAG", "个股五日涨幅落后超过计划上限，未确认买入"],
   ["CONFIRMATION_INDEX_PROOF_INVALID", "确认日指数凭证未通过核验，暂停同步买入"],
   ["BUY_LOCKED_AFTER_RISK_EXIT", "风控退出已完成，本计划版本停止买入"],
-  ["DAILY_NOMINAL_PRICE_REVIEW_REQUIRED", "核验窗口内发生除权，请按除权后价格重新审核计划"],
+  ["DAILY_NOMINAL_PRICE_REVIEW_REQUIRED", "计划价格基准日后发生除权，请按除权后价格重新审核计划"],
 ]);
 
 export function planBlockerLabel(code: string): string {

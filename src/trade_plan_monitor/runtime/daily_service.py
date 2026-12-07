@@ -23,6 +23,7 @@ from trade_plan_monitor.decision.models import (
 )
 from trade_plan_monitor.decision.nominal_price_basis import (
     NOMINAL_PRICE_REVIEW_REQUIRED,
+    build_nominal_price_basis_evidence,
     nominal_price_review_rules,
     uses_nominal_condition,
 )
@@ -480,6 +481,10 @@ class DailyRuntimeEvaluationService:
         self._buy_suspension_current = buy_suspension_current
 
     def _binding(self, work, plan):
+        active, binding, _ = self._binding_with_version(work, plan)
+        return active, binding
+
+    def _binding_with_version(self, work, plan):
         active = work.plans.get_active(plan.symbol)
         if active is None:
             raise ValueError("daily plan is not active")
@@ -492,7 +497,7 @@ class DailyRuntimeEvaluationService:
             plan
         ):
             raise ValueError("daily content is not currently reviewed")
-        return active, binding
+        return active, binding, version
 
     async def run_target(
         self,
@@ -510,7 +515,7 @@ class DailyRuntimeEvaluationService:
                 current = work.plans.get_active(plan.symbol)
                 if current is None or current.revision != expected_activation_revision:
                     return None
-            active, binding = self._binding(work, plan)
+            active, _ = self._binding(work, plan)
             revision = active.revision
             if (
                 expected_activation_revision is not None
@@ -723,7 +728,7 @@ class DailyRuntimeEvaluationService:
                 if current is None or current.revision != expected_activation_revision:
                     raise DailyActivationChangedError(
                         "daily activation changed during acquisition")
-            active, binding = self._binding(work, plan)
+            active, binding, version = self._binding_with_version(work, plan)
             if (
                 expected_activation_revision is not None
                 and active.revision != expected_activation_revision
@@ -746,8 +751,21 @@ class DailyRuntimeEvaluationService:
                 work, plan, max(now, self._clock()) if callable(self._clock) else now,
                 self._buy_suspension_current,
                 expected_revision=inputs.buy_suspension_revision)
+            price_basis_evidence = None
+            if qfq_evidence is not None and qfq_blocker is None:
+                if (binding.get("review_id"), binding.get("review_revision"),
+                    binding.get("source_hash"), binding.get("evidence_hash")) != (
+                        version.review_id, version.review_revision,
+                        version.source_hash, version.review_evidence_hash):
+                    raise ValueError("daily nominal price basis has no exact reviewed source")
+                price_basis_evidence = build_nominal_price_basis_evidence(
+                    qfq_evidence, plan_activation=plan.activation,
+                    source_text=version.source_text, source_hash=version.source_hash,
+                    review_id=version.review_id, review_confirmed_at=version.review_confirmed_at,
+                    evaluated_at=now,
+                )
             corporate_action = bool(
-                qfq_evidence and qfq_blocker is None and qfq_evidence.get("corporate_action_dates"))
+                price_basis_evidence and price_basis_evidence["corporate_action_dates"])
             review_rules = nominal_price_review_rules(plan, corporate_action)
             ordinary_eligible = _eligible(plan, now.date()) and not ordinary_authority_ended
             accounting = DailyAccounting(work.daily)
@@ -855,6 +873,9 @@ class DailyRuntimeEvaluationService:
                     None if confirmation_index is None else confirmation_index.snapshot_hash)
             if qfq_evidence is not None:
                 target["qfq_factor_evidence"] = daily_hash("qfq-factor-proof-v1", qfq_evidence)
+            if price_basis_evidence is not None:
+                target["nominal_price_basis_evidence"] = daily_hash(
+                    "nominal-price-basis-v1", price_basis_evidence)
             if nominal_close is not None:
                 target["route_stop_nominal_close"] = nominal_close[1]
             linked_source_current = True
@@ -1599,6 +1620,8 @@ class DailyRuntimeEvaluationService:
                 **({"route_stop_nominal_close": nominal_bar.model_dump(mode="json")}
                    if nominal_bar is not None else {}),
                 **({"qfq_factor_evidence": qfq_evidence} if qfq_evidence is not None else {}),
+                **({"nominal_price_basis_evidence": price_basis_evidence}
+                   if price_basis_evidence is not None else {}),
                 **({"nominal_price_review_rules": sorted(review_rules)} if review_rules else {}),
                 "runtime_generation": inputs.runtime_generation,
                 "minute_target": None
