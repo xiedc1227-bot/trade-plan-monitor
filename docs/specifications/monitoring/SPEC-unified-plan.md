@@ -554,3 +554,17 @@ OpenAPI snapshot SHA-256: `e65d106eeb46e7f205ea1546a471af6323f7b9b513e6fd8b9c5db
 Canonical monitor v2 OpenAPI snapshot SHA-256: `65ea0c1a4f25af5ac8999d4a81e79525516bc6d4e1ce198cce4f2b1d0a383a44`
 
 Generated TypeScript SHA-256: compatibility `cd134444f476712b7176b81c46bdaf85876400d321b9262ce906946fb6267c13`, canonical `44f677d0c40331110ff6affa8d724103dfd6e88afff1dbe5fc3ac7d49249ce78`.
+
+### A1 entry paths and the buy lock after a risk exit
+
+A native fixed-quantity Schema 5 plan can opt in to `buy_lifecycle` by declaring `entry_rule_id = "A1"`, `entry_paths = "RESTORE_OTHER_ON_EXPIRY"` and `after_risk_exit = "LOCK_PLAN_VERSION"` in section A. A1 must have two official-close paths, execute on the next exchange session, and carry a filled-route stop. The v14 source review binds all three fields to their exact declarations. Plans without the policy keep their existing occurrence and risk rules.
+
+One accepted A1 path holds the entry opportunity through its execution window. A cap or opening-price blocker does not release the other path early. If the signal expires with zero shares synchronized, only the other path may qualify using its own official close at or after the expired execution session's close. No earlier close from the pause counts, and the expired path has no further attempt in that version. Any actual synchronized fill retires the other path. A dependent A2 still requires completion of the approved A1 quantity.
+
+A completed risk exit records the buy lock with its sale in the same transaction. In the enabled plan version the lock blocks new BUY confirmations, queued BUY reminders and BUY synchronization, including A2 that has never triggered. Re-evaluation and service restart preserve the lock. A newly enabled version has its own occurrences and lock state. Existing inventory and all risk, quantity and review checks still apply.
+
+Buy-lifecycle OpenAPI snapshot SHA-256: `be56ad658897b4a3aed267844dfb3d48029abd07b332aa5486300f4d157f18e0`
+
+Canonical monitor v2 OpenAPI snapshot SHA-256: `de2399c76015dae0916af0923f08ea21f12d63d2ed3b8e664d9773fa74c9c273`
+
+Buy-lifecycle generated TypeScript SHA-256: compatibility `6dc60494762f1d886ecef384ace265fea9142f2c50e1147f7af2dc668b09e966`, canonical `0f1476d901e949d9dac2b357f6fceba3036cbf312fd7b9628dc72db6463da2eb`.

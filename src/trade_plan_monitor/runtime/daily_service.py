@@ -15,6 +15,7 @@ from trade_plan_monitor.decision.daily_lifecycle import (
     next_session,
 )
 from trade_plan_monitor.decision.daily_risk import advance_daily_risks, risk_execution
+from trade_plan_monitor.decision.entry_route_lifecycle import entry_lifecycle_rule
 from trade_plan_monitor.decision.market_linkage import evaluate_market_linkage
 from trade_plan_monitor.decision.models import (
     IntradayEvaluationTarget,
@@ -68,10 +69,15 @@ from trade_plan_monitor.state.daily_state_models import (
     DailyRiskEvaluation,
     reviewed_fact_observation_source_hash,
 )
+from trade_plan_monitor.state.entry_route_attempts import read_entry_route_attempts
 from trade_plan_monitor.state.entry_route_fills import (
     held_entry_route_fills,
     recording_route_births,
     route_fills_at_close,
+)
+from trade_plan_monitor.state.plan_buy_lifecycle import (
+    BUY_LOCKED_AFTER_RISK_EXIT,
+    risk_exit_buy_locked,
 )
 from trade_plan_monitor.state.repositories import MarketHistoryRepository
 from trade_plan_monitor.state.reviewed_fact_authority import signal_fact_evidence_satisfied
@@ -719,6 +725,7 @@ class DailyRuntimeEvaluationService:
                 facts = filter_unbound_facts(plan, facts)
             risk_rows = (() if _alert_only(plan)
                 else work.daily.list(symbol=plan.symbol, kind="RISK"))
+            version_buy_locked = risk_exit_buy_locked(work.daily, plan, active.plan_version_id, now)
             ordinary_source, source_generation = (None, {}) if _alert_only(plan) else (
                 _ordinary_source(work, active.plan_version_id,
                     reader=self._source_authority_reader, activation_revision=active.revision))
@@ -730,6 +737,7 @@ class DailyRuntimeEvaluationService:
             replay_observation = (self._source_authority_reader is not None
                 and ordinary_source is not None and not risk_source_denied)
             target = {
+                **({"version_buy_locked": True} if version_buy_locked else {}),
                 **({"buy_suspension_allowed": buy_allowed,
                     "buy_suspension_current_target": suspension_facts.get("buy_suspension_target")}
                    if suspension_facts else {}),
@@ -1056,6 +1064,8 @@ class DailyRuntimeEvaluationService:
             signal_rows = (() if _alert_only(plan)
                 else work.daily.current_signals(symbol=plan.symbol))
             previous = tuple(r["payload"] for r in signal_rows)
+            entry_rule = entry_lifecycle_rule(plan)
+            entry_attempts = read_entry_route_attempts(work.daily, plan, active.plan_version_id)
             linkage_by_rule = {}
             pretrade_by_rule = {}
             from trade_plan_monitor.decision.market_exception_decision import (
@@ -1130,6 +1140,8 @@ class DailyRuntimeEvaluationService:
                                 and self._source_authority_reader is None)
             if not risk_blocked and ordinary_eligible and ordinary_source is not None:
                 for rule in plan.ordinary_rules:
+                    if version_buy_locked and rule.side == "BUY":
+                        continue
                     if isinstance(plan, UnifiedTradePlan):
                         daily_rule = rule.confirmation.kind == "OFFICIAL_DAILY_CLOSE"
                         confirmations = completed_series if daily_rule else (series,)
@@ -1162,6 +1174,8 @@ class DailyRuntimeEvaluationService:
                                 "bars": inputs.five_minute_bars,
                                 "target": inputs.minute_target,
                                 "trading_calendar": inputs.trading_calendar,
+                                **({"evaluated_at": now, "entry_attempts": entry_attempts}
+                                   if entry_rule is not None else {}),
                             }
                         )
                         candidate_only = (
@@ -1224,7 +1238,8 @@ class DailyRuntimeEvaluationService:
                                 activation_revision=active.revision, rule_id=rule.rule_id,
                                 target=actual_target, evaluated_at=now, evidence=observed[0],
                             ).model_dump(mode="json")
-                            if (route_entry and observed[0].outcome == "SATISFIED"
+                            if (route_entry and (rule != entry_rule or not entry_attempts)
+                                    and signal is None and observed[0].outcome == "SATISFIED"
                                     and entry_route_index(rule, observed[0]) is None):
                                 first_buy_diagnostics.add("ENTRY_ROUTE_UNVERIFIED")
                         if signal is not None and candidate_only:
@@ -1245,6 +1260,10 @@ class DailyRuntimeEvaluationService:
                                 expected_revision=0,
                             )
                             previous = (*previous, expire_daily_signal(signal, now))
+                            if rule == entry_rule:
+                                entry_attempts = read_entry_route_attempts(
+                                    work.daily, plan, active.plan_version_id
+                                )
             signal_rows = (() if _alert_only(plan)
                 else work.daily.current_signals(symbol=plan.symbol))
             market_clock = now.time().replace(tzinfo=None)
@@ -1325,10 +1344,15 @@ class DailyRuntimeEvaluationService:
                     risk_known=risk_known,
                     **({"buy_suspension_allowed": buy_allowed,
                         "buy_suspension_latched": buy_latched,
-                        "session_open": session_open}
+                        "session_open": session_open,
+                        "entry_attempts": entry_attempts}
                        if isinstance(plan, UnifiedTradePlan) else {}),
                     **({"capital_inputs": capital_inputs} if plan.schema_version == 9 else {}),
                 )
+                if (version_buy_locked and checked["side"] == "BUY"
+                        and checked["state"] not in {"SIMULATED", "EXPIRED"}):
+                    checked = {**checked, "state": "INVALIDATED", "executable_qty": 0,
+                        "blockers": [BUY_LOCKED_AFTER_RISK_EXIT, *checked["blockers"]]}
                 if (exception_unknown and checked["state"] not in {
                         "SIMULATED", "INVALIDATED", "EXPIRED"}):
                     checked = {**checked, "executable_qty": 0, "blockers": [
@@ -1451,7 +1475,8 @@ class DailyRuntimeEvaluationService:
                 "risk_input_known": risk_known,
                 "data_blockers": [*inputs.data_blockers, *(code for code in dict.fromkeys(
                     (*source_diagnostics, *sorted(first_buy_diagnostics),
-                     *sorted(index_diagnostics))
+                     *sorted(index_diagnostics),
+                     *((BUY_LOCKED_AFTER_RISK_EXIT,) if version_buy_locked else ()))
                 ) if code not in inputs.data_blockers)],
                 **({"session_open": session_open.model_dump(mode="json")}
                    if session_open is not None else {}),
@@ -1781,6 +1806,8 @@ def _daily_delivery_allowed(session, event, now, source, *, buy_suspension_curre
     if head is None or head["payload"]["plan_version_id"] != event.plan_version_id:
         return False
     if event.signal_type == "BUY":
+        if risk_exit_buy_locked(repo, plan, event.plan_version_id, now):
+            return False
         allowed, _, facts = _buy_suspension_status(source.work, plan, now,
             buy_suspension_current,
             expected_revision=head["payload"].get("buy_suspension_revision"))
@@ -1826,7 +1853,8 @@ def _daily_delivery_allowed(session, event, now, source, *, buy_suspension_curre
             head["payload"].get("daily_evidence") is not None or not plan.risk_branches),
         **capital_arguments,
         buy_suspension_allowed=True,
-        **({"session_open": head["payload"].get("session_open")}
+        **({"session_open": head["payload"].get("session_open"),
+            "entry_attempts": read_entry_route_attempts(repo, plan, event.plan_version_id)}
            if isinstance(plan, UnifiedTradePlan) else {}),
     )
     return checked[

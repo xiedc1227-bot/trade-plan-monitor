@@ -11950,6 +11950,36 @@
         "title": "DailyBreakoutRetestRoute",
         "type": "object"
       },
+      "DailyBuyLifecycle": {
+        "additionalProperties": false,
+        "description": "Same-version BUY policy for the two alternative official-close entry paths.",
+        "properties": {
+          "after_risk_exit": {
+            "const": "LOCK_PLAN_VERSION",
+            "title": "After Risk Exit",
+            "type": "string"
+          },
+          "entry_paths": {
+            "const": "RESTORE_OTHER_ON_EXPIRY",
+            "title": "Entry Paths",
+            "type": "string"
+          },
+          "entry_rule_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+            "title": "Entry Rule Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "entry_rule_id",
+          "entry_paths",
+          "after_risk_exit"
+        ],
+        "title": "DailyBuyLifecycle",
+        "type": "object"
+      },
       "DailyBuySuspensionState": {
         "additionalProperties": false,
         "description": "One immutable original guard owner with resumable coverage and a durable latch.",
@@ -28105,6 +28135,16 @@
             "title": "Alert Rules",
             "type": "array"
           },
+          "buy_lifecycle": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DailyBuyLifecycle"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "execution_mode": {
             "const": "CONDITION_PLAN",
             "default": "CONDITION_PLAN",
@@ -28294,6 +28334,16 @@
             "maxItems": 10,
             "title": "Alert Rules",
             "type": "array"
+          },
+          "buy_lifecycle": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DailyBuyLifecycle"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "execution_mode": {
             "const": "CONDITION_PLAN",
@@ -28687,6 +28737,16 @@
             "maxItems": 10,
             "title": "Alert Rules",
             "type": "array"
+          },
+          "buy_lifecycle": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DailyBuyLifecycle"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "execution_mode": {
             "const": "CONDITION_PLAN",
@@ -30509,6 +30569,16 @@
             "title": "Alert Rules",
             "type": "array"
           },
+          "buy_lifecycle": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DailyBuyLifecycle"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "execution_mode": {
             "const": "CONDITION_PLAN",
             "default": "CONDITION_PLAN",
@@ -30698,6 +30768,16 @@
             "maxItems": 10,
             "title": "Alert Rules",
             "type": "array"
+          },
+          "buy_lifecycle": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DailyBuyLifecycle"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "execution_mode": {
             "const": "CONDITION_PLAN",
@@ -31062,6 +31142,16 @@
             "maxItems": 10,
             "title": "Alert Rules",
             "type": "array"
+          },
+          "buy_lifecycle": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DailyBuyLifecycle"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "execution_mode": {
             "const": "CONDITION_PLAN",
@@ -33965,6 +34055,16 @@
             "title": "Alert Rules",
             "type": "array"
           },
+          "buy_lifecycle": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DailyBuyLifecycle"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "execution_mode": {
             "const": "CONDITION_PLAN",
             "default": "CONDITION_PLAN",
@@ -34154,6 +34254,16 @@
             "maxItems": 10,
             "title": "Alert Rules",
             "type": "array"
+          },
+          "buy_lifecycle": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DailyBuyLifecycle"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "execution_mode": {
             "const": "CONDITION_PLAN",
@@ -34634,6 +34744,16 @@
             "title": "Alert Rules",
             "type": "array"
           },
+          "buy_lifecycle": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DailyBuyLifecycle"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "execution_mode": {
             "const": "CONDITION_PLAN",
             "default": "CONDITION_PLAN",
@@ -34810,6 +34930,16 @@
             "maxItems": 10,
             "title": "Alert Rules",
             "type": "array"
+          },
+          "buy_lifecycle": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DailyBuyLifecycle"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "execution_mode": {
             "const": "CONDITION_PLAN",
@@ -35000,6 +35130,16 @@
             "maxItems": 10,
             "title": "Alert Rules",
             "type": "array"
+          },
+          "buy_lifecycle": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DailyBuyLifecycle"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "execution_mode": {
             "const": "CONDITION_PLAN",
@@ -35267,6 +35407,16 @@
             "maxItems": 10,
             "title": "Alert Rules",
             "type": "array"
+          },
+          "buy_lifecycle": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DailyBuyLifecycle"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "execution_mode": {
             "const": "CONDITION_PLAN",
@@ -48748,6 +48898,16 @@
             "title": "Alert Rules",
             "type": "array"
           },
+          "buy_lifecycle": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DailyBuyLifecycle"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "execution_mode": {
             "const": "CONDITION_PLAN",
             "default": "CONDITION_PLAN",
@@ -48919,6 +49079,16 @@
             "maxItems": 10,
             "title": "Alert Rules",
             "type": "array"
+          },
+          "buy_lifecycle": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DailyBuyLifecycle"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "execution_mode": {
             "const": "CONDITION_PLAN",
@@ -49991,6 +50161,16 @@
             "maxItems": 10,
             "title": "Alert Rules",
             "type": "array"
+          },
+          "buy_lifecycle": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DailyBuyLifecycle"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "execution_mode": {
             "const": "CONDITION_PLAN",

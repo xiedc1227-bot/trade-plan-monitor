@@ -163,6 +163,10 @@ class DailyRepository:
         actual = 0 if row is None else row.revision
         if row is not None and kind in {"EXCEPTION_EVENT", "EXCEPTION_PREVIEW"}:
             raise ValueError("exception evidence is append-only")
+        if (row is not None and kind == "SIMULATION"
+                and (payload.get("locks_plan_buy")
+                     or json.loads(row.payload_json).get("locks_plan_buy"))):
+            raise ValueError("a completed risk exit lock receipt is append-only")
         if actual != expected_revision:
             raise RevisionConflictError(actual)
         now = self.clock().isoformat()

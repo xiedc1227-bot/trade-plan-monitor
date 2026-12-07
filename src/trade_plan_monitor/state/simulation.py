@@ -17,6 +17,11 @@ from trade_plan_monitor.state.daily_state_models import (
     RiskLotAllocation,
     permits_partial_signal_fill,
 )
+from trade_plan_monitor.state.entry_route_attempts import read_entry_route_attempts
+from trade_plan_monitor.state.plan_buy_lifecycle import (
+    BUY_LOCKED_AFTER_RISK_EXIT,
+    risk_exit_buy_locked,
+)
 from trade_plan_monitor.state.repositories import PlanVersionNotFoundError, RevisionConflictError
 
 
@@ -168,6 +173,8 @@ def simulate_inventory(
             raise SourceCoverageIntegrityError() from None
         _reject(error.reason)
     if cause["kind"] == "SIGNAL" and cause["payload"]["side"] == "BUY":
+        if risk_exit_buy_locked(work.daily, plan, details.id, now):
+            _reject(BUY_LOCKED_AFTER_RISK_EXIT)
         _require_buy_suspension(work, plan, state, now, buy_suspension_current)
     if not accounting.evaluation_current(
         state,
@@ -232,7 +239,8 @@ def simulate_inventory(
             work.daily.session, state, now
         ):
             _reject("MARKET_LINKAGE_SOURCE_CHANGED")
-        if state["data_blockers"]:
+        if any(code != BUY_LOCKED_AFTER_RISK_EXIT or signal["side"] == "BUY"
+               for code in state["data_blockers"]):
             _reject("DAILY_SIMULATION_CURRENT_EVALUATION_REQUIRED")
         if signal["plan_version_id"] != details.id or signal["state"] == "SIMULATED":
             _reject("DAILY_SIMULATION_SIGNAL_CONSUMED_OR_REPLACED")
@@ -256,7 +264,8 @@ def simulate_inventory(
             ),
             **capital_arguments,
             **({"buy_suspension_allowed": True} if signal["side"] == "BUY" else {}),
-            **({"session_open": state.get("session_open")}
+            **({"session_open": state.get("session_open"),
+                "entry_attempts": read_entry_route_attempts(work.daily, plan, details.id)}
                if isinstance(plan, UnifiedTradePlan) else {}),
         )
         if checked["executable_qty"] == 0 or any(
@@ -347,11 +356,16 @@ def simulate_inventory(
             },
         )
     inventory = accounting.snapshot(symbol, now.date())
+    remaining_lots = accounting.lots(symbol, now.date()) if risks else ()
+    locks_plan_buy = False
     for risk in risks:
         if (
             risk["status"] == "CONFIRMED"
-            and risk_fulfilled(risk, inventory, accounting.lots(symbol, now.date()))
+            and risk_fulfilled(risk, inventory, remaining_lots)
         ):
+            if (plan.buy_lifecycle is not None and cause["kind"] == "RISK"
+                    and risk["risk_id"] == cause["id"]):
+                locks_plan_buy = True
             current = work.daily.get(risk["risk_id"])
             work.daily.save(
                 current["id"],
@@ -408,6 +422,7 @@ def simulate_inventory(
             "inventory_revision": position["revision"],
             "inventory": inventory,
             "signal_id": signal_id,
+            **({"locks_plan_buy": True} if locks_plan_buy else {}),
             **({"lot_allocations": recorded_allocations} if recorded_allocations else {}),
         },
     )

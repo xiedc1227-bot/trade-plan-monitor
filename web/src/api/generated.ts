@@ -1774,6 +1774,12 @@ export type DailyBreakoutRetestRouteInput = {
   type: "DAILY_BREAKOUT_RETEST_ROUTE";
 };
 
+export type DailyBuyLifecycle = {
+  after_risk_exit: "LOCK_PLAN_VERSION";
+  entry_paths: "RESTORE_OTHER_ON_EXPIRY";
+  entry_rule_id: string;
+};
+
 export type DailyBuySuspensionState = {
   birth_activation_revision: number;
   blocker?: ("HISTORY_PENDING" | "START_NOT_REACHED" | "MINUTE_GAP" | "CALENDAR_UNVERIFIED" | "PRICE_BASIS_UNVERIFIED" | "SOURCE_UNVERIFIED" | "PROOF_INVALIDATED" | "GENERATION_CHANGED" | "BATCH_BUDGET_EXHAUSTED") | (null);
@@ -3946,6 +3952,7 @@ export type MarketExceptionDraftRuleInput = {
 export type MarketExceptionPlanDraft = {
   activation: ((components["schemas"]["DailyManualActivation"] & { mode: "MANUAL" }) | (components["schemas"]["DailyDayActivation"] & { mode: "TRADING_DAY" }) | (components["schemas"]["DailyRangeActivation"] & { mode: "DATE_RANGE" })) | (null);
   alert_rules?: Array<components["schemas"]["UnifiedDraftAlertRule"]>;
+  buy_lifecycle?: (components["schemas"]["DailyBuyLifecycle"]) | (null);
   execution_mode?: "CONDITION_PLAN";
   execution_policy: (components["schemas"]["UnifiedExecutionPolicy"]) | (null);
   execution_version?: "condition-plan-v3";
@@ -3968,6 +3975,7 @@ export type MarketExceptionPlanDraft = {
 export type MarketExceptionPlanDraftInput = {
   activation: ((components["schemas"]["DailyManualActivation"] & { mode: "MANUAL" }) | (components["schemas"]["DailyDayActivation"] & { mode: "TRADING_DAY" }) | (components["schemas"]["DailyRangeActivation"] & { mode: "DATE_RANGE" })) | (null);
   alert_rules?: Array<components["schemas"]["UnifiedDraftAlertRuleInput"]>;
+  buy_lifecycle?: (components["schemas"]["DailyBuyLifecycle"]) | (null);
   execution_mode?: "CONDITION_PLAN";
   execution_policy: (components["schemas"]["UnifiedExecutionPolicy"]) | (null);
   execution_version?: "condition-plan-v3";
@@ -4013,6 +4021,7 @@ export type MarketExceptionRule = {
 export type MarketExceptionTradePlan = {
   activation: (components["schemas"]["DailyManualActivation"] & { mode: "MANUAL" }) | (components["schemas"]["DailyDayActivation"] & { mode: "TRADING_DAY" }) | (components["schemas"]["DailyRangeActivation"] & { mode: "DATE_RANGE" });
   alert_rules?: Array<components["schemas"]["UnifiedAlertRule"]>;
+  buy_lifecycle?: (components["schemas"]["DailyBuyLifecycle"]) | (null);
   execution_mode?: "CONDITION_PLAN";
   execution_policy: components["schemas"]["UnifiedExecutionPolicy"];
   execution_version?: "condition-plan-v3";
@@ -4228,6 +4237,7 @@ export type MarketLinkedDraftRuleInput = {
 export type MarketLinkedPlanDraft = {
   activation: ((components["schemas"]["DailyManualActivation"] & { mode: "MANUAL" }) | (components["schemas"]["DailyDayActivation"] & { mode: "TRADING_DAY" }) | (components["schemas"]["DailyRangeActivation"] & { mode: "DATE_RANGE" })) | (null);
   alert_rules?: Array<components["schemas"]["UnifiedDraftAlertRule"]>;
+  buy_lifecycle?: (components["schemas"]["DailyBuyLifecycle"]) | (null);
   execution_mode?: "CONDITION_PLAN";
   execution_policy: (components["schemas"]["UnifiedExecutionPolicy"]) | (null);
   execution_version?: "condition-plan-v2";
@@ -4250,6 +4260,7 @@ export type MarketLinkedPlanDraft = {
 export type MarketLinkedPlanDraftInput = {
   activation: ((components["schemas"]["DailyManualActivation"] & { mode: "MANUAL" }) | (components["schemas"]["DailyDayActivation"] & { mode: "TRADING_DAY" }) | (components["schemas"]["DailyRangeActivation"] & { mode: "DATE_RANGE" })) | (null);
   alert_rules?: Array<components["schemas"]["UnifiedDraftAlertRuleInput"]>;
+  buy_lifecycle?: (components["schemas"]["DailyBuyLifecycle"]) | (null);
   execution_mode?: "CONDITION_PLAN";
   execution_policy: (components["schemas"]["UnifiedExecutionPolicy"]) | (null);
   execution_version?: "condition-plan-v2";
@@ -4288,6 +4299,7 @@ export type MarketLinkedRule = {
 export type MarketLinkedTradePlan = {
   activation: (components["schemas"]["DailyManualActivation"] & { mode: "MANUAL" }) | (components["schemas"]["DailyDayActivation"] & { mode: "TRADING_DAY" }) | (components["schemas"]["DailyRangeActivation"] & { mode: "DATE_RANGE" });
   alert_rules?: Array<components["schemas"]["UnifiedAlertRule"]>;
+  buy_lifecycle?: (components["schemas"]["DailyBuyLifecycle"]) | (null);
   execution_mode?: "CONDITION_PLAN";
   execution_policy: components["schemas"]["UnifiedExecutionPolicy"];
   execution_version?: "condition-plan-v2";
@@ -4693,6 +4705,7 @@ export type P2EconomicsContext = {
 export type P2PlanDraft = {
   activation: ((components["schemas"]["DailyManualActivation"] & { mode: "MANUAL" }) | (components["schemas"]["DailyDayActivation"] & { mode: "TRADING_DAY" }) | (components["schemas"]["DailyRangeActivation"] & { mode: "DATE_RANGE" })) | (null);
   alert_rules?: Array<components["schemas"]["UnifiedDraftAlertRule"]>;
+  buy_lifecycle?: (components["schemas"]["DailyBuyLifecycle"]) | (null);
   execution_mode?: "CONDITION_PLAN";
   execution_policy: (components["schemas"]["UnifiedExecutionPolicy"]) | (null);
   execution_version?: "condition-plan-v4";
@@ -4715,6 +4728,7 @@ export type P2PlanDraft = {
 export type P2PlanDraftInput = {
   activation: ((components["schemas"]["DailyManualActivation"] & { mode: "MANUAL" }) | (components["schemas"]["DailyDayActivation"] & { mode: "TRADING_DAY" }) | (components["schemas"]["DailyRangeActivation"] & { mode: "DATE_RANGE" })) | (null);
   alert_rules?: Array<components["schemas"]["UnifiedDraftAlertRuleInput"]>;
+  buy_lifecycle?: (components["schemas"]["DailyBuyLifecycle"]) | (null);
   execution_mode?: "CONDITION_PLAN";
   execution_policy: (components["schemas"]["UnifiedExecutionPolicy"]) | (null);
   execution_version?: "condition-plan-v4";
@@ -4771,6 +4785,7 @@ export type P2Rule = {
 export type P2TradePlan = {
   activation: (components["schemas"]["DailyManualActivation"] & { mode: "MANUAL" }) | (components["schemas"]["DailyDayActivation"] & { mode: "TRADING_DAY" }) | (components["schemas"]["DailyRangeActivation"] & { mode: "DATE_RANGE" });
   alert_rules?: Array<components["schemas"]["UnifiedAlertRule"]>;
+  buy_lifecycle?: (components["schemas"]["DailyBuyLifecycle"]) | (null);
   execution_mode?: "CONDITION_PLAN";
   execution_policy: components["schemas"]["UnifiedExecutionPolicy"];
   execution_version?: "condition-plan-v4";
@@ -4793,6 +4808,7 @@ export type P2TradePlan = {
 export type P3PlanDraft = {
   activation: ((components["schemas"]["DailyManualActivation"] & { mode: "MANUAL" }) | (components["schemas"]["DailyDayActivation"] & { mode: "TRADING_DAY" }) | (components["schemas"]["DailyRangeActivation"] & { mode: "DATE_RANGE" })) | (null);
   alert_rules?: Array<components["schemas"]["UnifiedDraftAlertRule"]>;
+  buy_lifecycle?: (components["schemas"]["DailyBuyLifecycle"]) | (null);
   execution_mode?: "CONDITION_PLAN";
   execution_policy: (components["schemas"]["UnifiedExecutionPolicy"]) | (null);
   execution_version?: "condition-plan-v5";
@@ -4815,6 +4831,7 @@ export type P3PlanDraft = {
 export type P3PlanDraftInput = {
   activation: ((components["schemas"]["DailyManualActivation"] & { mode: "MANUAL" }) | (components["schemas"]["DailyDayActivation"] & { mode: "TRADING_DAY" }) | (components["schemas"]["DailyRangeActivation"] & { mode: "DATE_RANGE" })) | (null);
   alert_rules?: Array<components["schemas"]["UnifiedDraftAlertRuleInput"]>;
+  buy_lifecycle?: (components["schemas"]["DailyBuyLifecycle"]) | (null);
   execution_mode?: "CONDITION_PLAN";
   execution_policy: (components["schemas"]["UnifiedExecutionPolicy"]) | (null);
   execution_version?: "condition-plan-v5";
@@ -4845,6 +4862,7 @@ export type P3Position = {
 export type P3TradePlan = {
   activation: (components["schemas"]["DailyManualActivation"] & { mode: "MANUAL" }) | (components["schemas"]["DailyDayActivation"] & { mode: "TRADING_DAY" }) | (components["schemas"]["DailyRangeActivation"] & { mode: "DATE_RANGE" });
   alert_rules?: Array<components["schemas"]["UnifiedAlertRule"]>;
+  buy_lifecycle?: (components["schemas"]["DailyBuyLifecycle"]) | (null);
   execution_mode?: "CONDITION_PLAN";
   execution_policy: components["schemas"]["UnifiedExecutionPolicy"];
   execution_version?: "condition-plan-v5";
@@ -6531,6 +6549,7 @@ export type UnifiedMonitoring = {
 export type UnifiedPlanDraft = {
   activation: ((components["schemas"]["DailyManualActivation"] & { mode: "MANUAL" }) | (components["schemas"]["DailyDayActivation"] & { mode: "TRADING_DAY" }) | (components["schemas"]["DailyRangeActivation"] & { mode: "DATE_RANGE" })) | (null);
   alert_rules?: Array<components["schemas"]["UnifiedDraftAlertRule"]>;
+  buy_lifecycle?: (components["schemas"]["DailyBuyLifecycle"]) | (null);
   execution_mode?: "CONDITION_PLAN";
   execution_policy: (components["schemas"]["UnifiedExecutionPolicy"]) | (null);
   execution_version?: "condition-plan-v1";
@@ -6552,6 +6571,7 @@ export type UnifiedPlanDraft = {
 export type UnifiedPlanDraftInput = {
   activation: ((components["schemas"]["DailyManualActivation"] & { mode: "MANUAL" }) | (components["schemas"]["DailyDayActivation"] & { mode: "TRADING_DAY" }) | (components["schemas"]["DailyRangeActivation"] & { mode: "DATE_RANGE" })) | (null);
   alert_rules?: Array<components["schemas"]["UnifiedDraftAlertRuleInput"]>;
+  buy_lifecycle?: (components["schemas"]["DailyBuyLifecycle"]) | (null);
   execution_mode?: "CONDITION_PLAN";
   execution_policy: (components["schemas"]["UnifiedExecutionPolicy"]) | (null);
   execution_version?: "condition-plan-v1";
@@ -6650,6 +6670,7 @@ export type UnifiedRule = {
 export type UnifiedTradePlan = {
   activation: (components["schemas"]["DailyManualActivation"] & { mode: "MANUAL" }) | (components["schemas"]["DailyDayActivation"] & { mode: "TRADING_DAY" }) | (components["schemas"]["DailyRangeActivation"] & { mode: "DATE_RANGE" });
   alert_rules?: Array<components["schemas"]["UnifiedAlertRule"]>;
+  buy_lifecycle?: (components["schemas"]["DailyBuyLifecycle"]) | (null);
   execution_mode?: "CONDITION_PLAN";
   execution_policy: components["schemas"]["UnifiedExecutionPolicy"];
   execution_version?: "condition-plan-v1";
@@ -7030,6 +7051,7 @@ export interface components {
     DailyAny: DailyAny;
     DailyBreakoutRetestRoute: DailyBreakoutRetestRoute;
     DailyBreakoutRetestRouteInput: DailyBreakoutRetestRouteInput;
+    DailyBuyLifecycle: DailyBuyLifecycle;
     DailyBuySuspensionState: DailyBuySuspensionState;
     DailyCandleRatio: DailyCandleRatio;
     DailyCandleRatioInput: DailyCandleRatioInput;

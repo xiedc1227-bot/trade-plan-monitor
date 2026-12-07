@@ -10,6 +10,14 @@ from trade_plan_monitor.decision.confirmation_index_gate import (
     evaluate_confirmation_index,
 )
 from trade_plan_monitor.decision.daily_lifecycle import expire_daily_signal, next_session
+from trade_plan_monitor.decision.entry_route_lifecycle import (
+    completed_lifecycle_entry,
+    entry_lifecycle_rule,
+    frozen_entry_route,
+    lifecycle_scopes_buy,
+    lifecycle_signal_id,
+    next_entry_route,
+)
 from trade_plan_monitor.decision.first_buy_pullback import first_buy_execution_end
 from trade_plan_monitor.decision.unified_conditions import (
     UnifiedConditionEvidence,
@@ -99,6 +107,7 @@ def confirm_signal(
     confirmation_index=None,
     _index_blocker_observer=None,
     buy_suspension_allowed=None,
+    entry_attempts=None,
 ):
     """Optionally observe the actual frozen root without changing admission.
 
@@ -153,15 +162,27 @@ def confirm_signal(
         return None
     daily = rule.confirmation.kind == "OFFICIAL_DAILY_CLOSE"
     staged = isinstance(rule.independent_signal, OncePerRule | AfterRuleCompleted)
-    if staged and any(s["rule_id"] == rule.rule_id for s in previous):
-        return None
-    if isinstance(rule.independent_signal, AfterRuleCompleted) and not any(
-        s["rule_id"] == rule.independent_signal.prior_rule_id
-        and s["state"] == "SIMULATED"
-        and s["simulated_qty"] == s["planned_qty"]
-        for s in previous
+    entry = rule == entry_lifecycle_rule(plan)
+    versioned = lifecycle_scopes_buy(plan, rule)
+    if staged and not entry and any(
+        signal["rule_id"] == rule.rule_id
+        and (not versioned or signal["plan_version_id"] == plan_version_id)
+        for signal in previous
     ):
         return None
+    predecessor = None
+    if isinstance(rule.independent_signal, AfterRuleCompleted):
+        if versioned:
+            predecessor = completed_lifecycle_entry(
+                plan, plan_version_id, entry_attempts, evaluated_at
+            )
+        else:
+            predecessor = next((signal for signal in previous
+                if signal["rule_id"] == rule.independent_signal.prior_rule_id
+                and signal["state"] == "SIMULATED"
+                and signal["simulated_qty"] == signal["planned_qty"]), None)
+        if predecessor is None or (versioned and predecessor["review_id"] != review_id):
+            return None
     if daily and series is None or not daily and (target is None or not bars):
         return None
     day = series.bars[-1].trade_date if daily else target.date()
@@ -174,14 +195,7 @@ def confirm_signal(
                 or linkage.decision_session != day
                 or linkage.calculation.base_quantity != rule.quantity_policy.base_quantity):
             return None
-    if isinstance(rule.independent_signal, AfterRuleCompleted):
-        predecessor = next(
-            s
-            for s in previous
-            if s["rule_id"] == rule.independent_signal.prior_rule_id
-            and s["state"] == "SIMULATED"
-            and s["simulated_qty"] == s["planned_qty"]
-        )
+    if predecessor is not None:
         if not predecessor.get("execution_date") or str(day) < predecessor["execution_date"]:
             return None
         # Intraday fills need a known completion timestamp; never backfill an
@@ -256,7 +270,8 @@ def confirm_signal(
         _evaluation_observer(evidence)
     if evidence.outcome != "SATISFIED":
         return None
-    if route_stop_for_entry(plan, rule) is not None and entry_route_index(rule, evidence) is None:
+    if (not entry and route_stop_for_entry(plan, rule) is not None
+            and entry_route_index(rule, evidence) is None):
         return None
     if timed_pullback and evidence.execution_expires_at is None:
         return None
@@ -292,9 +307,18 @@ def confirm_signal(
                 return None
             independent = event["id"]
     execution = next_session(day, session_dates) if daily else day
+    selected_route = None
+    if entry:
+        selected_route = next_entry_route(
+            plan, rule, plan_version_id, entry_attempts, evidence,
+            review_id=review_id, day=day, execution=execution, evaluated_at=evaluated_at,
+        )
+        if selected_route is None:
+            return None
     packed = [evidence.model_dump(mode="json")]
     fingerprint = daily_hash("condition-signal-evidence-v1", packed)
-    identity = _signal_occurrence_id(plan, rule, independent)
+    identity = (lifecycle_signal_id(plan, rule, plan_version_id, route=selected_route)
+                if versioned else _signal_occurrence_id(plan, rule, independent))
     index_proof = None
     if (index_gate := getattr(rule, "confirmation_index_gate", None)) is not None:
         if not daily or series.symbol != plan.symbol:
@@ -348,7 +372,7 @@ def confirm_signal(
 def check_execution(
     plan, signal, *, inventory, quote_fen, evaluated_at, tradable, risk_blocked, risk_known,
     capital_inputs=None, buy_suspension_allowed=None, buy_suspension_latched=False,
-    session_open=None,
+    session_open=None, entry_attempts=None,
 ):
     simulated = signal["simulated_qty"]
     remaining = signal["planned_qty"] - simulated
@@ -404,9 +428,24 @@ def check_execution(
                                               if isinstance(leaf, MinuteFirstBuyPullback))
     if rule is not None and route_stop_for_entry(plan, rule) is not None:
         root = frozen_signal_root(rule, signal)
-        if (root is None or entry_route_index(rule, root) is None
-                or signal["signal_id"] != _signal_occurrence_id(plan, rule)
-                or signal["side"] != rule.side or not entry_quantity_matches(plan, rule, signal)):
+        if rule == entry_lifecycle_rule(plan):
+            route_verified = (
+                frozen_entry_route(plan, rule, signal, entry_attempts, root) is not None
+            )
+        else:
+            route_verified = (root is not None and entry_route_index(rule, root) is not None
+                              and signal["signal_id"] == _signal_occurrence_id(plan, rule))
+        if (not route_verified or signal["side"] != rule.side
+                or not entry_quantity_matches(plan, rule, signal)):
+            blockers.append("ENTRY_ROUTE_UNVERIFIED")
+    elif rule is not None and lifecycle_scopes_buy(plan, rule):
+        version_id = signal["plan_version_id"]
+        prior = completed_lifecycle_entry(plan, version_id, entry_attempts, evaluated_at)
+        if (signal["signal_id"] != lifecycle_signal_id(plan, rule, version_id)
+                or signal["lineage"] != plan.plan_id or signal["side"] != rule.side
+                or not entry_quantity_matches(plan, rule, signal)
+                or prior is None or prior["review_id"] != signal["review_id"]
+                or prior["execution_date"] > signal["confirmed_trade_date"]):
             blockers.append("ENTRY_ROUTE_UNVERIFIED")
     if pullbacks:
         if (

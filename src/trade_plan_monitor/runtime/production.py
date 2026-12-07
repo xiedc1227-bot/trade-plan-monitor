@@ -19,6 +19,10 @@ from sqlalchemy.orm import Session
 from trade_plan_monitor.ai.review import load_explicit_plan_draft_json
 from trade_plan_monitor.config import TushareConfiguration
 from trade_plan_monitor.decision.buy_suspension import BuySuspensionBatch, transition_buy_suspension
+from trade_plan_monitor.decision.entry_route_lifecycle import (
+    entry_lifecycle_rule,
+    route_attempts_are_owned,
+)
 from trade_plan_monitor.decision.unified_conditions import requires_daily, requires_minutes
 from trade_plan_monitor.decision.unified_lifecycle import _signal_occurrence_id
 from trade_plan_monitor.domain.daily_plan_models import (
@@ -167,6 +171,7 @@ from trade_plan_monitor.runtime.service import (
     UnitOfWorkFactory,
 )
 from trade_plan_monitor.runtime.symbol_service import SymbolService
+from trade_plan_monitor.state.entry_route_attempts import read_entry_route_attempts
 from trade_plan_monitor.state.models import (
     ActivePlan,
     AuditLog,
@@ -4800,13 +4805,18 @@ class ProductionMonitorPipeline:
                 or not (time(9, 30) <= clock < time(11, 30) or time(13) <= clock < time(15))
                 or getattr(first, "execution_open_max_fen", None) is None):
             return None
-        row = work.daily.get(_signal_occurrence_id(plan, first))
-        if row is None or row["kind"] != "SIGNAL":
-            return None
-        signal = row["payload"]
-        if (signal["plan_version_id"] != active.plan_version_id
-                or signal["execution_date"] != str(day)
-                or signal["state"] not in {"CONFIRMED", "READY"}):
+        if first == entry_lifecycle_rule(plan):
+            attempts = read_entry_route_attempts(work.daily, plan, active.plan_version_id)
+            if not route_attempts_are_owned(plan, first, active.plan_version_id, attempts):
+                return None
+        else:
+            row = work.daily.get(_signal_occurrence_id(plan, first))
+            attempts = (row["payload"],) if row is not None and row["kind"] == "SIGNAL" else ()
+        due = [signal for signal in attempts
+               if signal["plan_version_id"] == active.plan_version_id
+               and signal["execution_date"] == str(day)
+               and signal["state"] in {"CONFIRMED", "READY"}]
+        if len(due) != 1:
             return None
         retained = (head["payload"].get("session_open") if head is not None
                     and head["payload"]["plan_version_id"] == active.plan_version_id else None)

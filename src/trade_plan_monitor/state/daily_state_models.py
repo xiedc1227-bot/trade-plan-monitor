@@ -572,6 +572,13 @@ class DailySimulationState(DailyValue):
     signal_id: str | None
     lot_allocations: tuple[RiskLotAllocation, ...] = Field(
         default=(), max_length=500, exclude_if=lambda v: not v)
+    locks_plan_buy: Literal[True] | None = Field(default=None, exclude=True)
+
+    @model_validator(mode="after")
+    def check_risk_exit_buy_lock(self):
+        if self.locks_plan_buy and (self.side != "SELL" or self.signal_id is not None):
+            raise ValueError("only a completed risk exit can write a plan buy lock")
+        return self
 
 
 class DailyReviewBinding(DailyValue):

@@ -253,7 +253,7 @@ _SOURCE_REVIEW_CONTRACT = {
 
 def provider_output_schema(
     model, *, allow_proposals=False, route_stop=False, daily_entry=False, open_ceiling=False,
-    index_gate=False,
+    index_gate=False, buy_lifecycle=False,
 ):
     """Describe the binding origins advertised by this plan extraction prompt."""
     generator = {
@@ -261,10 +261,11 @@ def provider_output_schema(
         (False, True): DailyEntryProviderSchema,
         (True, True): DailyEntryAndRouteStopProviderSchema,
     }.get((route_stop, daily_entry))
-    if open_ceiling or index_gate:
+    if open_ceiling or index_gate or buy_lifecycle:
         generator = partial(
             generator or Schema5To9ProviderSchema,
             include_open_ceiling=open_ceiling, include_confirmation_index_gate=index_gate,
+            include_buy_lifecycle=buy_lifecycle,
         )
     schema = (model.model_json_schema(schema_generator=generator) if generator
               else model.model_json_schema())
@@ -275,13 +276,14 @@ def provider_output_schema(
 
 def _prompt_schema(
     model, *, allow_proposals=False, route_stop=False, daily_entry=False, open_ceiling=False,
-    index_gate=False,
+    index_gate=False, buy_lifecycle=False,
 ):
     from trade_plan_monitor.ai.prompt_encoding import schema_outline
 
     return schema_outline(provider_output_schema(
         model, allow_proposals=allow_proposals, route_stop=route_stop,
         daily_entry=daily_entry, open_ceiling=open_ceiling, index_gate=index_gate,
+        buy_lifecycle=buy_lifecycle,
     ))
 
 
@@ -308,6 +310,10 @@ def _current_plan_prompt(source, *, allow_proposals):
         daily_entry_declarations,
         execution_open_declaration,
     )
+    from trade_plan_monitor.ai.source_buy_lifecycle import (
+        buy_lifecycle_declarations,
+        declared_buy_lifecycle,
+    )
     from trade_plan_monitor.ai.source_confirmation_index import (
         confirmation_index_declarations,
         declared_confirmation_index_gates,
@@ -327,9 +333,17 @@ def _current_plan_prompt(source, *, allow_proposals):
         except ValueError:
             # Malformed declarations cannot grant authority; the output boundary rejects them.
             pass
+    buy_lifecycle = False
+    if daily_entry and route_stop:
+        try:
+            buy_lifecycle = declared_buy_lifecycle(buy_lifecycle_declarations(source)) is not None
+        except ValueError:
+            # An incomplete lifecycle never enables its provider schema.
+            pass
     schema = _prompt_schema(CurrentPlanExtractionOutput, allow_proposals=allow_proposals,
                             route_stop=route_stop, daily_entry=daily_entry,
-                            open_ceiling=open_ceiling, index_gate=index_gate)
+                            open_ceiling=open_ceiling, index_gate=index_gate,
+                            buy_lifecycle=buy_lifecycle)
     if route_stop:
         schema += (
             "\nFilledRouteRiskBranch: bind each route_stop leaf to its exact source declaration. "
@@ -361,6 +375,15 @@ def _current_plan_prompt(source, *, allow_proposals):
             "SOURCE declarations. EXCLUDE_WEAK_BROKEN blocks both those states and keeps missing "
             "index data blocked. If max_lag_bps is present, the stock's five-session return may "
             "trail the index by at most that many basis points, including equality."
+        )
+    if buy_lifecycle:
+        schema += (
+            "\nThe plan-level buy_lifecycle applies to the explicitly declared first two-route "
+            "daily BUY. Bind entry_rule_id, entry_paths and after_risk_exit as SOURCE to "
+            "their exact section-A declarations. RESTORE_OTHER_ON_EXPIRY pauses the other "
+            "route after a signal, restores it if the signal expires without a fill, and "
+            "retires it after an actual fill. LOCK_PLAN_VERSION blocks every BUY under "
+            "the same version after a completed risk exit."
         )
     clauses = json.dumps(
         source_clause_evidence(source),

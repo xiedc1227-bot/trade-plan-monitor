@@ -573,6 +573,11 @@ def build_daily_review(draft, mapping, source_text):
         daily_entry_declarations,
         execution_open_declaration,
     )
+    from trade_plan_monitor.ai.source_buy_lifecycle import (
+        buy_lifecycle_declarations,
+        declared_buy_lifecycle,
+        is_buy_lifecycle_path,
+    )
     from trade_plan_monitor.ai.source_confirmation_index import (
         confirmation_index_declarations,
         declared_confirmation_index_gates,
@@ -598,6 +603,14 @@ def build_daily_review(draft, mapping, source_text):
         raise MappingValidationError(index_error, "draft.ordinary_rules") from None
     if configured_confirmation_index_gates(draft) != expected_gates:
         raise MappingValidationError(index_error, "draft.ordinary_rules")
+    lifecycle_declarations = buy_lifecycle_declarations(source_text)
+    lifecycle_error = "BUY lifecycle requires its exact source path and value"
+    try:
+        expected_lifecycle = declared_buy_lifecycle(lifecycle_declarations)
+    except ValueError:
+        raise MappingValidationError(lifecycle_error, "draft.buy_lifecycle") from None
+    if getattr(draft, "buy_lifecycle", None) != expected_lifecycle:
+        raise MappingValidationError(lifecycle_error, "draft.buy_lifecycle")
     if opening_declaration is not None and values.get(A1_EXECUTION_OPEN_PATH) != (
         opening_declaration.value
     ):
@@ -648,6 +661,10 @@ def build_daily_review(draft, mapping, source_text):
             binding, index_declarations, clauses,
         ):
             raise MappingValidationError(index_error, diagnostic_path + ".value")
+        if is_buy_lifecycle_path(binding.path) and not supports_exact_declaration_binding(
+            binding, lifecycle_declarations, clauses,
+        ):
+            raise MappingValidationError(lifecycle_error, diagnostic_path + ".value")
         if type(actual) is not type(binding.value) or actual != binding.value:
             raise MappingValidationError(
                 "binding value differs from current candidate", diagnostic_path + ".value"

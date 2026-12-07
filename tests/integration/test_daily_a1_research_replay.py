@@ -57,7 +57,8 @@ def _calendar_sessions(index_bars):
     return tuple(sorted(set(SESSIONS).union(bar.bar_at.date() for bar in index_bars)))
 
 
-def _frozen_inputs(store, plan, *, execution_open=None, opening_volume=1000, index_bars=()):
+def _frozen_inputs(store, plan, *, execution_open=None, opening_volume=1000, index_bars=(),
+                   daily_overrides=None):
     sessions = _calendar_sessions(index_bars)
     previous = sessions[0] - timedelta(days=3)
     calendar = []
@@ -72,6 +73,8 @@ def _frozen_inputs(store, plan, *, execution_open=None, opening_volume=1000, ind
     for day in sessions:
         values = ((1900, 1920, 1880, 1900, 1000) if day in {DAY_6, DAY_7}
                   else BREAKOUT_HISTORY.get(day, BASE))
+        if daily_overrides and day in daily_overrides:
+            values = daily_overrides[day]
         open_, high, low, close, volume = values
         if day == DAY_6 and execution_open is not None:
             open_, high = execution_open, max(high, execution_open)
@@ -116,15 +119,16 @@ def _frozen_inputs(store, plan, *, execution_open=None, opening_volume=1000, ind
 
 def _run_research(
     tmp_path, plan, *, execution_open=None, opening_volume=1000, sell=True, index_bars=(),
+    daily_overrides=None, buy_day=DAY_6, buy_occurrence=1,
 ):
     store = BacktestMarketStore(tmp_path / "market.sqlite")
     digest = _frozen_inputs(
         store, plan, execution_open=execution_open, opening_volume=opening_volume,
-        index_bars=index_bars,
+        index_bars=index_bars, daily_overrides=daily_overrides,
     )
     operations = (
-        ResearchSimulation(kind="SIMULATE", operation_id="buy", at=_at(DAY_6, 9, 35, 12),
-                           order=0, rule_id="A1", occurrence=1, quantity=100),
+        ResearchSimulation(kind="SIMULATE", operation_id="buy", at=_at(buy_day, 9, 35, 12),
+                           order=0, rule_id="A1", occurrence=buy_occurrence, quantity=100),
     )
     if sell:
         operations += (
@@ -161,6 +165,27 @@ def test_research_replay_uses_frozen_breakout_volume_and_keeps_path_for_stop(tmp
     assert any(r.risk_line_fen == 1970 and r.confirmed_trade_date == DAY_6
                for event in report.current_events for r in event.risks)
     assert (report.final_inventory.core_qty, report.final_inventory.tactical_qty) == (100, 0)
+
+
+def test_research_replay_selects_the_restored_a1_as_its_second_occurrence(tmp_path):
+    raw = _plan().model_dump(mode="json")
+    raw["buy_lifecycle"] = {
+        "entry_rule_id": "A1",
+        "entry_paths": "RESTORE_OTHER_ON_EXPIRY",
+        "after_risk_exit": "LOCK_PLAN_VERSION",
+    }
+    report = _run_research(
+        tmp_path, UnifiedTradePlan.model_validate(raw), sell=False, buy_day=DAY_7,
+        buy_occurrence=2, daily_overrides={DAY_6: (2005, 2080, 1895, 2060, 600)},
+    )
+    bought, = report.operations
+    assert (bought.status, bought.side, bought.quantity) == ("APPLIED", "BUY", 100)
+    attempts = {signal.signal_id: signal.confirmed_trade_date
+                for event in report.current_events for signal in event.signals
+                if signal.rule_id == "A1"}
+    assert set(attempts.values()) == {DAY_5, DAY_6}
+    assert attempts[bought.cause_id] == DAY_6
+    assert (report.final_inventory.core_qty, report.final_inventory.tactical_qty) == (100, 100)
 
 
 def _frozen_confirmation_index_bars(*, include_confirmation=True):

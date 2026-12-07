@@ -45,6 +45,7 @@ from trade_plan_monitor.domain.plan_validation import (
     ValidationIssue,
     ValidationSeverity,
 )
+from trade_plan_monitor.domain.unified_plan_models import DailyBuyLifecycle
 
 MAX_EXTRACTION_OUTPUT_BYTES: Final = 1_048_576
 MAX_EXTRACTION_JSON_NODES: Final = 10_000
@@ -188,6 +189,10 @@ async def _extract_output[OutputT: BaseModel](
             daily_entry_declarations,
             execution_open_declaration,
         )
+        from trade_plan_monitor.ai.source_buy_lifecycle import (
+            buy_lifecycle_declarations,
+            declared_buy_lifecycle,
+        )
         from trade_plan_monitor.ai.source_confirmation_index import (
             confirmation_index_declarations,
             declared_confirmation_index_gates,
@@ -197,18 +202,25 @@ async def _extract_output[OutputT: BaseModel](
         current_v14 = config.prompt_version == PLAN_EXTRACTION_PROMPT_V14
         daily_entry = current_v14 and bool(daily_entry_declarations(source_text))
         open_ceiling = execution_open_declaration(source_text) if daily_entry else None
+        route_stop = current_v14 and bool(route_stop_declarations(source_text))
         try:
             index_gates = declared_confirmation_index_gates(
                 confirmation_index_declarations(source_text),
             ) if current_v14 else {}
+            buy_lifecycle = declared_buy_lifecycle(
+                buy_lifecycle_declarations(source_text),
+            ) if current_v14 else None
         except ValueError:
             raise _UntrustedOutputError("SCHEMA") from None
+        if buy_lifecycle is not None and not (daily_entry and route_stop):
+            raise _UntrustedOutputError("SCHEMA")
         output = _parse_untrusted_output(
             raw.content, prompt_version=config.prompt_version, output_model=output_model,
-            route_stop=current_v14 and bool(route_stop_declarations(source_text)),
+            route_stop=route_stop,
             daily_entry=daily_entry,
             execution_open_max_fen=None if open_ceiling is None else open_ceiling.value,
             confirmation_index_gates=index_gates,
+            buy_lifecycle=buy_lifecycle,
         )
     except _UntrustedOutputError as error:
         return _failure_result(
@@ -371,6 +383,7 @@ def _parse_untrusted_output[OutputT: BaseModel](
     daily_entry: bool = False,
     execution_open_max_fen: int | None = None,
     confirmation_index_gates=None,
+    buy_lifecycle: DailyBuyLifecycle | None = None,
 ) -> OutputT:
     if len(content.encode("utf-8")) > MAX_EXTRACTION_OUTPUT_BYTES:
         raise _UntrustedOutputError("JSON_BUDGET")
@@ -417,6 +430,9 @@ def _parse_untrusted_output[OutputT: BaseModel](
     allowed_index_gates = (confirmation_index_gates or {}
                            if prompt_version == PLAN_EXTRACTION_PROMPT_V14 else {})
     if configured_confirmation_index_gates(draft) != allowed_index_gates:
+        raise _UntrustedOutputError("SCHEMA")
+    allowed_lifecycle = buy_lifecycle if prompt_version == PLAN_EXTRACTION_PROMPT_V14 else None
+    if getattr(draft, "buy_lifecycle", None) != allowed_lifecycle:
         raise _UntrustedOutputError("SCHEMA")
     if not daily_entry or prompt_version != PLAN_EXTRACTION_PROMPT_V14:
         from trade_plan_monitor.domain.unified_plan_models import (

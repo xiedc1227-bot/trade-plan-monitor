@@ -7,6 +7,13 @@ from datetime import date, datetime, time
 from sqlalchemy import func, select
 
 from trade_plan_monitor.decision.confirmation_index_gate import confirmation_index_proof_matches
+from trade_plan_monitor.decision.entry_route_lifecycle import (
+    completed_lifecycle_entry,
+    entry_lifecycle_rule,
+    frozen_entry_route,
+    lifecycle_scopes_buy,
+    lifecycle_signal_id,
+)
 from trade_plan_monitor.decision.unified_conditions import entry_route_index, frozen_signal_root
 from trade_plan_monitor.decision.unified_lifecycle import (
     _signal_occurrence_id,
@@ -16,6 +23,7 @@ from trade_plan_monitor.domain.risk_scope import risk_identity
 from trade_plan_monitor.market_data.sessions import SHANGHAI
 from trade_plan_monitor.state.daily_models import DailyRecord
 from trade_plan_monitor.state.daily_state_models import permits_partial_signal_fill
+from trade_plan_monitor.state.entry_route_attempts import read_entry_route_attempts
 from trade_plan_monitor.state.models import TradingCalendar
 
 
@@ -60,7 +68,7 @@ def _entry_fill(repo, plan, version_id, stop, receipt):
             stop.entry_rule_id, stop.either_after_rule_id)):
         return None
     at = datetime.fromisoformat(fill["simulated_at"])
-    if not (row["id"] == _signal_occurrence_id(plan, rule) == signal["signal_id"]
+    if not (row["id"] == signal["signal_id"]
             and signal["plan_version_id"] == version_id and signal["lineage"] == plan.plan_id
             and signal["state"] == "SIMULATED" and signal["side"] == "BUY"
             and signal["bucket"] == "TACTICAL" and entry_quantity_matches(plan, rule, signal)
@@ -76,10 +84,25 @@ def _entry_fill(repo, plan, version_id, stop, receipt):
     if root is None:
         return None
     index = None
-    if rule.rule_id == stop.entry_rule_id:
-        index = entry_route_index(rule, root)
-        if index is None:
+    if lifecycle_scopes_buy(plan, rule):
+        attempts = read_entry_route_attempts(repo, plan, version_id)
+        if rule == entry_lifecycle_rule(plan):
+            index = frozen_entry_route(plan, rule, signal, attempts, root)
+            if index is None:
+                return None
+        else:
+            prior = completed_lifecycle_entry(plan, version_id, attempts, at)
+            if (row["id"] != lifecycle_signal_id(plan, rule, version_id)
+                    or prior is None or prior["review_id"] != signal["review_id"]
+                    or prior["execution_date"] > signal["confirmed_trade_date"]):
+                return None
+    else:
+        if row["id"] != _signal_occurrence_id(plan, rule):
             return None
+        if rule.rule_id == stop.entry_rule_id:
+            index = entry_route_index(rule, root)
+            if index is None:
+                return None
     return EntryRouteFill(rule.rule_id, row["id"], index, at)
 
 
@@ -95,7 +118,8 @@ def _buy_receipt_ids(repo, plan, version_id, signal_id):
 def _sold_second_entry(repo, plan, version_id, stop, observed_date):
     """Recover one no-longer-held dependent lot from this version's exact sale debits."""
     rule = next(rule for rule in plan.ordinary_rules if rule.rule_id == stop.either_after_rule_id)
-    signal_id = _signal_occurrence_id(plan, rule)
+    signal_id = (lifecycle_signal_id(plan, rule, version_id) if lifecycle_scopes_buy(plan, rule)
+                 else _signal_occurrence_id(plan, rule))
     signal = repo.get(signal_id)
     if (signal is None or signal["kind"] != "SIGNAL"
             or signal["payload"]["plan_version_id"] != version_id

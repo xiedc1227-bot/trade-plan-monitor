@@ -70,6 +70,18 @@ The focused backend run passed 136 tests and the legacy loop and production grou
 
 The compatibility run found that an old synthetic production adapter was being called for an unconfigured opening gate. The workspace now calls the opening and index adapters only for opted-in plans, and the old case passed its retry. All 1,865 frontend tests, type checking and the production build passed. The fail-fast offline pytest run repeated the existing PBS snapshot failure and the same actual and expected digests (23 passed, 1 failed, 4 live tests deselected). No real v14, market-data or Webhook calls were made.
 
-## A：精简提取正文
+## Buy-lifecycle follow-up
 
-暂不提供可导入正文。
+The confirmation-date index gate was committed separately to local `main` as `ce17c05`. Its isolated candidate passed 92 offline tests. The buy-lifecycle changes are in the working tree.
+
+Local SQLite verified that an unfilled A1 blocks the other path through the execution window. The other path can confirm on a new official close after expiry. Old closes and a third attempt cannot restore it. Synchronizing any actual A1 fill retires the other path. A2 waits for the full A1 quantity, and the route of an actual fill still selects the applicable stop. A completed risk exit kept 100 core shares, locked BUY synchronization and kept the previously unused A2 from confirming after restart. A newly enabled version could confirm its own A1. The opt-out fixture retained the earlier behavior.
+
+The focused backend run passed 197 cases and reproduced the three existing market-linkage failures. Two compare the old `DailySeries` schema, and one expects the supported list to end at Schema 9. The latest decision and frozen replay suite passed 48 tests, and the risk lock and direct synchronization rejection suite passed three. The full offline run stopped at the existing PBS hash assertion (25 passed, 1 failed, 4 live cases deselected, same expected and actual digests). Removing only the published lifecycle additions reproduced both prior OpenAPI and TypeScript outputs byte for byte. All 1,865 frontend tests, type checking and the production build passed.
+
+## A — concise extraction source
+
+The generated local artifact `data/research/yuegui-000833-case/2026-10-08-minimal-v1-native-A.zh-CN.txt` has SHA-256 `3a274389995535bed69f13d789ff0bd584d32bce4852533c1143dac9e1d8f6e6`. Its 115 field bindings passed the independent review. With the static v14 response and a scratch SQLite store, first save using `source-coverage-rules-v2` passed coverage, complete review and activation. The fixture models 100 core shares and a 300-share cap. The scratch activation did not record an account's holdings or cost.
+
+With default v1 coverage, the same source extracts but four issues on `position.allocation_evidence` and `ordinary_rules[1].condition.conditions[0].reference.source` block review. V2 must be configured before the first save. A restart with v2 preserves an already pinned v1 assessment. The README grouped wording still produces independent coverage failures, so the verified A uses individual field declarations.
+
+A2's existing MA20 predicates count certified stock bars. A synthetic suspension on November 4 shifted the three-session sample from November 3–5 to November 2, 3 and 5, and shifted the five-session reference from October 29 to October 28. Both existing predicates still passed. This execution-semantics gap remains after the successful import and activation check. No real v14, market or Webhook call was made.

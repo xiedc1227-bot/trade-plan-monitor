@@ -512,6 +512,39 @@ class UnifiedLevels(DailyValue):
     risk_comparison: Literal["LT", "LTE"] | None
 
 
+class DailyBuyLifecycle(DailyValue):
+    """Same-version BUY policy for the two alternative official-close entry paths."""
+
+    entry_rule_id: Identifier
+    entry_paths: Literal["RESTORE_OTHER_ON_EXPIRY"]
+    after_risk_exit: Literal["LOCK_PLAN_VERSION"]
+
+
+def check_buy_lifecycle(plan):
+    lifecycle = plan.buy_lifecycle
+    if lifecycle is None:
+        return
+    first = plan.ordinary_rules[0] if plan.ordinary_rules else None
+    if (
+        plan.schema_version != 5 or plan.monitoring is None
+        or first is None or first.rule_id != lifecycle.entry_rule_id
+        or first.status != "ENABLED" or first.quantity is None or first.bucket != "TACTICAL"
+        or first.execution_window != "NEXT_EXCHANGE_SESSION_ONLY"
+        or not isinstance(first.condition, UnifiedAny)
+        or not all(isinstance(route, DailyPullbackRoute | DailyBreakoutRetestRoute)
+                   for route in first.condition.conditions)
+    ):
+        raise ValueError("BUY lifecycle needs the first native Schema 5 daily entry route pair")
+    for branch in plan.risk_branches:
+        if (
+            isinstance(branch, FilledRouteRiskBranch)
+            and branch.route_stop.entry_rule_id == first.rule_id
+        ):
+            branch.check_entry_rules(plan)
+            return
+    raise ValueError("BUY lifecycle needs the entry rule's filled-route stop")
+
+
 class UnifiedTradePlan(DailyTradePlan):
     schema_version: Literal[5] = 5
     execution_mode: Literal["CONDITION_PLAN"] = "CONDITION_PLAN"
@@ -531,6 +564,9 @@ class UnifiedTradePlan(DailyTradePlan):
     alert_rules: tuple[UnifiedAlertRule, ...] = Field(default=(), max_length=10)
     risk_branches: tuple[risk_with_filled_route(UnifiedRiskBranch), ...] = Field(max_length=64)
     execution_policy: UnifiedExecutionPolicy
+    buy_lifecycle: DailyBuyLifecycle | None = Field(
+        default=None, exclude_if=lambda value: value is None,
+    )
 
     @model_validator(mode="before")
     @classmethod
@@ -634,6 +670,7 @@ class UnifiedTradePlan(DailyTradePlan):
                 raise ValueError("protected CORE target must be retained")
         check_daily_entry_routes(self)
         check_confirmation_index_gates(self)
+        check_buy_lifecycle(self)
         for leaf in plan_condition_leaves(self):
             if leaf.type.startswith("DAILY_"):
                 if self.monitoring is None:
