@@ -315,7 +315,10 @@ def _review_current_output(output, source_text, request_id, config, raw):
 
     if isinstance(output, CurrentPlanExtractionOutput):
         try:
-            snapshot = output.review(source_text)
+            snapshot = output.review(
+                source_text,
+                normalize_v14_core_scope=config.prompt_version == PLAN_EXTRACTION_PROMPT_V14,
+            )
         except (TypeError, ValueError, RecursionError) as error:
             return _failure_result(
                 request_id=request_id,

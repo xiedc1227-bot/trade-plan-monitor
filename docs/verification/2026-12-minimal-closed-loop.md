@@ -93,3 +93,11 @@ The previous buy-lifecycle change was committed separately to local `main` as `d
 The isolated pre-fix build reproduced five failures in the new tests. All eight cases passed after the fix, covering a weekend, suspension on a required or unrelated session, a missing latest close, exact recorded evidence dates and compatibility for old plans. The revised working tree passed 98 focused cases, including all eight additions, and the isolated Schema 11 compatibility check passed 62. The full offline run again stopped at the existing PBS projection hash (25 passed, 1 failed, 4 live cases deselected).
 
 The same A source and content hashes passed static v14 import, fresh v2 save, complete review and activation in isolated SQLite. Default v1 coverage still blocks review on the two annotation fields described above. No real v14, market-data or Webhook call was made.
+
+## v14 risk-scope binding correction and first v2 save
+
+The v14 extraction adapter now canonicalizes `SOURCE` to `SOURCE_SEMANTIC` for `risk_branches[0].involves_core` when one cited executable-section declaration exactly matches the draft and binding Boolean. The clause's identity, span and scope are checked. The existing field reviewer and independent source-coverage gate still run. Older prompts and the other risk branches keep their earlier binding behavior.
+
+The exact archived provider response for request `04873b57-38b8-4fbd-aac6-5d0b335db35f` replayed as `SUCCEEDED` with the original source, v14 prompt, 115 executable values and 115 source clauses. Only the first risk-scope binding origin changed. The targeted run passed 176 offline tests, including the nine new cases. The initial extraction's v1 annotation issues remained visible, and the first-save v2 assessment had zero issues.
+
+The local application saved draft `6f76b194-c0cc-4971-98f0-5d9bdbc1b667`, version 1 for `000833.SZ`. Its readback showed `source-coverage-rules-v2`, complete independent coverage over 115 obligations and zero remaining review blockers. The draft can be reviewed and remains unconfirmed and inactive, with both review and activation at revision 0. No new provider, market-data or Webhook request was made.

@@ -28,7 +28,11 @@ from trade_plan_monitor.ai.prompt_encoding import (
     RouteStopProviderSchema,
     Schema5To9ProviderSchema,
 )
+from trade_plan_monitor.ai.review import server_source_clauses
+from trade_plan_monitor.ai.source_boundaries import partition_at, source_partitions
 from trade_plan_monitor.ai.source_coverage_models import CoverageAssessment, NormalizationTrace
+from trade_plan_monitor.ai.source_obligations import declarations
+from trade_plan_monitor.ai.source_route_stop import supports_exact_declaration_binding
 from trade_plan_monitor.domain.daily_plan_models import DailyValue
 from trade_plan_monitor.domain.daily_plan_validation import daily_draft_content_sha256
 from trade_plan_monitor.domain.market_linkage_validation import (
@@ -36,6 +40,44 @@ from trade_plan_monitor.domain.market_linkage_validation import (
 )
 from trade_plan_monitor.domain.plan_validation import ValidationIssue
 from trade_plan_monitor.domain.unified_plan_validation import BuySuspensionPlanDraft
+
+
+_FIRST_RISK_CORE_SCOPE = "risk_branches[0].involves_core"
+
+
+def _normalize_v14_core_scope(draft, bindings, clauses, source):
+    """Canonicalize a provider's SOURCE label for an exact first risk declaration."""
+    selected = tuple(b for b in bindings if b.path == _FIRST_RISK_CORE_SCOPE)
+    if len(selected) != 1 or not draft.risk_branches:
+        return bindings
+    binding = selected[0]
+    value = draft.risk_branches[0].involves_core
+    if (type(value) is not bool or binding.value is not value
+            or binding.origin != "SOURCE" or binding.unit != "JSON"
+            or binding.supplement_id is not None or len(binding.clause_ids) != 1):
+        return bindings
+
+    citation_id, = binding.clause_ids
+    cited = next((c for c in clauses if c.clause_id == citation_id), None)
+    if (cited is None or cited.disposition != "POLICY" or binding.path not in cited.paths
+            or cited.exclusions or cited.remainders):
+        return bindings
+    canonical = next((c for c in server_source_clauses(source)
+                      if c.clause_id == citation_id), None)
+    if canonical is None or (cited.start, cited.end, cited.excerpt) != (
+        canonical.start, canonical.end, canonical.excerpt,
+    ):
+        return bindings
+
+    partitions = source_partitions(source)
+    exact = tuple(row for row in declarations(source) if row.path == binding.path
+                  and partition_at(partitions, row.start) == "A")
+    if len(exact) != 1 or not supports_exact_declaration_binding(
+        binding, exact, {citation_id: cited},
+    ):
+        return bindings
+    return tuple(b.model_copy(update={"origin": "SOURCE_SEMANTIC"}) if b is binding else b
+                 for b in bindings)
 
 
 class CurrentPlanExtractionOutput(DailyValue):
@@ -71,12 +113,15 @@ class CurrentPlanExtractionOutput(DailyValue):
             raise ValueError("AI cannot create human supplements or attest facts")
         return self
 
-    def review(self, source):
+    def review(self, source, *, normalize_v14_core_scope=False):
+        clauses = normalize_daily_exclusions(self.clauses, source)
+        bindings = (_normalize_v14_core_scope(self.draft, self.bindings, clauses, source)
+                    if normalize_v14_core_scope else self.bindings)
         mapping = DailyMapping(
             mapping_version="daily-mapping-v1",
             candidate_content_hash=daily_draft_content_sha256(self.draft),
-            clauses=normalize_daily_exclusions(self.clauses, source),
-            bindings=self.bindings,
+            clauses=clauses,
+            bindings=bindings,
             supplements=(),
         )
         return build_daily_review(self.draft, mapping, source)
