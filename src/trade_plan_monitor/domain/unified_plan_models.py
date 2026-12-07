@@ -521,7 +521,7 @@ class DailyBuyLifecycle(DailyValue):
 
 
 def check_buy_lifecycle(plan):
-    lifecycle = plan.buy_lifecycle
+    lifecycle = getattr(plan, "buy_lifecycle", None)
     if lifecycle is None:
         return
     first = plan.ordinary_rules[0] if plan.ordinary_rules else None
