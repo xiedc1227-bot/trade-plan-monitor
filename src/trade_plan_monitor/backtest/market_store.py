@@ -9,6 +9,7 @@ from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, date, datetime, time, timedelta
 from hashlib import sha256
+from importlib.resources import files
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, TypeVar
 from zoneinfo import ZoneInfo
@@ -77,12 +78,10 @@ _SHANGHAI = ZoneInfo("Asia/Shanghai")
 _MAX_MANIFEST_CACHE = 8
 _MINUTE_PAYLOAD_MAGIC = b"TPM-MINUTE-ZLIB-DICT-V1\0"
 _MAX_MINUTE_PAYLOAD_BYTES = 4_096
-_MINUTE_COMPRESSION_DICTIONARY = (
-    b'{"amount_yuan":"","bar_end":"2026-08-30T15:00:00.000000+08:00",'
-    b'"close_fen":,"high_fen":,"low_fen":,"open_fen":,"received_at":'
-    b'"2026-08-30T15:00:12.000000+08:00","symbol":"600000.SH",'
-    b'"volume_shares":}'
-)
+# The immutable V1 dictionary is part of the existing storage wire format.
+_MINUTE_COMPRESSION_DICTIONARY = files("trade_plan_monitor.backtest").joinpath(
+    "minute-payload-dict-v1.bin"
+).read_bytes()
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS market_artifact (

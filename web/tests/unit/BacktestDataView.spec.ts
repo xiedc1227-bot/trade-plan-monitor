@@ -232,14 +232,14 @@ describe("BacktestDataView", () => {
         "/backtests/data?symbol=000001.SZ",
     });
 
-    await wrapper.get<HTMLInputElement>('input[placeholder="000001.SZ"]').setValue("600000.sh");
+    await wrapper.get<HTMLInputElement>('input[name="symbol"]').setValue("600000.sh");
     await wrapper.get("form").trigger("submit");
     await flushPromises();
     expect(router.currentRoute.value.query.symbol).toBe("600000.SH");
 
     router.back();
     await flushPromises();
-    expect(wrapper.get<HTMLInputElement>('input[placeholder="000001.SZ"]').element.value).toBe("000001.SZ");
+    expect(wrapper.get<HTMLInputElement>('input[name="symbol"]').element.value).toBe("000001.SZ");
     wrapper.unmount();
   });
 
@@ -276,7 +276,7 @@ describe("BacktestDataView", () => {
     for (const text of ["应用到当前 URL", "同步历史数据", "本地验证数据集", "刷新已缓存表面"]) {
       expect(wrapper.findAll("button, label").some(item => item.text() === text)).toBe(false);
     }
-    await wrapper.get('input[placeholder="000001.SZ"]').setValue("600000.SH");
+    await wrapper.get('input[name="symbol"]').setValue("600000.SH");
     await wrapper.get("form").trigger("submit"); await flushPromises();
     expect(syncData).not.toHaveBeenCalled(); expect(verifyDataset).not.toHaveBeenCalled();
     expect(wrapper.text()).toContain("程序会自动检查"); wrapper.unmount();
@@ -367,7 +367,7 @@ describe("BacktestDataView", () => {
 
   it("changing filters resets paging and preserves the inspected data job", async () => {
     const { router, wrapper } = await mountDataView({ url: `/backtests/data?cursor=cursor.payload&jobId=${JOB_ID}` });
-    await wrapper.get('input[placeholder="000001.SZ"]').setValue("600000.SH");
+    await wrapper.get('input[name="symbol"]').setValue("600000.SH");
     await wrapper.get("form").trigger("submit"); await flushPromises();
     expect(router.currentRoute.value.query.symbol).toBe("600000.SH");
     expect(router.currentRoute.value.query.cursor).toBeUndefined();
@@ -382,7 +382,7 @@ describe("BacktestDataView", () => {
     });
 
     expect(router.currentRoute.value.query).toEqual({});
-    expect(wrapper.get<HTMLInputElement>('input[placeholder="000001.SZ"]').element.value).toBe("");
+    expect(wrapper.get<HTMLInputElement>('input[name="symbol"]').element.value).toBe("");
     wrapper.unmount();
   });
 

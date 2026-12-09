@@ -7,6 +7,8 @@ import sqlite3
 from contextlib import closing
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
+from hashlib import sha256
+from importlib.resources import files
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -147,6 +149,22 @@ def test_identical_sync_is_a_noop_and_correction_creates_an_immutable_revision(
     assert store.statistics().minute_artifact_count == 241
     assert store.statistics().minute_head_count == 240
     assert store.head_revision(f"MINUTE:{SYMBOL}:{TRADE_DATE.isoformat()}") == 2
+
+
+def test_packaged_v1_dictionary_decodes_a_frozen_minute_payload():
+    dictionary = files("trade_plan_monitor.backtest").joinpath("minute-payload-dict-v1.bin")
+    assert sha256(dictionary.read_bytes()).hexdigest() == (
+        "649365073c90b34767a6997ac10f1d059c5f9ad29f391de2576ac4162be98933"
+    )
+    frozen = bytes.fromhex(
+        "54504d2d4d494e5554452d5a4c49422d444943542d56310078bbab2a379c"
+        "ab26dbd186060606e89618822ca905008b18156b"
+    )
+    assert json.loads(market_store_module._decode_minute_payload(frozen)) == {
+        "bar_end": "2026-08-30T15:00:00.000000+08:00",
+        "close_fen": 1000,
+        "symbol": "600001.SH",
+    }
 
 
 def test_new_minute_artifacts_use_bounded_compression_and_round_trip(tmp_path) -> None:

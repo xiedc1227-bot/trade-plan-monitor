@@ -1,0 +1,70 @@
+from datetime import datetime, time
+from hashlib import sha256
+
+import pytest
+from tests.unit.test_x09_buy_daily_offline import _CANDIDATE_HASH, _CUTOFF, _D, SH, _args, _data
+
+from trade_plan_monitor.ai import source_x09_buy_daily_offline
+from trade_plan_monitor.decision.daily_conditions import evaluate_schema11_daily_condition
+from trade_plan_monitor.market_data.daily_data import DailySeries
+
+
+def _evaluate(draft, source, series, *, cutoff=_CUTOFF):
+    return source_x09_buy_daily_offline.evaluate_x09_alert_on_session_offline(
+        draft, source, series, source_sha256=sha256(source).hexdigest(),
+        target_session=_D, cutoff=cutoff,
+    )
+
+
+@pytest.mark.parametrize(("close", "outcome"), [(899, "SATISFIED"), (900, "UNSATISFIED")])
+def test_x09_alert_binds_the_retained_purpose_and_the_selected_close(close, outcome):
+    draft, source = _args()
+    raw = _data()
+    raw["bars"][-1].update(open=close, close=close, low=close - 1)
+    series = DailySeries.model_validate(raw)
+
+    result = _evaluate(draft, source, series)
+
+    assert result.target_session == _D and result.cutoff == _CUTOFF
+    assert result.purpose.source_sha256 == sha256(source).hexdigest()
+    assert result.purpose.candidate_content_hash == _CANDIDATE_HASH
+    assert result.purpose.alert.purpose_span == (602, 608)
+    assert result.purpose.alert.purpose_excerpt == "取消买入计划"
+    assert result.purpose.paths == ()
+    assert result.condition_evidence.session_dates == (_D,)
+    assert result.condition_evidence.bar_ids == (series.bars[-1].bar_id,)
+    assert result.outcome == outcome and result.input_issue is None
+    assert result.status == "PARTIAL_OFFLINE" and result.authority_granted is False
+
+
+def test_x09_alert_missing_d_does_not_reuse_a_prior_close_below_the_threshold():
+    draft, source = _args()
+    raw = _data()
+    raw["bars"][-2].update(open=899, close=899, low=898)
+    missing = DailySeries.model_validate({**raw, "bars": raw["bars"][:-1]})
+    (alert,) = draft.to_offline_plan().alert_rules
+    assert evaluate_schema11_daily_condition(alert.condition, missing).outcome == "SATISFIED"
+
+    result = _evaluate(draft, source, missing)
+
+    assert result.outcome == "MISSING_INPUT"
+    assert result.input_issue == "TARGET_DAILY_BAR_UNVERIFIED"
+    assert result.condition_evidence is None
+    assert result.purpose.paths == () and result.authority_granted is False
+
+
+def test_x09_alert_cannot_use_d_close_received_after_cutoff():
+    draft, source = _args()
+    raw = _data()
+    raw["bars"][-1].update(open=899, close=899, low=898)
+    raw["bars"][-1]["available_at"] = datetime.combine(_D, time(15), SH)
+    raw["bars"][-1]["received_at"] = datetime.combine(_D, time(15, 31), SH)
+
+    result = _evaluate(
+        draft, source, DailySeries.model_validate(raw),
+        cutoff=datetime.combine(_D, time(15, 30), SH),
+    )
+
+    assert result.outcome == "MISSING_INPUT"
+    assert result.input_issue == "DAILY_OBSERVATION_AFTER_CUTOFF"
+    assert result.condition_evidence is None and result.authority_granted is False

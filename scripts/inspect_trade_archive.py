@@ -55,8 +55,8 @@ def _json_cell(value):
 
 
 def read_table(path, table, *, limit, offset):
-    if not 1 <= limit <= 5000 or offset < 0:
-        raise ValueError("Use a limit between 1 and 5000 and a nonnegative offset")
+    if not 1 <= limit <= 5000 or not 0 <= offset <= 2**63 - 1:
+        raise ValueError("Use a limit from 1 through 5000 and a nonnegative SQLite integer offset")
     with _archive_snapshot(path) as snapshot, closing(
         sqlite3.connect(snapshot.as_uri() + "?mode=ro", uri=True)
     ) as connection:

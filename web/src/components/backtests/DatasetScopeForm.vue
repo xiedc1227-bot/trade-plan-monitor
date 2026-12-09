@@ -34,7 +34,10 @@ function applyFilters() {
     <form aria-labelledby="dataset-filter-title" @submit.prevent="applyFilters">
       <h2 id="dataset-filter-title">已验证数据集筛选</h2>
       <div class="dataset-filters__fields">
-        <label>股票代码<input v-model="symbol" autocomplete="off" placeholder="000001.SZ" /></label>
+        <label>
+          股票代码
+          <input v-model="symbol" name="symbol" autocomplete="off" placeholder="6 位数字加 .SH 或 .SZ" />
+        </label>
         <label>开始不早于<input v-model="start" type="date" /></label>
         <label>结束不晚于<input v-model="end" type="date" /></label>
         <button type="submit" data-testid="apply-dataset-filters">查询</button><button type="button" data-testid="clear-dataset-filters" @click="clearFilters">清空筛选</button>

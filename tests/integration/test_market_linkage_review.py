@@ -6,14 +6,15 @@ from trade_plan_monitor.domain.market_linkage_models import MarketLinkedTradePla
 from trade_plan_monitor.domain.market_linkage_validation import MarketLinkedPlanDraft
 
 
-def source_mapping(draft):
+def source_mapping(draft, *, omitted_paths=()):
     import json
 
     from trade_plan_monitor.ai.daily_review import DailyMapping
     from trade_plan_monitor.ai.review import server_source_clauses
     from trade_plan_monitor.domain.daily_plan_validation import daily_draft_content_sha256
 
-    values = semantic_values(draft)
+    values = {path: value for path, value in semantic_values(draft).items()
+              if path not in omitted_paths}
     source = "\n".join(
         f"{path} = {json.dumps(value, ensure_ascii=False)}" for path, value in values.items()
     )

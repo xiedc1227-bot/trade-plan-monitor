@@ -1,7 +1,7 @@
 """Archived evidence can be inspected with no change to original files."""
-from hashlib import sha256
 import sqlite3
 from contextlib import closing
+from hashlib import sha256
 
 from scripts.inspect_trade_archive import describe_archive, read_table
 

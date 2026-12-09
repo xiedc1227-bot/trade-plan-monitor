@@ -19,4 +19,4 @@
 
 SQLite 打开数据库及其配套 WAL 的临时副本。读取启用 SQLite 的只读与仅查询模式，复制时发生变化的归档会被拒绝。如原始数据库和 WAL 同时存在，须一起保留。查询上限为 1 至 5,000 行，默认为 100 行。二进制列以 base64 返回。查询不会赋予审核、启用或回放权限。
 
-已退出活动测试套件的案例夹具可在 Git 的 `9bb88495fdbaf30bf7d63be99eac4c853fce28e5` 中查询。执行 `git archive --format=zip --output=<archive.zip> 9bb88495fdbaf30bf7d63be99eac4c853fce28e5 -- <old-path>` 提取单个路径，无需切换分支。
+本次退役文件按原工作区字节保存在[归档清单](../verification/evidence/2026-12-09-stock-specific-branch-retirement/sha256.tsv)。清单包含原相对路径、字节数和 SHA-256。前一批本地退役文件仍可通过[原归档清单](../verification/evidence/2026-12-09-stock-specific-retirement/sha256.tsv)查询。可将清单中的 `archive_path` 传给本页的只读查询命令。Git 历史可用于查阅提交时保存的版本。

@@ -92,6 +92,8 @@ sequence beginning at `09:30` cannot distinguish start-labelled minutes from an 
 `09:30` opening snapshot followed by end-labelled minutes. The afternoon window can prove the
 `11:30` and `13:01` boundaries; without both boundaries the stock label remains `UNVERIFIED`.
 
+For stock certification, set `tushare.stock_probe_symbols` in the local application YAML to ten distinct canonical A-share stock codes. The first symbol supplies the single-stock proof, and all ten supply the existing `rt_min` batch. Board-index certification uses its existing benchmark list.
+
 ## Evidence and Failure Semantics
 
 Certification profiles are written under the ignored directory `data/live-certification/`:

@@ -20,8 +20,10 @@ from trade_plan_monitor.runtime.clock import SystemClock
 from trade_plan_monitor.runtime.request_control import create_live_tushare_request_controller
 from trade_plan_monitor.tushare_live_probe import (
     LiveProbeWindowError,
+    StockProbeConfigurationError,
     certify_board_indexes,
     certify_stock,
+    validate_stock_probe_symbols,
 )
 
 _SHANGHAI = ZoneInfo("Asia/Shanghai")
@@ -33,6 +35,8 @@ async def _certify_surface(
     output_directory: Path,
 ) -> dict[str, object]:
     configuration = load_application_config(config_path).tushare
+    if surface is LiveCertificationSurface.STOCK:
+        validate_stock_probe_symbols(configuration.stock_probe_symbols)
     client = create_tushare_client(configuration)
     clock = SystemClock()
     observed_at = datetime.now(_SHANGHAI)
@@ -45,6 +49,7 @@ async def _certify_surface(
                 observed_at=observed_at,
                 endpoint_url=str(configuration.api_url).rstrip("/"),
                 output_path=output_directory / "tushare-stock-live.json",
+                stock_symbols=configuration.stock_probe_symbols,
             )
             return {
                 "outcome": "CERTIFIED" if profile.ready else "CERTIFIED_VISIBLE_BLOCK",
@@ -77,7 +82,8 @@ def run_configured_certification(
 
     try:
         result = asyncio.run(_certify_surface(surface, config_path, output_directory))
-    except (OSError, ValidationError, LiveProbeWindowError, TushareClientConfigurationError):
+    except (OSError, ValidationError, LiveProbeWindowError, TushareClientConfigurationError,
+            StockProbeConfigurationError):
         result = {"outcome": "NOT_RUN_CONFIG_UNAVAILABLE", "surface": surface.value}
         return_code = 2
     except Exception:

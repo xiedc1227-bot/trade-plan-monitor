@@ -7,7 +7,7 @@ from decimal import Decimal
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from trade_plan_monitor.backtest.dataset import DatasetScope
+from trade_plan_monitor.backtest.dataset import DatasetScope, exchange_for_symbol
 from trade_plan_monitor.backtest.market_store import BacktestMarketStore
 from trade_plan_monitor.backtest.research_input import (
     ResearchAdjustmentProof,
@@ -24,14 +24,18 @@ from trade_plan_monitor.market_data.historical_provider import (
 )
 from trade_plan_monitor.market_data.models import DailyBar, DailyLimit, MinuteBar, TradingDay
 from trade_plan_monitor.market_data.sessions import expected_minute_ends
+from trade_plan_monitor.market_index.identity import resolve_board_reference
 
 SH = ZoneInfo("Asia/Shanghai")
 DAY = date(2026, 8, 24)
-SYMBOL = "600000.SH"
 PROFILE = HistoricalMinuteProfile.TUSHARE_STK_MINS_241_END_V1
 
 
-def create_fixture(directory: Path):
+def create_fixture(directory: Path, *, symbol: str) -> str:
+    resolve_board_reference(symbol)
+    exchange = exchange_for_symbol(symbol)
+    if exchange == "BSE":
+        raise ValueError("synthetic replay requires a Shanghai or Shenzhen stock code")
     directory.mkdir(parents=True, exist_ok=True)
     if any(directory.iterdir()):
         raise ValueError("fixture output directory must be empty")
@@ -43,12 +47,14 @@ def create_fixture(directory: Path):
         day = beginning + timedelta(days=offset)
         opened = day.weekday() < 5
         calendar.append(
-            TradingDay(exchange="SSE", cal_date=day, is_open=opened, previous_trade_date=previous)
+            TradingDay(
+                exchange=exchange, cal_date=day, is_open=opened, previous_trade_date=previous,
+            )
         )
         if opened:
             daily.append(
                 DailyBar(
-                    symbol=SYMBOL,
+                    symbol=symbol,
                     trade_date=day,
                     open_fen=6400,
                     high_fen=6420,
@@ -65,7 +71,7 @@ def create_fixture(directory: Path):
     store.record_daily_bars(tuple(daily))
     bars = tuple(
         MinuteBar(
-            symbol=SYMBOL,
+            symbol=symbol,
             bar_end=end,
             open_fen=6400,
             high_fen=6401,
@@ -79,12 +85,12 @@ def create_fixture(directory: Path):
     )
     store.record_minute_batch(
         HistoricalMinuteBatch(
-            symbol=SYMBOL,
+            symbol=symbol,
             trade_date=DAY,
             contract_version=PROFILE,
             bars=bars,
             opening_special=HistoricalOpeningSpecial(
-                symbol=SYMBOL,
+                symbol=symbol,
                 source_time=datetime.combine(DAY, time(9, 30), SH),
                 open_fen=6400,
                 high_fen=6401,
@@ -98,7 +104,7 @@ def create_fixture(directory: Path):
     store.record_daily_limits(
         (
             DailyLimit(
-                symbol=SYMBOL,
+                symbol=symbol,
                 trade_date=DAY,
                 up_limit_fen=7040,
                 down_limit_fen=5760,
@@ -108,7 +114,7 @@ def create_fixture(directory: Path):
     )
     frozen = store.freeze_dataset(
         DatasetScope(
-            symbols=(SYMBOL,),
+            symbols=(symbol,),
             start=DAY,
             end=DAY,
             warmup_start=beginning,
@@ -119,7 +125,9 @@ def create_fixture(directory: Path):
         raise ValueError("synthetic fixture failed dataset admission")
     source = Path(__file__).resolve().parents[1] / "tests/fixtures/unified-replay"
     for mode, filename in (("minute", "plan.json"), ("daily", "daily-plan.json")):
-        plan = load_plan_json((source / filename).read_text(encoding="utf-8"))
+        plan_payload = json.loads((source / filename).read_text(encoding="utf-8"))
+        plan_payload.update(symbol=symbol, market=exchange)
+        plan = load_plan_json(json.dumps(plan_payload))
         research = UnifiedResearchInput(
             started_at=datetime.combine(DAY, time(9), SH),
             inventory_known=True,
@@ -140,7 +148,7 @@ def create_fixture(directory: Path):
                         ResearchAdjustmentProof(
                             proof_id="synthetic-verified-factor-proof",
                             dataset_hash=frozen.dataset_hash,
-                            symbol=SYMBOL,
+                            symbol=symbol,
                             provider="TUSHARE",
                             adjustment_as_of=DAY,
                             available_at=proof_at,
@@ -158,7 +166,7 @@ def create_fixture(directory: Path):
                     ),
                     "calendar_extension": (
                         TradingDay(
-                            exchange="SSE",
+                            exchange=exchange,
                             cal_date=DAY + timedelta(days=1),
                             is_open=True,
                             previous_trade_date=DAY,
@@ -179,9 +187,15 @@ def create_fixture(directory: Path):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument(
+        "--symbol", required=True, help="Canonical Shanghai or Shenzhen stock code.",
+    )
     args = parser.parse_args()
     directory = args.output.resolve()
-    dataset_hash = create_fixture(directory)
+    try:
+        dataset_hash = create_fixture(directory, symbol=args.symbol)
+    except ValueError as error:
+        parser.error(str(error))
     print(json.dumps({"directory": str(directory), "datasetHash": dataset_hash}))
 
 

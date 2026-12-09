@@ -8,6 +8,8 @@ from typing import Literal
 from trade_plan_monitor.ai.ai_treatment_guards import binding_supported, trading_directive
 from trade_plan_monitor.ai.daily_review import DailyMapping, semantic_values
 from trade_plan_monitor.ai.source_boundaries import (
+    close_statement_requires_proof,
+    natural_background_treatments,
     partition_at,
     repeats_executable,
     source_partitions,
@@ -61,16 +63,6 @@ from trade_plan_monitor.ai.source_treatments import (
     missing_value_supplement,
     source_parts,
 )
-from trade_plan_monitor.ai.source_x02_buy_offline import (
-    x02_buy_declaration_sentence,
-    x02_buy_execution_sentence,
-    x02_buy_reference_formula_field,
-)
-from trade_plan_monitor.ai.source_x02_risk_offline import (
-    x02_ordinary_conflict_sentence,
-    x02_risk_confirmation_sentence,
-)
-from trade_plan_monitor.ai.source_x02_sell_offline import x02_sell_sentence
 from trade_plan_monitor.domain.daily_hash import canonical
 from trade_plan_monitor.domain.daily_plan_validation import daily_draft_content_sha256
 from trade_plan_monitor.domain.daily_scope import scope_hash
@@ -192,17 +184,10 @@ def analyze_source(draft, mapping, source, *, normalization=None, controls=None,
         and binding.supplement_id == approval.supplement_id
         and binding.value == approval.value == values.get(binding.path)
     }
-    preamble = simulated_plan_preamble(
-        source, buy_reference_formula=x02_buy_reference_formula_field(draft, source, source_hash),
-    ) if draft.schema_version == 5 else ()
-    buy_declaration = x02_buy_declaration_sentence(draft, source, source_hash)
-    ordinary_conflict = x02_ordinary_conflict_sentence(draft, source, source_hash)
+    preamble = simulated_plan_preamble(source) if draft.schema_version == 5 else ()
     include_report_forms = draft.schema_version == 10
     sentences = (*literal_sentences(source, draft=draft, include_report_forms=include_report_forms,
-                                    reclaim_fact_criteria=reclaim_fact_criteria), *preamble,
-                 *x02_sell_sentence(draft, source, source_hash),
-                 *buy_declaration, *x02_buy_execution_sentence(draft, source, source_hash),
-                 *x02_risk_confirmation_sentence(draft, source, source_hash), *ordinary_conflict)
+                                    reclaim_fact_criteria=reclaim_fact_criteria), *preamble)
     parsed = declarations(source)
     report_context_spans = {(row.start, row.end) for row in mapping.clauses
                             if row.disposition == "CONTEXT"}
@@ -219,12 +204,13 @@ def analyze_source(draft, mapping, source, *, normalization=None, controls=None,
             if supplement is not None:
                 human_sides[declaration.path] = supplement.value
     partitions = source_partitions(source)
+    background_treatments = natural_background_treatments(source, partitions)
     groups = relation_groups(parsed, source_hash)
     proven_paths = {}
     obligations, issues = [], []
     accepted_proposals = set()
     parts = _risk_parts(source, buy_suspension_parts(source, source_parts(source, clauses)),
-                        (*all_risks, *preamble, *ordinary_conflict, *buy_declaration))
+                        (*all_risks, *preamble, *background_treatments))
     base_counts = Counter(row.clause_id for row in parts)
     expanded_counts = Counter()
     atom_cache, total_expanded = {}, 0
@@ -299,6 +285,8 @@ def analyze_source(draft, mapping, source, *, normalization=None, controls=None,
                             if d.start <= clause.start < clause.end <= d.end), None)
         sentence = next((row for row in sentences
                          if row.start <= clause.start < clause.end <= row.end), None)
+        background = next((row for row in background_treatments
+                           if row.start <= clause.start < clause.end <= row.end), None)
         mapped = mapped_clauses.get(clause.clause_id)
         path, group, meaning, relations = (), None, None, ()
         deadline = deadline_supplement(clause.excerpt, draft, mapping)
@@ -453,6 +441,22 @@ def analyze_source(draft, mapping, source, *, normalization=None, controls=None,
             path = (deadline.path,)
             meaning = canonical(dict(treatment="REGISTERED_DEADLINE_CONVERSION",
                 supplement=deadline.model_dump(mode="json")))
+        elif background is not None:
+            if background.unresolved:
+                kind, scope, state = "UNKNOWN", "UNKNOWN", "UNRESOLVED"
+                issues.append(CoverageIssue(code="SOURCE_CONTEXT_UNVERIFIED",
+                    path="source." + clause.clause_id, start=clause.start, end=clause.end,
+                    message="The close statement lacks a complete predicate or exact A owner."))
+            elif background.repeated_from is None:
+                kind, scope, state = "PREDICATE", "UNKNOWN", "CONFLICT"
+                issues.append(CoverageIssue(code="SOURCE_RELATION_MISMATCH",
+                    path="source." + clause.clause_id, start=clause.start, end=clause.end,
+                    message="A mandatory directive in background cannot supply "
+                            "executable A authority."))
+            else:
+                kind, scope, state = "CONTEXT", "PLAN", "CONTEXT_VERIFIED"
+                meaning = canonical(dict(treatment="EXACT_EXECUTABLE_CONDITION_RESTATEMENT",
+                                         executable_span=background.repeated_from))
         else:
             treatment = positive_context(clause.excerpt, metadata=metadata,
                                          include_report_forms=include_report_forms)
@@ -464,7 +468,8 @@ def analyze_source(draft, mapping, source, *, normalization=None, controls=None,
             if (not treatment and mapped is not None and mapped.disposition == "CONTEXT"
                     and mapped.semantic_role in {"HISTORICAL", "ACCOUNT", "COMMENTARY"}
                     and not mapped.paths and mapped.reason and mapped.reason.strip()
-                    and not trading_directive(mapped.excerpt)):
+                    and not trading_directive(mapped.excerpt)
+                    and not close_statement_requires_proof(mapped.excerpt)):
                 kind, scope, state = "CONTEXT", "PLAN", "CONTEXT_VERIFIED"
                 meaning = canonical(dict(treatment="AI_ACCEPTED_CONTEXT",
                                          role=mapped.semantic_role, reason=mapped.reason))

@@ -99,8 +99,15 @@ describe("AppShell", () => {
     expect(wrapper.get('[role="status"][aria-live="polite"]').text()).toContain("连接已恢复");
     expect(wrapper.get("#main-content").text()).toContain("监控总览");
 
+    const navigated = new Promise<void>((resolve) => {
+      const unregister = router.afterEach(() => {
+        unregister();
+        resolve();
+      });
+    });
     await wrapper.get('nav[aria-label="主要导航"] a[href="/plans"]').trigger("click");
-    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe("/plans"));
+    await navigated;
+    expect(router.currentRoute.value.path).toBe("/plans");
     await flushPromises();
 
     expect(wrapper.get("#main-content").text()).toContain("计划工作台");

@@ -31,6 +31,8 @@ from trade_plan_monitor.ai.prompts import (
     build_plan_extraction_prompt,
 )
 
+from trade_plan_monitor.market_index.identity import resolve_board_reference
+
 CURRENT_LOCAL_PROMPT_BYTES = 75_000
 
 APPROVED_MODEL = "deepseek-v4-pro"
@@ -401,17 +403,21 @@ class MarketBudget:
         self,
         budget: Budget,
         *,
+        stock_symbol: str | None = None,
         stop_on_failure_keys: frozenset[str] = frozenset(),
         on_failure: Callable[[str, dict[str, object]], None] | None = None,
     ) -> None:
         self._budget = budget
+        if stock_symbol is not None:
+            resolve_board_reference(stock_symbol)
+        self._stock_symbol = stock_symbol
         self._stop_on_failure_keys = stop_on_failure_keys
         self._on_failure = on_failure
 
     def call(self, query: Callable[..., Any], name: str, fields: str = "", **kwargs: object) -> Any:
         symbol = kwargs.get("ts_code")
         if name in {"rt_min_daily", "rt_min", "daily"}:
-            if symbol != "003043.SZ":
+            if self._stock_symbol is None or symbol != self._stock_symbol:
                 self._budget.reject()
         elif name in {"idx_mins", "rt_idx_min_daily", "index_daily"}:
             if symbol not in _INDEXES:
@@ -670,7 +676,7 @@ def _create_guarded_app(
     )
 
 
-async def _deactivate_isolated_plan(database: Path) -> str:
+async def _deactivate_isolated_plan(database: Path, *, stock_symbol: str) -> str:
     """Leave a test-owned plan inactive even if the browser session ended early."""
 
     if not database.exists():
@@ -684,11 +690,11 @@ async def _deactivate_isolated_plan(database: Path) -> str:
     )
     await plans.start()
     try:
-        state = await plans.get_plan_activation_state(symbol="003043.SZ")
+        state = await plans.get_plan_activation_state(symbol=stock_symbol)
         if state is None or not state.active:
             return "INACTIVE"
         await plans.deactivate_plan(
-            command=PlanDeactivationCommand(symbol="003043.SZ", expected_revision=state.revision),
+            command=PlanDeactivationCommand(symbol=stock_symbol, expected_revision=state.revision),
             context=MutationContext(idempotency_key=uuid4().hex, request_id=uuid4().hex),
         )
         return "DEACTIVATED"
@@ -738,6 +744,7 @@ async def _serve_offline(
     run_id: str,
     *,
     ai_inner_transport: httpx.MockTransport,
+    stock_symbol: str,
     market_client_factory: Callable[[object], object],
     session_root: Path | None = None,
     market_caps: Mapping[str, int] = _MARKET_CAPS,
@@ -755,6 +762,7 @@ async def _serve_offline(
     """Exercise guarded lifecycle/audit with explicitly simulated suppliers only."""
     if not isinstance(ai_inner_transport, httpx.MockTransport):
         raise BudgetDenied
+    resolve_board_reference(stock_symbol)
     approved_sources(prompt_version=prompt_version)
     import uvicorn
 
@@ -845,6 +853,7 @@ async def _serve_offline(
 
     market_guard = MarketBudget(
         market_budget,
+        stock_symbol=stock_symbol,
         stop_on_failure_keys=stop_on_market_failure_keys,
         on_failure=record_market_failure,
     )
@@ -887,7 +896,7 @@ async def _serve_offline(
             async def recover_after_activation() -> None:
                 while not server.should_exit:
                     if getattr(app.state, "plan_web_lifecycle", None) is plan_lifecycle:
-                        state = await plan_lifecycle.get_plan_activation_state(symbol="003043.SZ")
+                        state = await plan_lifecycle.get_plan_activation_state(symbol=stock_symbol)
                         if state is not None and state.active:
                             runtime = app.state.runtime_lifecycle
                             try:
@@ -956,7 +965,7 @@ async def _serve_offline(
         production.create_tushare_client = original_factory
         try:
             audit["isolatedPlanCleanup"] = await asyncio.wait_for(
-                _deactivate_isolated_plan(database),
+                _deactivate_isolated_plan(database, stock_symbol=stock_symbol),
                 timeout=max(0, cleanup_deadline - monotonic()),
             )
         except Exception as error:

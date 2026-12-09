@@ -104,7 +104,7 @@ function fieldError(field: keyof RunFilterDraft): string | undefined {
     <p v-if="activeConditions()" class="run-filters__hint" data-testid="active-run-filters">当前筛选：{{ activeConditions() }}</p>
     <form class="run-filters__grid" @submit.prevent="apply">
       <div class="run-filters__field">
-        <label for="run-filter-symbol">股票代码 <span>可选，例如 000001.SZ</span></label>
+        <label for="run-filter-symbol">股票代码 <span>可选，6 位数字加 .SH 或 .SZ</span></label>
         <input
           id="run-filter-symbol"
           v-model="symbol"

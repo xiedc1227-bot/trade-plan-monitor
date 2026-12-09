@@ -112,7 +112,7 @@ def test_simulated_scheduler_retries_only_lagging_physical_index_request(
     monkeypatch.setattr(
         production,
         "create_tushare_client",
-        _guarded_market_factory(make_client, MarketBudget(budget)),
+        _guarded_market_factory(make_client, MarketBudget(budget, stock_symbol="003043.SZ")),
     )
     pace = VirtualPace()
     controller = create_live_tushare_request_controller(
@@ -330,7 +330,7 @@ def test_real_lifespan_api_review_scheduler_and_guards_are_wired_offline(
     monkeypatch.setattr(
         production,
         "create_tushare_client",
-        _guarded_market_factory(make_client, MarketBudget(market_budget)),
+        _guarded_market_factory(make_client, MarketBudget(market_budget, stock_symbol="003043.SZ")),
     )
     monkeypatch.setattr(monitor_composition, "SystemClock", lambda: clock)
     pace = VirtualPace()
@@ -566,8 +566,10 @@ def test_real_lifespan_api_review_scheduler_and_guards_are_wired_offline(
             assert sent == list(sources)
             assert ai_budget.snapshot()["totalAttempts"] == 3
             assert all(set(timeout.values()) == {30.0} for timeout in request_timeouts)
-    assert asyncio.run(_deactivate_isolated_plan(database)) == "DEACTIVATED"
-    assert asyncio.run(_deactivate_isolated_plan(database)) == "INACTIVE"
+    stock_symbol = "003043.SZ"
+    result = asyncio.run(_deactivate_isolated_plan(database, stock_symbol=stock_symbol))
+    assert result == "DEACTIVATED"
+    assert asyncio.run(_deactivate_isolated_plan(database, stock_symbol=stock_symbol)) == "INACTIVE"
     assert original_database.read_bytes() == b"untouched-original-database-sentinel"
 
 
@@ -634,7 +636,8 @@ def test_launcher_denial_exits_with_sanitized_audit_and_restores_factory(
     monkeypatch.setattr(uvicorn, "Server", LocalServer)
     if cleanup_hangs:
 
-        async def slow_deactivation(_database: Path) -> str:
+        async def slow_deactivation(_database: Path, *, stock_symbol: str) -> str:
+            assert stock_symbol == "003043.SZ"
             await asyncio.sleep(1)
             return "INACTIVE"
 
@@ -647,6 +650,7 @@ def test_launcher_denial_exits_with_sanitized_audit_and_restores_factory(
             _serve_offline(
                 "r14-20260914-a",
                 market_client_factory=original_factory,
+                stock_symbol="003043.SZ",
                 ai_inner_transport=httpx.MockTransport(lambda _: httpx.Response(500)),
             )
         )
@@ -725,7 +729,7 @@ def test_r17_failed_ai_without_activation_keeps_index_budget_and_health(
     monkeypatch.setattr(
         production,
         "create_tushare_client",
-        _guarded_market_factory(make_client, MarketBudget(budget)),
+        _guarded_market_factory(make_client, MarketBudget(budget, stock_symbol="003043.SZ")),
     )
     monkeypatch.setattr(monitor_composition, "SystemClock", lambda: clock)
     pace = VirtualPace()
@@ -867,7 +871,7 @@ def test_r17_missing_index_daily_cache_denies_extra_physical_starts(
     monkeypatch.setattr(
         production,
         "create_tushare_client",
-        _guarded_market_factory(make_client, MarketBudget(market_budget)),
+        _guarded_market_factory(make_client, MarketBudget(market_budget, stock_symbol="003043.SZ")),
     )
     pace = VirtualPace()
     controller = create_live_tushare_request_controller(

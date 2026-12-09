@@ -31,8 +31,12 @@ def test_r22_contract_allows_only_one_calendar_start_and_no_ai() -> None:
     assert r22.STOP_ON_REFERENCE_FAILURE is True
 
 
-def test_r22_preflight_exposes_zero_ai_and_single_calendar_caps(monkeypatch) -> None:
+def test_r22_preflight_exposes_zero_ai_and_single_calendar_caps(monkeypatch, tmp_path) -> None:
     monkeypatch.setattr(r22, "_eligible", lambda _now: True)
+    config = tmp_path / "config"
+    config.mkdir()
+    (config / "app.yaml").write_text("{}\n", encoding="utf-8")
+    monkeypatch.setattr(r22.bounded, "_ROOT", tmp_path)
 
     result = r22._preflight()
 

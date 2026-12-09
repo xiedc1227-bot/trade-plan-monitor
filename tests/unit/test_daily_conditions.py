@@ -1107,52 +1107,24 @@ def test_x09_alert_uses_official_close_when_intraday_low_crosses_threshold():
         assert result.outcome == outcome
 
 
-def test_x09_alert_price_literal_matches_exact_fen_denomination():
-    from tests.unit.test_unified_plan_domain import (
-        _assert_x09_truth_source,
-        _schema11_x09,
-        _x09_truth,
-    )
+def test_literal_price_alert_requires_exact_fen_denomination():
+    from trade_plan_monitor.ai.source_literal_sentences import literal_sentences
 
-    from trade_plan_monitor.ai.source_literal_sentences import x09_daily_alert
-    from trade_plan_monitor.domain.plan_codec import load_schema11_plan_json
-
-    truth, source_bytes = _x09_truth()
-    _assert_x09_truth_source(truth, source_bytes)
-    source = source_bytes.decode("utf-8")
-    denomination, = (row for row in truth["obligations"] if row["id"] == "P-DENOMINATION")
-    assert denomination["span"] == [71, 84]
-    assert source[71:84] == "价格为人民币元，精确到分。"
-
-    alert_oracle, = (row for row in truth["obligations"] if row["id"] == "A-ALERT")
-    alert_span = tuple(alert_oracle["span"])
-    match, parsed = x09_daily_alert(source, alert_span)
-    assert match["price"] == "9.00"
-    plan = load_schema11_plan_json(json.dumps(_schema11_x09()))
-    alert, = plan.alert_rules
-    reference = alert.condition.reference
-    assert (parsed["reference"]["unit"], parsed["reference"]["value"]) == (
-        reference.unit, reference.value,
-    ) == ("FEN", 900)
-
-    sentence = source[slice(*alert_span)]
-    one_fen_higher = sentence.replace("9.00元", "9.01元", 1)
-    _, parsed = x09_daily_alert(one_fen_higher, (0, len(one_fen_higher)))
-    assert (parsed["reference"]["unit"], parsed["reference"]["value"]) == ("FEN", 901)
-
-    sub_fen = sentence.replace("9.00元", "9.005元", 1)
-    with pytest.raises(ValueError, match="retained X09 daily alert sentence is invalid"):
-        x09_daily_alert(sub_fen, (0, len(sub_fen)))
+    template = "当已完成15分钟K线收盘价低于{}元时，发出风险提醒。"
+    for price, fen in (("27.34", 2734), ("27.35", 2735)):
+        source = template.format(price)
+        sentence, = literal_sentences(source)
+        path = "alert_rules[0].condition.price_fen"
+        assert dict(sentence.expected)[path] == fen
+        atom, = ((start, end) for field, start, end in sentence.atoms if field == path)
+        assert source[slice(*atom)] == price
+    assert literal_sentences(template.format("27.345")) == ()
 
 
-def test_x09_fractional_fen_alert_roundtrips_and_fails_retained_source_check():
-    from tests.unit.test_unified_plan_domain import (
-        _assert_x09_truth_source,
-        _schema11_x09,
-        _x09_truth,
-    )
+def test_schema11_fractional_fen_alert_roundtrips_and_compares_without_rounding():
+    from tests.unit.test_unified_plan_domain import _schema11_x09
 
-    from trade_plan_monitor.ai.source_coverage import analyze_schema11_source_offline
+    from trade_plan_monitor.decision.daily_conditions import evaluate_schema11_daily_condition
     from trade_plan_monitor.domain.daily_plan_validation import (
         dump_schema11_draft_json,
         load_schema11_draft_json,
@@ -1162,22 +1134,10 @@ def test_x09_fractional_fen_alert_roundtrips_and_fails_retained_source_check():
         load_schema11_plan_json,
     )
 
-    truth, source = _x09_truth()
-    _assert_x09_truth_source(truth, source)
-    options = {
-        "source_sha256": truth["source"]["sha256"],
-        "relationship_span": (433, 588),
-        "rsi_span": (528, 536),
-        "alert_span": (588, 629),
-    }
     raw = _schema11_x09()
     original = load_schema11_draft_json(json.dumps(raw))
     reference = original.alert_rules[0].condition.reference
     assert (reference.unit, reference.value) == ("FEN", Decimal(900))
-    result = analyze_schema11_source_offline(original, source, **options)
-    assert result.alert.span == options["alert_span"]
-    assert result.status == "PARTIAL_OFFLINE"
-    assert result.authority_granted is False
 
     raw["alert_rules"][0]["condition"]["reference"]["value"] = "900.1"
     payload = json.dumps(raw)
@@ -1191,8 +1151,11 @@ def test_x09_fractional_fen_alert_roundtrips_and_fails_retained_source_check():
         assert encoded_reference["value"] == "900.1"
         assert (reference.unit, reference.value) == ("FEN", Decimal("900.1"))
 
-    with pytest.raises(ValueError, match="^candidate does not match the retained X09 daily alert$"):
-        analyze_schema11_source_offline(draft, source, **options)
+    condition = plan.alert_rules[0].condition
+    for close, expected in ((900, "SATISFIED"), (901, "UNSATISFIED")):
+        evidence = evaluate_schema11_daily_condition(condition, _x09_series([close], 100))
+        assert evidence.outcome == expected
+        assert tuple(map(Decimal, evidence.operands)) == (Decimal(close), Decimal("900.1"))
 
 
 def _x09_buy_grid_evidence():

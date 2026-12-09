@@ -16,13 +16,15 @@ from pathlib import Path
 from time import monotonic
 from uuid import uuid4
 
+from trade_plan_monitor.backtest.dataset import exchange_for_symbol
 from trade_plan_monitor.domain.plan_codec import load_plan_yaml
-from trade_plan_monitor.domain.plan_models import EntryPolicy, IndexCloseGteMaCondition
+from trade_plan_monitor.domain.plan_models import EntryPolicy, IndexCloseGteMaCondition, TradePlan
 from trade_plan_monitor.domain.plan_validation import (
     ALL_MARKET_EVIDENCE,
     migrate_trade_plan_to_schema_v2,
     validate_trade_plan,
 )
+from trade_plan_monitor.market_index.identity import resolve_board_reference
 from trade_plan_monitor.runtime.clock import SystemClock
 from trade_plan_monitor.runtime.scheduler import DeadlineKind, MarketDeadline
 from trade_plan_monitor.state.database import (
@@ -34,13 +36,28 @@ from trade_plan_monitor.state.unit_of_work import SqlAlchemyUnitOfWork
 from trade_plan_monitor.web.monitor_composition import create_monitor_composition
 
 
-async def verify(config_path: Path, *, wait_for_scheduled_close: bool = False) -> dict[str, object]:
+async def verify(
+    config_path: Path,
+    *,
+    symbols: tuple[str, str],
+    plan_template: Path,
+    wait_for_scheduled_close: bool = False,
+) -> dict[str, object]:
     import trade_plan_monitor.runtime.production as production
 
     clock = SystemClock()
     started = clock.now()
     if started.time() < time(15, 20):
         raise RuntimeError("this bounded acceptance requires the after-close window")
+    expected_indexes = {
+        resolve_board_reference(symbol).index_code.value: "LIVE" for symbol in symbols
+    }
+    symbol_markets = tuple((symbol, exchange_for_symbol(symbol)) for symbol in symbols)
+    if len(symbol_markets) != 2 or {market for _, market in symbol_markets} != {"SZSE", "SSE"}:
+        raise ValueError("Choose one Shanghai and one Shenzhen stock code.")
+    sample = load_plan_yaml(plan_template.read_text(encoding="utf-8"))
+    if not isinstance(sample, TradePlan) or sample.schema_version != 1:
+        raise ValueError("The acceptance plan template must use Schema 1.")
     root = config_path.resolve().parent.parent
     run_id = uuid4().hex
     output = root / "data/live-certification" / f"production-{run_id}.json"
@@ -51,9 +68,8 @@ async def verify(config_path: Path, *, wait_for_scheduled_close: bool = False) -
     sessions = create_session_factory(engine)
     # Test fixtures have an explicit pre-open activation origin in their own DB.
     activation_at = started.replace(hour=9, minute=0, second=0, microsecond=0)
-    sample = load_plan_yaml((root / "config/plans/003043.SZ.sample.yaml").read_text("utf-8"))
     with SqlAlchemyUnitOfWork(sessions, clock=lambda: activation_at) as work:
-        for symbol, market in (("003043.SZ", "SZSE"), ("600000.SH", "SSE")):
+        for symbol, market in symbol_markets:
             plan = sample.model_copy(
                 update={
                     "symbol": symbol,
@@ -61,7 +77,7 @@ async def verify(config_path: Path, *, wait_for_scheduled_close: bool = False) -
                     "plan_id": f"acceptance-{symbol}",
                 }
             )
-            plan = migrate_trade_plan_to_schema_v2(plan, new_version=2)
+            plan = migrate_trade_plan_to_schema_v2(plan, new_version=plan.version + 1)
             plan = plan.model_copy(
                 update={
                     "entry": EntryPolicy(
@@ -154,7 +170,7 @@ async def verify(config_path: Path, *, wait_for_scheduled_close: bool = False) -
         ]
         report["freshIntradayCertifiedByThisRun"] = False
         report["intradayHealth"] = {}
-        for symbol in ("003043.SZ", "600000.SH"):
+        for symbol in symbols:
             health = await first.read_service.get_symbol_health(symbol=symbol)
             report["intradayHealth"][symbol] = health.model_dump(mode="json", by_alias=True)
         pipeline = original_deadline.__self__._pipeline
@@ -162,7 +178,7 @@ async def verify(config_path: Path, *, wait_for_scheduled_close: bool = False) -
             code.value: snapshot.health.value
             for code, snapshot in pipeline.index_service.latest_snapshots().items()
         }
-        assert report["indexes"] == {"000001.SH": "LIVE", "399001.SZ": "LIVE"}
+        assert report["indexes"] == expected_indexes
         count = len(calls)
         # An incomplete identity has no claim; offline tests cover committed intraday idempotency.
         if result:
@@ -239,6 +255,14 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, default=Path("config/app.yaml"))
     parser.add_argument(
+        "--symbols", nargs=2, required=True, metavar="CODE",
+        help="One canonical Shanghai stock code and one canonical Shenzhen stock code.",
+    )
+    parser.add_argument(
+        "--plan-template", type=Path, required=True,
+        help="Schema 1 YAML template for the isolated acceptance plans.",
+    )
+    parser.add_argument(
         "--authorize", required=True, choices=["LPC006_LPC008_PRODUCTION_ACCEPTANCE"]
     )
     parser.add_argument(
@@ -248,7 +272,12 @@ def main() -> None:
     )
     args = parser.parse_args()
     report = asyncio.run(
-        verify(args.config, wait_for_scheduled_close=args.wait_for_scheduled_close)
+        verify(
+            args.config,
+            symbols=(args.symbols[0], args.symbols[1]),
+            plan_template=args.plan_template,
+            wait_for_scheduled_close=args.wait_for_scheduled_close,
+        )
     )
     if report.get("outcome") != "PASSED":
         raise SystemExit(1)

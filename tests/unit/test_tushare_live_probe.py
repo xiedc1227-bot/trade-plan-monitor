@@ -27,6 +27,12 @@ AFTERNOON_OBSERVED_AT = datetime(2026, 9, 7, 14, 46, 2, tzinfo=SHANGHAI)
 STOCK_AFTERNOON_OBSERVED_AT = datetime(2026, 9, 7, 13, 18, 13, tzinfo=SHANGHAI)
 
 
+STOCK_SYMBOLS = (
+    "600000.SH", "000001.SZ", "000002.SZ", "000063.SZ", "000333.SZ", "000651.SZ",
+    "300750.SZ", "600036.SH", "600519.SH", "601318.SH",
+)
+
+
 class _Controller:
     def __init__(self) -> None:
         self.calls: list[TushareOperation] = []
@@ -370,6 +376,7 @@ def test_stock_probe_certifies_all_surfaces_and_end_labeled_minutes(
 
     profile = asyncio.run(
         certify_stock(
+            stock_symbols=STOCK_SYMBOLS,
             client=client,
             request_controller=controller,
             observed_at=STOCK_AFTERNOON_OBSERVED_AT,
@@ -399,6 +406,7 @@ def test_stock_probe_accepts_omitted_fixed_current_day_frequency(
 ) -> None:
     profile = asyncio.run(
         certify_stock(
+            stock_symbols=STOCK_SYMBOLS,
             client=_MissingCurrentDayFrequencyClient(),
             request_controller=_Controller(),
             observed_at=STOCK_AFTERNOON_OBSERVED_AT,
@@ -417,6 +425,7 @@ def test_stock_probe_accepts_opening_snapshot_before_complete_end_labeled_minute
 ) -> None:
     profile = asyncio.run(
         certify_stock(
+            stock_symbols=STOCK_SYMBOLS,
             client=_OpeningSnapshotEndLabeledStockClient(),
             request_controller=_Controller(),
             observed_at=STOCK_AFTERNOON_OBSERVED_AT,
@@ -434,6 +443,7 @@ def test_stock_probe_accepts_legal_end_labeled_minutes_with_an_intraday_gap(
 ) -> None:
     profile = asyncio.run(
         certify_stock(
+            stock_symbols=STOCK_SYMBOLS,
             client=_OpeningSnapshotEndLabeledStockClientWithGap(),
             request_controller=_Controller(),
             observed_at=STOCK_AFTERNOON_OBSERVED_AT,
@@ -451,6 +461,7 @@ def test_stock_probe_rejects_opening_snapshot_without_session_boundary_evidence(
 ) -> None:
     profile = asyncio.run(
         certify_stock(
+            stock_symbols=STOCK_SYMBOLS,
             client=_OpeningSnapshotOnlyStockClient(),
             request_controller=_Controller(),
             observed_at=OBSERVED_AT,
@@ -489,6 +500,7 @@ def test_stock_probe_rejects_unproven_opening_snapshot_shapes(
 ) -> None:
     profile = asyncio.run(
         certify_stock(
+            stock_symbols=STOCK_SYMBOLS,
             client=_StockTimestampShapeClient(timestamps),
             request_controller=_Controller(),
             observed_at=OBSERVED_AT,
@@ -589,6 +601,7 @@ def test_stock_probe_stops_every_later_call_after_first_rate_limit(tmp_path: Pat
 
     profile = asyncio.run(
         certify_stock(
+            stock_symbols=STOCK_SYMBOLS,
             client=client,
             request_controller=controller,
             observed_at=OBSERVED_AT,

@@ -5,6 +5,7 @@ from dataclasses import dataclass, replace
 from decimal import Decimal
 
 from trade_plan_monitor.ai.source_boundaries import source_partitions
+from trade_plan_monitor.ai.source_context import historical_purchase_quantity
 from trade_plan_monitor.domain.daily_hash import canonical, daily_hash
 from trade_plan_monitor.domain.daily_scope import scope_hash
 
@@ -26,23 +27,21 @@ _ALERT = re.compile(
     r"(?P<alert>发出风险提醒)。"
 )
 _SIMULATED_PLAN_PREAMBLE = re.compile(
-    r"\A(?P<identity>This independent simulated monitoring plan is for "
-    r"(?P<symbol>[0-9]{6}\.(?:SH|SZ|BJ)) on (?P<market>SSE|SZSE|BSE),) "
-    r"(?P<dates>valid from (?P<start_date>[0-9]{4}-[0-9]{2}-[0-9]{2}) through "
+    r"\A(?P<identity>(?:This (?:independent )?simulated monitoring plan is|Simulated monitoring plan)"
+    r" for (?P<symbol>[0-9]{6}\.(?:SH|SZ|BJ)) on (?P<market>SSE|SZSE|BSE),) "
+    r"(?P<dates>valid from (?P<start_date>[0-9]{4}-[0-9]{2}-[0-9]{2}) (?:through|to) "
     r"(?P<end_date>[0-9]{4}-[0-9]{2}-[0-9]{2}) inclusive,) "
-    r"(?P<manual>with manual activation\. )"
-    rf"(?P<cap>The maximum total position is (?P<qty>{_N}) shares;) "
-    r"(?P<allocation>no CORE/TACTICAL allocation is supplied\.)(?=\r?\n|\Z)"
+    r"(?P<manual>with (?:manual|explicit human) activation\. )"
+    rf"(?P<cap>[Tt]he maximum (?:total )?position is (?P<qty>{_N}) shares[.;])"
+    r"(?: no CORE/TACTICAL allocation is supplied\.)?(?=\r?\n|\Z)"
 )
-_SIMULATED_TRADING_RULES = re.compile(
-    r"(?P<tick>All prices are yuan with one-fen ticks\.)"
-    r"(?P<daily_source> Daily conditions use complete official QFQ bars from one verified provider,) "
-    r"(?P<monitoring>comparable to the current quote\. Use daily-ta-v2,) "
-    r"MA20 period 20, (?P<ma60>MA60 period 60,) "
-    r"(?P<rsi14>RSI14 period 14 and )(?P<macd>500 observations for MACD\.) "
-    r"D means the latest completed session, "
-    r"offset 0\. (?P<special>Unknown special market states block;) "
-    r"(?P<settlement>sales obey T\+1) and sellableinventory\.(?=\r?\n|\Z)"
+_SIMULATED_TRADING_DECLARATIONS = (
+    (r"(?:All )?[Pp]rices are (?:in )?yuan with (?:one|1)-fen ticks\.",
+     "trading_rules.tick_size_fen", 1),
+    (r"Unknown special market states block (?:new )?trades\.",
+     "trading_rules.special_state_restrictions", "BLOCK_UNVERIFIED"),
+    (r"(?:Sales obey T\+1|Sales settle in the next exchange session)\.",
+     "trading_rules.settlement", "NEXT_EXCHANGE_SESSION"),
 )
 _DAILY_RECLAIM_FIRST_LOT = re.compile(
     rf"^(?P<observation>[1-9]\d{{0,2}}\. \*\*{_DAY}(?:若|如果)(?:继续|仍)在"
@@ -75,135 +74,10 @@ _REPORT_HEADING = re.compile(
 )
 
 
-_X09_HISTORICAL_BUY_EXCLUSION = re.compile(
-    r"(?m)^B\. 背景说明\r?\n"
-    r"(?P<history>Historical record: bought 100 shares on 2026-08-01\.)\r?\n"
-    r"Account record: current holdings are 0 shares\.\r?\n"
-    r"A规定收盘>=10\.00元；此处只是完全相同条件的说明，不新增条件。"
-    r"(?P<tail>历史100股不是本次库存，也不产生第二条买入。)"
+_HISTORICAL_BUY_EXCLUSION = re.compile(
+    rf"历史(?P<quantity>{_N})股(?:不是本次库存|不计入本次初始持仓)，"
+    r"(?:也不产生|不新增)(?:第二条)?买入(?:规则)?。"
 )
-
-_X09_SOURCE_IDENTITY = re.compile(
-    r"\A这是一份独立模拟监控计划，证券(?P<symbol>[0-9]{6}\.(?:SH|SZ|BJ))，"
-    r"市场(?P<market>SSE|SZSE|BSE)，"
-)
-_X09_DAILY_RELATION = re.compile(
-    rf"必须同时满足官方日K收盘>=(?P<floor>{_P})元、日内最高<=(?P<high>{_P})元，以及量能组。"
-    r"不是把收盘和最高价两条件作或。\n"
-    rf"量能组一般要求D成交量<=此前(?P<window>{_N})日均量；"
-    rf"唯一例外为同时收盘>=(?P<exception_floor>{_P})元且"
-    rf"(?P<rsi>RSI(?P<period>{_N})>(?P<threshold>{_P}))时可不要求量比。"
-    r"该例外不豁免收盘(?P=floor)下限和最高(?P=high)上限，不得把RSI变成所有路径的硬门槛。\n"
-)
-
-_X09_DAILY_ALERT = re.compile(
-    rf"(?P<trigger>若官方收盘<(?P<price>{_P})元)，"
-    r"(?P<reminder>只发(?P<purpose>取消买入计划)的(?P<kind>RISK_ALERT))，"
-    r"(?P<non_liquidation>不是清仓SELL)。"
-)
-
-_X09_POSITION_CAP = re.compile(rf"最大计划持仓(?P<maximum>{_N})股。")
-_X09_BUY_POLICY = re.compile(
-    rf"只有一条(?P<bucket>TACTICAL)买入(?P<quantity>{_N})股，无普通SELL、无风险清仓；"
-    r"本来源(?P<mode>ONCE_PER_RULE)。"
-    r"日线确认后仅下一交易所交易日整笔执行；"
-    r"有效期到(?P<expiry>[0-9]{4}-[0-9]{2}-[0-9]{2})当日，次日起不延长。"
-)
-
-_X09_PLAN_ACTIVATION = re.compile(
-    r"有效期(?P<start>[0-9]{4}-[0-9]{2}-[0-9]{2})至(?P<end>[0-9]{4}-[0-9]{2}-[0-9]{2})"
-)
-_X09_DAILY_POLICY = re.compile(
-    r"日线指完整官方前复权日K，同一已核实提供方并与当前报价可比；"
-    rf"(?P<formula>daily-ta-v2)，MA20周期(?P<MA20>{_N})、MA60周期(?P<MA60>{_N})、"
-    rf"RSI14周期(?P<RSI14>{_N})，MACD至少(?P<macd>{_N})观察。"
-)
-
-
-def x09_plan_preamble(source, activation_span, monitoring_span):
-    """Read the selected date clause and complete daily-policy sentence."""
-    dates = _X09_PLAN_ACTIVATION.fullmatch(source[slice(*activation_span)])
-    monitoring = _X09_DAILY_POLICY.fullmatch(source[slice(*monitoring_span)])
-    if dates is None or monitoring is None:
-        raise ValueError("the retained X09 preamble declarations are invalid")
-    return dates, monitoring
-
-
-def x09_trading_rules(source, spans):
-    """Read the selected settlement, price tick and special-state declarations."""
-    settlement, price_tick, special_state = (source[start:end] for start, end in spans)
-    tick = re.fullmatch(rf"最小价格单位(?P<fen>{_N})分", price_tick)
-    if (settlement != "卖出遵守T+1" or tick is None
-            or special_state != "特殊状态未核实则阻断。"):
-        raise ValueError("the retained X09 trading rule declarations are invalid")
-    return {
-        "settlement": "NEXT_EXCHANGE_SESSION",
-        "tick_size_fen": int(tick["fen"]),
-        "special_state_restrictions": "BLOCK_UNVERIFIED",
-    }
-
-
-def x09_buy_policy(source, position_span, rule_span):
-    """Read the exact position ceiling and single-buy declarations."""
-    cap = _X09_POSITION_CAP.fullmatch(source[slice(*position_span)])
-    buy = _X09_BUY_POLICY.fullmatch(source[slice(*rule_span)])
-    if cap is None or buy is None:
-        raise ValueError("the retained X09 buy policy declarations are invalid")
-    return int(cap["maximum"]), buy
-
-
-def x09_source_identity(source):
-    """Read the security and exchange declared at the start of the retained source."""
-    match = _X09_SOURCE_IDENTITY.match(source)
-    if match is None:
-        raise ValueError("the retained X09 source security and market declaration is invalid")
-    return match["symbol"], match["market"]
-
-
-def _x09_fixed_price(field, comparator, price):
-    yuan, _, cents = price.partition(".")
-    return {
-        "type": "DAILY_PRICE_COMPARE", "field": field, "offset": 0, "comparator": comparator,
-        "reference": {"mode": "FIXED", "unit": "FEN", "as_of": None,
-                      "value": int(yuan) * 100 + int(cents.ljust(2, "0"))},
-    }
-
-
-def x09_daily_alert(source, alert_span):
-    """Read the complete advisory sentence, including its literal purpose."""
-    match = _X09_DAILY_ALERT.fullmatch(source[slice(*alert_span)])
-    if match is None:
-        raise ValueError("the retained X09 daily alert sentence is invalid")
-    return match, _x09_fixed_price("close", "LT", match["price"])
-
-
-def x09_daily_relationship(source, relationship_span, rsi_span):
-    """Read the complete two-line relationship from the selected source span."""
-    start, end = relationship_span
-    match = _X09_DAILY_RELATION.fullmatch(source[start:end])
-    if match is None or tuple(start + boundary for boundary in match.span("rsi")) != rsi_span:
-        raise ValueError("the retained X09 daily relationship or RSI excerpt is invalid")
-
-    # The native MEAN denominator is the preceding window, excluding the bar at offset 0 (D).
-    volume = {
-        "type": "DAILY_VOLUME_RATIO", "offset": 0, "window": int(match["window"]),
-        "baseline": "MEAN", "comparator": "LTE", "ratio": 1,
-    }
-    rsi = {
-        "type": "DAILY_INDICATOR_COMPARE", "indicator": f"RSI{match['period']}",
-        "formula_version": "daily-ta-v2", "parameters": {"period": int(match["period"])},
-        "offset": 0, "comparator": "GT",
-        "reference": {"mode": "FIXED", "unit": "INDICATOR", "as_of": None,
-                      "value": match["threshold"], "source": match["rsi"]},
-    }
-    exception = {"type": "ALL", "conditions": (
-        _x09_fixed_price("close", "GTE", match["exception_floor"]), rsi,
-    )}
-    return {"type": "ALL", "conditions": (
-        _x09_fixed_price("close", "GTE", match["floor"]),
-        _x09_fixed_price("high", "LTE", match["high"]),
-        {"type": "ANY", "conditions": (volume, exception)},
-    )}
 
 
 @dataclass(frozen=True, slots=True)
@@ -366,24 +240,35 @@ def _entry_constraints(source, digest):
                              "No-chase needs reviewed pressure boundaries and trigger scope.")
 
 
-def _x09_historical_buy_exclusion(source, digest):
-    """Recognize only the exclusion tied to the exact earlier BUY record in B."""
-    match = _X09_HISTORICAL_BUY_EXCLUSION.search(source)
-    if match is None:
-        return ()
+def _historical_buy_exclusion(source, digest):
+    """Recognize an explicit non-policy exclusion tied to one earlier purchase in B."""
     partitions = source_partitions(source)
-    if tuple(label for _, label in partitions) != ("A", "B") or partitions[1][0] != match.start():
+    if tuple(label for _, label in partitions) != ("A", "B"):
         return ()
-    start, end = match.span("tail")
-    context = "X09_HISTORICAL_BUY_EXCLUSION"
+    background = partitions[1][0]
+    matches = tuple(_HISTORICAL_BUY_EXCLUSION.finditer(source, background))
+    if len(matches) != 1:
+        return ()
+    match, = matches
+    start, end = match.span()
+    if source[start - 1] not in "\r\n。；":
+        return ()
+    purchases = []
+    for line in re.compile(r"[^\r\n]+").finditer(source, background, start):
+        quantity = historical_purchase_quantity(line.group().strip())
+        if quantity is not None:
+            purchases.append((quantity, line.span()))
+    if len(purchases) != 1 or purchases[0][0] != int(match["quantity"]):
+        return ()
+    context = "HISTORICAL_BUY_EXCLUDED_FROM_CURRENT_PLAN"
     group = daily_hash("source-literal-sentence-v1", {
-        "source_hash": digest, "start": start, "end": end, "historical_span": match.span("history"),
+        "source_hash": digest, "start": start, "end": end, "historical_span": purchases[0][1],
         "expected": (), "context": context, "collection_sizes": [],
     })
     return (LiteralSentence(start, end, group, "PLAN", (), (), context=context),)
 
 
-def simulated_plan_preamble(source: str, *, buy_reference_formula: tuple = ()) -> tuple[LiteralSentence, ...]:
+def simulated_plan_preamble(source: str) -> tuple[LiteralSentence, ...]:
     """Recognize finite plan declarations without assuming current market facts."""
     match = _SIMULATED_PLAN_PREAMBLE.match(source)
     if match is None:
@@ -391,15 +276,15 @@ def simulated_plan_preamble(source: str, *, buy_reference_formula: tuple = ()) -
     digest = scope_hash(source)
     identity = (("symbol", match["symbol"]), ("market", match["market"]))
 
-    def fragment(match, part, expected, atoms, *, workflow=None, context=None):
+    def fragment(part, expected, atoms, *, workflow=None):
         start, end = match.span(part)
         evidence = dict(source_hash=digest, start=start, end=end, expected=expected,
-                        context=context, collection_sizes=[])
+                        context=None, collection_sizes=[])
         if workflow is not None:
             evidence["workflow"] = workflow
         group = daily_hash("source-literal-sentence-v1", evidence)
         return LiteralSentence(start, end, group, "PLAN", expected, atoms,
-                               context=context, workflow=workflow)
+                               workflow=workflow)
 
     dates = (
         ("activation.mode", "DATE_RANGE"),
@@ -407,75 +292,32 @@ def simulated_plan_preamble(source: str, *, buy_reference_formula: tuple = ()) -
         ("activation.end_date", match["end_date"]),
     )
     preamble = (
-        fragment(match, "identity", identity, (
+        fragment("identity", identity, (
             ("symbol", *match.span("symbol")), ("market", *match.span("market")),
         )),
-        fragment(match, "dates", (*identity, *dates), (
+        fragment("dates", (*identity, *dates), (
             ("activation.mode", *match.span("dates")),
             ("activation.start_date", *match.span("start_date")),
             ("activation.end_date", *match.span("end_date")),
         )),
-        fragment(match, "manual", identity, (), workflow="EXPLICIT_REVIEWED_ACTIVATION_REQUIRED"),
-        fragment(match, "cap", (*identity, ("position.max_qty", int(match["qty"]))),
+        fragment("manual", identity, (), workflow="EXPLICIT_REVIEWED_ACTIVATION_REQUIRED"),
+        fragment("cap", (*identity, ("position.max_qty", int(match["qty"]))),
                  (("position.max_qty", *match.span("qty")),)),
     )
-    next_line = match.end() + (2 if source.startswith("\r\n", match.end()) else 1)
-    trading = _SIMULATED_TRADING_RULES.match(source, next_line)
-    if trading is None:
-        return preamble
-    declarations = (
-        ("tick", "trading_rules.tick_size_fen", 1),
-        ("special", "trading_rules.special_state_restrictions", "BLOCK_UNVERIFIED"),
-        ("settlement", "trading_rules.settlement", "NEXT_EXCHANGE_SESSION"),
-    )
-    proven = (*preamble, *(fragment(trading, part, (*identity, (path, value)), (
-        (path, *trading.span(part)),
-    )) for part, path, value in declarations))
-
-    from trade_plan_monitor.ai.source_x02_sell_offline import _SOURCE_SHA256
-
-    if digest != _SOURCE_SHA256:
-        return proven
-
-    from trade_plan_monitor.market_data.daily_indicators import PARAMETERS
-
-    for part, indicator, period in (("ma60", "MA60", 60), ("rsi14", "RSI14", 14)):
-        if PARAMETERS.get(indicator) == {"period": period}:
-            proven = (*proven, fragment(
-                trading, part, (*identity, ("monitoring.indicator_formula_version", "daily-ta-v2")), (),
-                workflow=f"RETAINED_X02_{indicator}_FORMULA_DECLARATION",
-            ))
-    allocation = (
-        *identity,
-        ("position.core_target_qty", None), ("position.tactical_target_qty", None),
-        ("position.allocation_provenance", None), ("position.allocation_evidence", None),
-    )
-    proven = (*proven, fragment(match, "allocation", allocation, (),
-                               context="ALLOCATION_NOT_DECLARED"))
-    x02_declarations = (
-        ("daily_source", (
-            ("monitoring.price_basis", "QFQ"),
-            ("monitoring.source_requirement", "ONE_VERIFIED_PROVIDER"),
-        )),
-        ("monitoring", (
-            ("monitoring.comparability_requirement", "CURRENT_QUOTE_BASIS"),
-            ("monitoring.indicator_formula_version", "daily-ta-v2"),
-            *buy_reference_formula,
-        )),
-        ("macd", (("monitoring.macd_min_observations", 500),)),
-    )
-    proven = (*proven, *(fragment(trading, part, (*identity, *fields),
-                                 tuple((path, *trading.span(part)) for path, _ in fields))
-                         for part, fields in x02_declarations))
-
-    start, end = 2071, 2132
-    if source[start:end] != " No real holdings, cash, costs, approval or fill is declared.":
-        return proven
-    context = "ACCOUNT_FACTS_NOT_DECLARED"
-    group = daily_hash("source-literal-sentence-v1", dict(
-        source_hash=digest, start=start, end=end, expected=(), context=context, collection_sizes=[],
-    ))
-    return (*proven, LiteralSentence(start, end, group, "PLAN", (), (), context=context))
+    trading_rules = []
+    for line in re.compile(r"(?m)^[^\r\n]+").finditer(source, match.end()):
+        for pattern, path, value in _SIMULATED_TRADING_DECLARATIONS:
+            if re.fullmatch(pattern, line.group()):
+                start, end = line.span()
+                expected = (*identity, (path, value))
+                group = daily_hash("source-literal-sentence-v1", dict(
+                    source_hash=digest, start=start, end=end, expected=expected,
+                    context=None, collection_sizes=[],
+                ))
+                trading_rules.append(LiteralSentence(
+                    start, end, group, "PLAN", expected, ((path, start, end),),
+                ))
+    return (*preamble, *trading_rules)
 
 
 def literal_sentences(source, *, draft=None, include_report_forms=True, reclaim_fact_criteria=None):
@@ -560,7 +402,7 @@ def literal_sentences(source, *, draft=None, include_report_forms=True, reclaim_
                               collection_sizes=(*row.collection_sizes, *sizes))),
                           collection_sizes=(*row.collection_sizes, *sizes))
                   if row.context is None else row for row in result]
-    result.extend(_x09_historical_buy_exclusion(source, digest))
+    result.extend(_historical_buy_exclusion(source, digest))
     if not include_report_forms:
         return tuple(result)
     result.extend(_report_context(source, digest))

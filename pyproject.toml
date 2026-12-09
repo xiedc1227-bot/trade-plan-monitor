@@ -35,6 +35,7 @@ trade-plan-monitor = "trade_plan_monitor.cli:console_main"
 where = ["src"]
 
 [tool.setuptools.package-data]
+"trade_plan_monitor.backtest" = ["minute-payload-dict-v1.bin"]
 "trade_plan_monitor.web" = [
     "dist/index.html",
     "dist/monitor-contract.json",

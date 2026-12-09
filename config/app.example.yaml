@@ -5,6 +5,8 @@ web:
   port: 8765
 
 tushare:
+  # Required only when certifying stock capabilities. Supply ten distinct stock codes.
+  stock_probe_symbols: []
   # Verified Tushare-compatible HTTPS endpoint. Never downgrade this to plain HTTP.
   api_url: https://api.quicksync.cn
   # Optional verified provider IP; bypass DNS/proxies while keeping this URL's TLS identity.

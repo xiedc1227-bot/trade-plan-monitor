@@ -1,5 +1,6 @@
 # X09 undated fixed indicator threshold
 
+> Historical acceptance record. The original X09 proof remains in the archives. The retired fixed-source analyzers no longer run in the product. The instrument-independent Schema 11 indicator model and evaluator remain available.
 On 2026-11-25 the user approved `schema_version: 11` with `execution_version: "condition-plan-v7"` for the first offline model and codec slice. The new format requires explicit offline selection. Existing APIs, old plan readers and frozen entry points continue to reject it. The existing X09 positive expectation, T13 freeze requirements and C05 acceptance remain in force.
 
 ## X09-FT01 — Source and observed behavior

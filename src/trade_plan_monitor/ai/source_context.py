@@ -10,11 +10,11 @@ from trade_plan_monitor.domain.daily_hash import canonical
 
 _MAX_SAFE_QUANTITY = 9_007_199_254_740_991
 _HISTORY_ZH = re.compile(
-    r"历史记录：(?P<day>[0-9]{4}-[0-9]{2}-[0-9]{2})(?:买入|卖出)"
+    r"历史记录：(?P<day>[0-9]{4}-[0-9]{2}-[0-9]{2})(?P<side>买入|卖出)"
     r"(?P<quantity>0|[1-9][0-9]{0,15})股。"
 )
 _HISTORY_EN = re.compile(
-    r"Historical record: (?:bought|sold) (?P<quantity>0|[1-9][0-9]{0,15}) shares on "
+    r"Historical record: (?P<side>bought|sold) (?P<quantity>0|[1-9][0-9]{0,15}) shares on "
     r"(?P<day>[0-9]{4}-[0-9]{2}-[0-9]{2})\."
 )
 _METADATA_LINE = re.compile(
@@ -54,7 +54,7 @@ _EXACT_CONTEXT = {
 }
 
 
-def _historical_record(text: str) -> str | None:
+def _historical_trade(text):
     for pattern, identity in (
         (_HISTORY_ZH, "HISTORICAL_TRADE_ZH"),
         (_HISTORY_EN, "HISTORICAL_TRADE_EN"),
@@ -67,7 +67,15 @@ def _historical_record(text: str) -> str | None:
         except ValueError:
             return None
         if int(match["quantity"]) <= _MAX_SAFE_QUANTITY:
-            return identity
+            return match, identity
+    return None
+
+
+def historical_purchase_quantity(text: str) -> int | None:
+    """Return an explicit historical BUY quantity, without attesting a fill."""
+    record = _historical_trade(text)
+    if record is not None and record[0]["side"] in {"买入", "bought"}:
+        return int(record[0]["quantity"])
     return None
 
 
@@ -139,8 +147,8 @@ def positive_context(
             return "MARKDOWN_EMPHASIS_MARKER"
         if _CITATION_MARKER.fullmatch(text):
             return "CITATION_MARKER"
-    if identity := _historical_record(text):
-        return identity
+    if record := _historical_trade(text):
+        return record[1]
     if identity := _account_record(text):
         return identity
     if _matching_metadata(text, metadata):

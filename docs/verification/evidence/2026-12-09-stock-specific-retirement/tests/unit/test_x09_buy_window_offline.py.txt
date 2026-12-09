@@ -1,0 +1,180 @@
+"""Check X09's next-session whole-lot and date-expiry evidence offline."""
+
+import json
+from datetime import date, datetime, time, timedelta
+
+import pytest
+from tests.unit.test_daily_conditions import SH, _x09_session_volume_payload
+from tests.unit.test_unified_plan_domain import _assert_x09_truth_source, _schema11_x09, _x09_truth
+
+from trade_plan_monitor.domain.daily_plan_validation import load_schema11_draft_json
+from trade_plan_monitor.market_data.daily_data import DailySeries
+from trade_plan_monitor.market_data.models import TradingDay
+
+_DEC30 = date(2026, 12, 30)
+_EXPIRY = date(2026, 12, 31)
+_JAN4 = date(2027, 1, 4)
+_FRIDAY = date(2026, 11, 6)
+_MONDAY = date(2026, 11, 9)
+_CANDIDATE_HASH = "226c133fbe45b1328461dad7025bedc6d5aeb1ed4271299e4996b32a6a5a35c7"
+
+
+def _row(day, previous, *, is_open=True, exchange="SSE"):
+    return TradingDay(exchange=exchange, cal_date=day, is_open=is_open,
+                      previous_trade_date=previous)
+
+
+def _calendar(day, subsequent):
+    return (
+        _row(day, day - timedelta(days=1)),
+        *(_row(day + timedelta(days=offset), day, is_open=False)
+          for offset in range(1, (subsequent - day).days)),
+        _row(subsequent, day),
+    )
+
+
+def _series(day, *, current_close=1000, missing=False):
+    candidates = (day - timedelta(days=i) for i in range(35, -1, -1))
+    sessions = tuple(item for item in candidates if item.weekday() < 5)[-21:]
+    assert sessions[-1] == day
+    raw = _x09_session_volume_payload(sessions)
+    raw["bars"][-1].update(open=current_close, close=current_close,
+                          high=1200, low=current_close - 1, volume_shares=100)
+    if missing:
+        raw["bars"] = raw["bars"][:-1]
+    return DailySeries.model_validate(raw)
+
+
+def _analyze(*, day=_DEC30, successor=_EXPIRY, series=None, **options):
+    from trade_plan_monitor.ai.source_x09_buy_window_offline import (
+        evaluate_x09_buy_window_offline,
+    )
+
+    truth, source = _x09_truth()
+    _assert_x09_truth_source(truth, source)
+    draft = load_schema11_draft_json(json.dumps(_schema11_x09()))
+    arguments = {
+        "source_sha256": truth["source"]["sha256"], "target_session": day,
+        "cutoff": datetime.combine(day, time(16), SH), "calendar": _calendar(day, successor),
+        "total_position_qty": 900,
+    }
+    return evaluate_x09_buy_window_offline(
+        draft, source, series if series is not None else _series(day), **(arguments | options),
+    )
+
+
+def test_x09_year_end_next_session_and_whole_quantity_bind_one_witness():
+    truth, source = _x09_truth()
+    window, = (row for row in truth["obligations"] if row["id"] == "A-NEXT")
+    expiry, = (row for row in truth["obligations"] if row["id"] == "A-EXPIRY")
+    result = _analyze()
+
+    assert result.window_span == tuple(window["span"]) == (389, 407)
+    assert result.expiry_span == tuple(expiry["span"]) == (408, 431)
+    assert source.decode()[slice(*result.window_span)] == window["quote"]
+    assert result.buy.source_sha256 == truth["source"]["sha256"]
+    assert result.buy.candidate_content_hash == _CANDIDATE_HASH
+    assert result.buy.target_session == _DEC30 and result.buy.outcome == "SATISFIED"
+    assert result.next_session == result.rule_end_date == result.plan_end_date == _EXPIRY
+    assert result.calendar == _calendar(_DEC30, _EXPIRY)
+    assert result.grid.rule_date == _EXPIRY
+    assert result.grid.candidate_content_hash == result.buy.candidate_content_hash
+    assert result.planned_quantity == result.hypothetical_quantity == 100
+    assert result.outcome == "SATISFIED" and result.reason is None
+    assert result.status == "PARTIAL_OFFLINE" and result.authority_granted is False
+
+
+def test_x09_weekend_selection_uses_the_first_verified_open_session():
+    calendar = (*_calendar(_FRIDAY, _MONDAY),
+                _row(date(2026, 11, 10), _MONDAY))
+    result = _analyze(day=_FRIDAY, successor=_MONDAY, calendar=calendar[::-1])
+    assert result.outcome == "SATISFIED" and result.next_session == _MONDAY
+
+
+def test_x09_verified_calendar_cannot_skip_a_session_known_to_the_daily_series():
+    series = _series(_FRIDAY)
+    series = series.model_copy(update={"session_dates": (*series.session_dates, _MONDAY)})
+
+    result = _analyze(day=_FRIDAY, successor=date(2026, 11, 10), series=series)
+
+    assert result.next_session is None
+    assert result.calendar_conflicts == (_MONDAY,)
+    assert (result.outcome, result.hypothetical_quantity, result.reason) == (
+        "MISSING_INPUT", 0, "NEXT_EXCHANGE_SESSION_UNVERIFIED",
+    )
+
+
+@pytest.mark.parametrize("kind", ["no-successor", "missing-closed-day", "duplicate",
+                                  "wrong-exchange", "broken-link"])
+def test_x09_calendar_evidence_must_cover_every_day_through_successor(kind):
+    acquired, saturday, sunday, monday = _calendar(_FRIDAY, _MONDAY)
+    calendars = {
+        "no-successor": (acquired, saturday, sunday),
+        "missing-closed-day": (acquired, sunday, monday),
+        "duplicate": (acquired, saturday, sunday, sunday, monday),
+        "wrong-exchange": (acquired, saturday, sunday,
+                           monday.model_copy(update={"exchange": "SZSE"})),
+        "broken-link": (acquired, saturday, sunday,
+                        monday.model_copy(update={"previous_trade_date": sunday.cal_date})),
+    }
+    result = _analyze(day=_FRIDAY, successor=_MONDAY, calendar=calendars[kind])
+    assert result.next_session is None and result.grid is None
+    assert result.outcome == "MISSING_INPUT" and result.hypothetical_quantity == 0
+    assert result.reason == "NEXT_EXCHANGE_SESSION_UNVERIFIED"
+
+
+def test_x09_known_successor_after_year_end_is_ineligible():
+    result = _analyze(day=_EXPIRY, successor=_JAN4)
+    assert result.next_session == _JAN4 and result.rule_end_date == _EXPIRY
+    assert result.outcome == "UNSATISFIED" and result.hypothetical_quantity == 0
+    assert result.reason == "PLAN_OR_RULE_DATE_INELIGIBLE"
+    assert result.grid is None
+
+
+def test_x09_confirmation_before_plan_start_cannot_use_first_valid_execution_day():
+    result = _analyze(day=date(2026, 10, 30), successor=date(2026, 11, 2))
+    assert result.next_session == date(2026, 11, 2)
+    assert result.outcome == "UNSATISFIED" and result.hypothetical_quantity == 0
+    assert result.reason == "PLAN_OR_RULE_DATE_INELIGIBLE"
+
+
+@pytest.mark.parametrize(("total", "outcome", "quantity", "reason"), [
+    (900, "SATISFIED", 100, None),
+    (901, "UNSATISFIED", 0, "MAX_QUANTITY_CAPACITY"),
+    (None, "MISSING_INPUT", 0, "POSITION_UNKNOWN"),
+])
+def test_x09_fixed_lot_must_fit_known_position_capacity(total, outcome, quantity, reason):
+    result = _analyze(total_position_qty=total)
+    assert (result.outcome, result.hypothetical_quantity, result.reason) == (
+        outcome, quantity, reason,
+    )
+
+
+@pytest.mark.parametrize(("close", "missing", "outcome"), [
+    (999, False, "UNSATISFIED"), (1000, True, "MISSING_INPUT"),
+])
+def test_x09_window_requires_the_selected_d_buy_result(close, missing, outcome):
+    result = _analyze(series=_series(_DEC30, current_close=close, missing=missing))
+    assert result.buy.outcome == result.outcome == outcome
+    assert result.hypothetical_quantity == 0 and result.grid is None
+
+
+@pytest.mark.parametrize("minimum", [None, 200])
+def test_x09_window_does_not_resize_or_assume_the_execution_day_grid(monkeypatch, minimum):
+    from trade_plan_monitor.domain import market_quantity_rules
+
+    grid = market_quantity_rules.official_buy_grid("600000.SH", _EXPIRY)
+    if minimum is not None:
+        grid = grid.model_copy(update={"minimum": minimum})
+    seen = []
+
+    def lookup(symbol, session):
+        seen.append((symbol, session))
+        return grid if minimum is not None else None
+
+    monkeypatch.setattr(market_quantity_rules, "official_buy_grid", lookup)
+    result = _analyze()
+    assert seen == [("600000.SH", _EXPIRY)]
+    assert result.outcome == ("MISSING_INPUT" if minimum is None else "UNSATISFIED")
+    assert result.planned_quantity == 100 and result.hypothetical_quantity == 0
+    assert result.authority_granted is False

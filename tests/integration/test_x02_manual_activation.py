@@ -1,6 +1,5 @@
 """Isolated review admission and activation boundaries for the pinned X02 candidate."""
 
-from collections import Counter
 from datetime import date, datetime
 from uuid import UUID
 from zoneinfo import ZoneInfo
@@ -9,11 +8,11 @@ import pytest
 from pydantic import ValidationError
 from sqlalchemy import func, select
 from tests.integration.test_current_plan_api import post
+from tests.integration.test_market_linkage_review import source_mapping
 from tests.integration.test_source_coverage_review_api import workspace
 from tests.unit.test_x02_admission_gap import (
     _CAP_CLAUSE,
     _position_mapping,
-    _x02_all_supported_review_mapping,
     pinned,
 )
 
@@ -21,9 +20,10 @@ from trade_plan_monitor.ai.daily_review import (
     DailyFieldBinding,
     DailySupplement,
     build_daily_review,
+    semantic_values,
 )
 from trade_plan_monitor.ai.source_coverage import assess_source_coverage
-from trade_plan_monitor.domain import market_quantity_rules
+from trade_plan_monitor.ai.source_coverage_models import CoverageAssessment, CoverageIssue
 from trade_plan_monitor.domain.daily_plan_validation import (
     daily_draft_content_sha256,
     daily_draft_json,
@@ -158,21 +158,21 @@ def test_x02_date_eligible_draft_leaves_no_review_receipt_or_activation(pinned, 
         assert work.plans.get_activation_state(plan.symbol) is None
 
 
-def test_x02_pathless_review_persists_only_the_six_unbound_fields(pinned, lifecycle):
+def test_saved_review_preserves_unresolved_source_issues(pinned, lifecycle):
     raw, plan, draft = pinned
     source = raw.decode("utf-8")
-    mapping = _x02_all_supported_review_mapping(draft, source)
+    mapping = _position_mapping(draft, source, claimed_span=_CAP_CLAUSE)
     legacy = build_daily_review(draft, mapping, source)
-    assert Counter(i.code for i in legacy.issues) == {
-        "DAILY_SOURCE_BINDING_REQUIRED": 6, "DAILY_SOURCE_CLAUSE_REQUIRED": 3,
-    }
+    assert any(issue.code == "DAILY_SOURCE_CLAUSE_REQUIRED" for issue in legacy.issues)
     with lifecycle._unit_of_work() as work:
         identity = save_daily_draft(work, draft, mapping=mapping, source_text=source,
                                     clock=lambda: _NOW)
         work.commit()
 
     view = lifecycle._get_plan_version_sync(version_id=identity)
-    assert Counter(i.code for i in view.daily_issues) == {"DAILY_SOURCE_BINDING_REQUIRED": 6}
+    assert {(i.code, i.path) for i in view.daily_issues} == {
+        (i.code, i.path) for i in legacy.issues
+    }
     assert view.source_coverage.status == "BLOCKED"
     assert not view.source_coverage.can_confirm_review and not view.can_activate
     with lifecycle._unit_of_work() as work:
@@ -180,28 +180,34 @@ def test_x02_pathless_review_persists_only_the_six_unbound_fields(pinned, lifecy
         coverage = SourceCoverageStore(work.daily.session).latest(identity).assessment
         assert details.source_hash == legacy.source_hash
         assert details.content_hash == legacy.content_hash
-        assert details.review_evidence_hash != legacy.evidence_hash
-        assert Counter(i.code for i in coverage.issues) == {"DAILY_SOURCE_BINDING_REQUIRED": 6}
+        assert details.review_evidence_hash == legacy.evidence_hash
+        assert any(i.code == "DAILY_SOURCE_CLAUSE_REQUIRED" for i in coverage.issues)
         assert (details.status, details.review_id, details.review_revision) == ("DRAFT", None, 0)
         assert work.daily.session.scalar(select(func.count()).select_from(CoverageReviewRow)) == 0
         assert work.plans.get_activation_state(plan.symbol) is None
 
 
-def test_x02_approved_supplements_complete_isolated_draft_review(pinned, workspace, monkeypatch):
-    raw, plan, draft = pinned
-    source = raw.decode("utf-8")
+def test_approved_supplements_complete_isolated_draft_review(pinned, workspace, monkeypatch):
+    _, _, reference = pinned
+    payload = reference.model_dump(mode="json")
+    payload.update(symbol="601318.SH", plan_id="fixture-supplement-review", name="Trade plan")
+    payload["risk_branches"][0]["scope_evidence"] = (
+        "Synthetic reviewed holding structure invalidation"
+    )
+    draft = type(reference).model_validate(payload)
+    plan = draft.to_executable()
+    assert plan is not None
     client, service = workspace
     document = daily_draft_json(draft)
-    mapping = _x02_all_supported_review_mapping(draft, source)
     content_hash = daily_draft_content_sha256(draft)
-    values = {
-        "ordinary_rules[0].rule_id": "x02-buy",
-        "ordinary_rules[1].rule_id": "x02-sell",
-        "risk_branches[0].rule_id": "x02-risk",
-        "ordinary_rules[0].status": "ENABLED",
-        "ordinary_rules[1].status": "ENABLED",
-        "ordinary_rules[1].invalidation": "RISK_OR_REVIEWED_INVALIDATION",
+    paths = {
+        "ordinary_rules[0].rule_id", "ordinary_rules[1].rule_id", "risk_branches[0].rule_id",
+        "ordinary_rules[0].status", "ordinary_rules[1].status", "ordinary_rules[1].invalidation",
     }
+    values = {path: value for path, value in semantic_values(draft).items() if path in paths}
+    assert values.keys() == paths
+    source, mapping = source_mapping(draft, omitted_paths=paths)
+    raw = source.encode("utf-8")
     preview_input = {
         "candidateJson": document, "sourceText": source, "mapping": mapping.model_dump(mode="json"),
     }
@@ -219,14 +225,14 @@ def test_x02_approved_supplements_complete_isolated_draft_review(pinned, workspa
 
     supplements = [
         DailySupplement(
-            supplement_id=f"x02-confirmed-{index}",
+            supplement_id=f"fixture-confirmed-{index}",
             candidate_content_hash=content_hash,
             path=path,
             value=value,
             reason=("User confirmed that risk invalidation or reviewed cancellation "
                     "cancels pending SELL signals and preserves completed fills."
                     if path == "ordinary_rules[1].invalidation"
-                    else "User confirmed this field for the fixed X02 candidate."),
+                    else "User confirmed this field for the exact saved plan."),
         ).model_dump(mode="json")
         for index, (path, value) in enumerate(values.items(), 1)
     ]
@@ -257,7 +263,8 @@ def test_x02_approved_supplements_complete_isolated_draft_review(pinned, workspa
     saved = response.json()
     assert (saved["contentHash"], saved["sourceHash"]) == (content_hash, initial["sourceHash"])
     assert saved["dailyIssues"] == []
-    assert saved["status"] == "DRAFT" and saved["reviewId"] is None and not saved["canActivate"]
+    assert saved["status"] == "DRAFT"
+    assert saved["reviewId"] is None and not saved["canActivate"]
     coverage = saved["sourceCoverage"]
     assert coverage["status"] == "COMPLETE" and coverage["canConfirmReview"]
     assert not coverage["currentReviewBound"] and coverage["coverageReviewReceiptHash"] is None
@@ -276,7 +283,19 @@ def test_x02_approved_supplements_complete_isolated_draft_review(pinned, workspa
         assert work.daily.session.scalar(select(func.count()).select_from(CoverageReviewRow)) == 0
         assert work.plans.get_activation_state(plan.symbol) is None
 
-    monkeypatch.setattr(market_quantity_rules, "official_buy_grid", lambda *_: None)
+    import trade_plan_monitor.state.source_coverage_authority as authority
+
+    original = authority.assess_source_coverage
+
+    def reassess(*args, **kwargs):
+        active = original(*args, **kwargs)
+        fields = active.model_dump(mode="python", exclude={"status", "evidence_hash"})
+        fields["obligations"] = active.obligations
+        fields["issues"] = (CoverageIssue(code="SOURCE_COVERAGE_REQUIRED",
+                                          message="Current source evidence could not be verified."),)
+        return CoverageAssessment.build(**fields)
+
+    monkeypatch.setattr(authority, "assess_source_coverage", reassess)
     drift = client.get(f"/api/v1/plan-versions/{updated['id']}")
     assert drift.status_code == 200, drift.text
     stale = drift.json()

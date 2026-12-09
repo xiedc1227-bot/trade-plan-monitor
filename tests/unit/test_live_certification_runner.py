@@ -29,6 +29,8 @@ def test_runner_reads_tushare_token_directly_from_application_yaml(
 tushare:
   api_url: https://api.quicksync.cn
   token: configured-live-token
+  stock_probe_symbols: [600000.SH, 000001.SZ, 000002.SZ, 000063.SZ, 000333.SZ,
+                        000651.SZ, 300750.SZ, 600036.SH, 600519.SH, 601318.SH]
 """,
         encoding="utf-8",
     )
@@ -41,6 +43,7 @@ tushare:
     async def certify_stock(**kwargs: object) -> object:
         observed["client"] = kwargs["client"]
         observed["output_path"] = kwargs["output_path"]
+        observed["stock_symbols"] = kwargs["stock_symbols"]
         return SimpleNamespace(ready=True, profile_id="tushare-stock-live-v1")
 
     monkeypatch.setattr(runner_module, "create_tushare_client", create_client)
@@ -58,6 +61,8 @@ tushare:
     )
 
     assert result == 0
+    assert len(observed["stock_symbols"]) == 10
+    assert observed["stock_symbols"][0] == "600000.SH"
     assert observed["token"] == "configured-live-token"
     assert observed["output_path"] == tmp_path / "evidence" / "tushare-stock-live.json"
     assert '"outcome": "CERTIFIED"' in capsys.readouterr().out
@@ -81,6 +86,26 @@ def test_runner_fails_before_provider_call_when_config_has_no_token(
 
     assert result == 2
     assert '"outcome": "NOT_RUN_CONFIG_UNAVAILABLE"' in capsys.readouterr().out
+
+
+def test_stock_runner_requires_configured_probe_symbols_before_creating_client(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config_path = tmp_path / "app.yaml"
+    config_path.write_text(
+        "tushare:\n  api_url: https://api.quicksync.cn\n  token: test-token\n",
+        encoding="utf-8",
+    )
+    client_starts = []
+
+    def create_client(_configuration):
+        client_starts.append(True)
+        raise AssertionError("missing symbols must fail before making a provider client")
+
+    monkeypatch.setattr(runner_module, "create_tushare_client", create_client)
+
+    assert run_configured_certification(LiveCertificationSurface.STOCK, config_path, tmp_path) == 2
+    assert client_starts == []
 
 
 def test_runner_reports_permission_block_without_failing_the_certification_run(

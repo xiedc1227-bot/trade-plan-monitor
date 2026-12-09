@@ -6,7 +6,8 @@
 
 ```powershell
 $replayDemo = Join-Path $env:TEMP ("unified-replay-" + [guid]::NewGuid().ToString("N"))
-.venv/Scripts/python.exe scripts/create_unified_replay_fixture.py --output $replayDemo
+$replaySymbol = Read-Host "输入以 .SH 或 .SZ 结尾的 A 股股票代码"
+.venv/Scripts/python.exe scripts/create_unified_replay_fixture.py --symbol $replaySymbol --output $replayDemo
 ```
 
 生成器仅创建输入，不执行回测。输出目录必须为空。生成的 `dataset.json` 包含 `datasetHash`；`minute-plan.json` / `minute-research.json` 和 `daily-plan.json` / `daily-research.json` 是可独立使用的两对输入。所有价格和条件均为合成值。日线示例明确声明合成常数复权因子；绝不能把它复制为真实原始数据的证明。两份脚本初始均无操作，因此会产生信号，但库存和现金不变。分钟信号在 09:35 确认，窗口为 `CURRENT_SESSION`；日线信号在 2026-08-24 确认，窗口为 2026-08-25 的 `NEXT_EXCHANGE_SESSION_ONLY`。两者都不代表已经成交。

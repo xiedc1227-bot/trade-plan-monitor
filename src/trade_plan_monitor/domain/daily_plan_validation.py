@@ -130,7 +130,7 @@ def daily_draft_json(draft) -> str:
     if schema == 11:
         raise TypeError("Schema11 drafts require the explicit offline writer")
     if schema == 12:
-        raise TypeError("Schema12 plans require the explicit offline writer")
+        raise TypeError("Archived Schema12 plans cannot be written as active drafts")
     executable = draft.to_executable()
     data = (
         executable.model_dump(mode="json")
@@ -228,7 +228,7 @@ def daily_draft_content_sha256(draft):
     if schema == 11:
         raise TypeError("Schema11 draft content hashing is unsupported")
     if schema == 12:
-        raise TypeError("Schema12 plans require the explicit offline content hash")
+        raise TypeError("Archived Schema12 plans do not have an active draft content hash")
     data = draft.executable_payload()
     for key in ("plan_id", "version", "name", "metadata"):
         data.pop(key)

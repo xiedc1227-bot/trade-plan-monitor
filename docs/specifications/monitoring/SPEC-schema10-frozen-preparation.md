@@ -1,5 +1,6 @@
 # Schema10 frozen preparation: proof mapping and contract candidate
 
+> Current preparation uses instrument-independent input evidence. Keep case-specific compact captures as original, read-only archives. Historical captures grant no authority to current preparation or replay.
 Status: **FROZEN PRIVATE SYNTHETIC CONTRACT — INDEPENDENT REVIEW PASS; ACTUAL ADMISSION PENDING**.
 Date: 2026-11-17, Asia/Shanghai. Slices: `PMA-T22-FP01-S01` / `PMA-T22-FP01-S02`.
 [Chinese review copy](SPEC-schema10-frozen-preparation.zh-CN.md).

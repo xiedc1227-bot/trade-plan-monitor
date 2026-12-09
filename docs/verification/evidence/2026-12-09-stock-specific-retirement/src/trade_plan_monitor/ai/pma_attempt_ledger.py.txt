@@ -1,0 +1,226 @@
+"""Persistent shared PMA send reservations, independent of provider transport."""
+
+import re
+import sqlite3
+from contextlib import closing, contextmanager
+from hashlib import sha256
+from pathlib import Path
+from typing import NamedTuple
+from uuid import UUID
+
+import httpx
+
+PMA_ATTEMPT_LIMIT = 48
+_CAMPAIGN_VERSION = "pma-physical-attempts-v1"
+_SCHEMA = (
+    "CREATE TABLE pma_campaign (singleton INTEGER PRIMARY KEY CHECK(singleton=1), "
+    "version TEXT NOT NULL, opening_reserved INTEGER NOT NULL, "
+    "opening_evidence_sha256 TEXT NOT NULL)",
+    "CREATE TABLE pma_attempt (slot TEXT PRIMARY KEY, attempt_id TEXT NOT NULL UNIQUE, "
+    "request_sha256 TEXT NOT NULL, reserved INTEGER NOT NULL DEFAULT 0 CHECK(reserved IN (0,1)), "
+    "response_sha256 TEXT CHECK(response_sha256 IS NULL OR reserved=1)) WITHOUT ROWID",
+)
+
+
+class PMAAttemptCounts(NamedTuple):
+    """Current ledger rows, with carried reservations included in reserved and remaining."""
+
+    planned: int
+    reserved: int
+    received: int
+    remaining: int
+
+
+class PMAAttemptState(NamedTuple):
+    reserved: bool
+    response_sha256: str | None
+
+
+def _is_sha256(value):
+    return type(value) is str and re.fullmatch(r"[0-9a-f]{64}", value) is not None
+
+
+def _attempt_key(slot, attempt_id, request_sha256):
+    if (type(slot) is not str or re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}", slot) is None
+            or type(attempt_id) is not UUID or not _is_sha256(request_sha256)):
+        raise ValueError("exact PMA run slot, attempt UUID and request hash required")
+    return slot, str(attempt_id), request_sha256
+
+
+def _connect(path, *, write):
+    mode = "rw" if write else "ro"
+    return sqlite3.connect(f"{path.as_uri()}?mode={mode}", uri=True, autocommit=True)
+
+
+def initialize_pma_attempt_ledger(
+    path: Path, *, opening_reserved: int, opening_evidence_sha256: str,
+) -> None:
+    """Create a new campaign ledger from an independently reconciled opening record."""
+    if (type(opening_reserved) is not int or not 0 <= opening_reserved <= PMA_ATTEMPT_LIMIT
+            or not _is_sha256(opening_evidence_sha256)):
+        raise ValueError("reconciled PMA opening reservations and evidence hash required")
+    path = path.resolve()
+    with path.open("xb"):
+        pass
+    with closing(_connect(path, write=True)) as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        for sql in _SCHEMA:
+            connection.execute(sql)
+        connection.execute("INSERT INTO pma_campaign VALUES (1,?,?,?)", (
+            _CAMPAIGN_VERSION, opening_reserved, opening_evidence_sha256,
+        ))
+        connection.execute("COMMIT")
+
+
+class PMAAttemptLedger:
+    """Open the campaign owner's existing shared ledger without creating or resetting it."""
+
+    def __init__(self, path: Path, *, expected_opening: tuple[int, str] | None = None):
+        self._path = path.resolve(strict=True)
+        self._expected_opening = expected_opening
+        self.counts()
+
+    @contextmanager
+    def _transaction(self, *, write=False):
+        with closing(_connect(self._path, write=write)) as connection:
+            connection.execute("BEGIN IMMEDIATE" if write else "BEGIN")
+            schema = {row[0] for row in connection.execute(
+                "SELECT sql FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*'",
+            )}
+            if schema != set(_SCHEMA):
+                raise ValueError("unrecognized PMA campaign ledger")
+            opening = connection.execute(
+                "SELECT version,opening_reserved,opening_evidence_sha256 FROM pma_campaign",
+            ).fetchall()
+            if (len(opening) != 1 or opening[0][0] != _CAMPAIGN_VERSION
+                    or type(opening[0][1]) is not int
+                    or not 0 <= opening[0][1] <= PMA_ATTEMPT_LIMIT
+                    or not _is_sha256(opening[0][2])):
+                raise ValueError("invalid PMA campaign opening evidence")
+            if self._expected_opening is not None and opening[0][1:] != self._expected_opening:
+                raise ValueError("PMA ledger opening differs from its independent record")
+            yield connection, opening[0][1]
+            connection.execute("COMMIT")
+
+    def plan(self, slot: str, attempt_id: UUID, request_sha256: str) -> None:
+        key = _attempt_key(slot, attempt_id, request_sha256)
+        with self._transaction(write=True) as (connection, _):
+            connection.execute(
+                "INSERT INTO pma_attempt (slot,attempt_id,request_sha256) VALUES (?,?,?) "
+                "ON CONFLICT(slot) DO NOTHING", key,
+            )
+            self._planned_attempt(connection, key)
+
+    def reserve(self, slot: str, attempt_id: UUID, request_sha256: str) -> None:
+        """Commit one new send reservation before the caller starts I/O."""
+        key = _attempt_key(slot, attempt_id, request_sha256)
+        with self._transaction(write=True) as (connection, opening):
+            reserved, _ = self._planned_attempt(connection, key)
+            if reserved:
+                raise ValueError("PMA attempt already reserved")
+            if not self._counts(connection, opening).remaining:
+                raise ValueError("PMA attempt limit reached")
+            connection.execute("UPDATE pma_attempt SET reserved=1 WHERE slot=?", (slot,))
+
+    def record_response(
+        self, slot: str, attempt_id: UUID, request_sha256: str, response_sha256: str,
+    ) -> None:
+        key = _attempt_key(slot, attempt_id, request_sha256)
+        if not _is_sha256(response_sha256):
+            raise ValueError("exact received PMA response hash required")
+        with self._transaction(write=True) as (connection, _):
+            reserved, previous = self._planned_attempt(connection, key)
+            if not reserved:
+                raise ValueError("PMA attempt has no reservation")
+            if previous is not None and previous != response_sha256:
+                raise ValueError("received PMA response differs from its original hash")
+            if previous is None:
+                connection.execute(
+                    "UPDATE pma_attempt SET response_sha256=? WHERE slot=?",
+                    (response_sha256, slot),
+                )
+
+    def counts(self) -> PMAAttemptCounts:
+        with self._transaction() as (connection, opening):
+            return self._counts(connection, opening)
+
+    def attempt(
+        self, slot: str, attempt_id: UUID, request_sha256: str, *, missing_ok: bool = False,
+    ) -> PMAAttemptState | None:
+        key = _attempt_key(slot, attempt_id, request_sha256)
+        with self._transaction() as (connection, _):
+            row = self._planned_attempt(connection, key, missing_ok=missing_ok)
+            if row is None:
+                return None
+            reserved, response_sha256 = row
+            return PMAAttemptState(bool(reserved), response_sha256)
+
+    def inspect_attempt(
+        self, slot: str, attempt_id: UUID, request_sha256: str,
+    ) -> tuple[PMAAttemptState | None, PMAAttemptCounts]:
+        """Read the exact slot and shared budget in one read-only snapshot."""
+        key = _attempt_key(slot, attempt_id, request_sha256)
+        with self._transaction() as (connection, opening):
+            rows = connection.execute(
+                "SELECT slot,attempt_id,request_sha256,reserved,response_sha256 "
+                "FROM pma_attempt WHERE slot=? OR attempt_id=?", key[:2],
+            ).fetchall()
+            if rows and (len(rows) != 1 or rows[0][:3] != key):
+                raise ValueError("PMA slot or attempt conflicts with its registered plan")
+            state = PMAAttemptState(bool(rows[0][3]), rows[0][4]) if rows else None
+            return state, self._counts(connection, opening)
+
+    @staticmethod
+    def _counts(connection, opening):
+        planned, newly_reserved, received = connection.execute(
+            "SELECT count(*),coalesce(sum(reserved),0),count(response_sha256) FROM pma_attempt",
+        ).fetchone()
+        reserved = opening + newly_reserved
+        if reserved > PMA_ATTEMPT_LIMIT:
+            raise ValueError("PMA ledger exceeds the campaign attempt limit")
+        return PMAAttemptCounts(planned, reserved, received, PMA_ATTEMPT_LIMIT - reserved)
+
+    @staticmethod
+    def _planned_attempt(connection, key, *, missing_ok=False):
+        row = connection.execute(
+            "SELECT reserved,response_sha256 FROM pma_attempt "
+            "WHERE slot=? AND attempt_id=? AND request_sha256=?", key,
+        ).fetchone()
+        if row is None and not missing_ok:
+            raise ValueError("PMA attempt plan differs or is absent")
+        return row
+
+
+def pma_wire_request_sha256(request: httpx.Request) -> str:
+    """Pin the complete secret-free Chat Completions request before transport."""
+    url = request.url
+    if (request.method != "POST" or url.scheme != "https" or not url.host
+            or url.userinfo or url.query or url.fragment
+            or not url.path.endswith("/chat/completions")):
+        raise ValueError("wire request differs from the PMA HTTPS completion contract")
+    return sha256(b"pma-wire-request-v1\0POST\0" + str(url).encode() + b"\0"
+                  + request.content).hexdigest()
+
+
+class PMAReservedTransport(httpx.AsyncBaseTransport):
+    """Let only the pinned request through after its durable send reservation."""
+
+    def __init__(
+        self, ledger: PMAAttemptLedger, slot: str, attempt_id: UUID, request_sha256: str, *,
+        transport: httpx.MockTransport | None = None,
+    ):
+        self._ledger = ledger
+        self._slot, self._attempt_id, self._request_sha256 = slot, attempt_id, request_sha256
+        if transport is not None and type(transport) is not httpx.MockTransport:
+            raise TypeError("PMA transport override requires an isolated mock")
+        self._transport = (httpx.AsyncHTTPTransport(retries=0, trust_env=False)
+                           if transport is None else transport)
+
+    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        if pma_wire_request_sha256(request) != self._request_sha256:
+            raise ValueError("wire request differs from the exact PMA plan")
+        self._ledger.reserve(self._slot, self._attempt_id, self._request_sha256)
+        return await self._transport.handle_async_request(request)
+
+    async def aclose(self) -> None:
+        await self._transport.aclose()

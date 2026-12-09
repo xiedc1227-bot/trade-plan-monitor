@@ -6,7 +6,8 @@ Run from `trade-plan-monitor/` with the existing development environment. This c
 
 ```powershell
 $replayDemo = Join-Path $env:TEMP ("unified-replay-" + [guid]::NewGuid().ToString("N"))
-.venv/Scripts/python.exe scripts/create_unified_replay_fixture.py --output $replayDemo
+$replaySymbol = Read-Host "Enter an A-share stock code ending in .SH or .SZ"
+.venv/Scripts/python.exe scripts/create_unified_replay_fixture.py --symbol $replaySymbol --output $replayDemo
 ```
 
 The generator creates inputs only; it does not execute a backtest. Output directories must be empty. The generated `dataset.json` contains `datasetHash`; `minute-plan.json` / `minute-research.json` and `daily-plan.json` / `daily-research.json` are independent usable pairs. All prices and conditions are synthetic. The daily example explicitly declares synthetic constant adjustment factors; these must never be copied as proof for real raw data. Both scripts initially contain no operations, so signals appear while inventory and cash remain unchanged. The minute signal confirms at 09:35 with `CURRENT_SESSION`; the daily signal confirms on 2026-08-24 with `NEXT_EXCHANGE_SESSION_ONLY` for 2026-08-25. Neither means a trade was executed.

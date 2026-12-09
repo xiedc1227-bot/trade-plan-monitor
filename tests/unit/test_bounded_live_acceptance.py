@@ -30,16 +30,16 @@ from scripts.bounded_live_acceptance import (
 
 def test_market_guard_counts_attempts_and_rejects_other_symbols() -> None:
     budget = Budget(total=2, per_key={"rt_min": 1, "trade_cal": 1}, seconds=60)
-    guard = MarketBudget(budget)
+    guard = MarketBudget(budget, stock_symbol="600036.SH")
     calls: list[str] = []
 
     def query(name: str, fields: str = "", **kwargs: object) -> str:
         calls.append(name)
         return "ok"
 
-    assert guard.call(query, "rt_min", ts_code="003043.SZ") == "ok"
+    assert guard.call(query, "rt_min", ts_code="600036.SH") == "ok"
     with pytest.raises(BudgetDenied):
-        guard.call(query, "rt_min", ts_code="003043.SZ")
+        guard.call(query, "rt_min", ts_code="600036.SH")
     with pytest.raises(BudgetDenied):
         guard.call(query, "rt_min_daily", ts_code="600000.SH")
     with pytest.raises(BudgetDenied):
@@ -63,7 +63,7 @@ def test_deadline_refusal_stops_before_sdk_and_counts_denial(monkeypatch) -> Non
     ticks[0] = 101.0
     calls: list[str] = []
     with pytest.raises(BudgetDenied):
-        MarketBudget(budget).call(
+        MarketBudget(budget, stock_symbol="003043.SZ").call(
             lambda name, **kwargs: calls.append(name), "rt_min", ts_code="003043.SZ"
         )
     assert calls == []
@@ -269,7 +269,8 @@ def test_sealed_prompt_authorization_cannot_be_rebound_to_current_extraction(tmp
 
 def test_cleanup_only_opens_its_isolated_database(tmp_path: Path) -> None:
     database = tmp_path / "monitor.sqlite3"
-    assert asyncio.run(_deactivate_isolated_plan(database)) == "NO_DATABASE"
+    result = asyncio.run(_deactivate_isolated_plan(database, stock_symbol="003043.SZ"))
+    assert result == "NO_DATABASE"
     assert not database.exists()
 
 

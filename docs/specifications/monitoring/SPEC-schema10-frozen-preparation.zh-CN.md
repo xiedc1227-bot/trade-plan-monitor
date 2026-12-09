@@ -1,5 +1,6 @@
 # Schema10冻结准备：证明映射与契约候选
 
+> 当前准备流程使用与个股无关的输入证据。案例专用紧凑捕获按原始字节只读归档，不授予当前准备或回放权限。
 状态：**FROZEN PRIVATE SYNTHETIC CONTRACT — 独立复核PASS；实际准入PENDING**。
 日期：2026-11-17，Asia/Shanghai。切片：`PMA-T22-FP01-S01` / `PMA-T22-FP01-S02`。
 [英文正式输入](SPEC-schema10-frozen-preparation.md)。

@@ -1,0 +1,174 @@
+"""The PMA budget persists across independent commands without provider I/O."""
+
+import asyncio
+import sqlite3
+from concurrent.futures import ThreadPoolExecutor
+from hashlib import sha256
+from pathlib import Path
+from threading import Barrier
+from uuid import UUID
+
+import httpx
+import pytest
+from pydantic import SecretStr
+
+from trade_plan_monitor.ai.extraction import _extract_schema10_initial_capture
+from trade_plan_monitor.ai.models import AIProviderConfig, AIProviderProfile, PlanExtractionStatus
+from trade_plan_monitor.ai.openai_compatible import OpenAICompatibleProvider
+from trade_plan_monitor.ai.pma_attempt_ledger import (
+    PMAAttemptLedger,
+    PMAReservedTransport,
+    initialize_pma_attempt_ledger,
+    pma_wire_request_sha256,
+)
+from trade_plan_monitor.ai.prompts import build_plan_extraction_prompt
+from trade_plan_monitor.backtest.preparation_models import PreparationSource
+
+REQUEST = "a" * 64
+RESPONSE = "b" * 64
+OPENING = "c" * 64
+
+
+def test_existing_campaign_keeps_plan_reservation_and_response_counts(tmp_path):
+    path = tmp_path / "pma.sqlite"
+    with pytest.raises(FileNotFoundError):
+        PMAAttemptLedger(path)
+    assert not path.exists()
+    initialize_pma_attempt_ledger(path, opening_reserved=0, opening_evidence_sha256=OPENING)
+    ledger = PMAAttemptLedger(path)
+    attempt = UUID(int=1)
+    ledger.plan("original-03-v13", attempt, REQUEST)
+    ledger.plan("original-03-v13", attempt, REQUEST)
+    assert ledger.counts() == (1, 0, 0, 48)
+    with pytest.raises(ValueError, match="has no reservation"):
+        ledger.record_response("original-03-v13", attempt, REQUEST, RESPONSE)
+    with pytest.raises(ValueError, match="plan differs"):
+        ledger.reserve("original-03-v13", attempt, RESPONSE)
+    assert ledger.counts() == (1, 0, 0, 48)
+    ledger.reserve("original-03-v13", attempt, REQUEST)
+
+    reopened = PMAAttemptLedger(path)
+    with pytest.raises(ValueError, match="already reserved"):
+        reopened.reserve("original-03-v13", attempt, REQUEST)
+    with pytest.raises(FileExistsError):
+        initialize_pma_attempt_ledger(path, opening_reserved=0, opening_evidence_sha256=OPENING)
+    assert reopened.counts() == (1, 1, 0, 47)
+    reopened.record_response("original-03-v13", attempt, REQUEST, RESPONSE)
+    reopened.record_response("original-03-v13", attempt, REQUEST, RESPONSE)
+    assert reopened.counts() == (1, 1, 1, 47)
+    with pytest.raises(ValueError, match="response differs"):
+        reopened.record_response("original-03-v13", attempt, REQUEST, REQUEST)
+
+
+def test_independent_connections_compete_for_the_last_campaign_slot(tmp_path):
+    path = tmp_path / "pma.sqlite"
+    initialize_pma_attempt_ledger(path, opening_reserved=47, opening_evidence_sha256=OPENING)
+    ledger = PMAAttemptLedger(path)
+    for number in (1, 2):
+        ledger.plan(f"run-{number}", UUID(int=number), REQUEST)
+    start = Barrier(2, timeout=5)
+
+    def reserve(number):
+        independent = PMAAttemptLedger(path)
+        start.wait()
+        try:
+            independent.reserve(f"run-{number}", UUID(int=number), REQUEST)
+        except ValueError as error:
+            return str(error)
+        return "reserved"
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        assert set(executor.map(reserve, (1, 2))) == {"reserved", "PMA attempt limit reached"}
+    assert PMAAttemptLedger(path).counts() == (2, 48, 0, 0)
+
+
+def test_ledger_refuses_unexpected_sql_object_with_sqlite_like_name(tmp_path):
+    path = tmp_path / "pma.sqlite"
+    initialize_pma_attempt_ledger(path, opening_reserved=0, opening_evidence_sha256=OPENING)
+    with sqlite3.connect(path) as connection:
+        connection.execute(
+            "CREATE TRIGGER sqliteXextra AFTER UPDATE ON pma_attempt BEGIN SELECT 1; END",
+        )
+    with pytest.raises(ValueError, match="unrecognized PMA campaign ledger"):
+        PMAAttemptLedger(path)
+
+
+def test_transport_reserves_only_exact_wire_and_keeps_timed_out_reservation(tmp_path):
+    path = tmp_path / "pma.sqlite"
+    initialize_pma_attempt_ledger(path, opening_reserved=0, opening_evidence_sha256=OPENING)
+    ledger = PMAAttemptLedger(path)
+    attempt = UUID(int=1)
+    url = "https://ai.example.test/chat/completions"
+    approved = httpx.Request("POST", url, json={"model": "expected", "max_tokens": 4096})
+    changed = httpx.Request("POST", url, json={"model": "expected", "max_tokens": 4097})
+    digest = pma_wire_request_sha256(approved)
+    ledger.plan("original-03-v13", attempt, digest)
+    sent = []
+
+    def time_out(request):
+        assert PMAAttemptLedger(path).counts() == (1, 1, 0, 47)
+        sent.append(request)
+        raise httpx.ReadTimeout("isolated timeout", request=request)
+
+    transport = PMAReservedTransport(ledger, "original-03-v13", attempt, digest,
+        transport=httpx.MockTransport(time_out))
+    with pytest.raises(ValueError, match="wire request differs"):
+        asyncio.run(transport.handle_async_request(changed))
+    assert sent == [] and ledger.counts() == (1, 0, 0, 48)
+    with pytest.raises(httpx.ReadTimeout):
+        asyncio.run(transport.handle_async_request(approved))
+    with pytest.raises(ValueError, match="already reserved"):
+        asyncio.run(transport.handle_async_request(approved))
+    assert sent == [approved] and ledger.counts() == (1, 1, 0, 47)
+
+
+def test_original_03_preflight_and_capture_use_same_reserved_transport_attempt(tmp_path):
+    original = Path(__file__).parents[1] / "fixtures/shengxin_sources/03-20260930-095728.txt"
+    source = PreparationSource(source_id="original-03", text=original.read_bytes().decode("utf-8"))
+    config = AIProviderConfig(provider_id=UUID(int=2), display_name="PMA offline",
+        base_url="https://ai.example.test", model="deepseek-flash",
+        secret_ref={"key": "ai/provider/pma-offline"}, prompt_version="plan-extract-v13",
+        max_output_tokens=4096, max_retries=0, temperature=0.0)
+    prompt = build_plan_extraction_prompt(source.text, prompt_version=config.prompt_version)
+    approved = httpx.Request("POST", "https://ai.example.test/chat/completions", json=dict(
+        model=config.model, messages=[{"role": "user", "content": prompt}], temperature=0.0,
+        stream=False, max_tokens=4096, thinking={"type": "disabled"},
+        response_format={"type": "json_object"},
+    ))
+    attempt, slot, digest = UUID(int=1), "original-03-v13", pma_wire_request_sha256(approved)
+    path = tmp_path / "pma.sqlite"
+    initialize_pma_attempt_ledger(path, opening_reserved=0, opening_evidence_sha256=OPENING)
+    ledger = PMAAttemptLedger(path)
+    ledger.plan(slot, attempt, digest)
+
+    class OfflineSecret:
+        def _materialize(self, reference):
+            return SecretStr("pma-test-secret")
+
+    def truncated_reply(request):
+        assert ledger.counts() == (1, 1, 0, 47)
+        return httpx.Response(200, json=dict(model=config.model, choices=[dict(
+            index=0, message={"role": "assistant", "content": "{\r\n"}, finish_reason="length",
+        )]))
+
+    def retain(raw):
+        assert raw.request_id == attempt and raw.attempts == 1
+        data = raw.content.encode("utf-8")
+        (tmp_path / "raw.json").write_bytes(data)
+        ledger.record_response(slot, raw.request_id, digest, sha256(data).hexdigest())
+
+    async def run():
+        transport = PMAReservedTransport(ledger, slot, attempt, digest,
+            transport=httpx.MockTransport(truncated_reply))
+        async with httpx.AsyncClient(
+            transport=transport, follow_redirects=False, trust_env=False,
+        ) as client:
+            provider = OpenAICompatibleProvider(client=client, secret_store=OfflineSecret(),
+                profile=AIProviderProfile.DEEPSEEK)
+            return await _extract_schema10_initial_capture(request_id=attempt, source=source,
+                config=config, provider=provider, retain_raw=retain)
+
+    result, inputs = asyncio.run(run())
+    assert result.status == PlanExtractionStatus.INVALID_OUTPUT and inputs is None
+    assert (tmp_path / "raw.json").read_bytes() == b"{\r\n"
+    assert PMAAttemptLedger(path).counts() == (1, 1, 1, 47)

@@ -85,6 +85,8 @@ runner 还要求 `trade_cal` 证明观测日确实开市。本地窗口不合适
 `09:30` 开盘快照后跟 end-labelled 分钟。下午窗口可以证明 `11:30` 与 `13:01` 两个边界；若两者
 未同时出现，股票标签保持 `UNVERIFIED`。
 
+股票权限认证须在本地应用 YAML 的 `tushare.stock_probe_symbols` 中填入十个不同的规范 A 股股票代码。首只标的用于单股证据，十只标的共同用于现有的 `rt_min` 批次。板块指数认证继续使用现有基准列表。
+
 ## 证据与失败语义
 
 认证 profile 会写入被 Git 忽略的 `data/live-certification/` 目录：

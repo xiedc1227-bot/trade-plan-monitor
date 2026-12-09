@@ -31,7 +31,7 @@ from trade_plan_monitor.market_data.tushare import (
     TushareMarketDataProvider,
     TushareProviderError,
 )
-from trade_plan_monitor.market_index.identity import MarketIndexCode
+from trade_plan_monitor.market_index.identity import MarketIndexCode, resolve_board_reference
 from trade_plan_monitor.market_index.tushare import (
     LIVE_TUSHARE_INDEX_CODES,
     TushareMarketIndexCapabilityStatus,
@@ -45,19 +45,6 @@ from trade_plan_monitor.runtime.request_control import (
 )
 
 _SHANGHAI: Final = ZoneInfo("Asia/Shanghai")
-_STOCK_SYMBOLS: Final = (
-    "000001.SZ",
-    "000002.SZ",
-    "000063.SZ",
-    "000333.SZ",
-    "000651.SZ",
-    "300750.SZ",
-    "600000.SH",
-    "600036.SH",
-    "600519.SH",
-    "601318.SH",
-)
-_PROBE_SYMBOL: Final = "600000.SH"
 _CALENDAR_FIELDS: Final = "exchange,cal_date,is_open,pretrade_date"
 _LIMIT_FIELDS: Final = "trade_date,ts_code,up_limit,down_limit"
 _DAILY_FIELDS: Final = "ts_code,trade_date,open,high,low,close,vol,amount"
@@ -70,6 +57,20 @@ _INDEX_DAILY_FIELDS: Final = "ts_code,trade_date,open,high,low,close,vol,amount"
 
 class LiveProbeWindowError(RuntimeError):
     """Stable failure when the provider calendar cannot prove an open session."""
+
+
+class StockProbeConfigurationError(ValueError):
+    """The selected stock certification is missing its bounded probe set."""
+
+
+def validate_stock_probe_symbols(symbols: tuple[str, ...]) -> None:
+    if len(symbols) != 10 or len(set(symbols)) != 10:
+        raise StockProbeConfigurationError("Configure exactly ten distinct stock probe symbols")
+    for symbol in symbols:
+        try:
+            resolve_board_reference(symbol)
+        except ValueError as exc:
+            raise StockProbeConfigurationError("Use canonical stock probe symbols") from exc
 
 
 def _canonical_observed_at(value: datetime) -> datetime:
@@ -294,9 +295,12 @@ async def certify_stock(
     observed_at: datetime,
     endpoint_url: str,
     output_path: Path,
+    stock_symbols: tuple[str, ...],
 ) -> StockLiveCertification:
     """Probe all stock surfaces independently and persist only sanitized evidence."""
 
+    validate_stock_probe_symbols(stock_symbols)
+    probe_symbol = stock_symbols[0]
     now = _canonical_observed_at(observed_at)
     statuses = {
         "realtime_minutes": ProviderCapabilityStatus.UNVERIFIED,
@@ -334,7 +338,7 @@ async def certify_stock(
             TushareOperation.DAILY_BARS,
             "daily",
             {
-                "ts_code": _PROBE_SYMBOL,
+                "ts_code": probe_symbol,
                 "start_date": reference_date.strftime("%Y%m%d"),
                 "end_date": reference_date.strftime("%Y%m%d"),
                 "fields": _DAILY_FIELDS,
@@ -345,7 +349,7 @@ async def certify_stock(
             "realtime_minutes",
             TushareOperation.REALTIME_MINUTES,
             "rt_min",
-            {"ts_code": ",".join(_STOCK_SYMBOLS), "freq": "1MIN", "fields": _MINUTE_FIELDS},
+            {"ts_code": ",".join(stock_symbols), "freq": "1MIN", "fields": _MINUTE_FIELDS},
             {"ts_code", "time", "open", "high", "low", "close", "vol", "amount"},
         ),
     )
@@ -364,7 +368,7 @@ async def certify_stock(
             )
             _require_rows(frame, required)
             if field == "realtime_minutes" and set(frame["ts_code"].astype(str)) != set(
-                _STOCK_SYMBOLS
+                stock_symbols
             ):
                 raise TushareProviderError(TushareErrorCode.INVALID_RESPONSE, endpoint)
             statuses[field] = ProviderCapabilityStatus.READY
@@ -381,7 +385,7 @@ async def certify_stock(
                 operation=TushareOperation.CURRENT_DAY_MINUTES,
                 endpoint="rt_min_daily",
                 work_key=f"live-stock-current-{len(samples) + 1}",
-                kwargs={"ts_code": _PROBE_SYMBOL, "freq": "1MIN", "fields": _CURRENT_DAY_FIELDS},
+                kwargs={"ts_code": probe_symbol, "freq": "1MIN", "fields": _CURRENT_DAY_FIELDS},
             )
             symbol_column = "ts_code" if "ts_code" in frame.columns else "code"
             _require_rows(

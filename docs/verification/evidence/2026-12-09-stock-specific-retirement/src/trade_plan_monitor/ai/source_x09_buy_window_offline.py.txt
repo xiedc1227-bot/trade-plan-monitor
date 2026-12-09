@@ -1,0 +1,128 @@
+"""Compose retained X09 BUY evidence with a synthetic next-session date and lot."""
+
+from dataclasses import dataclass, field
+from datetime import date, datetime
+from typing import Literal
+
+from pydantic import TypeAdapter
+
+from trade_plan_monitor.ai.source_coverage import (
+    _X09_BUY_GRID_SPAN,
+    Schema11OfflineBuyGridAnalysis,
+    analyze_x09_buy_grid_offline,
+)
+from trade_plan_monitor.ai.source_x05_offline import _certified_next_exchange_session
+from trade_plan_monitor.ai.source_x09_buy_daily_offline import (
+    X09OfflineDailyBuyEvidence,
+    evaluate_x09_buy_on_session_offline,
+)
+from trade_plan_monitor.decision.market_regime import Truth
+from trade_plan_monitor.domain.daily_plan_models import DailyRangeActivation, Qty
+from trade_plan_monitor.domain.plan_models import activation_is_eligible_on
+from trade_plan_monitor.domain.unified_plan_validation import Schema11PlanDraft
+from trade_plan_monitor.market_data.daily_data import DailySeries
+from trade_plan_monitor.market_data.models import TradingDay
+
+_WINDOW_SPAN = (389, 407)
+_EXPIRY_SPAN = (408, 431)
+_POSITION_QUANTITY = TypeAdapter(Qty)
+
+
+@dataclass(frozen=True, slots=True)
+class X09OfflineBuyWindowEvidence:
+    """A date and whole-lot result for the supplied local scenario."""
+
+    buy: X09OfflineDailyBuyEvidence
+    window_span: tuple[int, int]
+    expiry_span: tuple[int, int]
+    next_session: date | None
+    calendar: tuple[TradingDay, ...]
+    calendar_conflicts: tuple[date, ...]
+    plan_end_date: date
+    rule_end_date: date
+    planned_quantity: int
+    total_position_qty: int | None
+    grid: Schema11OfflineBuyGridAnalysis | None
+    hypothetical_quantity: int
+    outcome: Truth
+    reason: str | None
+    status: Literal["PARTIAL_OFFLINE"] = field(default="PARTIAL_OFFLINE", init=False)
+    authority_granted: Literal[False] = field(default=False, init=False)
+
+
+def _lot_outcome(
+    grid: Schema11OfflineBuyGridAnalysis, total_position_qty: int | None, max_qty: int,
+) -> tuple[Truth, str | None]:
+    if grid.outcome == "MISSING_INPUT":
+        return "MISSING_INPUT", "MARKET_RULES_UNKNOWN"
+    if grid.outcome == "UNSATISFIED":
+        return "UNSATISFIED", "FIXED_QUANTITY_OUTSIDE_BUY_GRID"
+    if total_position_qty is None:
+        return "MISSING_INPUT", "POSITION_UNKNOWN"
+    if max_qty - total_position_qty < grid.planned_quantity:
+        return "UNSATISFIED", "MAX_QUANTITY_CAPACITY"
+    return "SATISFIED", None
+
+
+def evaluate_x09_buy_window_offline(
+    draft: Schema11PlanDraft,
+    source_bytes: bytes,
+    series: DailySeries | None,
+    *,
+    source_sha256: str,
+    target_session: date,
+    cutoff: datetime,
+    calendar: tuple[TradingDay, ...],
+    total_position_qty: int | None,
+) -> X09OfflineBuyWindowEvidence:
+    """Check only the inclusive date window and fixed lot, without signal state."""
+    buy = evaluate_x09_buy_on_session_offline(
+        draft, source_bytes, series, source_sha256=source_sha256,
+        target_session=target_session, cutoff=cutoff,
+    )
+    plan = draft.to_offline_plan()
+    if plan is None:
+        raise ValueError("X09 buy window needs a complete offline Schema11 candidate")
+    (rule,) = plan.ordinary_rules
+    activation, validity = plan.activation, rule.validity
+    if not isinstance(activation, DailyRangeActivation) or not isinstance(
+        validity, DailyRangeActivation
+    ):
+        raise ValueError("X09 buy window needs the retained plan and rule date ranges")
+
+    calendar = tuple(TradingDay.model_validate(dict(row)) for row in calendar)
+    successor = _certified_next_exchange_session(target_session, calendar, plan.market)
+    calendar_conflicts = ()
+    if successor is not None and buy.outcome == "SATISFIED" and series is not None:
+        calendar_conflicts = tuple(
+            day for day in series.session_dates if target_session < day < successor
+        )
+        if calendar_conflicts:
+            successor = None
+    if total_position_qty is not None:
+        total_position_qty = _POSITION_QUANTITY.validate_python(total_position_qty)
+    grid = None
+    dates = (target_session,) if successor is None else (target_session, successor)
+    if buy.outcome != "SATISFIED":
+        outcome = buy.outcome
+        reason = "BUY_CONDITION_UNVERIFIED" if outcome == "MISSING_INPUT" else "BUY_CONDITION_UNMET"
+    elif any(not activation_is_eligible_on(activation, day)
+             or not activation_is_eligible_on(validity, day) for day in dates):
+        outcome, reason = "UNSATISFIED", "PLAN_OR_RULE_DATE_INELIGIBLE"
+    elif successor is None:
+        outcome, reason = "MISSING_INPUT", "NEXT_EXCHANGE_SESSION_UNVERIFIED"
+    else:
+        grid = analyze_x09_buy_grid_offline(
+            draft, source_bytes, source_sha256=source_sha256,
+            grid_span=_X09_BUY_GRID_SPAN, rule_date=successor,
+        )
+        outcome, reason = _lot_outcome(grid, total_position_qty, plan.position.max_qty)
+
+    return X09OfflineBuyWindowEvidence(
+        buy=buy, window_span=_WINDOW_SPAN, expiry_span=_EXPIRY_SPAN, next_session=successor,
+        calendar=calendar, calendar_conflicts=calendar_conflicts,
+        plan_end_date=activation.end_date, rule_end_date=validity.end_date,
+        planned_quantity=rule.quantity, total_position_qty=total_position_qty, grid=grid,
+        hypothetical_quantity=rule.quantity if outcome == "SATISFIED" else 0,
+        outcome=outcome, reason=reason,
+    )
