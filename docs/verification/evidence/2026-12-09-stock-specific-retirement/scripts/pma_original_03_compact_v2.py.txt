@@ -1,0 +1,145 @@
+"""Expand the original 03 field-to-clause wire and check each source citation."""
+
+import re
+from collections import defaultdict
+from decimal import Decimal
+
+from trade_plan_monitor.ai.daily_review import daily_contract_bindings, semantic_values
+from trade_plan_monitor.ai.prompt_encoding import source_clause_evidence
+from trade_plan_monitor.ai.source_coverage_core import analyze_source
+from trade_plan_monitor.ai.source_literal_sentences import original_03_pressure_observation
+from trade_plan_monitor.ai.source_resolution import is_structural_heading
+from trade_plan_monitor.backtest.pma_original_03_compact_input import (
+    RECLAIM_CLAUSE_INDEX,
+    RECLAIM_COMPARATOR_PATH,
+    RECLAIM_PRICE_PATH,
+    RECLAIM_TYPE_PATH,
+    prior_close_reclaim_literals,
+    prior_close_type_citations,
+)
+from trade_plan_monitor.domain.daily_hash import canonical
+
+# The task scopes the instrument by name. The historical security identity is independently
+# checked in the fixture test; its candidate and trading authority are never imported here.
+INSTRUMENT = ("盛新锂能", "002240.SZ", "SZSE")
+
+
+def _literal_evidence(source, table, draft):
+    """Read the value from its role in the clause, including the labeled price-cell bounds."""
+    evidence = {}
+    for i in (36, 69):
+        price = original_03_pressure_observation(source, clause_index=i)
+        evidence[i] = dict(price.expected)
+    for i, row in enumerate(table):
+        text = row["excerpt"]
+        if match := re.fullmatch(r"最大计划(\d+)股\*\*。", text):
+            evidence[i] = {"position.max_qty": int(match[1])}
+        elif re.fullmatch(r"\d+月\d+日盛新锂能收 \*\*[\d.]+元，", text):
+            if (draft.name, draft.symbol, draft.market) != INSTRUMENT:
+                raise ValueError("compact v2 security differs from the scoped source evidence")
+            evidence[i] = {"symbol": draft.symbol, "market": draft.market}
+        elif text.startswith("| 低吸观察区 | **暂不启用** |"):
+            evidence[i] = {"levels.low_buy": None}
+        elif match := re.fullmatch(
+                r"\| 原核心风险线 \| \*\*(\d+\.\d{2})\*\* \| 已被有效跌破；", text):
+            evidence[i] = {"levels.risk_line_fen": int(Decimal(match[1]) * 100)}
+        elif match := re.fullmatch(r"再考虑第一笔\*\*(\d+)股\*\*。", text):
+            # The preceding plan clause explicitly prohibits buying on the reclaim day.
+            if "仍不当天追买。" in source[:row["start"]]:
+                evidence[i] = {"ordinary_rules[0].side": "BUY",
+                               "ordinary_rules[0].quantity": int(match[1])}
+    return evidence
+
+
+def restore_v2_rows(output, draft, source):
+    table = source_clause_evidence(source)
+    if len(output["clauses"]) != len(table):
+        raise ValueError("compact v2 clause count differs")
+    if draft.buy_suspension is None:
+        raise ValueError("compact v2 must retain the unresolved new-low BUY restriction")
+    values = semantic_values(draft)
+    citations = output["bindings"]
+    if set(citations) != set(values):
+        raise ValueError("compact v2 requires the exact typed draft binding paths")
+    contracts = {b.path for b in daily_contract_bindings(draft)}
+    literal = _literal_evidence(source, table, draft)
+    required_literals = {path for fields in literal.values() for path in fields}
+    # The optional recovery comparison belongs to the threshold in the same phrase.
+    reclaim = prior_close_reclaim_literals(source, table, draft)
+    if reclaim:
+        proof = literal.setdefault(RECLAIM_CLAUSE_INDEX, {})
+        proof[RECLAIM_PRICE_PATH] = reclaim[RECLAIM_PRICE_PATH][0]
+        if values[RECLAIM_PRICE_PATH] == proof[RECLAIM_PRICE_PATH]:
+            proof[RECLAIM_COMPARATOR_PATH] = reclaim[RECLAIM_COMPARATOR_PATH][0]
+    paths_by_clause = defaultdict(list)
+    bindings = []
+    other_citations = []
+    observed_literals = set()
+    for path, refs in sorted(citations.items()):
+        if (not isinstance(refs, list) or len(refs) > 50
+                or any(type(i) is not int or not 0 <= i < len(table) for i in refs)):
+            raise ValueError("compact v2 invalid clause index")
+        if len(refs) != len(set(refs)):
+            raise ValueError("compact v2 duplicate citation")
+        product = path in contracts
+        if product == bool(refs):
+            raise ValueError("compact v2 source evidence and product contract differ")
+        if path == RECLAIM_TYPE_PATH:
+            for i in prior_close_type_citations(table, draft, reclaim, refs):
+                literal.setdefault(i, {})[path] = "DAILY_PRIOR_CLOSE"
+        for i in refs:
+            proof = literal.get(i, {})
+            if path not in proof or canonical(proof[path]) != canonical(values[path]):
+                other_citations.append((path, table[i]["clause_id"]))
+            else:
+                observed_literals.add(path)
+            paths_by_clause[i].append(path)
+        unit = "JSON"
+        if refs and path.endswith("_fen"):
+            unit = "FEN_FROM_YUAN"
+        elif refs and path.endswith((".max_qty", ".quantity")):
+            unit = "SHARES"
+        bindings.append(dict(path=path, clause_indexes=refs, unit=unit,
+                             origin="PRODUCT_CONTRACT" if product else "SOURCE_INTERPRETATION"))
+    if not required_literals.issubset(observed_literals):
+        raise ValueError("compact v2 lacks source evidence for an explicit original 03 field")
+    clauses = []
+    for i, pair in enumerate(output["clauses"]):
+        if (not isinstance(pair, list) or len(pair) != 2 or not isinstance(pair[0], str)
+                or pair[0] not in ("P", "C", "U") or not isinstance(pair[1], str)
+                or not pair[1].strip()):
+            raise ValueError("compact v2 requires clause treatment and reason")
+        tag, reason = pair
+        paths = paths_by_clause[i]
+        if tag == "P" and not paths:
+            raise ValueError(
+                f"compact v2 POLICY clause {i} ({table[i]['clause_id']}) has no citing field"
+            )
+        if paths and tag != "P":
+            raise ValueError("compact v2 POLICY requires reciprocal source evidence")
+        excerpt = table[i]["excerpt"]
+        if tag == "C" and not (is_structural_heading(excerpt) or re.fullmatch(
+                r'\*\*|:chatgpt-content-reference\{index="\d+"\}', excerpt)):
+            raise ValueError("compact v2 context requires document structure")
+        clauses.append(dict(clause_index=i, disposition={"P": "POLICY", "C": "CONTEXT",
+                            "U": "UNRESOLVED"}[tag], reason=reason, paths=paths))
+    return output | dict(clauses=clauses, bindings=bindings), other_citations
+
+
+class CompactV2CitationError(ValueError):
+    """Retain the typed draft and each unsupported citation in verification order."""
+
+    def __init__(self, draft, unsupported_citations):
+        super().__init__("compact v2 citation lacks independent source evidence")
+        self.draft = draft
+        self.unsupported_citations = unsupported_citations
+
+
+def verify_additional_citations(expanded, source, other_citations):
+    if other_citations:
+        analysis = analyze_source(expanded.draft, expanded.review(source).mapping, source,
+                                  allow_buy_suspension_clarifications=False)
+        unsupported = tuple((path, identity) for path, identity in other_citations
+                            if identity not in analysis.proven_paths.get(path, ()))
+        if unsupported:
+            raise CompactV2CitationError(expanded.draft, unsupported)

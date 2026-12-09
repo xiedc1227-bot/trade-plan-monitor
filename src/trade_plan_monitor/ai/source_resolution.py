@@ -8,9 +8,32 @@ normal explicit review; it never verifies a future market condition.
 import re
 from decimal import Decimal
 
+_DEFERRED_BUY_REASSESSMENT = re.compile(
+    r"(?:再|随后)?重新(?:设置|划定)(?:低吸|买入|入场)(?:观察)?区(?:间)?"
+    r"(?:并|后再)(?:评估|审核|核对)(?:第一笔|首次买入)(?:\s*(?P<shares>[1-9]\d{0,8})\s*股)?"
+)
+_PREVIOUS_CLOSE_RETEST = re.compile(
+    r"(?:随后|之后|其后|(?:收复|站稳)(?P<price>\d+(?:\.\d+)?)元?(?:后|之后))"
+    r"[^。！？；\r\n]{0,30}回踩"
+)
+
 
 def plain(text):
     return re.sub(r"[*_`]", "", text)
+
+
+def _reassessment_amounts(text):
+    amounts = set()
+    for fragment in re.split(r"[，,。；;！!？?\r\n]", plain(text)):
+        match = _DEFERRED_BUY_REASSESSMENT.fullmatch(fragment.strip())
+        if match is not None:
+            amounts.add(None if match["shares"] is None else int(match["shares"]))
+    return amounts
+
+
+def requires_buy_reassessment(text):
+    """A complete instruction to redefine an entry area and reassess a potential buy."""
+    return bool(_reassessment_amounts(text))
 
 
 def _full_exit(text):
@@ -61,7 +84,7 @@ def can_be_context(excerpt):
         return True
     return not re.search(
         r"如果|若|必须|买入|卖出|清仓|加仓|减仓|才(?:考虑|买|卖|确认)|需要|不得|不要|不追|不买|不接刀|"
-        r"继续0股|保持0股|取消|暂不|第一笔|第二笔|最后100股|最大计划|"
+        r"继续0股|保持0股|取消|暂不|第一笔|第二笔|(?:最后|末笔)\s*[1-9]\d{0,8}\s*股|最大计划|"
         r"回踩|站稳|重新收|不下移|不向下|不机械|不能异常|"
         r"\b(?:if|must|shall|until|buy|sell|stop.loss|maximum)\b",
         plain(excerpt),
@@ -154,10 +177,15 @@ def normalize_source_draft(data, source):
     if source.effective_trade_date and data.get("activation", {}).get("mode") == "TRADING_DAY":
         if data["activation"].get("trading_day") == str(source.effective_trade_date):
             data["activation"] = {"mode": "MANUAL"}
-    # 'Re-establish a zone and evaluate the first lot' grants evaluation only.
-    evaluation_only = bool(re.search(r"再重新设置低吸区并评估第一笔", text))
-    if evaluation_only:
-        data["ordinary_rules"] = []
+    # A deferred first lot can only suppress its own unambiguous candidate.
+    amounts = _reassessment_amounts(text)
+    if len(amounts) == 1:
+        (shares,) = amounts
+        rules = data["ordinary_rules"]
+        matches = [index for index, rule in enumerate(rules) if rule["side"] == "BUY"
+                   and (shares is None or rule["quantity"] == shares)]
+        if len(matches) == 1:
+            rules.pop(matches[0])
     # Staying empty/cancelling entry does not authorize selling hypothetical lots.
     explicit_exit = re.search(
         r"确认普通风险退出|清仓|卖出\s*[1-9]\d*股|减仓\s*[1-9]\d*股", text
@@ -314,7 +342,8 @@ def normalize_prior_recovery(data, source):
     unrecovered = rf"仍未重新收复{re.escape(price)}|收盘\d+(?:\.\d+)?仍低于{re.escape(price)}"
     if not re.search(unrecovered, text):
         return
-    if not re.search(r"之后.{0,30}回踩|收复\d+(?:\.\d+)?后，再出现一次回踩", text):
+    if not any(match["price"] is None or Decimal(match["price"]) == Decimal(price)
+               for match in _PREVIOUS_CLOSE_RETEST.finditer(text)):
         return
     threshold = Decimal(price) * 100
     if threshold != int(threshold):

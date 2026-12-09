@@ -4,6 +4,7 @@ import pytest
 from tests.unit.test_plan_buy_suspension_contract import suspension_payload
 
 from trade_plan_monitor.ai.daily_review import DailyMapping, daily_source_clauses
+from trade_plan_monitor.ai.source_carried_levels import carried_report_context
 from trade_plan_monitor.ai.source_coverage import assess_source_coverage
 from trade_plan_monitor.ai.source_report_context import (
     benchmark_report_context,
@@ -239,3 +240,24 @@ def test_numbered_report_account_labels_do_not_grant_coverage_or_authority(recog
     )
     assert all(not row.paths for row in verified)
     assert not assessment.authority_granted and assessment.status == "BLOCKED"
+
+
+def test_a_carried_report_keeps_price_cells_unproven_until_predecessor_review():
+    source = "\n".join((
+        "1. 截至12日的当前结论",
+        "11日示例股份收19.35元，开19.40、高19.55、低19.20，跌0.65%，"
+        "成交102万股；同期深证成指上涨0.12%，个股明显弱于宽基。",
+        "2. 核心价格位置沿用",
+        "位置\t价格\t当前含义",
+        "主要压力区\t20.00—20.50\t沿用",
+        "低吸观察区\t18.50—19.00\t沿用",
+        "核心风险线\t17.50\t沿用",
+        "",
+        "3. 12日有没有买点、卖点",
+        "4. 下一交易日安排",
+    ))
+    bound = carried_report_context(source, instrument="示例股份", symbol="000692.SZ")
+    assert any(source[a:b].startswith("11日示例股份") for a, b in bound)
+    assert not any("20.00" in source[a:b] or "17.50" in source[a:b] for a, b in bound)
+    wrong = carried_report_context(source, instrument="另一标的", symbol="000692.SZ")
+    assert MARKET not in wrong.values()

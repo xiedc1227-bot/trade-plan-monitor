@@ -1,0 +1,153 @@
+"""Offline typed v13 projection for the original 03 output-budget comparison.
+
+Expansion has no provider preimage and cannot attest a captured response.
+"""
+
+from trade_plan_monitor.ai.daily_review import semantic_values
+from trade_plan_monitor.ai.plan_extraction import BuySuspensionPlanExtractionOutput
+from trade_plan_monitor.ai.prompt_encoding import source_clause_evidence
+from trade_plan_monitor.domain.daily_hash import canonical
+from trade_plan_monitor.domain.daily_scope import scope_hash
+from trade_plan_monitor.domain.unified_plan_validation import BuySuspensionPlanDraft
+
+_FORMAT = "pma-original-03-initial-projection-v1"
+_INDEXED_FORMAT = "pma-original-03-initial-projection-v2"
+_CLAUSE_FIELDS = frozenset({"start", "end", "excerpt"})
+_BINDING_FIELDS = frozenset({"value", "supplement_id"})
+
+
+def compact_initial_projection(
+    output: BuySuspensionPlanExtractionOutput,
+    source_text: str,
+    *,
+    index_references: bool = False,
+) -> dict:
+    """Omit only fields whose exact typed values can be restored."""
+    if type(output) is not BuySuspensionPlanExtractionOutput:
+        raise ValueError("offline projection requires a typed v13 output")
+    full = output.model_dump(mode="json")
+    source_sha256 = scope_hash(source_text)
+    draft_sha256 = scope_hash(canonical(full["draft"]))
+    clauses = [
+        {key: value for key, value in row.items() if key not in _CLAUSE_FIELDS}
+        for row in full["clauses"]
+    ]
+    bindings = [
+        {key: value for key, value in row.items() if key not in _BINDING_FIELDS}
+        for row in full["bindings"]
+    ]
+    clause_table_sha256 = None
+    if index_references:
+        clause_table_sha256 = scope_hash(canonical(source_clause_evidence(source_text)))
+        indexes = {}
+        for index, row in enumerate(clauses):
+            indexes[row.pop("clause_id")] = index
+            row["clause_index"] = index
+        for row in bindings:
+            references = row.pop("clause_ids")
+            if any(reference not in indexes for reference in references):
+                raise ValueError("offline projection binding references an unknown source clause")
+            row["clause_indexes"] = [indexes[reference] for reference in references]
+    projection = dict(
+        format=_INDEXED_FORMAT if index_references else _FORMAT,
+        source_sha256=source_sha256,
+        draft_sha256=draft_sha256,
+        output=full | dict(clauses=clauses, bindings=bindings),
+    )
+    if index_references:
+        projection["clause_table_sha256"] = clause_table_sha256
+    expanded = expand_initial_projection(
+        projection,
+        source_text,
+        expected_source_sha256=source_sha256,
+        expected_draft_sha256=draft_sha256,
+        expected_clause_table_sha256=clause_table_sha256,
+    )
+    if canonical(expanded.model_dump(mode="json")) != canonical(full):
+        raise ValueError("offline projection changes the typed v13 output")
+    return projection
+
+
+def expand_initial_projection(
+    projection: dict,
+    source_text: str,
+    *,
+    expected_source_sha256: str,
+    expected_draft_sha256: str,
+    expected_clause_table_sha256: str | None = None,
+) -> BuySuspensionPlanExtractionOutput:
+    """Restore literal source fields and candidate values against independent pins."""
+    indexed = projection.get("format") == _INDEXED_FORMAT
+    fields = {"format", "source_sha256", "draft_sha256", "output"}
+    if indexed:
+        fields.add("clause_table_sha256")
+    if (
+        set(projection) != fields
+        or projection["format"] not in (_FORMAT, _INDEXED_FORMAT)
+        or indexed != (expected_clause_table_sha256 is not None)
+        or projection["source_sha256"] != expected_source_sha256
+        or scope_hash(source_text) != expected_source_sha256
+    ):
+        raise ValueError("offline projection source or format differs")
+
+    payload = projection["output"]
+    if (
+        not isinstance(payload, dict)
+        or payload.keys() != BuySuspensionPlanExtractionOutput.model_fields.keys()
+    ):
+        raise ValueError("offline projection requires a complete output shape")
+    draft_json = canonical(payload["draft"])
+    if (
+        projection["draft_sha256"] != expected_draft_sha256
+        or scope_hash(draft_json) != expected_draft_sha256
+    ):
+        raise ValueError("offline projection draft differs")
+    values = semantic_values(BuySuspensionPlanDraft.model_validate_json(draft_json))
+
+    expected = source_clause_evidence(source_text)
+    if indexed and (
+        projection["clause_table_sha256"] != expected_clause_table_sha256
+        or scope_hash(canonical(expected)) != expected_clause_table_sha256
+    ):
+        raise ValueError("offline projection canonical clause table differs")
+    if not isinstance(payload["clauses"], list) or len(payload["clauses"]) != len(expected):
+        raise ValueError("offline projection clause count differs")
+    clauses = []
+    for index, (row, source_clause) in enumerate(zip(payload["clauses"], expected, strict=True)):
+        if not isinstance(row, dict) or _CLAUSE_FIELDS.intersection(row):
+            raise ValueError("offline projection clause identity or order differs")
+        if indexed:
+            ordinal = row.get("clause_index")
+            if "clause_id" in row or type(ordinal) is not int or ordinal != index:
+                raise ValueError("offline projection clause identity or order differs")
+            row = {key: value for key, value in row.items() if key != "clause_index"}
+        elif row.get("clause_id") != source_clause["clause_id"]:
+            raise ValueError("offline projection clause identity or order differs")
+        clauses.append(row | source_clause)
+
+    if not isinstance(payload["bindings"], list):
+        raise ValueError("offline projection requires binding rows")
+    bindings = []
+    seen_paths = set()
+    for row in payload["bindings"]:
+        if not isinstance(row, dict) or _BINDING_FIELDS.intersection(row):
+            raise ValueError("offline projection binding contains an override")
+        path = row.get("path")
+        if not isinstance(path, str) or path not in values or path in seen_paths:
+            raise ValueError("offline projection has a duplicate or unknown binding path")
+        seen_paths.add(path)
+        if indexed:
+            references = row.get("clause_indexes")
+            if (
+                "clause_ids" in row
+                or not isinstance(references, list)
+                or any(type(ref) is not int or not 0 <= ref < len(expected) for ref in references)
+            ):
+                raise ValueError("offline projection has an invalid binding clause index")
+            row = {key: value for key, value in row.items() if key != "clause_indexes"}
+            row["clause_ids"] = [expected[ref]["clause_id"] for ref in references]
+        bindings.append(row | {"value": values[path], "supplement_id": None})
+
+    return BuySuspensionPlanExtractionOutput.model_validate_json(
+        canonical(payload | {"clauses": clauses, "bindings": bindings}),
+    )

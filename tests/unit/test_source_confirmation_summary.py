@@ -56,6 +56,14 @@ def test_actual_responses_have_only_genuine_confirmation_questions(number, round
     assert account.inventory_known and account.lots == ()
 
 
+def test_reserved_quantity_summary_uses_exact_source_values():
+    from tests.unit.test_plan_update_bindings import current_update
+
+    source, output = current_update("末笔 250 股继续保留，不机械买满 950 股。")
+    summary = confirmation_summary(source, output.draft, None, ())
+    assert any("250" in fact and "950" in fact for fact in summary.automatic_facts)
+
+
 def test_genuine_scope_question_is_separate_from_model_mapping_errors():
     from tests.unit.test_plan_update_bindings import current_update
 

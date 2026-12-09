@@ -2,6 +2,7 @@
 
 from trade_plan_monitor.ai.source_obligations import MISSING, value_at
 from trade_plan_monitor.market_data.daily_indicators import PARAMETERS
+from trade_plan_monitor.market_index.identity import resolve_board_reference
 
 # These are complete atomic requirements, never satisfied runtime facts. The
 # synthetic forms support deterministic contract fixtures, not real-AI accuracy.
@@ -13,7 +14,6 @@ _MANUAL_REQUIREMENTS = {
     "量能不能异常放大",
     "成交不异常放大",
     "明显下影",
-    "相对深证成指不再转弱",
 }
 _INDEPENDENT_REQUIREMENTS = {
     "New structure linked to prior signal",
@@ -41,7 +41,6 @@ _ATOM_KINDS = {
     "量能不能异常放大": {"VOLUME_OR_CANDLE"},
     "成交不异常放大": {"VOLUME_OR_CANDLE"},
     "明显下影": {"VOLUME_OR_CANDLE"},
-    "相对深证成指不再转弱": {"TECHNICAL", "TRADE_VIABILITY"},
 }
 _ATOM_TYPES = {
     "Human verifies the completed five-minute pattern": {"REVIEWED_FACT"},
@@ -67,6 +66,15 @@ def supported_policy_text(path, value, values):
         prefix = path.removesuffix("evidence_requirement")
         kind = values.get(prefix + "fact_kind")
         types = _ATOM_TYPES.get(value)
+        if value.startswith("相对") and kind in {"TECHNICAL", "TRADE_VIABILITY"}:
+            try:
+                benchmark = resolve_board_reference(values.get("symbol"))
+            except ValueError:
+                return False
+            return value in {
+                f"相对{benchmark.display_name}不再转弱",
+                f"相对{benchmark.index_code}不再转弱",
+            }
         return (value in _MANUAL_REQUIREMENTS and (required is None or kind in required)
                 and (types is None or values.get(prefix + "type") in types))
     for suffix, meanings in _ANNOTATIONS.items():

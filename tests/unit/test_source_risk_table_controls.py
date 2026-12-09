@@ -125,6 +125,16 @@ def test_matching_explicit_branch_price_uses_its_actual_parent_path():
         "risk_branches[0].risk_line_fen")
 
 
+def test_recovery_table_accepts_equivalent_bounded_language_without_new_stop_authority():
+    meaning = "原风险线已经跌破；仅用于判断结构能否收复，不作为新持仓的止损线"
+    source, result = _parse(_table().replace(_MEANING, meaning))
+    group, = result.groups
+    assert group.scope_control.scope_change == "EXISTING_POSITIONS_ONLY"
+    assert group.structural_reference.role == "STRUCTURAL_RECOVERY_REFERENCE"
+    assert not group.authority_granted
+    _assert_owned(source, result)
+
+
 def test_prior_scope_is_intersected_without_resetting_its_original_cutoff():
     base, parent = _parent(old_scope="2026-09-30")
     _, result = _parse(_table(), base=base, parent=parent)

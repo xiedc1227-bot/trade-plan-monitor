@@ -1,0 +1,87 @@
+"""Original 03 two-session negative control using archived market inputs."""
+
+import json
+from datetime import date, datetime
+from decimal import Decimal
+from hashlib import sha256
+from pathlib import Path
+
+import pytest
+from pydantic import TypeAdapter
+
+from trade_plan_monitor.backtest.canonical import canonical_json
+from trade_plan_monitor.decision.unified_conditions import evaluate_unified_condition
+from trade_plan_monitor.domain.unified_plan_models import UnifiedCondition
+from trade_plan_monitor.market_data.daily_data import admit_qfq_daily
+from trade_plan_monitor.market_data.models import DailyBar, MinuteBar
+
+
+@pytest.fixture(scope="module")
+def frozen_case():
+    path = Path(__file__).parents[1] / "fixtures/plan_assurance/pma-original-03-o03-10-market.json"
+    case = json.loads(path.read_bytes())
+    assert sha256(canonical_json(case).encode()).hexdigest() == (
+        "44dd4187e644d5e7e7bac2ae00abdda56701ef0df57247b51152d53b657b70c9"
+    )
+    return case
+
+
+def test_original_03_frozen_october_8_minutes(frozen_case):
+    peak, last = TypeAdapter(tuple[MinuteBar, MinuteBar]).validate_json(
+        json.dumps(frozen_case["minutes"])
+    )
+    assert peak.symbol == last.symbol == "002240.SZ"
+    assert peak.bar_end.isoformat() == "2026-10-08T10:12:00+08:00"
+    assert peak.received_at.isoformat() == "2026-10-08T10:12:12+08:00"
+    assert (peak.high_fen, peak.close_fen) == (2595, 2590)
+    zone = frozen_case["entry_condition"]["conditions"][1]["range"]
+    assert (zone["low_fen"], zone["high_fen"]) == (2550, 2600)
+    assert zone["low_fen"] <= peak.high_fen <= zone["high_fen"]
+    assert last.bar_end.isoformat() == "2026-10-08T15:00:00+08:00"
+    assert last.received_at.isoformat() == "2026-10-08T15:00:12+08:00"
+    assert last.close_fen == 2514
+
+
+@pytest.mark.parametrize(("row_kind", "index", "official_day", "close_fen", "prior_days"), [
+    pytest.param("daily", 0, "2026-09-30", 2501, (), id="sep30-official-close"),
+    pytest.param("minutes", 0, "2026-09-30", 2501, (), id="oct08-zone-touch"),
+    pytest.param("minutes", 1, "2026-09-30", 2501, (), id="oct08-closing-minute"),
+    pytest.param("daily", 1, "2026-10-08", 2514, ("2026-09-30",), id="oct08-official-close"),
+])
+def test_original_03_frozen_reclaim_and_retest(
+    frozen_case, row_kind, index, official_day, close_fen, prior_days,
+):
+    cutoff = datetime.fromisoformat(frozen_case[row_kind][index]["received_at"])
+    daily = TypeAdapter(tuple[DailyBar, DailyBar]).validate_json(json.dumps(frozen_case["daily"]))
+    factors = {
+        date.fromisoformat(row["trade_date"]): Decimal(row["factor"])
+        for row in frozen_case["adjustment_factors"]
+        if datetime.fromisoformat(row["available_at"]) <= cutoff
+    }
+    series = admit_qfq_daily(
+        raw_bars=tuple(bar for bar in daily if bar.received_at <= cutoff),
+        factors=factors, adjustment_as_of=cutoff.date(), quote_basis_factor=factors[cutoff.date()],
+        provider="TUSHARE",
+        session_dates=tuple(b.trade_date for b in daily if b.trade_date <= cutoff.date()),
+        suspended_dates=(), cutoff=cutoff,
+    )
+    codec = TypeAdapter(UnifiedCondition)
+    close = evaluate_unified_condition(
+        codec.validate_json(json.dumps(frozen_case["reclaim_alert"])), series, target=cutoff,
+    )
+    assert close.session_dates == (date.fromisoformat(official_day),)
+    assert close.operands == (str(close_fen), "2599")
+    assert close.outcome == "UNSATISFIED"
+
+    entry = codec.validate_json(json.dumps(frozen_case["entry_condition"]))
+    root = evaluate_unified_condition(entry, series, target=cutoff)
+    prior, _, retest, _ = root.children
+    assert root.outcome == "UNSATISFIED"
+    assert (prior.condition.type, prior.condition.comparator) == ("DAILY_PRIOR_CLOSE", "GTE")
+    assert (prior.outcome, prior.reason) == ("UNSATISFIED", "PRIOR_CLOSE_NOT_SATISFIED")
+    assert tuple(day.isoformat() for day in prior.session_dates) == prior_days
+    assert prior.operands == (("2501", "2599") if prior_days else ("2599",))
+    assert prior.bar_ids == ((series.bars[0].bar_id,) if prior_days else ())
+    assert retest.condition.fact_kind == "PRICE_STRUCTURE"
+    assert (retest.outcome, retest.reason) == ("MISSING_INPUT", "REVIEWED_FACT_REQUIRED")
+    assert retest.fact_ids == retest.session_dates == retest.bar_ids == ()

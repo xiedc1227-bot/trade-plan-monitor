@@ -34,7 +34,7 @@ Normalization uses the existing historical provider adapters, including strict 2
 
 The [exchange calendar notice](https://investor.szse.cn/disclosure/notice/general/t20260917_622911.html) confirms 09-25–09-27 closure and 09-28 reopening. Public [daily prices](https://hk.investing.com/equities/weihua-a-historical-data) independently corroborate key OHLC anchors. Exact study calculations use the retained same-provider rows.
 
-Files are retained under `data/research/shengxin-20261003/`: raw responses, `research-market.sqlite`, `fixed-plan.json`, `fixed-research.json`, `initial-lots.json`, `fixed-report.json`, `fixed-summary.json`, `independent-oracle.json`, `post-sale-price-gates.json`, `actual-trade-input.json`, `rejected-input-summary.json`, and repeat-check `verification.json`. Reproduce offline from the project root:
+Files are retained under `data/research/shengxin-20261003/`: raw responses, `research-market.sqlite`, `fixed-plan.json`, `fixed-research.json`, `initial-lots.json`, `fixed-report.json`, `fixed-summary.json`, `independent-oracle.json`, `post-sale-price-gates.json`, `actual-trade-input.json`, `rejected-input-summary.json`, and repeat-check `verification.json`. The following historical commands are retained for provenance and refer to the archived revision `9bb88495fdbaf30bf7d63be99eac4c853fce28e5`. Inspect the original artifacts in place with a read-only file or SQLite reader.
 
 ```powershell
 .venv/Scripts/python.exe scripts/replay_shengxin_research.py --data data/research/shengxin-20261003

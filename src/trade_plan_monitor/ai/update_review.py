@@ -57,6 +57,11 @@ _REPLACEMENT = (
     r"完整替换(?:此前|原有|之前)?(?:计划)?|全部替换(?:此前|原有|之前)?(?:计划)?|full replacement"
 )
 _RETAIN = r"(?:其余|其他|未提及)(?:的)?(?:规则|内容|部分)?(?:全部)?(?:保留|不变)|retain unmentioned"
+_RETAIN_RISK_DURING_RECOVERY = re.compile(
+    r"(?:不能|不得|不应)(?:仅)?因为(?:随后|后续|其后)?(?:反弹|反抽|价格回升)"
+    r"(?:就)?(?:直接)?(?:取消|撤销|停用)(?:已有|既有|原有)?"
+    r"(?:风控|风险规则|风险退出规则)[，。；]*"
+)
 
 
 class SourceBoundField(ResearchValue):
@@ -321,7 +326,7 @@ def _covered_retention(base, output, current):
     risk_retained = (
         output.draft.risk_branches == base.draft.risk_branches
         and not any(op.target == "risk_branches" for op in output.operations)
-        and any(re.fullmatch(r"不能因为随后反弹就直接取消风控[，。；]*", c.excerpt.strip())
+        and any(_RETAIN_RISK_DURING_RECOVERY.fullmatch(c.excerpt.strip())
                 for c in output.clauses)
     )
     for path, value in semantic_values(base.draft).items():

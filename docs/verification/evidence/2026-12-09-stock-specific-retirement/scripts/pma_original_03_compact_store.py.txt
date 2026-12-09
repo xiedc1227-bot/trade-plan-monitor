@@ -1,0 +1,216 @@
+"""Disposable SQLite registration for the original 03 compact mock trial."""
+
+import sqlite3
+from contextlib import closing
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+from typing import Literal
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict
+from scripts.pma_original_03_compact_trial import (
+    Original03CompactDerivationInput,
+    Original03CompactResultBinding,
+    Original03CompactStageCheckpoint,
+    _read_sealed_compact_response,
+    verify_sealed_original_03_compact_candidate,
+)
+
+from trade_plan_monitor.ai.update_review import build_initial_review
+from trade_plan_monitor.backtest import pma_original_03
+from trade_plan_monitor.backtest.canonical import canonical_json
+from trade_plan_monitor.backtest.pma_original_03 import Original03Approval
+from trade_plan_monitor.backtest.pma_original_03_compact_input import Original03CompactInputEvidence
+from trade_plan_monitor.backtest.preparation_models import CollectionPreparationAttempt
+from trade_plan_monitor.backtest.schema10_initial_derivation import (
+    InitialDerivationCheckpoint,
+    _initial_assurance_from_verified_coverage,
+)
+from trade_plan_monitor.backtest.schema10_preparation_models import (
+    FILE_BYTES,
+    Schema10Candidate,
+    Schema10Item,
+    _parse_document,
+    content_bytes,
+)
+from trade_plan_monitor.backtest.schema10_preparation_store import Schema10PreparationStore
+from trade_plan_monitor.state.source_coverage_values import CoverageInputs
+
+_SCHEMA = (
+    "CREATE TABLE pma_original_03_mock_input (attempt_id TEXT PRIMARY KEY NOT NULL,"
+    "version TEXT NOT NULL,document TEXT NOT NULL) WITHOUT ROWID"
+)
+
+
+class Original03MockInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+
+    kind: Literal["INPUT"]
+    attempt_id: UUID
+    derivation: Original03CompactDerivationInput
+    candidate: Schema10Candidate
+
+
+def _verified_input(version, document, approval, replay):
+    if version != "pma-original-03-compact-derivation-v1":
+        raise ValueError("unsupported mock INPUT version")
+    _parse_document(document, limit=FILE_BYTES)
+    record = Original03MockInput.model_validate_json(document)
+    if record.attempt_id != approval.attempt_id:
+        raise ValueError("mock INPUT belongs to another attempt")
+    if canonical_json(record) != document:
+        raise ValueError("mock INPUT requires canonical JSON")
+    verify_sealed_original_03_compact_candidate(
+        approval=approval, expected_derivation=record.derivation,
+        expected_result=Original03CompactResultBinding(
+            record.candidate.payload_json, record.candidate.candidate_hash,
+        ), **replay,
+    )
+    return record
+
+
+def create_mock_store(directory: Path) -> Path:
+    """Allocate a new database inside the caller's disposable trial directory."""
+    with NamedTemporaryFile(dir=directory, prefix="pma-03-", suffix=".sqlite3", delete=False) as f:
+        path = Path(f.name)
+    try:
+        with closing(sqlite3.connect(path)) as writer, writer:
+            writer.execute(_SCHEMA)
+    except sqlite3.Error:
+        path.unlink()
+        raise
+    return path
+
+
+def _check_schema(connection):
+    if connection.execute("SELECT sql FROM main.sqlite_schema").fetchall() != [(_SCHEMA,)]:
+        raise ValueError("expected the disposable original 03 compact preparation store")
+
+
+def _stored_input(connection, attempt_id):
+    return connection.execute(
+        "SELECT version, CASE WHEN length(CAST(document AS BLOB)) <= ? THEN document END "
+        "FROM main.pma_original_03_mock_input WHERE attempt_id=?",
+        (FILE_BYTES, str(attempt_id)),
+    ).fetchone()
+
+
+def register_mock_input(
+    database: Path, *, version: str, document: str, approval: Original03Approval, **replay,
+) -> Original03MockInput:
+    """Verify outside SQLite, then commit a new row or recognize an exact retry."""
+    record = _verified_input(version, document, approval, replay)
+    uri = database.resolve(strict=True).as_uri() + "?mode=rw"
+    with closing(sqlite3.connect(uri, uri=True)) as writer, writer:
+        writer.execute("BEGIN IMMEDIATE")
+        _check_schema(writer)
+        existing = _stored_input(writer, approval.attempt_id)
+        if existing is None:
+            writer.execute("INSERT INTO main.pma_original_03_mock_input VALUES (?,?,?)",
+                           (str(record.attempt_id), version, document))
+        elif existing != (version, document):
+            raise ValueError("conflicting mock INPUT for the selected attempt")
+    return record
+
+
+def read_mock_input(
+    database: Path, *, approval: Original03Approval, **replay,
+) -> Original03MockInput:
+    """Reopen read-only and replay the stored input against the independently selected seal."""
+    uri = database.resolve(strict=True).as_uri() + "?mode=ro"
+    with closing(sqlite3.connect(uri, uri=True)) as reader:
+        reader.execute("BEGIN")
+        _check_schema(reader)
+        row = _stored_input(reader, approval.attempt_id)
+        if row is None:
+            raise ValueError("no mock INPUT for the selected attempt")
+        return _verified_input(*row, approval, replay)
+
+
+def prepare_formal_compact_input(candidate: Schema10Candidate, *, mock_time, **replay):
+    """Build one offline INPUT from a pinned seal and independently supplied candidate."""
+    approval = replay["approval"]
+    stage = Original03CompactStageCheckpoint.read(
+        replay["checkpoint_path"], expected_sha256=replay["expected_checkpoint_sha256"],
+    )
+    source, raw, _ = _read_sealed_compact_response(
+        replay["source_path"], replay["frozen_body"], replay["slot"], approval,
+        replay["expected_provider_id"], stage,
+    )
+    derivation = Original03CompactDerivationInput(
+        version="pma-original-03-compact-derivation-v1", capture_sha256=stage.capture_sha256,
+        raw_json=raw.content, stage=stage.stage,
+    )
+    output, trace, coverage = verify_sealed_original_03_compact_candidate(
+        **replay, expected_derivation=derivation,
+        expected_result=Original03CompactResultBinding(
+            candidate.payload_json, candidate.candidate_hash,
+        ),
+    )
+    attempt = CollectionPreparationAttempt(
+        attempt_id=str(approval.attempt_id), source_revision=1, source_hash=source.binding_hash,
+        base_hash=None, status="SUCCEEDED", started_at=mock_time, finished_at=mock_time,
+    )
+    item = Schema10Item(
+        source=source, source_revision=1, candidate_revision=1, candidate=candidate,
+        mapping=build_initial_review(output.draft, output.review(source.text).mapping, source),
+        base_hash=None, independent=True, attempts=(attempt,),
+    )
+    evidence = Original03CompactInputEvidence.build(
+        version="pma-original-03-compact-input-v1", preparation_id=replay["slot"], item_index=0,
+        attempt_id=attempt.attempt_id, source_binding_hash=source.binding_hash,
+        candidate_hash=candidate.candidate_hash, candidate_json=candidate.payload_json,
+        inputs=CoverageInputs.build(
+            source_hash=source.source_hash, source_binding_hash=source.binding_hash,
+            initial_coverage=coverage, normalization=trace,
+        ),
+        compact_derivation=derivation, created_at=mock_time,
+    )
+    pins = InitialDerivationCheckpoint(
+        evidence.preparation_id, 0, content_bytes(item), evidence.evidence_hash,
+    )
+    return item, evidence, pins
+
+
+class Original03CompactRegistrationStore(Schema10PreparationStore):
+    """Use the Schema10 transaction and recheck the selected compact seal for each PUT/read."""
+
+    def __init__(self, connection, expected_candidate_hash: str, replay: dict):
+        super().__init__(connection)
+        self._expected_candidate_hash = expected_candidate_hash
+        self._replay = dict(replay)
+
+    def _verify_actual_initial_input(self, item, evidence, *, checkpoint):
+        if type(evidence) is not Original03CompactInputEvidence:
+            raise ValueError("original 03 compact registration needs its versioned INPUT")
+        if (type(checkpoint) is not InitialDerivationCheckpoint or checkpoint.item_index != 0
+                or checkpoint.preparation_id != evidence.preparation_id
+                or checkpoint.item_bytes != content_bytes(item)
+                or checkpoint.input_evidence_hash != evidence.evidence_hash):
+            raise ValueError("compact item or INPUT differs from the independent checkpoint")
+        approval = self._replay["approval"]
+        if (evidence.attempt_id != str(approval.attempt_id)
+                or evidence.preparation_id != self._replay["slot"]):
+            raise ValueError("compact INPUT belongs to another attempt")
+        source = pma_original_03._read_original_source(self._replay["source_path"])
+        if (item.source != source or evidence.candidate_hash != self._expected_candidate_hash
+                or item.candidate.candidate_hash != self._expected_candidate_hash):
+            raise ValueError("compact source or candidate differs from its independent pin")
+        output, trace, coverage = verify_sealed_original_03_compact_candidate(
+            **self._replay, expected_derivation=evidence.compact_derivation,
+            expected_result=Original03CompactResultBinding(
+                evidence.candidate_json, self._expected_candidate_hash,
+            ),
+        )
+        daily_mapping = output.review(source.text).mapping
+        mapping = build_initial_review(output.draft, daily_mapping, source)
+        if (evidence.inputs.normalization != trace or evidence.inputs.initial_coverage != coverage
+                or evidence.inputs.derivation_issues or item.mapping != mapping):
+            raise ValueError("compact registered mapping, coverage or normalization differs")
+        return daily_mapping, coverage
+
+    def regenerate_actual_initial_assurance(self, preparation_id, *, checkpoint):
+        """Rebuild owners using the coverage reproduced from the independently pinned seal."""
+        item, evidence = self._actual_initial_input(preparation_id)
+        mapping, coverage = self._verify_actual_initial_input(item, evidence, checkpoint=checkpoint)
+        return _initial_assurance_from_verified_coverage(item, evidence, mapping, coverage)

@@ -27,7 +27,13 @@ from trade_plan_monitor.domain.risk_scope import risk_identity
 _HEADING = re.compile(r"## [1-9][0-9]{0,2}\. 核心价格位置更新")
 _PRICE = re.compile(r"(?:0|[1-9][0-9]{0,13})(?:\.[0-9]{1,2})?")
 _SEPARATOR = re.compile(r":?-{3,}:?")
-_MEANING = "已失守的原核心风险线；现在用于判断旧结构是否被重新收复，而不是给新仓位直接设止损"
+_RECOVERY_MEANING = re.compile(
+    r"(?:已(?:失守|跌破)的(?:原|既有)(?:核心)?风险线|"
+    r"(?:原|既有)(?:核心)?风险线(?:已经|已)(?:跌破|失守))"
+    r"[；;]\s*(?:现在|仅)?用于判断(?:旧)?结构(?:是否被重新收复|(?:是否|能否)(?:重新)?收复)"
+    r"[，,]\s*(?:(?:而)?不是给(?:新仓(?:位)?|新持仓)直接设止损|"
+    r"不作为(?:新仓(?:位)?|新持仓)(?:的)?止损(?:线)?)"
+)
 
 
 def _cells(text, *, unwrap=True):
@@ -48,7 +54,7 @@ def _cells(text, *, unwrap=True):
 
 def _price_row(text):
     cells = _cells(text)
-    if (cells is None or cells[0] != "结构修复门槛" or cells[2] != _MEANING
+    if (cells is None or cells[0] != "结构修复门槛" or not _RECOVERY_MEANING.fullmatch(cells[2])
             or _PRICE.fullmatch(cells[1]) is None):
         return None
     value = int(Decimal(cells[1]) * 100)

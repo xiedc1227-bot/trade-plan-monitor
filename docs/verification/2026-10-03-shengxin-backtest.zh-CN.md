@@ -34,7 +34,7 @@
 
 [交易所日历通知](https://investor.szse.cn/disclosure/notice/general/t20260917_622911.html)确认09-25–09-27休市、09-28开市。公开[历史日线](https://hk.investing.com/equities/weihua-a-historical-data)交叉印证关键开高低收。精确计算采用保留的同源记录。
 
-文件在 `data/research/shengxin-20261003/`：原始响应、`research-market.sqlite`、`fixed-plan.json`、`fixed-research.json`、`initial-lots.json`、`fixed-report.json`、`fixed-summary.json`、`independent-oracle.json`、`post-sale-price-gates.json`、`actual-trade-input.json`、`rejected-input-summary.json` 及重复核验 `verification.json`。从项目根目录离线复现：
+文件在 `data/research/shengxin-20261003/`：原始响应、`research-market.sqlite`、`fixed-plan.json`、`fixed-research.json`、`initial-lots.json`、`fixed-report.json`、`fixed-summary.json`、`independent-oracle.json`、`post-sale-price-gates.json`、`actual-trade-input.json`、`rejected-input-summary.json` 及重复核验 `verification.json`。下列历史命令作为来源记录保留，对应归档版本 `9bb88495fdbaf30bf7d63be99eac4c853fce28e5`。原始产物可通过只读文件或 SQLite 读取器就地查看。
 
 ```powershell
 .venv/Scripts/python.exe scripts/replay_shengxin_research.py --data data/research/shengxin-20261003

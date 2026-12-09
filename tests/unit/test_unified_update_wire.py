@@ -30,7 +30,9 @@ def test_successor_normalization_preserves_untouched_predecessor_risk_branch():
 
 @pytest.mark.parametrize("text,valid", [
     ("不能因为随后反弹就直接取消风控，", True),
+    ("不得因为后续反抽撤销既有风险规则。", True),
     ("", False), ("假设不能因为随后反弹就直接取消风控，", False),
+    ("不得因为后续反抽撤销既有风险规则，但明天全部取消。", False),
 ])
 def test_explicit_risk_retention_preserves_prior_evidence_without_repeating_exit(text, valid):
     from types import SimpleNamespace as NS

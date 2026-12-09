@@ -44,6 +44,18 @@ _SIMULATED_TRADING_RULES = re.compile(
     r"offset 0\. (?P<special>Unknown special market states block;) "
     r"(?P<settlement>sales obey T\+1) and sellableinventory\.(?=\r?\n|\Z)"
 )
+_DAILY_RECLAIM_FIRST_LOT = re.compile(
+    rf"^(?P<observation>[1-9]\d{{0,2}}\. \*\*{_DAY}(?:若|如果)(?:继续|仍)在"
+    rf"(?P<low>{_P})—(?P<high>{_P})(?:运行|波动)，)"
+    r"(?P<wait>(?:先不买|暂缓买入)。)"
+    r"(?P<complete_daily>\*\*(?:必须看到|须确认)完整日K(?:线)?止跌，)"
+    r"(?P<shapes>(?:例如|包括)明显下影、止跌阳线或连续两个收盘不再下移，)"
+    r"(?P<volume>(?:同时|且)量能不能异常放大。)\r?\n"
+    r"(?P<dependency>[1-9]\d{0,2}\. 如果(?:上述企稳出现|前述企稳成立)，)"
+    r"(?P<close>(?:并且|且)收盘重新站上\*\*(?P=high)\*\*，)"
+    rf"(?P<lot>下一交易日(?:才|方可)考虑第一笔\*\*(?P<shares>{_N})股\*\*。)(?=\r?$)",
+    re.MULTILINE,
+)
 _CAP = re.compile(rf"最大计划持仓(?P<qty>{_N})股。")
 _DAILY_NO_CHASE = re.compile(
     rf"^(?P<range>3\. 如果直接反弹至\*\*(?P<low>{_P})—(?P<high>{_P})\*\*，)"
@@ -237,6 +249,102 @@ def _report_context(source, digest):
         yield LiteralSentence(start, end, group, "PLAN", (), (), context=treatment)
 
 
+def _daily_reclaim_first_lot(source, digest, fact_criteria, draft):
+    """Prove the described conditions and timing without attesting fact validity or authority."""
+    for match in _DAILY_RECLAIM_FIRST_LOT.finditer(source):
+        low, high = (int(Decimal(match[key]) * 100) for key in ("low", "high"))
+        if not 0 < low < high:
+            continue
+        shares = int(match["shares"])
+        if draft is None:
+            owner, count = 0, 1
+        else:
+            owners = [i for i, rule in enumerate(draft.ordinary_rules)
+                      if rule.side == "BUY" and rule.rule_id and rule.quantity == shares]
+            if len(owners) != 1:
+                continue
+            owner, count = owners[0], len(draft.ordinary_rules)
+        rule = f"ordinary_rules[{owner}]"
+        condition = f"{rule}.condition"
+        base, volume, close = (f"{condition}.conditions[{index}]" for index in range(3))
+        wick, candle, sequence = (f"{base}.conditions[{index}]" for index in range(3))
+        sizes = (("ordinary_rules", count), (f"{condition}.conditions", 3),
+                 (f"{base}.conditions", 3))
+        gate = (
+            (f"{close}.type", "DAILY_PRICE_COMPARE"),
+            (f"{close}.field", "close"),
+            (f"{close}.offset", 0),
+            (f"{close}.comparator", "GT"),
+            (f"{close}.reference.mode", "FIXED"),
+            (f"{close}.reference.value", str(high)),
+            (f"{close}.reference.unit", "FEN"),
+            (f"{close}.reference.source",
+             match["close"].removeprefix("并且").removeprefix("且").removesuffix("，")),
+            (f"{rule}.confirmation.kind", "OFFICIAL_DAILY_CLOSE"),
+        )
+        first_lot = (
+            (f"{rule}.execution_window", "NEXT_EXCHANGE_SESSION_ONLY"),
+            (f"{rule}.quantity", shares),
+        )
+        shapes = (
+            (f"{wick}.type", "REVIEWED_FACT"),
+            (f"{wick}.fact_kind", "VOLUME_OR_CANDLE"),
+            (f"{wick}.evidence_requirement",
+             fact_criteria.get(f"{wick}.evidence_requirement", "明显下影")),
+            (f"{candle}.type", "REVIEWED_FACT"),
+            (f"{candle}.fact_kind", "VOLUME_OR_CANDLE"),
+            (f"{candle}.evidence_requirement",
+             fact_criteria.get(f"{candle}.evidence_requirement", "止跌阳线")),
+            (f"{sequence}.type", "DAILY_CLOSE_SEQUENCE"),
+            (f"{sequence}.offset", 0),
+            (f"{sequence}.sessions", 2),
+            (f"{sequence}.mode", "PAIRWISE_NONDECREASING"),
+        )
+        volume_fields = (
+            (f"{volume}.type", "REVIEWED_FACT"),
+            (f"{volume}.fact_kind", "VOLUME_OR_CANDLE"),
+            (f"{volume}.evidence_requirement",
+             fact_criteria.get(f"{volume}.evidence_requirement", "量能不能异常放大")),
+        )
+        complete_criteria = all(f"{p}.evidence_requirement" in fact_criteria
+                                for p in (wick, candle, volume))
+        # The observed range is a prerequisite context, not an in-band BUY gate.
+        expected = (
+            ("levels.low_buy.low_fen", low),
+            ("levels.low_buy.high_fen", high),
+            (f"{rule}.side", "BUY"),
+            (f"{rule}.zone", None),
+            (f"{condition}.type", "ALL"),
+            (f"{base}.type", "ANY"),
+            *shapes,
+            *volume_fields,
+            *gate,
+            *first_lot,
+            *(((f"{p}.validity_scope", "TRADE_DATE") for p in (wick, candle, volume))
+              if complete_criteria else ()),
+        )
+        group = daily_hash("source-literal-sentence-v1", dict(
+            source_hash=digest, start=match.start(), end=match.end(), expected=expected,
+            context=None, collection_sizes=sizes,
+        ))
+        evidence_paths = (
+            ("shapes", tuple(path for path, _ in shapes if not path.endswith(".offset"))),
+            ("volume", (condition, f"{condition}.type", *(path for path, _ in volume_fields))),
+            ("close", tuple(path for path, _ in gate)),
+            ("lot", (f"{rule}.side", *(path for path, _ in first_lot))),
+        )
+        if complete_criteria:
+            evidence_paths += (
+                ("complete_daily", (f"{rule}.confirmation.kind", f"{base}.type")),
+                ("dependency", (f"{condition}.type", f"{base}.type")),
+            )
+        for part, paths in evidence_paths:
+            start, end = match.span(part)
+            yield LiteralSentence(start, end, group, "BUY", expected,
+                                   tuple((path, start, end) for path in paths),
+                                   collection_sizes=sizes)
+
+
 def _entry_constraints(source, digest):
     """Retain exact non-authorizing BUY constraints until their owners are proved."""
     def parts(match, names, meaning, reason, *, scope="BUY"):
@@ -370,7 +478,7 @@ def simulated_plan_preamble(source: str, *, buy_reference_formula: tuple = ()) -
     return (*proven, LiteralSentence(start, end, group, "PLAN", (), (), context=context))
 
 
-def literal_sentences(source, *, include_report_forms=True):
+def literal_sentences(source, *, draft=None, include_report_forms=True, reclaim_fact_criteria=None):
     """Unrecognized sentences and every unknown suffix remain outside this registry."""
     result, ordinary_index, alert_index = [], 0, 0
     digest = scope_hash(source)
@@ -456,5 +564,6 @@ def literal_sentences(source, *, include_report_forms=True):
     if not include_report_forms:
         return tuple(result)
     result.extend(_report_context(source, digest))
+    result.extend(_daily_reclaim_first_lot(source, digest, reclaim_fact_criteria or {}, draft))
     result.extend(_entry_constraints(source, digest))
     return tuple(sorted(result, key=lambda row: row.start))

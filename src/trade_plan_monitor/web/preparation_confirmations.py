@@ -5,7 +5,7 @@ from decimal import Decimal
 
 from pydantic import Field
 
-from trade_plan_monitor.ai.source_resolution import plain
+from trade_plan_monitor.ai.source_resolution import plain, requires_buy_reassessment
 from trade_plan_monitor.domain.unified_plan_models import condition_leaves
 from trade_plan_monitor.web.schemas import ApiValue
 
@@ -37,14 +37,23 @@ def confirmation_summary(source, draft, mapping, issues, opening=None):
         facts.append("低吸观察区暂不启用，无需填写区间上下限。")
     if re.search(r"(?:不是|并非).{0,12}(?:新仓|新仓位).{0,12}止损", text):
         facts.append("原文明示结构修复门槛不是新仓止损，不自动生成清仓规则。")
-    if re.search(r"再重新设置低吸区并评估第一笔", text):
+    if requires_buy_reassessment(text):
         facts.append("本份要求重新评估买入，未授权直接下单；不会拆成两笔买入。")
     for match in re.finditer(r"(?:第一笔|第二笔|最大计划)\s*\d+股", text):
         fact = "原文明示：" + match.group()
         if fact not in facts:
             facts.append(fact)
-    if re.search(r"最后100股继续保留", text):
-        facts.append("最后 100 股保留，不生成买满 300 股的指令。")
+    reserved = re.search(
+        r"(?:^|[，,。；;\n])(?:最后|末笔)\s*(?P<reserved>[1-9]\d{0,8})\s*股(?:继续)?保留"
+        r"(?:[，,](?:(?:等|等待)[^，,。；;\n]+[，,])?"
+        r"不(?:机械)?买满\s*(?P<limit>[1-9]\d{0,8})\s*股)?(?=$|[。；;\n])",
+        text,
+    )
+    if reserved:
+        message = f"最后 {reserved['reserved']} 股保留"
+        if reserved["limit"]:
+            message += f"，不生成买满 {reserved['limit']} 股的指令"
+        facts.append(message + "。")
 
     def ask(identity, category, message, excerpts=()):
         questions.append(

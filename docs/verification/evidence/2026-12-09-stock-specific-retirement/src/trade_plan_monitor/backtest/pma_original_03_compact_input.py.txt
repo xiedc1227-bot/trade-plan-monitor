@@ -1,0 +1,125 @@
+"""Evidence for a sealed original 03 compact response in an isolated Schema10 store."""
+
+import re
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, field_validator, model_validator
+
+from trade_plan_monitor.ai.extraction import _parse_untrusted_output
+from trade_plan_monitor.ai.plan_extraction import BuySuspensionPlanExtractionOutput
+from trade_plan_monitor.ai.source_coverage_models import Hash
+from trade_plan_monitor.ai.source_derivation import DerivationStage, Document
+from trade_plan_monitor.backtest.preparation_assurance_store import _PreparationInputEvidence
+from trade_plan_monitor.domain.daily_plan_models import DailyValue
+from trade_plan_monitor.domain.unified_plan_models import DailyPriorClose, UnifiedAll
+
+
+class _CompactResponse(DailyValue):
+    format: Literal["pma-original-03-compact-response-v1", "pma-original-03-compact-response-v2"]
+    output: dict[str, Any]
+
+
+COMPACT_V1 = "pma-original-03-compact-response-v1"
+COMPACT_V2 = "pma-original-03-compact-response-v2"
+RECLAIM_CLAUSE_INDEX = 75
+RETEST_CLAUSE_INDEX = 77
+RECLAIM_TYPE_CLAUSES = (RECLAIM_CLAUSE_INDEX, RETEST_CLAUSE_INDEX)
+RECLAIM_TYPE_PATH = "ordinary_rules[0].condition.conditions[0].type"
+RECLAIM_PRICE_PATH = "ordinary_rules[0].condition.conditions[0].price_fen"
+RECLAIM_COMPARATOR_PATH = "ordinary_rules[0].condition.conditions[0].comparator"
+
+
+def prior_close_reclaim_literals(source, table, draft):
+    """Read the price and inclusive comparison in the pinned original 03 reclaim clause."""
+    rules = draft.ordinary_rules
+    if (not rules or rules[0].side != "BUY" or not isinstance(rules[0].condition, UnifiedAll)
+            or not isinstance(rules[0].condition.conditions[0], DailyPriorClose)):
+        return {}
+    row = table[RECLAIM_CLAUSE_INDEX]
+    phrase = re.compile(r"完整日K重新收回(?P<price>[0-9]+\.[0-9]{2})(?P<comparator>以上)")
+    match = phrase.search(source, row["start"], row["end"])
+    if match is None:
+        raise ValueError("clause 75 lacks its completed daily reclaim price")
+    return {
+        RECLAIM_PRICE_PATH: (int(match["price"].replace(".", "")), match.span("price")),
+        RECLAIM_COMPARATOR_PATH: ("GTE", match.span("comparator")),
+    }
+
+
+def prior_close_price_literal(source, table, draft):
+    """Return the price and its span for callers that inspect only the price field."""
+    return prior_close_reclaim_literals(source, table, draft).get(RECLAIM_PRICE_PATH)
+
+
+def prior_close_type_citations(table, draft, reclaim_literals, cited):
+    """The completed reclaim and the later retest jointly support the prior-close type."""
+    if not reclaim_literals or not all(i in cited for i in RECLAIM_TYPE_CLAUSES):
+        return []
+    leaf = draft.ordinary_rules[0].condition.conditions[0]
+    if (leaf.price_fen != reclaim_literals[RECLAIM_PRICE_PATH][0]
+            or leaf.comparator != reclaim_literals[RECLAIM_COMPARATOR_PATH][0]):
+        return []
+    if "之后若能进一步形成**至少一次回踩25.5—26.0不破" not in table[RETEST_CLAUSE_INDEX]["excerpt"]:
+        return []
+    return [i for i in cited if i in RECLAIM_TYPE_CLAUSES]
+
+
+def _parse_compact_response(content: str, expected_format: str | None = COMPACT_V1) -> dict:
+    envelope = _parse_untrusted_output(
+        content, prompt_version=expected_format or "pma-original-03-compact-derivation-v1",
+        output_model=_CompactResponse,
+    )
+    if expected_format is not None and envelope.format != expected_format:
+        raise ValueError("compact response format differs from the request")
+    output = envelope.output
+    if output.keys() != BuySuspensionPlanExtractionOutput.model_fields.keys():
+        raise ValueError("compact response requires a complete output shape")
+    if not isinstance(output["draft"], dict):
+        raise ValueError("compact response requires an output.draft object")
+    if envelope.format == COMPACT_V2:
+        if not isinstance(output["clauses"], list) or not isinstance(output["bindings"], dict):
+            raise ValueError("compact v2 requires ordered clauses and a field citation map")
+        return output
+    for field in ("clauses", "bindings"):
+        rows = output[field]
+        if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
+            raise ValueError("compact response requires clause and binding rows")
+    return output
+
+
+class Original03CompactDerivationInput(BaseModel):
+    """Verbatim model text and one pre-review stage belonging to a specific capture."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+
+    version: Literal["pma-original-03-compact-derivation-v1"]
+    capture_sha256: Hash
+    raw_json: Document
+    stage: DerivationStage
+
+    @field_validator("raw_json")
+    @classmethod
+    def compact_text(cls, value: str) -> str:
+        _parse_compact_response(value, expected_format=None)
+        return value
+
+    @field_validator("stage")
+    @classmethod
+    def normalized_stage(cls, stage: DerivationStage) -> DerivationStage:
+        if stage.phase != "SOURCE_NORMALIZED":
+            raise ValueError("compact derivation requires SOURCE_NORMALIZED")
+        return stage
+
+
+class Original03CompactInputEvidence(_PreparationInputEvidence):
+    version: Literal["pma-original-03-compact-input-v1"]
+    compact_derivation: Original03CompactDerivationInput
+
+    @model_validator(mode="after")
+    def compact_only(self):
+        if (self.item_index != 0 or self.inputs.derivation is not None
+                or self.inputs.source_hash !=
+                "ed0addcd166735798111a6a22e9951270a2e4a8b1fc4448d0f49443baf8eb6bc"
+                or self.inputs.initial_coverage is None or self.inputs.normalization is None):
+            raise ValueError("original 03 compact INPUT requires initial coverage and trace")
+        return self

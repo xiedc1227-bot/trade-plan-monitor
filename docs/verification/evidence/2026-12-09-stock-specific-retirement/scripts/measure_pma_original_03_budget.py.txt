@@ -1,0 +1,1304 @@
+"""Measure the fixed original 03 retrospective witness without provider attribution."""
+
+import argparse
+import json
+import re
+from datetime import date
+from hashlib import sha256
+from pathlib import Path
+
+from pydantic import TypeAdapter
+
+from trade_plan_monitor.ai.daily_review import DailyReviewIssue, semantic_values
+from trade_plan_monitor.ai.extraction import _parse_untrusted_output
+from trade_plan_monitor.ai.loop_plan_extraction import LOOP_PROMPT_VERSION
+from trade_plan_monitor.ai.plan_extraction import BuySuspensionPlanExtractionOutput
+from trade_plan_monitor.ai.preparation_wire import expand_compact_output, response_model
+from trade_plan_monitor.ai.prompt_encoding import source_clause_evidence
+from trade_plan_monitor.ai.source_coverage import assess_source_coverage
+from trade_plan_monitor.ai.source_coverage_models import SourceObligation
+from trade_plan_monitor.ai.source_literal_sentences import original_03_pressure_observation
+from trade_plan_monitor.ai.source_policy_text import supported_policy_text
+from trade_plan_monitor.ai.source_resolution import prior_recovery_condition
+from trade_plan_monitor.ai.update_review import PlanCandidateReview
+from trade_plan_monitor.backtest.pma_original_03 import _read_original_source
+from trade_plan_monitor.backtest.pma_original_03_compact_input import (
+    COMPACT_V1,
+    COMPACT_V2,
+    RECLAIM_CLAUSE_INDEX,
+    RECLAIM_COMPARATOR_PATH,
+    RECLAIM_PRICE_PATH,
+    RECLAIM_TYPE_CLAUSES,
+    RECLAIM_TYPE_PATH,
+    _parse_compact_response,
+    prior_close_reclaim_literals,
+    prior_close_type_citations,
+)
+from trade_plan_monitor.backtest.pma_original_03_projection import (
+    _INDEXED_FORMAT,
+    compact_initial_projection,
+    expand_initial_projection,
+)
+from trade_plan_monitor.backtest.preparation_models import PreparationSource
+from trade_plan_monitor.backtest.schema10_preparation_codec import decode_synthetic_record
+from trade_plan_monitor.domain.daily_hash import canonical
+from trade_plan_monitor.domain.daily_plan_models import (
+    ReviewedDailyFact,
+    guarantees_daily_dimension,
+)
+from trade_plan_monitor.domain.daily_plan_validation import daily_draft_content_sha256
+from trade_plan_monitor.domain.daily_scope import scope_hash
+from trade_plan_monitor.domain.unified_plan_models import UnifiedAll
+from trade_plan_monitor.domain.unified_plan_validation import BuySuspensionPlanDraft
+
+_FIXTURES = Path(__file__).resolve().parents[1] / "tests" / "fixtures"
+_FROZEN_CANDIDATE_ID = "pma-original-03-offline-budget-v1"
+_FROZEN_MANIFEST = _FIXTURES / "plan_assurance" / f"{_FROZEN_CANDIDATE_ID}.json"
+_SOURCE_ID = "03-20260930-095728"
+_SOURCE_SHA256 = "ed0addcd166735798111a6a22e9951270a2e4a8b1fc4448d0f49443baf8eb6bc"
+_LEGACY_SHA256 = "993752a61850d11f13e11b8129705a1488af927d9150864511768e13f7871591"
+_RETAINED_REVIEW_SHA256 = "a3b81c55d01f6e4dcc4a91e477f8f347cd2a0580fb686dbbcf32ed274a37f540"
+_SEALED_PREFIX_BYTES = 13_108
+_SEALED_PREFIX_TOKENS = 4_096
+_SEALED_ENVELOPE_SHA256 = "ed1d4827bb52c56a01aa97107ee01fb741546d374bb738c4ee47c570c94818dc"
+_COMPACT_LENGTH_ENVELOPE_SHA256 = "a5e0c6bf7438a13af59a2c8c73d1277acc0739a19c41b64436ff22b23e2f1459"
+_REFERENCE_TOKENIZER_SHA256 = "c90dfa01249db1be4245780a052ede752e1361c612ac6d08e2bdada7d599476b"
+_COMPACT_V2_MOCK_SHA256 = "5fd051449a5f6dd5c310c2bd46cf4dd78f393c6c8ef4b422673107dca3d3e06f"
+_LIMITS = (4_096, 6_144)
+_OPTIONAL_CLAUSE_COLLECTIONS = frozenset({"exclusions", "remainders"})
+_BLOCKER_CODE = "SOURCE_BUY_SUSPENSION_REQUIRED"
+_WINDOW_DATE_PATH = "ordinary_rules[0].condition.conditions[0].since_date"
+_RETEST_FIELD_PATHS = (
+    "ordinary_rules[0].condition.conditions[1].evidence_requirement",
+    "ordinary_rules[0].condition.conditions[1].fact_kind",
+    "ordinary_rules[0].condition.conditions[1].type",
+)
+
+
+def inspect_original_03_risk_line_retention(source_bytes: bytes) -> dict:
+    """Identify the exact original 03 restraint without granting coverage or authority."""
+    source_sha256 = sha256(source_bytes).hexdigest()
+    if source_sha256 != _SOURCE_SHA256:
+        raise ValueError("risk-line recognition requires the exact original 03 CRLF source")
+    source = source_bytes.decode("utf-8")
+    start, end = 1555, 1570
+    reference_start, reference_end = 766, 829
+    excerpt = source[start:end]
+    directive = re.fullmatch(r"不向下移动原([0-9]+\.[0-9]{2})风险线。", excerpt)
+    reference = re.fullmatch(
+        r"\| 原核心风险线 \| \*\*([0-9]+\.[0-9]{2})\*\* \| 已被有效跌破；"
+        r"\*\*不下移重画\*\*，当前只能作为“结构是否重新修复”的重要门槛 \|",
+        source[reference_start:reference_end],
+    )
+    if directive is None or reference is None or directive[1] != reference[1]:
+        raise ValueError("original 03 risk-line directive and reference table differ")
+
+    clause_id = "clause-8e383274c7e768d8"
+    if dict(
+        clause_id=clause_id, start=start, end=end, excerpt=excerpt
+    ) not in source_clause_evidence(source):
+        raise ValueError("original 03 risk-line directive differs from its canonical clause")
+    return dict(
+        source_id=_SOURCE_ID,
+        source_sha256=source_sha256,
+        clause_id=clause_id,
+        span=[start, end],
+        utf8_span=[len(source[:boundary].encode("utf-8")) for boundary in (start, end)],
+        excerpt=excerpt,
+        reference_span=[reference_start, reference_end],
+        scope="RISK",
+        reference_role="STRUCTURAL_REPAIR",
+        relation="DO_NOT_LOWER",
+        reference_price_fen=int(directive[1].replace(".", "")),
+        coverage_state="UNRESOLVED",
+        paths=[],
+        authority_granted=False,
+    )
+
+
+def inspect_original_03_risk_line_history(source_bytes: bytes, review_bytes: bytes) -> dict:
+    """Corroborate the historical retention record for its own candidate only."""
+    recognition = inspect_original_03_risk_line_retention(source_bytes)
+    historical = PlanCandidateReview.model_validate_json(review_bytes)
+    if historical.evidence_hash != _RETAINED_REVIEW_SHA256:
+        raise ValueError("retained historical 03 review differs from its evidence pin")
+
+    source = source_bytes.decode("utf-8")
+    legacy_source = PreparationSource(
+        source_id=_SOURCE_ID,
+        text=source.replace("\r\n", "\n"),
+        effective_trade_date=date(2026, 9, 30),
+    )
+    if (historical.source_id, historical.source_hash, historical.available_at) != (
+        legacy_source.source_id,
+        legacy_source.binding_hash,
+        legacy_source.execution_available_at,
+    ):
+        raise ValueError("historical 03 review differs from its exact LF source binding")
+
+    (bound,) = (row for row in historical.bindings if row.path == "levels.risk_line_fen")
+    (change,) = (row for row in historical.changes if row.target == "levels")
+    historical_hash = daily_draft_content_sha256(historical.draft)
+    price = recognition["reference_price_fen"]
+    lf_span = [offset - source.count("\r\n", 0, offset) for offset in recognition["span"]]
+    clauses = source_clause_evidence(legacy_source.text)
+    if (
+        (bound.source_id, bound.source_hash, bound.candidate_content_hash)
+        != (_SOURCE_ID, legacy_source.binding_hash, historical_hash)
+        or bound.binding.value != price
+        or change.before.get("risk_line_fen") != price
+        or change.after.get("risk_line_fen") != price
+        or not any([row.start, row.end] == lf_span for row in bound.clauses)
+        or any(
+            dict(clause_id=row.clause_id, start=row.start, end=row.end, excerpt=row.excerpt)
+            not in clauses
+            for row in bound.clauses
+        )
+    ):
+        raise ValueError("historical 03 risk-line retention evidence differs")
+
+    _, witness = _build_fixed_witness()
+    return recognition | dict(
+        disposition="HISTORICAL_CANDIDATE_ONLY",
+        historical=dict(
+            evidence_sha256=historical.evidence_hash,
+            source_binding_sha256=legacy_source.binding_hash,
+            candidate_content_sha256=historical_hash,
+            schema_version=historical.draft.schema_version,
+            plan_version=historical.draft.version,
+            lf_span=lf_span,
+            before_fen=change.before["risk_line_fen"],
+            after_fen=change.after["risk_line_fen"],
+        ),
+        offline_witness=dict(
+            candidate_content_sha256=daily_draft_content_sha256(witness.draft),
+            schema_version=witness.draft.schema_version,
+            plan_version=witness.draft.version,
+            risk_line_fen=witness.draft.levels.risk_line_fen,
+        ),
+    )
+
+
+def _build_fixed_witness() -> tuple[str, BuySuspensionPlanExtractionOutput]:
+    source_path = _FIXTURES / "shengxin_sources" / f"{_SOURCE_ID}.txt"
+    legacy_path = _FIXTURES / "ai" / "shengxin-unified-base-03.json"
+    source_lf = source_path.read_text(encoding="utf-8-sig")
+    source_crlf = source_lf.replace("\n", "\r\n")
+    legacy = legacy_path.read_text(encoding="utf-8-sig")
+    if scope_hash(source_crlf) != _SOURCE_SHA256 or scope_hash(legacy) != _LEGACY_SHA256:
+        raise ValueError("the fixed original 03 source or retained legacy wire differs")
+
+    source = PreparationSource(
+        source_id=_SOURCE_ID, text=source_lf, effective_trade_date=date(2026, 9, 30)
+    )
+    wire = _parse_untrusted_output(
+        legacy,
+        prompt_version=LOOP_PROMPT_VERSION,
+        output_model=response_model(),
+    ).root
+    retained = expand_compact_output(wire, source)
+    lf_clauses = source_clause_evidence(source_lf)
+    crlf_clauses = source_clause_evidence(source_crlf)
+    clauses, clause_ids = [], {}
+    for clause, lf, crlf in zip(retained.clauses, lf_clauses, crlf_clauses, strict=True):
+        row = clause.model_dump(mode="json")
+        if (
+            clause.exclusions
+            or clause.remainders
+            or {key: row[key] for key in lf} != lf
+            or crlf["excerpt"] != lf["excerpt"]
+            or any(
+                crlf[key] != lf[key] + source_lf.count("\n", 0, lf[key]) for key in ("start", "end")
+            )
+        ):
+            raise ValueError("a legacy clause does not match its exact CRLF span")
+        clause_ids[clause.clause_id] = crlf["clause_id"]
+        clauses.append(row | crlf)
+
+    version = {"schema_version": 10, "execution_version": "condition-plan-v6"}
+    draft = retained.draft.model_dump(mode="json") | version | {"buy_suspension": None}
+    values = semantic_values(BuySuspensionPlanDraft.model_validate_json(canonical(draft)))
+    if canonical(values) != canonical(semantic_values(retained.draft) | version):
+        raise ValueError("the offline schema lift changes retained policy")
+    if any(
+        binding.path in version and binding.origin != "PRODUCT_CONTRACT"
+        for binding in retained.bindings
+    ):
+        raise ValueError("the lifted version fields require existing product bindings")
+    if {binding.path for binding in retained.bindings} != set(values):
+        raise ValueError("the fixed draft lacks complete binding paths")
+
+    bindings = [
+        binding.model_dump(mode="json")
+        | dict(
+            value=values[binding.path],
+            clause_ids=[clause_ids[ref] for ref in binding.clause_ids],
+        )
+        for binding in retained.bindings
+    ]
+    document = retained.model_dump(mode="json")
+    return source_crlf, BuySuspensionPlanExtractionOutput.model_validate_json(
+        canonical(
+            dict(
+                contract_version="plan-buy-suspension-extraction-v1",
+                draft=draft,
+                clauses=clauses,
+                bindings=bindings,
+                assumptions=document["assumptions"],
+                warnings=document["warnings"],
+            )
+        )
+    )
+
+
+def _measure_size(payload: dict) -> dict:
+    document = canonical(payload)
+    size = len(document.encode("utf-8"))
+    estimate = round(size * _SEALED_PREFIX_TOKENS / _SEALED_PREFIX_BYTES)
+    return dict(
+        utf8_bytes=size,
+        sha256=scope_hash(document),
+        estimated_tokens=estimate,
+        estimated_headroom_by_limit={str(limit): limit - estimate for limit in _LIMITS},
+        byte_headroom_at_observed_ratio_by_limit={
+            str(limit): limit * _SEALED_PREFIX_BYTES // _SEALED_PREFIX_TOKENS - size
+            for limit in _LIMITS
+        },
+    )
+
+
+def _restore_path_indices(output: dict, path_table: list[str]) -> dict:
+    def path_at(index: object) -> str:
+        if type(index) is not int or not 0 <= index < len(path_table):
+            raise ValueError("compact response has an invalid path index")
+        return path_table[index]
+
+    clauses = []
+    for row in output["clauses"]:
+        indexes = row.get("paths")
+        if not isinstance(indexes, list):
+            raise ValueError("compact response requires explicit clause paths")
+        clauses.append(row | {"paths": [path_at(index) for index in indexes]})
+    return output | dict(
+        clauses=clauses,
+        bindings=[row | {"path": path_at(row.get("path"))} for row in output["bindings"]],
+    )
+
+
+def _omit_empty_clause_collections(clauses: list[dict]) -> list[dict]:
+    """Keep every field except explicit empty arrays with existing typed defaults."""
+    return [
+        {
+            key: value
+            for key, value in row.items()
+            if key not in _OPTIONAL_CLAUSE_COLLECTIONS or value != []
+        }
+        for row in clauses
+    ]
+
+
+def _omit_empty_product_references(bindings: list[dict]) -> list[dict]:
+    return [
+        {key: value for key, value in row.items() if key != "clause_indexes"}
+        if row.get("origin") == "PRODUCT_CONTRACT" and row.get("clause_indexes") == []
+        else row
+        for row in bindings
+    ]
+
+
+def _restore_product_references(bindings: list[dict]) -> list[dict]:
+    restored = []
+    for row in bindings:
+        if "clause_indexes" not in row:
+            if row.get("origin") != "PRODUCT_CONTRACT":
+                raise ValueError("a binding needs explicit source references")
+            row = row | {"clause_indexes": []}
+        restored.append(row)
+    return restored
+
+
+def _pack_path_indices(projected: dict, candidate_paths: dict) -> tuple[dict, list[str]]:
+    """Build the in-memory path probe without adding a wire format."""
+    path_table = sorted(candidate_paths)
+    indices = {path: index for index, path in enumerate(path_table)}
+    output = projected["output"]
+    clauses = output["clauses"]
+    bindings = output["bindings"]
+    packed_clauses = [row | {"paths": [indices[path] for path in row["paths"]]} for row in clauses]
+    packed_bindings = [row | {"path": indices[row["path"]]} for row in bindings]
+
+    packed_output = output | dict(clauses=packed_clauses, bindings=packed_bindings)
+    if _restore_path_indices(packed_output, path_table) != output:
+        raise ValueError("path indices change the fixed witness")
+    return projected | dict(
+        path_table_sha256=scope_hash(canonical(path_table)),
+        output=packed_output,
+    ), path_table
+
+
+def _check_projection_round_trip(projection, source, document, review) -> None:
+    expanded = expand_initial_projection(
+        projection,
+        source,
+        expected_source_sha256=_SOURCE_SHA256,
+        expected_draft_sha256=scope_hash(canonical(document["draft"])),
+        expected_clause_table_sha256=projection.get("clause_table_sha256"),
+    )
+    if (
+        canonical(expanded.model_dump(mode="json")) != canonical(document)
+        or expanded.review(source) != review
+        or expanded._source_preimage_json is not None
+    ):
+        raise ValueError("offline projection changes the witness or its review")
+
+
+def decode_original_03_compact_response(
+    content: str, source: str | PreparationSource, *, expected_format: str = COMPACT_V1,
+) -> BuySuspensionPlanExtractionOutput:
+    """Decode with the original text or its pinned preparation for first-entry field checks."""
+    expanded, _ = _decode_compact_with_preimage(content, source, expected_format=expected_format)
+    return expanded
+
+
+def inspect_original_03_compact_window_date(content: str) -> dict:
+    """Compare the first BUY window date and show its source context and supplied citations."""
+    from scripts.pma_original_03_compact_v2 import restore_v2_rows
+
+    source = _read_original_source(_FIXTURES / "shengxin_sources" / f"{_SOURCE_ID}.txt")
+    output = _parse_compact_response(content, COMPACT_V2)
+    draft = BuySuspensionPlanDraft.model_validate_json(canonical(output["draft"]))
+    restore_v2_rows(output, draft, source.text)
+    comparison = _prior_close_window_date(source, draft, bindings=output["bindings"])
+    if comparison is None:
+        raise ValueError("window date comparison requires the first BUY prior-close condition")
+    return comparison
+
+
+def _prior_close_window_date(
+    source: PreparationSource, draft: BuySuspensionPlanDraft,
+    *, bindings: dict[str, list[int]] | None = None,
+) -> dict | None:
+    table = source_clause_evidence(source.text)
+    context = [dict(clause_index=i, **table[i]) for i in (55, *RECLAIM_TYPE_CLAUSES)]
+    prior = prior_recovery_condition(
+        "\n".join(row["excerpt"] for row in context), source.effective_trade_date
+    )
+    if not prior_close_reclaim_literals(source.text, table, draft):
+        return None
+    leaf = draft.ordinary_rules[0].condition.conditions[0]
+    since = leaf.since_date.isoformat()
+    prepared = source.effective_trade_date.isoformat() if source.effective_trade_date else None
+    expected = prior["since_date"] if prior is not None else None
+    result = "MISSING_EVIDENCE"
+    if expected is not None:
+        result = "MATCH" if since == expected else "DATE_MISMATCH"
+    report = dict(
+        path=_WINDOW_DATE_PATH,
+        candidate_since_date=since,
+        prepared_effective_trade_date=prepared,
+        matches_preparation_date=since == prepared if prepared is not None else None,
+        expected_since_date=expected, u17_date_result=result,
+        source_binding_sha256=source.binding_hash,
+        candidate_content_sha256=daily_draft_content_sha256(draft),
+        window_context_clauses=context,
+    )
+    if bindings is not None:
+        cited = bindings[report["path"]]
+        report.update(
+            cited_indices=cited,
+            matches_cited_u17_condition=(
+                set(cited) == {row["clause_index"] for row in context}
+                and prior == leaf.model_dump(mode="json")
+            ),
+        )
+    return report
+
+
+def inspect_original_03_window_attribution(encoded: bytes, *, expected_bytes: bytes) -> dict:
+    """Attribute only the U17 window date in a reread synthetic original 03 preparation."""
+    from scripts.pma_original_03_compact_v2 import INSTRUMENT
+
+    record = decode_synthetic_record(encoded, expected_bytes=expected_bytes)
+    if record.workflow != "SINGLE" or record.reviewed_base or record.status != "CANDIDATE":
+        raise ValueError("window attribution requires an initial synthetic candidate")
+    item, = record.items
+    source = item.source
+    if source != _read_original_source(_FIXTURES / "shengxin_sources" / f"{_SOURCE_ID}.txt"):
+        raise ValueError("window attribution requires the original 03 preparation")
+    if (not item.independent or item.candidate.payload_kind != "INITIAL_RESULT"
+            or item.mapping is None):
+        raise ValueError("window attribution requires an independent initial result with mapping")
+    result = item.candidate.decoded_payload()
+    draft = result.draft
+    if (draft.name, draft.symbol, draft.market) != INSTRUMENT:
+        raise ValueError("window attribution requires the original 03 instrument")
+    table = source_clause_evidence(source.text)
+    indices = {row["clause_id"]: i for i, row in enumerate(table)}
+    bound = next((b for b in item.mapping.bindings if b.path == _WINDOW_DATE_PATH), None)
+    if bound is None or bound.original_path != _WINDOW_DATE_PATH:
+        raise ValueError("window attribution requires the initial window date binding")
+    if any(c not in indices for c in bound.binding.clause_ids):
+        raise ValueError("window citation is absent from the original 03 clause table")
+    cited = [indices[c] for c in bound.binding.clause_ids]
+    comparison = _prior_close_window_date(source, draft, bindings={_WINDOW_DATE_PATH: cited})
+    if comparison is None:
+        raise ValueError("window attribution requires the first BUY prior-close condition")
+    mapping = result.daily_mapping
+    reciprocal = {c.clause_id for c in mapping.clauses if _WINDOW_DATE_PATH in c.paths}
+    supported = (
+        comparison["matches_cited_u17_condition"]
+        and bound.binding.origin == "SOURCE_INTERPRETATION" and bound.binding.supplement_id is None
+        and bound.binding.value == comparison["expected_since_date"]
+        and len(cited) == len(reciprocal) and set(bound.binding.clause_ids) == reciprocal
+        and all(clause.disposition == "POLICY"
+                and clause.model_dump(include={"clause_id", "start", "end", "excerpt"}) == table[i]
+                for clause, i in zip(bound.clauses, cited, strict=True))
+    )
+    recovery = table[RECLAIM_CLAUSE_INDEX]
+    phrase = "完整日K重新收回25.99以上"
+    start = source.text.index(phrase, recovery["start"], recovery["end"])
+    relation = SourceObligation.build(
+        source_hash=source.source_hash, clause_id=recovery["clause_id"],
+        start=start, end=start + len(phrase), excerpt=phrase, kind="RELATION", scope="BUY",
+        semantics_json=canonical(dict(
+            rule="U17", field="since_date", source_binding_sha256=source.binding_hash,
+            expected_since_date=comparison["expected_since_date"],
+            clause_ids=[c["clause_id"] for c in comparison["window_context_clauses"]],
+        )),
+        state="MAPPED" if supported else "UNRESOLVED",
+        paths=(_WINDOW_DATE_PATH,) if supported else (),
+    )
+    current = assess_source_coverage(draft, mapping, source.text, origin="AI_NEW")
+    return dict(
+        **comparison, matrix_id="O03-09", window_relation=relation.model_dump(mode="json"),
+        candidate_sha256=item.candidate.candidate_hash,
+        review_evidence_sha256=item.mapping.evidence_hash,
+        coverage_status=current.status, authority_granted=current.authority_granted,
+        field_coverage_issues=[i.code for i in current.issues if i.path == _WINDOW_DATE_PATH],
+        no_chase_obligations=[o.model_dump(mode="json") for o in current.obligations
+                              if o.clause_id == table[76]["clause_id"]],
+    )
+
+
+def _compact_v2_rejection(
+    content: str, source: PreparationSource, *, show_citations: bool = False,
+) -> dict | None:
+    """Report the first decoder rejection for a pinned preparation, or None on success."""
+    from scripts.pma_original_03_compact_v2 import CompactV2CitationError
+
+    try:
+        decode_original_03_compact_response(content, source, expected_format=COMPACT_V2)
+    except ValueError as exc:
+        report = {"rejection": str(exc)}
+        if isinstance(exc, CompactV2CitationError):
+            if show_citations:
+                table = source_clause_evidence(source.text)
+                indices = {clause["clause_id"]: i for i, clause in enumerate(table)}
+                report["unsupported_citations"] = [
+                    dict(path=path, clause_index=indices[identity], clause_id=identity)
+                    for path, identity in exc.unsupported_citations]
+            date_check = _prior_close_window_date(source, exc.draft)
+            if date_check is not None and date_check["u17_date_result"] == "DATE_MISMATCH":
+                report["window_date_mismatch"] = dict(
+                    path=date_check["path"], expected=date_check["expected_since_date"],
+                    actual=date_check["candidate_since_date"],
+                )
+        return report
+    return None
+
+
+def _supported_retest_fields(expanded, bindings) -> set[str]:
+    """Check the O03-10 price action, then attribute each field using its own citations."""
+    cited_fields = {path for path in _RETEST_FIELD_PATHS if set(bindings.get(path, ())) == {77, 78}}
+    if not cited_fields:
+        return set()
+    rule = expanded.draft.ordinary_rules[0]
+    if rule.side != "BUY" or rule.condition.type != "ALL":
+        return set()
+    leaf = rule.condition.conditions[1]
+    hold, recovery = expanded.clauses[77:79]
+    price_action = re.fullmatch(
+        r"4\. 之后若能进一步形成\*\*(至少一次回踩25\.5—26\.0不破，并再次收回向上)\*\*，",
+        hold.excerpt + recovery.excerpt)
+    if (price_action is None or not isinstance(leaf, ReviewedDailyFact)
+            or leaf.evidence_requirement != price_action[1]
+            or not guarantees_daily_dimension(leaf, "price_structure")):
+        return set()
+    return cited_fields
+
+
+def _supported_clause_79_fields(expanded, bindings, values) -> set[str]:
+    """Attribute O03-11 and O03-12 using each field's own clause 79 citation."""
+    rules = expanded.draft.ordinary_rules
+    if not rules or rules[0].side != "BUY" or not isinstance(rules[0].condition, UnifiedAll):
+        return set()
+    excerpt = expanded.clauses[79].excerpt
+    volume, _, relative = excerpt.removeprefix("同时").removesuffix("，").partition("、")
+    supported = set()
+    for index, phrase, kind in ((2, volume, "VOLUME_OR_CANDLE"), (3, relative, "TECHNICAL")):
+        prefix = f"ordinary_rules[0].condition.conditions[{index}]."
+        path = prefix + "evidence_requirement"
+        if path not in bindings:
+            continue
+        leaf = rules[0].condition.conditions[index]
+        if (isinstance(leaf, ReviewedDailyFact) and leaf.fact_kind == kind
+                and leaf.evidence_requirement == phrase
+                and supported_policy_text(path, phrase, values)):
+            if bindings[path] == [79]:
+                supported.add(path)
+            if bindings.get(prefix + "fact_kind") == [79]:
+                supported.add(prefix + "fact_kind")
+            if bindings.get(prefix + "type") == [79]:
+                supported.add(prefix + "type")
+    return supported
+
+
+def _decode_compact_with_preimage(
+    content: str, source: str | PreparationSource, *, expected_format: str = COMPACT_V1,
+) -> tuple[BuySuspensionPlanExtractionOutput, str]:
+    """Keep the observed draft before typed validation fills its defaults."""
+    preparation = source if isinstance(source, PreparationSource) else None
+    if preparation is not None:
+        original_path = _FIXTURES / "shengxin_sources" / f"{_SOURCE_ID}.txt"
+        if preparation != _read_original_source(original_path):
+            raise ValueError("compact decoder requires the original 03 preparation")
+        source = preparation.text
+    if scope_hash(source) != _SOURCE_SHA256:
+        raise ValueError("compact response source differs from the original 03 pin")
+    output = _parse_compact_response(content, expected_format)
+    draft_json = canonical(output["draft"])
+    draft = BuySuspensionPlanDraft.model_validate_json(draft_json)
+    values = semantic_values(draft)
+    if expected_format == COMPACT_V2:
+        from scripts.pma_original_03_compact_v2 import restore_v2_rows, verify_additional_citations
+
+        restored, pending = restore_v2_rows(output, draft, source)
+    else:
+        restored = _restore_path_indices(output, sorted(values))
+        restored["bindings"] = _restore_product_references(restored["bindings"])
+    draft_sha256 = scope_hash(draft_json)
+    clause_sha256 = scope_hash(canonical(source_clause_evidence(source)))
+    expanded = expand_initial_projection(
+        dict(
+            format=_INDEXED_FORMAT,
+            output=restored,
+            source_sha256=_SOURCE_SHA256,
+            draft_sha256=draft_sha256,
+            clause_table_sha256=clause_sha256,
+        ),
+        source,
+        expected_source_sha256=_SOURCE_SHA256,
+        expected_draft_sha256=draft_sha256,
+        expected_clause_table_sha256=clause_sha256,
+    )
+    if {binding.path for binding in expanded.bindings} != values.keys():
+        raise ValueError("compact response requires complete binding paths")
+    if expected_format == COMPACT_V2:
+        # Expansion has already checked the typed paths, clause identities and reciprocal rows.
+        if preparation is not None:
+            bindings = output["bindings"]
+            if _WINDOW_DATE_PATH in bindings:
+                window = _prior_close_window_date(preparation, draft, bindings=bindings)
+                if window is not None and window["matches_cited_u17_condition"]:
+                    pending = [(path, cid) for path, cid in pending if path != _WINDOW_DATE_PATH]
+            supported_fields = _supported_retest_fields(expanded, bindings)
+            supported_fields.update(_supported_clause_79_fields(expanded, bindings, values))
+            pending = [(path, cid) for path, cid in pending if path not in supported_fields]
+        verify_additional_citations(expanded, source, pending)
+        expanded.review(source)
+    return expanded, draft_json
+
+
+def _inspect_reclaim_fields(source: str, output: BuySuspensionPlanExtractionOutput) -> dict:
+    """Check price, comparator and the joint citation for an earlier completed close."""
+    if scope_hash(source) != _SOURCE_SHA256:
+        raise ValueError("reclaim price requires the exact original 03 source")
+    table = source_clause_evidence(source)
+    literals = prior_close_reclaim_literals(source, table, output.draft)
+    if not literals:
+        raise ValueError("reclaim check requires a first-entry prior-close condition")
+    leaf = output.draft.ordinary_rules[0].condition.conditions[0]
+    source_fen, price_span = literals[RECLAIM_PRICE_PATH]
+    comparator, comparator_span = literals[RECLAIM_COMPARATOR_PATH]
+    indices = {clause["clause_id"]: i for i, clause in enumerate(table)}
+
+    def binding_indices(path, unit, candidate):
+        (binding,) = (b for b in output.bindings if b.path == path)
+        expected = ("SOURCE_INTERPRETATION", unit, candidate)
+        if (binding.origin, binding.unit, binding.value) != expected:
+            raise ValueError("reclaim binding differs from the typed field or source unit")
+        return [indices[identity] for identity in binding.clause_ids]
+
+    def citations(path, unit, candidate):
+        cited = binding_indices(path, unit, candidate)
+        matches = leaf.price_fen == source_fen and candidate == literals[path][0]
+        supported = [i for i in cited if i == RECLAIM_CLAUSE_INDEX and matches]
+        return dict(path=path, clause_index=RECLAIM_CLAUSE_INDEX, cited_indices=cited,
+                    supported_indices=supported), bool(cited) and supported == cited
+
+    price_refs, price_ok = citations(RECLAIM_PRICE_PATH, "FEN_FROM_YUAN", leaf.price_fen)
+    comparator_refs, comparator_ok = citations(RECLAIM_COMPARATOR_PATH, "JSON", leaf.comparator)
+    type_refs = binding_indices(RECLAIM_TYPE_PATH, "JSON", leaf.type)
+    return dict(
+        reclaim_price=dict(**price_refs, price_span=list(price_span), source_fen=source_fen,
+                           candidate_fen=leaf.price_fen, all_citations_support_price=price_ok),
+        reclaim_comparator=dict(**comparator_refs, comparator_span=list(comparator_span),
+                                source_comparator=comparator, candidate_comparator=leaf.comparator,
+                                all_citations_support_comparator=comparator_ok),
+        reclaim_type=dict(path=RECLAIM_TYPE_PATH, candidate_type=leaf.type,
+                          required_indices=list(RECLAIM_TYPE_CLAUSES), cited_indices=type_refs,
+                          supported_indices=prior_close_type_citations(
+                              table, output.draft, literals, type_refs)),
+    )
+
+
+def _inspect_pressure_citations(source: str, output: BuySuspensionPlanExtractionOutput) -> dict:
+    """Compare the offline witness's bound prices with explicit original 03 pressure ranges."""
+    if scope_hash(source) != _SOURCE_SHA256:
+        raise ValueError("pressure comparison requires the exact original 03 source")
+    clauses = source_clause_evidence(source)
+    indices = {row["clause_id"]: index for index, row in enumerate(clauses)}
+    prices = r"(?P<low_fen>[0-9]+\.[0-9]{2})—(?P<high_fen>[0-9]+\.[0-9]{2})"
+    bounds = {}
+    for index, pattern in (
+        (36, rf"\| 主要压力区 \| \*\*{prices}\*\* \| 28日高[0-9]+\.[0-9]{{2}}；"),
+        (69, rf"{prices}目前只作为以后判断反弹强弱的压力区域。"),
+    ):
+        match = re.fullmatch(pattern, clauses[index]["excerpt"])
+        if match is None:
+            raise ValueError("original 03 pressure comparison differs from the source clauses")
+        bounds[index] = {
+            key: int(value.replace(".", "")) for key, value in match.groupdict().items()
+        }
+
+    values = semantic_values(output.draft)
+    bindings = {row.path: row for row in output.bindings}
+    result = {}
+    for field in ("low_fen", "high_fen"):
+        path = f"levels.pressure.{field}"
+        cited = [indices[clause_id] for clause_id in bindings[path].clause_ids]
+        result[path] = dict(
+            value_fen=values[path], cited_clause_indices=cited,
+            uncorroborated_clause_indices=[
+                i for i in cited if i not in bounds or bounds[i][field] != values[path]
+            ],
+        )
+    return result
+
+
+def _measure_original_03_budget() -> tuple[dict, bytes]:
+    """Compare output representations of a single pinned, deliberately blocked witness."""
+    source, output = _build_fixed_witness()
+    document = output.model_dump(mode="json")
+    review = output.review(source)
+    coverage = assess_source_coverage(output.draft, review.mapping, source, origin="AI_HISTORICAL")
+    spans = [[issue.start, issue.end] for issue in coverage.issues if issue.code == _BLOCKER_CODE]
+    if (
+        review.issues
+        or coverage.status != "BLOCKED"
+        or coverage.authority_granted
+        or (spans != [[1518, 1555]])
+    ):
+        raise ValueError("the fixed witness no longer preserves the original 03 blocker")
+
+    projections = {
+        "compact_ids": compact_initial_projection(output, source),
+        "short_indexes": compact_initial_projection(output, source, index_references=True),
+    }
+    for projection in projections.values():
+        _check_projection_round_trip(projection, source, document, review)
+
+    sizes = [
+        dict(representation=label, **_measure_size(payload))
+        for label, payload in (("typed_v13", document), *projections.items())
+    ]
+    values = semantic_values(output.draft)
+    indexed = projections["short_indexes"]
+    paths_packed, path_table = _pack_path_indices(indexed, values)
+    path_measure = _measure_size(paths_packed)
+    clauses = paths_packed["output"]["clauses"]
+    path_probe = path_measure | dict(
+        clause_path_references=sum(len(row["paths"]) for row in clauses),
+        saved_utf8_bytes=_measure_size(indexed)["utf8_bytes"] - path_measure["utf8_bytes"],
+    )
+    omitted = _omit_empty_clause_collections(clauses)
+    thin = paths_packed | {"output": paths_packed["output"] | {"clauses": omitted}}
+    restored = indexed | {"output": _restore_path_indices(thin["output"], path_table)}
+    _check_projection_round_trip(restored, source, document, review)
+    thin_measure = _measure_size(thin)
+    thin_bytes = thin_measure["utf8_bytes"]
+    empty_probe = thin_measure | dict(
+        omitted_collections=sum(
+            len(before) - len(after) for before, after in zip(clauses, omitted, strict=True)
+        ),
+        saved_utf8_bytes=path_measure["utf8_bytes"] - thin_bytes,
+    )
+    original_bindings = thin["output"]["bindings"]
+    product_bindings = _omit_empty_product_references(original_bindings)
+    product = thin | {"output": thin["output"] | {"bindings": product_bindings}}
+    restored_output = product["output"] | {
+        "bindings": _restore_product_references(product_bindings),
+    }
+    restored = indexed | {"output": _restore_path_indices(restored_output, path_table)}
+    _check_projection_round_trip(restored, source, document, review)
+    product_measure = _measure_size(product)
+    product_probe = product_measure | dict(
+        omitted_product_references=sum(
+            len(before) - len(after)
+            for before, after in zip(original_bindings, product_bindings, strict=True)
+        ),
+        saved_utf8_bytes=thin_bytes - product_measure["utf8_bytes"],
+    )
+    witness = dict(
+        source_sha256=_SOURCE_SHA256,
+        legacy_sha256=_LEGACY_SHA256,
+        typed_sha256=scope_hash(canonical(document)),
+        clause_count=len(output.clauses),
+        binding_count=len(output.bindings),
+        candidate_path_count=len(values),
+        coverage_status=coverage.status,
+        buy_suspension_span=spans[0],
+    )
+    frozen_candidate = witness | dict(
+        candidate_id=_FROZEN_CANDIDATE_ID,
+        source_id=_SOURCE_ID,
+        draft_sha256=product["draft_sha256"],
+        clause_table_sha256=product["clause_table_sha256"],
+        path_table_sha256=product["path_table_sha256"],
+        candidate_sha256=product_measure["sha256"],
+        candidate_utf8_bytes=product_measure["utf8_bytes"],
+        encoding="canonical-json-utf8",
+        blocker_code=_BLOCKER_CODE,
+        reference_token_limit=_LIMITS[-1],
+        tokenizer_status="UNVERIFIED",
+    )
+    report = dict(
+        measurement="sealed_prefix_ratio_estimate",
+        prefix_utf8_bytes=_SEALED_PREFIX_BYTES,
+        prefix_tokens=_SEALED_PREFIX_TOKENS,
+        witness=witness,
+        representations=sizes,
+        path_index_probe=path_probe,
+        **_inspect_reclaim_fields(source, output),
+        pressure_citations=_inspect_pressure_citations(source, output),
+        empty_clause_collections_probe=empty_probe,
+        empty_product_references_probe=product_probe,
+        frozen_candidate=frozen_candidate,
+    )
+    return report, canonical(product).encode("utf-8")
+
+
+def _plain_context(row: dict) -> bool:
+    """Select context rows without scoped spans for the historical size experiment."""
+    return (row.get("disposition") == "CONTEXT"
+            and row.get("exclusions", []) == [] and row.get("remainders", []) == [])
+
+
+def _omit_empty_context_paths(clauses: list[dict]) -> list[dict]:
+    return [
+        {k: v for k, v in row.items() if k != "paths"}
+        if _plain_context(row) and row.get("paths") == [] else row
+        for row in clauses
+    ]
+
+
+def _restore_empty_context_paths(clauses: list[dict]) -> list[dict]:
+    return [
+        row | {"paths": []} if _plain_context(row) and "paths" not in row else row
+        for row in clauses
+    ]
+
+
+def measure_original_03_budget() -> dict:
+    """Measure offline representations of the fixed original 03 witness."""
+    report, candidate = _measure_original_03_budget()
+    output = json.loads(candidate)["output"]
+    compact = {"format": "pma-original-03-compact-response-v1", "output": output}
+    rows = _omit_empty_context_paths(output["clauses"])
+    if _restore_empty_context_paths(rows) != output["clauses"]:
+        raise ValueError("context path omission changes the historical witness")
+    probe = compact | {"output": output | {"clauses": rows}}
+    report["context_paths_probe"] = dict(
+        omitted_path_lists=sum("paths" not in row for row in rows),
+        full_utf8_bytes=len(canonical(compact).encode("utf-8")),
+        probe_utf8_bytes=len(canonical(probe).encode("utf-8")),
+    )
+    return report
+
+
+def _read_frozen_candidate(manifest_path: Path) -> tuple[dict, bytes]:
+    report, rebuilt = _measure_original_03_budget()
+    expected = report["frozen_candidate"]
+    manifest = json.dumps(expected, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
+    if manifest_path.read_text(encoding="utf-8") != manifest:
+        raise ValueError("frozen candidate manifest differs from the rebuilt witness")
+    return expected, rebuilt
+
+
+def verify_frozen_original_03_candidate(
+    candidate_bytes: bytes | None = None, *, manifest_path: Path = _FROZEN_MANIFEST
+) -> dict:
+    """Verify the frozen offline witness and, if supplied, its exact payload bytes."""
+    expected, rebuilt = _read_frozen_candidate(manifest_path)
+    if candidate_bytes is not None and candidate_bytes != rebuilt:
+        raise ValueError("frozen candidate bytes differ from the rebuilt witness")
+    return expected | {"status": "FROZEN_OFFLINE", "provider_ready": False}
+
+
+def inspect_original_03_issue_diff(supplied: tuple[DailyReviewIssue, ...]) -> list[dict]:
+    """Locate differences against the original 03 mock's fixed daily review, in control order."""
+    source = _read_original_source(_FIXTURES / "shengxin_sources" / f"{_SOURCE_ID}.txt").text
+    sample = (_FIXTURES / "plan_assurance" / "pma-original-03-compact-stop-v2.json").read_bytes()
+    decoded = decode_original_03_compact_response(sample.decode("utf-8"), source,
+                                                  expected_format=COMPACT_V2)
+    review = decoded.review(source)
+    issue_json = canonical([issue.model_dump(mode="json") for issue in review.issues])
+    if (review.evidence_hash != "fd32c9363e088a3539dc938bf5591ae6de4f6c172049f77ea9e5dcc8195e29f8"
+            or scope_hash(issue_json) !=
+            "7b476c78bb39656a6d785f78a5e2b2d5de431150e73c9582a657c7dea9c5fab8"):
+        raise ValueError("original 03 mock differs from the fixed daily review")
+
+    supplied_by_key = {(item.code, item.path): (i, item) for i, item in enumerate(supplied)}
+    if (len(supplied) != len(review.issues) or supplied_by_key.keys() !=
+            {(item.code, item.path) for item in review.issues}):
+        raise ValueError("expected the same original 03 issue codes and paths, each exactly once")
+    clauses = {f"source.{c.clause_id}": (i, c) for i, c in enumerate(review.mapping.clauses)}
+    differences = []
+    for i, expected in enumerate(review.issues):
+        j, actual = supplied_by_key[expected.code, expected.path]
+        if i == j and expected == actual:
+            continue
+        changed = ["position"] if i != j else []
+        changed.extend(field for field in ("reason", "issue_id")
+                       if getattr(expected, field) != getattr(actual, field))
+        row = dict(code=expected.code, path=expected.path, recomputed_index=i, supplied_index=j,
+                   recomputed_reason=expected.reason, supplied_reason=actual.reason,
+                   recomputed_issue_id=expected.issue_id, supplied_issue_id=actual.issue_id,
+                   changed_fields=changed)
+        if expected.path in clauses:
+            index, clause = clauses[expected.path]
+            row.update(clause_index=index, start=clause.start, end=clause.end,
+                       excerpt=source[clause.start:clause.end])
+        differences.append(row)
+    return differences
+
+
+def inspect_sealed_compact_v2(sealed: bytes, *, indexed: bool = False) -> dict:
+    """Replay the selected sealed failure against its source and typed draft."""
+    if indexed:
+        expected_digest = "a71b2a2d519c32c766ab10c8f0664a631440c22fd98395ac60785d5d69af1735"
+        expected_error = "compact v2 requires the exact typed draft binding paths"
+    else:
+        expected_digest = "84fcc4c7f64acc8311d90039a6366432e703f1b0b1eeff99143ddfb3fe47479f"
+        expected_error = "compact v2 clause count differs"
+    digest = sha256(sealed).hexdigest()
+    if digest != expected_digest:
+        raise ValueError("compact v2 envelope differs from the retained attempt")
+    source = _read_original_source(_FIXTURES / "shengxin_sources" / f"{_SOURCE_ID}.txt")
+    content = json.loads(sealed)["content"]
+    report = _compact_v2_rejection(content, source)
+    if report is None:
+        raise ValueError("the sealed compact v2 counterexample unexpectedly passed")
+    if report["rejection"] != expected_error:
+        raise ValueError(report["rejection"])
+
+    output = _parse_compact_response(content, COMPACT_V2)
+    draft = BuySuspensionPlanDraft.model_validate_json(canonical(output["draft"]))
+    required = semantic_values(draft)
+    supplied = output["bindings"]
+    table = source_clause_evidence(source.text)
+    rows = output["clauses"]
+    summary = dict(
+        envelope_sha256=digest, **report, source_clauses=len(table),
+        response_rows=len(rows), required_keys=len(required), supplied_keys=len(supplied),
+    )
+    missing = sorted(required.keys() - supplied.keys())
+    extra = sorted(supplied.keys() - required.keys())
+    if indexed:
+        cell = original_03_pressure_observation(source.text, clause_index=36)
+        prices = dict(cell.expected)
+        spans = {path: [start, end] for path, start, end in cell.atoms}
+        group_path = "ordinary_rules[0].condition"
+        group = output["draft"]["ordinary_rules"][0]["condition"]
+        return summary | dict(
+            matched_keys=len(required.keys() & supplied.keys()),
+            missing_values={key: required[key] for key in missing},
+            unexpected_citations={key: supplied[key] for key in extra},
+            first_entry_condition=dict(
+                condition=group, condition_sha256=scope_hash(canonical(group)),
+                group_citations=supplied.get(group_path),
+                type_citations=supplied[group_path + ".type"],
+                cited_child_fields={path: refs for path, refs in supplied.items()
+                                    if refs and path.startswith(group_path + ".conditions[")},
+                source_clauses={i: table[i] for i in range(75, 81)},
+            ),
+            pressure_clause_36={
+                path: dict(
+                    draft_value=value, cited_clauses=supplied[path], source_span=spans.get(path),
+                    supported_by_clause_36=(36 in supplied[path] and path in prices
+                                            and canonical(value) == canonical(prices[path])),
+                )
+                for path, value in required.items() if path.startswith("levels.pressure.")
+            },
+        )
+    return summary | dict(
+        missing_keys=missing, extra_keys=extra,
+        nested_index_entries=sum(
+            isinstance(ref, list) for refs in supplied.values() for ref in refs),
+        pressure_refs={p: refs for p, refs in supplied.items() if p.startswith("levels.pressure.")},
+        same_position=[
+            dict(index=i, response=rows[i] if i < len(rows) else None,
+                 source=table[i]["excerpt"] if i < len(table) else None)
+            for i in range(max(len(rows), len(table)))
+        ],
+    )
+
+
+def inspect_original_03_compact_length(
+    sealed: bytes, *, field_path: str | None = None, path_budget_tokenizer: Path | None = None,
+) -> dict:
+    """Inspect the typed draft and closed rows in the pinned, truncated response."""
+    if sha256(sealed).hexdigest() != _COMPACT_LENGTH_ENVELOPE_SHA256:
+        raise ValueError("compact length envelope differs from the retained attempt")
+    envelope = json.loads(sealed)
+    content = envelope["content"]
+    header = '{"format":"pma-original-03-compact-response-v1","output":{"draft":'
+    if envelope["finish_reason"] != "length" or not content.startswith(header):
+        raise ValueError("expected the retained compact draft prefix")
+    decoder = json.JSONDecoder()
+    draft, offset = decoder.raw_decode(content, len(header))
+    typed = BuySuspensionPlanDraft.model_validate_json(canonical(draft))
+    values = semantic_values(typed)
+    path_count = len(values)
+    clauses = ',"clauses":['
+    if not content.startswith(clauses, offset):
+        raise ValueError("expected the retained compact clause array")
+    offset += len(clauses)
+    complete = references = out_of_range = affected = 0
+    first_invalid = None
+    first_invalid_payload = None
+    repeated_paths = list(range(1, 95))
+    matched_rows = []
+    while True:
+        try:
+            row, end = decoder.raw_decode(content, offset)
+        except json.JSONDecodeError:
+            break
+        if row["clause_index"] != complete or content[end:end + 1] != ",":
+            raise ValueError("expected consecutive complete clauses followed by a partial row")
+        paths = row["paths"]
+        if (path_budget_tokenizer is not None and row.get("disposition") == "POLICY"
+                and paths == repeated_paths and all(type(index) is int for index in paths)):
+            matched_rows.append((offset, end, row))
+        invalid = sum(type(index) is not int or not 0 <= index < path_count for index in paths)
+        if invalid:
+            payload = canonical({key: value for key, value in row.items() if key != "clause_index"})
+            if first_invalid is None:
+                source = _read_original_source(_FIXTURES / "shengxin_sources" / f"{_SOURCE_ID}.txt")
+                first_invalid_payload = payload
+                first_invalid = dict(
+                    clause_index=complete, source=source_clause_evidence(source.text)[complete],
+                    reported_disposition=row.get("disposition"),
+                    reported_role=row.get("semantic_role"),
+                    reported_reason=row.get("reason"), in_range_references=len(paths) - invalid,
+                    out_of_range_references=invalid, matching_clause_indices=[],
+                )
+            if payload == first_invalid_payload:
+                first_invalid["matching_clause_indices"].append(complete)
+        references += len(paths)
+        out_of_range += invalid
+        affected += int(invalid > 0)
+        complete += 1
+        offset = end + 1
+    result = dict(
+        candidate_content_sha256=daily_draft_content_sha256(typed), draft_paths=path_count,
+        first_out_of_range_clause=first_invalid, complete_clauses=complete,
+        path_references=references, out_of_range=out_of_range, affected_clauses=affected,
+        partial_clause_bytes=len(content[offset:].encode("utf-8")),
+    )
+    if field_path is not None:
+        if field_path not in values:
+            raise ValueError(f"semantic field absent from the typed draft: {field_path}")
+        result["draft_semantic_field"] = {
+            "path": field_path,
+            "index": sorted(values).index(field_path),
+            "value": values[field_path],
+        }
+    if path_budget_tokenizer is not None:
+        result["repeated_policy_path_budget"] = _repeated_policy_path_budget(
+            content, matched_rows, repeated_paths, path_count, path_budget_tokenizer,
+        )
+    return result
+
+
+def _pinned_tokenizer_json(tokenizer_path: Path) -> bytes:
+    tokenizer_json = tokenizer_path.read_bytes()
+    if sha256(tokenizer_json).hexdigest() != _REFERENCE_TOKENIZER_SHA256:
+        raise ValueError("public tokenizer hash differs from the pinned 1017 release")
+    return tokenizer_json
+
+
+def _reference_token_counts(tokenizer_json, contents):
+    from tokenizers import Tokenizer
+
+    tokenizer = Tokenizer.from_str(tokenizer_json.decode("utf-8"))
+    counts = []
+    for content in contents:
+        ids = tokenizer.encode(content, add_special_tokens=False).ids
+        if tokenizer.decode(ids, skip_special_tokens=False) != content:
+            raise ValueError("public tokenizer does not restore the exact content")
+        counts.append(len(ids))
+    return counts
+
+
+def _repeated_policy_path_budget(content, rows, paths, path_count, tokenizer_path):
+    """Measure whole prefixes, preserving the draft, other fields and unfinished tail."""
+    variants = {
+        "original": paths, "empty_lists": [],
+        "in_range_only": [index for index in paths if index < path_count],
+    }
+    prefixes = {}
+    for name, indexes in variants.items():
+        parts = []
+        previous = 0
+        for start, end, row in rows:
+            parts.append(content[previous:start])
+            parts.append(json.dumps(
+                row | {"paths": indexes}, ensure_ascii=False, separators=(",", ":"),
+            ))
+            previous = end
+        prefixes[name] = "".join([*parts, content[previous:]])
+    if prefixes["original"] != content:
+        raise ValueError("rebuilding the selected policy rows changed the sealed prefix")
+    counts = _reference_token_counts(_pinned_tokenizer_json(tokenizer_path), prefixes.values())
+    result = {"matched_rows": len(rows)}
+    for (name, text), count in zip(prefixes.items(), counts, strict=True):
+        result[name] = dict(
+            references_in_matched_rows=len(rows) * len(variants[name]),
+            prefix_utf8_bytes=len(text.encode("utf-8")), prefix_reference_tokens=count,
+        )
+    return result
+
+
+def measure_original_03_reference_tokens(tokenizer_path: Path, sealed_response_path: Path) -> dict:
+    """Compare content counts from the pinned public 1017 tokenizer and sealed usage."""
+    tokenizer_json = _pinned_tokenizer_json(tokenizer_path)
+    sealed = sealed_response_path.read_bytes()
+    if sha256(sealed).hexdigest() != _SEALED_ENVELOPE_SHA256:
+        raise ValueError("sealed response hash differs from the retained original 03 envelope")
+    envelope = json.loads(sealed)
+    prefix = envelope["content"]
+    reported_tokens = envelope["usage"]["completion_tokens"]
+    if (
+        len(prefix.encode("utf-8")) != _SEALED_PREFIX_BYTES
+        or reported_tokens != _SEALED_PREFIX_TOKENS
+    ):
+        raise ValueError("sealed response differs from the retained prefix baseline")
+
+    frozen, candidate = _read_frozen_candidate(_FROZEN_MANIFEST)
+    prefix_tokens, candidate_tokens = _reference_token_counts(
+        tokenizer_json, (prefix, candidate.decode("utf-8")),
+    )
+    limit = frozen["reference_token_limit"]
+    return dict(
+        status="PUBLIC_REFERENCE_ONLY",
+        provider_ready=False,
+        reference_tokenizer_sha256=_REFERENCE_TOKENIZER_SHA256,
+        candidate_sha256=frozen["candidate_sha256"],
+        sealed_prefix_reference_tokens=prefix_tokens,
+        sealed_completion_reported_tokens=reported_tokens,
+        sealed_prefix_matches_reported=prefix_tokens == reported_tokens,
+        candidate_reference_tokens=candidate_tokens,
+        reference_token_limit=limit,
+        reference_headroom_tokens=limit - candidate_tokens,
+    )
+
+
+def measure_compact_v2_budget(tokenizer_path: Path, sealed_v1_path: Path) -> dict:
+    """Count exact local strings; the service's message framing and future output are unknown."""
+    from scripts import pma_original_03_compact_trial as trial
+
+    folder = _FIXTURES / "plan_assurance"
+    wire = (folder / "pma-original-03-compact-request-v2.json").read_bytes()
+    sample = (folder / "pma-original-03-compact-stop-v2.json").read_bytes()
+    source = _read_original_source(_FIXTURES / "shengxin_sources" / f"{_SOURCE_ID}.txt")
+    if (trial._frozen_format(wire) != COMPACT_V2 or sha256(sample).hexdigest() !=
+            _COMPACT_V2_MOCK_SHA256):
+        raise ValueError("v2 budget requires the frozen request and complete mock stop")
+    request = json.loads(wire)
+    prompt = trial.build_original_03_compact_v2_prompt(source.text)
+    if request["messages"] != [{"role": "user", "content": prompt}]:
+        raise ValueError("v2 budget differs from the complete message array")
+    decode_original_03_compact_response(sample.decode(), source.text, expected_format=COMPACT_V2)
+    sealed = sealed_v1_path.read_bytes()
+    inspect_original_03_compact_length(sealed)
+    old = json.loads(sealed)
+    prior_wire = (folder / "pma-original-03-compact-request-v1.json").read_bytes()
+    if trial._frozen_format(prior_wire) != COMPACT_V1:
+        raise ValueError("expected the prior frozen request")
+    prior_prompt = json.loads(prior_wire)["messages"][0]["content"]
+    ref_input, ref_output, prior_input, prior_output = _reference_token_counts(
+        _pinned_tokenizer_json(tokenizer_path),
+        [prompt, sample.decode(), prior_prompt, old["content"]],
+    )
+    return dict(
+        status="PUBLIC_REFERENCE_ONLY", deployment_headroom_tokens=None,
+        wire_sha256=trial._V2_WIRE_SHA256, body_sha256=sha256(wire).hexdigest(),
+        prompt_sha256=scope_hash(prompt), mock_output_sha256=sha256(sample).hexdigest(),
+        input_chars=len(prompt), body_bytes=len(wire), mock_output_bytes=len(sample),
+        prompt_reference_tokens=ref_input, mock_output_reference_tokens=ref_output,
+        output_limit=request["max_tokens"],
+        mock_reference_headroom=request["max_tokens"] - ref_output,
+        prior_prompt_reference_tokens=prior_input, prior_output_reference_tokens=prior_output,
+        prior_truncated_usage=old["usage"],
+    )
+
+
+def measure_indexed_compact_v2_budget(tokenizer_path: Path, sealed_v2_path: Path) -> dict:
+    """Apply the calibrated single-user JSON framing only to the matching request settings."""
+    from scripts import pma_original_03_compact_trial as trial
+
+    folder = _FIXTURES / "plan_assurance"
+    source = _read_original_source(_FIXTURES / "shengxin_sources" / f"{_SOURCE_ID}.txt").text
+    body = (folder / "pma-original-03-compact-request-v2-indexed.json").read_bytes()
+    url = trial._FROZEN_BASE_URL + "/chat/completions"
+    prompt = trial._frozen_indexed_v2_prompt(source, body, url)
+    request = json.loads(body)
+    old_body = (folder / "pma-original-03-compact-request-v2.json").read_bytes()
+    old_prompt = trial._frozen_prompt(source, old_body, url)
+    if request != json.loads(old_body) | {"messages": [{"role": "user", "content": prompt}]}:
+        raise ValueError("indexed request settings differ from the calibration")
+    sealed = sealed_v2_path.read_bytes()
+    inspect_sealed_compact_v2(sealed)
+    previous = json.loads(sealed)
+    sample = (folder / "pma-original-03-compact-stop-v2.json").read_bytes()
+    if sha256(sample).hexdigest() != _COMPACT_V2_MOCK_SHA256:
+        raise ValueError("indexed budget requires the frozen mock stop")
+    decode_original_03_compact_response(sample.decode(), source, expected_format=COMPACT_V2)
+    user, mock, old_user, old_output = _reference_token_counts(
+        _pinned_tokenizer_json(tokenizer_path), [prompt, sample.decode(), old_prompt,
+                                                 previous["content"]])
+    # V4.1 JSON mode without thinking: 5 role/control tokens and 23 format-instruction tokens.
+    framing = 5 + 23
+    usage = previous["usage"]
+    if (old_user + framing, old_output) != (usage["prompt_tokens"], usage["completion_tokens"]):
+        raise ValueError("public counts do not reproduce the sealed compact v2 usage")
+    return dict(
+        status="OFFLINE_CALIBRATED", wire_sha256=trial._INDEXED_V2_WIRE_SHA256,
+        body_sha256=sha256(body).hexdigest(), body_bytes=len(body),
+        prompt_sha256=scope_hash(prompt), prompt_chars=len(prompt), user_tokens=user,
+        framing_tokens=framing, input_tokens=user + framing, output_cap=request["max_tokens"],
+        input_plus_output_cap=user + framing + request["max_tokens"],
+        mock_output_sha256=_COMPACT_V2_MOCK_SHA256, mock_output_tokens=mock,
+        mock_output_headroom=request["max_tokens"] - mock, real_output_headroom=None,
+        prior_input_tokens=usage["prompt_tokens"], prior_output_tokens=usage["completion_tokens"],
+    )
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    operation = parser.add_mutually_exclusive_group()
+    operation.add_argument(
+        "--check-frozen", action="store_true", help="verify the offline manifest"
+    )
+    operation.add_argument("--compact-v2-budget", nargs=2, type=Path,
+                           metavar=("TOKENIZER_JSON", "SEALED_V1_RESPONSE_JSON"))
+    operation.add_argument("--indexed-v2-budget", nargs=2, type=Path,
+                           metavar=("TOKENIZER_JSON", "SEALED_V2_RESPONSE_JSON"))
+    operation.add_argument("--compact-v2-misalignment", type=Path, metavar="SEALED_V2_ENVELOPE",
+                           help="replay the pinned rejection and compare response and source rows")
+    operation.add_argument(
+        "--indexed-v2-binding-diff", type=Path, metavar="SEALED_INDEXED_ENVELOPE",
+        help="compare the sealed indexed response with its typed binding paths")
+    operation.add_argument("--compact-v2-issue-diff", type=Path, metavar="ISSUES_JSON",
+                           help="compare an ordered daily issue array to the original 03 v2 mock")
+    operation.add_argument("--compact-v2-window-date", type=Path, metavar="COMPACT_RESPONSE_JSON",
+                           help="compare the first prior-close window date and show source clauses")
+    operation.add_argument("--prepared-window-attribution", nargs=2, type=Path,
+                           metavar=("SYNTHETIC_RECORD", "EXPECTED_RECORD"),
+                           help="check the O03-09 window date against retained record bytes")
+    operation.add_argument("--compact-v2-rejection", type=Path, metavar="COMPACT_RESPONSE_JSON",
+                           help="report the offline decoder rejection, or null on success")
+    parser.add_argument("--show-citations", action="store_true",
+                        help="include each unsupported citation with --compact-v2-rejection")
+    operation.add_argument(
+        "--reference-tokens",
+        nargs=2,
+        type=Path,
+        metavar=("TOKENIZER_JSON", "SEALED_RESPONSE_JSON"),
+        help="count exact content with the public 1017 tokenizer",
+    )
+    operation.add_argument(
+        "--compact-length", type=Path, metavar="SEALED_RESPONSE_JSON",
+        help="inspect closed clauses from the pinned original 03 compact length response",
+    )
+    parser.add_argument(
+        "--draft-field", metavar="PATH",
+        help="show one named semantic field and its compact path index with --compact-length",
+    )
+    parser.add_argument(
+        "--path-budget-tokenizer", type=Path, metavar="TOKENIZER_JSON",
+        help="measure repeated policy paths in --compact-length with the pinned 1017 tokenizer",
+    )
+    operation.add_argument(
+        "--risk-line-retention",
+        type=Path,
+        metavar="SOURCE_FILE",
+        help="inspect the original 03 risk-line restraint offline",
+    )
+    operation.add_argument(
+        "--risk-line-history",
+        nargs=2,
+        type=Path,
+        metavar=("SOURCE_FILE", "HISTORICAL_REVIEW_JSON"),
+        help="compare the retained original 03 review and offline witness",
+    )
+    args = parser.parse_args()
+    if args.show_citations and args.compact_v2_rejection is None:
+        parser.error("--show-citations requires --compact-v2-rejection")
+    if args.draft_field is not None and args.compact_length is None:
+        parser.error("--draft-field requires --compact-length")
+    if args.path_budget_tokenizer is not None and args.compact_length is None:
+        parser.error("--path-budget-tokenizer requires --compact-length")
+    if args.indexed_v2_budget:
+        result = measure_indexed_compact_v2_budget(*args.indexed_v2_budget)
+    elif args.indexed_v2_binding_diff:
+        result = inspect_sealed_compact_v2(args.indexed_v2_binding_diff.read_bytes(), indexed=True)
+    elif args.compact_v2_misalignment:
+        result = inspect_sealed_compact_v2(args.compact_v2_misalignment.read_bytes())
+    elif args.compact_v2_issue_diff:
+        issues = TypeAdapter(tuple[DailyReviewIssue, ...]).validate_json(
+            args.compact_v2_issue_diff.read_bytes())
+        result = inspect_original_03_issue_diff(issues)
+    elif args.compact_v2_window_date:
+        result = inspect_original_03_compact_window_date(
+            args.compact_v2_window_date.read_text(encoding="utf-8"))
+    elif args.prepared_window_attribution:
+        record_path, expected_path = args.prepared_window_attribution
+        result = inspect_original_03_window_attribution(
+            record_path.read_bytes(), expected_bytes=expected_path.read_bytes())
+    elif args.compact_v2_rejection:
+        source = _read_original_source(_FIXTURES / "shengxin_sources" / f"{_SOURCE_ID}.txt")
+        content = args.compact_v2_rejection.read_text(encoding="utf-8")
+        result = _compact_v2_rejection(content, source, show_citations=args.show_citations)
+    elif args.compact_v2_budget:
+        result = measure_compact_v2_budget(*args.compact_v2_budget)
+    elif args.reference_tokens:
+        result = measure_original_03_reference_tokens(*args.reference_tokens)
+    elif args.compact_length:
+        result = inspect_original_03_compact_length(
+            args.compact_length.read_bytes(), field_path=args.draft_field,
+            path_budget_tokenizer=args.path_budget_tokenizer,
+        )
+    elif args.check_frozen:
+        result = verify_frozen_original_03_candidate()
+    elif args.risk_line_retention:
+        result = inspect_original_03_risk_line_retention(args.risk_line_retention.read_bytes())
+    elif args.risk_line_history:
+        source_path, review_path = args.risk_line_history
+        result = inspect_original_03_risk_line_history(
+            source_path.read_bytes(), review_path.read_bytes()
+        )
+    else:
+        result = measure_original_03_budget()
+    print(json.dumps(result, ensure_ascii=False, indent=2))

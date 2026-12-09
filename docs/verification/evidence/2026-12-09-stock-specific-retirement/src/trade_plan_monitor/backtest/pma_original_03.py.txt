@@ -1,0 +1,550 @@
+"""Isolated, single-attempt original 03 capture and initial INPUT registration."""
+
+import json
+import os
+import sqlite3
+import tempfile
+from contextlib import closing
+from dataclasses import dataclass
+from datetime import date, datetime
+from hashlib import sha256
+from pathlib import Path
+from typing import Literal
+from uuid import UUID
+
+import httpx
+
+from trade_plan_monitor.ai.configured_secrets import create_configured_secret_store
+from trade_plan_monitor.ai.extraction import _extract_schema10_initial_capture
+from trade_plan_monitor.ai.models import AIProviderProfile
+from trade_plan_monitor.ai.openai_compatible import (
+    OpenAICompatibleProvider,
+    _completion_payload,
+    _completion_url,
+)
+from trade_plan_monitor.ai.plan_extraction import BuySuspensionPlanExtractionResult
+from trade_plan_monitor.ai.pma_attempt_ledger import (
+    PMAAttemptLedger,
+    PMAReservedTransport,
+    pma_wire_request_sha256,
+)
+from trade_plan_monitor.ai.prompts import (
+    BUY_SUSPENSION_PROMPT_VERSION,
+    build_plan_extraction_prompt,
+)
+from trade_plan_monitor.ai.provider import AIProviderOperation, RawAIResponse
+from trade_plan_monitor.ai.update_review import build_initial_review
+from trade_plan_monitor.backtest import schema10_preparation_models as models
+from trade_plan_monitor.backtest.canonical import canonical_json
+from trade_plan_monitor.backtest.preparation_assurance_store import PreparationInputEvidence
+from trade_plan_monitor.backtest.preparation_models import (
+    CollectionPreparationAttempt,
+    PreparationSource,
+)
+from trade_plan_monitor.backtest.schema10_initial_derivation import InitialDerivationCheckpoint
+from trade_plan_monitor.backtest.schema10_preparation_store import (
+    Schema10PreparationStore,
+    initialize_schema10_store,
+)
+from trade_plan_monitor.backtest.time import SHANGHAI
+from trade_plan_monitor.config import AIConfiguration
+from trade_plan_monitor.state.source_coverage_values import CoverageInputs
+
+_ORIGINAL_03_SOURCE_SHA256 = "ed0addcd166735798111a6a22e9951270a2e4a8b1fc4448d0f49443baf8eb6bc"
+_SLOT = "original-03-v13"
+_SOURCE_ID = "03-20260930-095728"
+_PREPARATION_FILE = "original-03.preparation.sqlite3"
+_CAPTURE_FILE = "original-03.capture.json"
+_RAW_FILE = "original-03.raw.json"
+
+
+@dataclass(frozen=True)
+class Original03Approval:
+    """Exact launch pins from the campaign owner and the independent opening record."""
+
+    attempt_id: UUID
+    ledger_path: Path
+    evidence_dir: Path
+    opening_reserved: int
+    opening_evidence_sha256: str
+    prompt_sha256: str
+    request_sha256: str
+
+
+@dataclass(frozen=True)
+class Original03RequestCheck:
+    source_sha256: str
+    prompt_chars: int
+    prompt_sha256: str
+    request_sha256: str
+
+
+@dataclass(frozen=True)
+class Original03Preflight:
+    disposition: Literal[
+        "READY_TO_RESERVE",
+        "BUDGET_EXHAUSTED",
+        "RESERVED_WITHOUT_SEAL",
+        "SEALED_WITHOUT_INPUT",
+        "SEALED_LOCAL_ONLY",
+    ]
+    remaining: int
+    request_sha256: str
+
+
+def _write_once(path: Path, data: bytes) -> None:
+    with path.open("xb") as stream:
+        stream.write(data)
+        stream.flush()
+        os.fsync(stream.fileno())
+
+
+def _read_original_source(source_path):
+    with source_path.open("rb") as stream:
+        original = stream.read(50_001)
+    if sha256(original).hexdigest() != _ORIGINAL_03_SOURCE_SHA256:
+        raise ValueError("original 03 source bytes differ from the retained original")
+    return PreparationSource(
+        source_id=_SOURCE_ID, text=original.decode("utf-8"), effective_trade_date=date(2026, 9, 30)
+    )
+
+
+def _request_material(settings, source_path):
+    source = _read_original_source(source_path)
+    config = settings.to_provider_config()
+    if (
+        config is None
+        or settings.profile is not AIProviderProfile.DEEPSEEK
+        or (config.max_input_chars, config.max_output_tokens, config.timeout_seconds)
+        != (50_000, 4_096, 30)
+    ):
+        raise ValueError("original 03 requires the configured 50000/4096/30 DeepSeek provider")
+    config = config.model_copy(
+        update={"prompt_version": BUY_SUSPENSION_PROMPT_VERSION, "max_retries": 0}
+    )
+    prompt = build_plan_extraction_prompt(source.text, prompt_version=config.prompt_version)
+    if len(prompt) > config.max_input_chars:
+        raise ValueError("original 03 prompt exceeds the approved v13 input limit")
+    payload = _completion_payload(
+        config,
+        prompt,
+        profile=settings.profile,
+        max_completion_tokens=config.max_output_tokens,
+        operation=AIProviderOperation.EXTRACT_PLAN,
+    )
+    request = httpx.Request("POST", _completion_url(config), json=payload)
+    return (
+        source,
+        config,
+        Original03RequestCheck(
+            source.source_hash,
+            len(prompt),
+            sha256(prompt.encode()).hexdigest(),
+            pma_wire_request_sha256(request),
+        ),
+    )
+
+
+def inspect_original_03_request(
+    *,
+    settings: AIConfiguration,
+    source_path: Path,
+) -> Original03RequestCheck:
+    """Compute non-secret request pins without opening a ledger or starting transport."""
+    return _request_material(settings, source_path)[2]
+
+
+def preflight_original_03(
+    *,
+    approval: Original03Approval,
+    settings: AIConfiguration,
+    source_path: Path,
+) -> Original03Preflight:
+    """Inspect the pinned request and existing ledger without writing or sending."""
+    return _preflight(approval, settings, source_path)[3]
+
+
+def _approved_ledger(approval):
+    evidence_dir = approval.evidence_dir
+    if (
+        not evidence_dir.is_dir()
+        or evidence_dir.resolve(strict=True) != evidence_dir
+        or approval.ledger_path.resolve(strict=True) != approval.ledger_path
+    ):
+        raise ValueError("original 03 requires its approved canonical ledger and evidence paths")
+    return PMAAttemptLedger(
+        approval.ledger_path,
+        expected_opening=(
+            approval.opening_reserved,
+            approval.opening_evidence_sha256,
+        ),
+    )
+
+
+def _sealed_disposition(source, approval, response_sha256):
+    capture, _ = _read_sealed_capture(
+        approval.evidence_dir / _CAPTURE_FILE,
+        approval.evidence_dir / _RAW_FILE,
+        source,
+        approval,
+        response_sha256,
+    )
+    return "SEALED_WITHOUT_INPUT" if capture["inputs"] is None else "SEALED_LOCAL_ONLY"
+
+
+def inspect_original_03_sealed_attempt(
+    *, approval: Original03Approval, source_path: Path,
+) -> Original03Preflight:
+    """Verify an existing seal against retained approval pins without building a new request."""
+    source = _read_original_source(source_path)
+    ledger = _approved_ledger(approval)
+    state, counts = ledger.inspect_attempt(_SLOT, approval.attempt_id, approval.request_sha256)
+    if state is None or not state.reserved or state.response_sha256 is None:
+        raise ValueError("original 03 has no sealed response for the approved attempt")
+    return Original03Preflight(
+        _sealed_disposition(source, approval, state.response_sha256),
+        counts.remaining,
+        approval.request_sha256,
+    )
+
+
+def _preflight(approval, settings, source_path):
+    source, config, request = _request_material(settings, source_path)
+    if request.prompt_sha256 != approval.prompt_sha256:
+        raise ValueError("original 03 prompt differs from the approved v13 input")
+    if request.request_sha256 != approval.request_sha256:
+        raise ValueError("original 03 wire request differs from the exact PMA plan")
+    ledger = _approved_ledger(approval)
+    state, counts = ledger.inspect_attempt(_SLOT, approval.attempt_id, approval.request_sha256)
+    if state is not None and state.reserved:
+        disposition = "RESERVED_WITHOUT_SEAL"
+        if state.response_sha256 is not None:
+            disposition = _sealed_disposition(source, approval, state.response_sha256)
+    elif any(
+        (approval.evidence_dir / name).exists() or (approval.evidence_dir / name).is_symlink()
+        for name in (
+            _CAPTURE_FILE,
+            _RAW_FILE,
+            _PREPARATION_FILE,
+        )
+    ):
+        raise ValueError("original 03 evidence already exists outside the reserved attempt")
+    else:
+        disposition = "READY_TO_RESERVE" if counts.remaining else "BUDGET_EXHAUSTED"
+    return (
+        source,
+        config,
+        ledger,
+        Original03Preflight(disposition, counts.remaining, request.request_sha256),
+    )
+
+
+async def run_original_03_initial(
+    *,
+    approval: Original03Approval,
+    settings: AIConfiguration,
+    source_path: Path,
+    allow_real_provider: bool = False,
+    transport: httpx.MockTransport | None = None,
+) -> PreparationInputEvidence | None:
+    """Send the exact approved attempt once, or resume its sealed capture locally."""
+    if transport is None and allow_real_provider is not True:
+        raise ValueError("original 03 requires explicit real-provider execution")
+    source, config, ledger, report = _preflight(approval, settings, source_path)
+    if report.disposition == "BUDGET_EXHAUSTED":
+        raise ValueError("PMA attempt limit reached")
+    if report.disposition == "RESERVED_WITHOUT_SEAL":
+        raise ValueError("original 03 is already reserved without a sealed capture")
+    if report.disposition == "SEALED_WITHOUT_INPUT":
+        return None
+
+    evidence_dir = approval.evidence_dir
+    key = (_SLOT, approval.attempt_id, approval.request_sha256)
+    capture_path = evidence_dir / _CAPTURE_FILE
+    raw_path = evidence_dir / _RAW_FILE
+    if report.disposition == "READY_TO_RESERVE":
+        ledger.plan(*key)
+    state = ledger.attempt(*key)
+    if state.reserved:
+        if state.response_sha256 is None:
+            raise ValueError("original 03 is already reserved without a sealed capture")
+        return _register_capture(capture_path, raw_path, source, approval, state.response_sha256)
+
+    received_sha256 = None
+
+    def retain(raw: RawAIResponse) -> None:
+        nonlocal received_sha256
+        document = raw.model_dump_json().encode("utf-8")
+        _write_once(raw_path, document)
+        received_sha256 = sha256(document).hexdigest()
+
+    started_at = datetime.now(SHANGHAI)
+    guarded = PMAReservedTransport(ledger, *key, transport=transport)
+    async with httpx.AsyncClient(
+        transport=guarded, follow_redirects=False, trust_env=False
+    ) as client:
+        provider = OpenAICompatibleProvider(
+            client=client,
+            profile=settings.profile,
+            secret_store=create_configured_secret_store(settings=settings),
+        )
+        result, inputs = await _extract_schema10_initial_capture(
+            request_id=approval.attempt_id,
+            source=source,
+            config=config,
+            provider=provider,
+            retain_raw=retain,
+        )
+    capture = canonical_json(
+        dict(
+            source_binding_hash=source.binding_hash,
+            attempt_id=approval.attempt_id,
+            prompt_sha256=approval.prompt_sha256,
+            request_sha256=approval.request_sha256,
+            ledger_path=str(approval.ledger_path),
+            evidence_dir=str(evidence_dir),
+            started_at=started_at,
+            finished_at=datetime.now(SHANGHAI),
+            raw_response_sha256=received_sha256,
+            result=result.model_dump(mode="json"),
+            diagnostic=result.diagnostic,
+            inputs=inputs,
+        )
+    ).encode("utf-8")
+    _write_once(capture_path, capture)
+    if received_sha256 is None:
+        return None
+    capture_sha256 = sha256(capture).hexdigest()
+    ledger.record_response(*key, capture_sha256)
+    return _register_capture(
+        capture_path, raw_path, source, approval, ledger.attempt(*key).response_sha256
+    )
+
+
+def _read_sealed_capture(capture_path, raw_path, source, approval, expected_sha256):
+    if any(path.resolve(strict=True) != path for path in (capture_path, raw_path)):
+        raise ValueError("original 03 evidence paths were redirected")
+    document = capture_path.read_bytes()
+    if sha256(document).hexdigest() != expected_sha256:
+        raise ValueError("original 03 capture differs from the ledger")
+    capture = json.loads(document)
+    if (
+        capture["source_binding_hash"],
+        capture["attempt_id"],
+        capture["request_sha256"],
+        capture["prompt_sha256"],
+        capture["ledger_path"],
+        capture["evidence_dir"],
+    ) != (
+        source.binding_hash,
+        str(approval.attempt_id),
+        approval.request_sha256,
+        approval.prompt_sha256,
+        str(approval.ledger_path),
+        str(approval.evidence_dir),
+    ):
+        raise ValueError("original 03 capture identity differs")
+    raw_bytes = raw_path.read_bytes()
+    if sha256(raw_bytes).hexdigest() != capture["raw_response_sha256"]:
+        raise ValueError("original 03 raw response differs from the sealed capture")
+    return capture, raw_bytes
+
+
+def _initial_result_candidate(result, mapping, source, *, derivation_issues):
+    issues = mapping.issues
+    if result.validation_issues or derivation_issues:
+        issues = (*issues, "SOURCE_COVERAGE_REQUIRED")
+    return models.Schema10Candidate(
+        schema_version="schema10-preparation-candidate-v1",
+        payload_kind="INITIAL_RESULT",
+        payload_json=canonical_json(result),
+        validation="UNRESOLVED" if issues else "VALID",
+        evidence_hash=mapping.evidence_hash,
+        issues=issues,
+        source_revision=1,
+        source_hash=source.binding_hash,
+        base_hash=None,
+    )
+
+
+def _register_capture(capture_path, raw_path, source, approval, expected_sha256):
+    capture, raw_bytes = _read_sealed_capture(
+        capture_path, raw_path, source, approval, expected_sha256
+    )
+    if capture["inputs"] is None:
+        return None
+    raw = RawAIResponse.model_validate_json(raw_bytes)
+    result = BuySuspensionPlanExtractionResult.model_validate_json(
+        canonical_json(capture["result"])
+    )
+    inputs = CoverageInputs.model_validate_json(canonical_json(capture["inputs"]))
+    if (
+        raw.request_id != approval.attempt_id
+        or raw.provider_id != result.provider_id
+        or raw.model != result.model
+        or raw.finish_reason != "stop"
+        or raw.attempts != 1
+        or inputs.derivation is None
+        or inputs.derivation.raw_json != raw.content
+    ):
+        raise ValueError("original 03 derivation differs from its observed response")
+    started_at = datetime.fromisoformat(capture["started_at"])
+    finished_at = datetime.fromisoformat(capture["finished_at"])
+    attempt = CollectionPreparationAttempt(
+        attempt_id=str(approval.attempt_id),
+        source_revision=1,
+        source_hash=source.binding_hash,
+        base_hash=None,
+        status="SUCCEEDED",
+        started_at=started_at,
+        finished_at=finished_at,
+    )
+    mapping = build_initial_review(result.draft, result.daily_mapping, source)
+    candidate = _initial_result_candidate(
+        result, mapping, source, derivation_issues=inputs.derivation_issues,
+    )
+    item = models.Schema10Item(
+        source=source,
+        source_revision=1,
+        candidate_revision=1,
+        candidate=candidate,
+        mapping=mapping,
+        base_hash=None,
+        independent=True,
+        attempts=(attempt,),
+    )
+    evidence = PreparationInputEvidence.build(
+        preparation_id=_SLOT,
+        item_index=0,
+        attempt_id=attempt.attempt_id,
+        source_binding_hash=source.binding_hash,
+        candidate_hash=candidate.candidate_hash,
+        candidate_json=candidate.payload_json,
+        inputs=inputs,
+        created_at=finished_at,
+    )
+    checkpoint = InitialDerivationCheckpoint(
+        _SLOT, 0, models.content_bytes(item), evidence.evidence_hash
+    )
+    return _persist_initial_input(capture_path.parent, item, evidence, checkpoint)
+
+
+def _persist_initial_input(directory, item, evidence, checkpoint):
+    database = directory / _PREPARATION_FILE
+    if database.exists() or database.is_symlink():
+        return _read_registered_input(database, checkpoint)
+
+    descriptor, name = tempfile.mkstemp(prefix=".original-03-", suffix=".sqlite3", dir=directory)
+    os.close(descriptor)
+    temporary = Path(name)
+    try:
+        _write_preparation(temporary, item, evidence, checkpoint)
+        try:
+            os.link(temporary, database)
+        except FileExistsError:
+            pass  # A concurrent recovery may have published the same exact INPUT.
+    finally:
+        temporary.unlink(missing_ok=True)
+    return _read_registered_input(database, checkpoint)
+
+
+def _read_registered_input(database, checkpoint):
+    if database.resolve(strict=True) != database:
+        raise ValueError("original 03 preparation database path was redirected")
+    with closing(sqlite3.connect(f"{database.as_uri()}?mode=ro", uri=True)) as connection:
+        connection.execute("BEGIN")
+        return Schema10PreparationStore(connection).read_actual_initial_input(
+            _SLOT,
+            checkpoint=checkpoint,
+        )
+
+
+def _initial_operations(item, evidence):
+    (attempt,) = item.attempts
+    create = models.Schema10CreateCommand(
+        schema_version="schema10-preparation-create-v1",
+        preparation_id=evidence.preparation_id,
+        source=item.source,
+        auxiliary_sources=(),
+        reviewed_base=None,
+        evidence_class="ACTUAL_SOURCE",
+    )
+    draft_item = models.Schema10RecordItem(
+        source=item.source,
+        source_revision=1,
+        candidate_revision=0,
+        candidate=None,
+        mapping=None,
+        base_hash=None,
+        independent=True,
+        attempts=(),
+        status="DRAFT",
+    )
+    draft = models.Schema10PreparationRecord(
+        schema_version="schema10-preparation-record-v1",
+        preparation_id=evidence.preparation_id,
+        revision=1,
+        workflow="SINGLE",
+        evidence_class="ACTUAL_SOURCE",
+        reviewed_base=None,
+        items=(draft_item,),
+        auxiliary_sources=(),
+        inputs=(),
+        status="DRAFT",
+        review_revision=0,
+        review=None,
+        manifest=None,
+        created_at=attempt.started_at,
+        updated_at=attempt.started_at,
+    )
+    put = models.Schema10CandidateCommand(
+        schema_version="schema10-preparation-candidate-command-v1",
+        preparation_id=evidence.preparation_id,
+        expected_revision=1,
+        item_index=0,
+        candidate=item.candidate,
+        mapping=item.mapping,
+        input=evidence,
+        attempt=attempt,
+    )
+    candidate_record = models.Schema10PreparationRecord.model_validate(
+        draft.model_dump()
+        | dict(
+            revision=2,
+            status="CANDIDATE",
+            inputs=(evidence,),
+            updated_at=attempt.finished_at,
+            items=(
+                models.Schema10RecordItem.model_validate(
+                    item.model_dump() | {"status": "CANDIDATE"}
+                ),
+            ),
+        )
+    )
+    operations = []
+    for command, record, command_id in (
+        (create, draft, "original-03-create"), (put, candidate_record, "original-03-put"),
+    ):
+        response = models.Schema10OperationResponse(
+            schema_version="schema10-preparation-response-v1", operation=command.operation,
+            command_id=command_id, request_hash=command.request_hash, record=record,
+        )
+        operations.append((command, response))
+    return operations
+
+
+def _write_preparation(database, item, evidence, checkpoint):
+    operations = _initial_operations(item, evidence)
+    with closing(sqlite3.connect(database)) as connection:
+        initialize_schema10_store(connection)
+        store = Schema10PreparationStore(connection)
+        with connection:
+            connection.execute("BEGIN IMMEDIATE")
+            for command, response in operations:
+                store.register_actual_initial_operation(
+                    command,
+                    response,
+                    expected_request_hash=command.request_hash,
+                    expected_response_hash=response.response_hash,
+                    checkpoint=checkpoint if command.operation == "PUT_CANDIDATE" else None,
+                )

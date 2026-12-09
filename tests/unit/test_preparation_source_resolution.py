@@ -157,6 +157,32 @@ def test_background_label_cannot_hide_a_trading_instruction(text):
     assert all(clause.disposition != "CONTEXT" for clause in actionable)
 
 
+def test_any_explicit_reserved_share_quantity_stays_out_of_background():
+    from trade_plan_monitor.ai.source_resolution import can_be_context
+
+    assert not can_be_context("最后250股继续保留。")
+
+
+@pytest.mark.parametrize("quantities,remaining", [
+    ((250, 400), ("other-buy", "backstop-sell")),
+    ((250, 250), ("first-buy", "other-buy", "backstop-sell")),
+])
+def test_deferred_entry_only_removes_an_unambiguous_buy_candidate(quantities, remaining):
+    from trade_plan_monitor.ai.source_resolution import normalize_source_draft
+
+    source = PreparationSource(
+        source_id="deferred-entry",
+        text="重新划定入场区间后再审核第一笔250股。",
+    )
+    data = {"ordinary_rules": [
+        {"rule_id": "first-buy", "side": "BUY", "quantity": quantities[0]},
+        {"rule_id": "other-buy", "side": "BUY", "quantity": quantities[1]},
+        {"rule_id": "backstop-sell", "side": "SELL", "quantity": 200},
+    ], "risk_branches": [], "position": {"max_qty": 1000}}
+    result = normalize_source_draft(data, source)
+    assert tuple(rule["rule_id"] for rule in result["ordinary_rules"]) == remaining
+
+
 @pytest.mark.parametrize("path,text,quantity,pressure_price", [
     ("ordinary_rules[0].quantity", "首次买入100股。", 200, None),
     ("ordinary_rules[0].quantity", "首次买入100股，成交量200万股。", 200, None),

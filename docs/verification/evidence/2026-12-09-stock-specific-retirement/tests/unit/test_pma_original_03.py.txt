@@ -1,0 +1,391 @@
+"""Exercise the original 03 workflow with a disposable store and mock transport."""
+
+import asyncio
+import json
+import sqlite3
+from contextlib import closing
+from dataclasses import replace
+from hashlib import sha256
+from uuid import UUID
+
+import httpx
+import pytest
+from scripts.measure_pma_original_03_budget import _build_fixed_witness
+from tests.unit.test_schema10_initial_derivation import _case
+
+from trade_plan_monitor.ai.pma_attempt_ledger import (
+    PMAAttemptLedger,
+    initialize_pma_attempt_ledger,
+    pma_wire_request_sha256,
+)
+from trade_plan_monitor.ai.prompts import build_plan_extraction_prompt
+from trade_plan_monitor.backtest import pma_original_03
+from trade_plan_monitor.backtest.schema10_preparation_models import ReviewedPlanReference
+from trade_plan_monitor.backtest.schema10_preparation_store import (
+    Schema10PreparationStore,
+    Schema10StoreIntegrityError,
+)
+from trade_plan_monitor.config import AIConfiguration
+
+OPENING = "a" * 64
+
+
+def _case_for_runner(
+    tmp_path, monkeypatch, *, finish_reason="stop", opening_reserved=0, source_response=None
+):
+    if source_response is None:
+        item, evidence, _ = _case(defaults=True, exclusion=True)
+        source_text, response_content = item.source.text, evidence.inputs.derivation.raw_json
+    else:
+        source_text, response_content = source_response
+    source_path = tmp_path / "original.txt"
+    data = source_text.encode("utf-8")
+    source_path.write_bytes(data)
+    monkeypatch.setattr(pma_original_03, "_ORIGINAL_03_SOURCE_SHA256", sha256(data).hexdigest())
+    settings = AIConfiguration(
+        base_url="https://ai.example.test",
+        model="deepseek-flash",
+        api_key="offline-test-secret",
+        max_input_chars=50_000,
+        max_output_tokens=4096,
+    )
+    prompt = build_plan_extraction_prompt(source_text, prompt_version="plan-extract-v13")
+    approved_wire = httpx.Request(
+        "POST",
+        "https://ai.example.test/chat/completions",
+        json=dict(
+            model=settings.model,
+            messages=[{"role": "user", "content": prompt}],
+            temperature=0.0,
+            stream=False,
+            max_tokens=4096,
+            thinking={"type": "disabled"},
+            response_format={"type": "json_object"},
+        ),
+    )
+    ledger_path = tmp_path / "pma.sqlite"
+    initialize_pma_attempt_ledger(
+        ledger_path,
+        opening_reserved=opening_reserved,
+        opening_evidence_sha256=OPENING,
+    )
+    evidence_dir = tmp_path / "isolated"
+    evidence_dir.mkdir()
+    approval = pma_original_03.Original03Approval(
+        attempt_id=UUID(int=51),
+        ledger_path=ledger_path.resolve(),
+        evidence_dir=evidence_dir.resolve(),
+        opening_reserved=opening_reserved,
+        opening_evidence_sha256=OPENING,
+        prompt_sha256=sha256(prompt.encode()).hexdigest(),
+        request_sha256=pma_wire_request_sha256(approved_wire),
+    )
+    ledger = PMAAttemptLedger(ledger_path)
+    calls = []
+
+    def respond(request):
+        assert ledger.counts() == (1, 1, 0, 47)
+        calls.append(request)
+        return httpx.Response(
+            200,
+            json=dict(
+                model=settings.model,
+                choices=[
+                    dict(
+                        index=0,
+                        message={
+                            "role": "assistant",
+                            "content": response_content,
+                        },
+                        finish_reason=finish_reason,
+                    )
+                ],
+            ),
+        )
+
+    return (
+        dict(
+            approval=approval,
+            settings=settings,
+            source_path=source_path,
+            transport=httpx.MockTransport(respond),
+        ),
+        ledger,
+        calls,
+    )
+
+
+def test_original_03_resume_registers_the_same_ledger_bound_capture_without_sending_again(
+    tmp_path,
+    monkeypatch,
+):
+    arguments, ledger, calls = _case_for_runner(tmp_path, monkeypatch)
+    register = pma_original_03._register_capture
+
+    def stop_before_registration(*args, **kwargs):
+        raise RuntimeError("isolated registration fault")
+
+    monkeypatch.setattr(pma_original_03, "_register_capture", stop_before_registration)
+    with pytest.raises(RuntimeError, match="registration fault"):
+        asyncio.run(pma_original_03.run_original_03_initial(**arguments))
+    assert len(calls) == 1 and ledger.counts() == (1, 1, 1, 47)
+    report = pma_original_03.inspect_original_03_sealed_attempt(
+        approval=arguments["approval"], source_path=arguments["source_path"],
+    )
+    assert (report.disposition, report.remaining) == ("SEALED_LOCAL_ONLY", 47)
+    assert not (arguments["approval"].evidence_dir / "original-03.preparation.sqlite3").exists()
+
+    monkeypatch.setattr(pma_original_03, "_register_capture", register)
+    registered = asyncio.run(pma_original_03.run_original_03_initial(**arguments))
+    assert registered.attempt_id == str(arguments["approval"].attempt_id)
+    assert asyncio.run(pma_original_03.run_original_03_initial(**arguments)) == registered
+    assert len(calls) == 1
+
+    approval = arguments["approval"]
+    other = (tmp_path / "other").resolve()
+    other.mkdir()
+    for name in ("original-03.capture.json", "original-03.raw.json"):
+        (other / name).write_bytes((approval.evidence_dir / name).read_bytes())
+    with pytest.raises(ValueError, match="capture identity differs"):
+        asyncio.run(
+            pma_original_03.run_original_03_initial(
+                **(arguments | {"approval": replace(approval, evidence_dir=other)})
+            )
+        )
+    assert not (other / "original-03.preparation.sqlite3").exists()
+
+    capture_path = approval.evidence_dir / "original-03.capture.json"
+    capture_path.write_bytes(capture_path.read_bytes() + b"\n")
+    with pytest.raises(ValueError, match="capture differs from the ledger"):
+        asyncio.run(pma_original_03.run_original_03_initial(**arguments))
+    assert len(calls) == 1
+
+
+def test_original_03_requires_reconciled_opening_and_retains_truncation(tmp_path, monkeypatch):
+    arguments, ledger, calls = _case_for_runner(tmp_path, monkeypatch, finish_reason="length")
+    approval = arguments["approval"]
+    with pytest.raises(ValueError, match="opening"):
+        asyncio.run(
+            pma_original_03.run_original_03_initial(
+                **(arguments | {"approval": replace(approval, opening_reserved=1)})
+            )
+        )
+    assert calls == [] and ledger.counts() == (0, 0, 0, 48)
+
+    assert asyncio.run(pma_original_03.run_original_03_initial(**arguments)) is None
+    assert asyncio.run(pma_original_03.run_original_03_initial(**arguments)) is None
+    assert len(calls) == 1 and ledger.counts() == (1, 1, 1, 47)
+    capture = approval.evidence_dir / "original-03.capture.json"
+    assert json.loads(capture.read_bytes())["diagnostic"]["reason"] == "FINISH_REASON"
+    assert not (approval.evidence_dir / "original-03.preparation.sqlite3").exists()
+    report = pma_original_03.preflight_original_03(
+        **{key: arguments[key] for key in ("approval", "settings", "source_path")}
+    )
+    assert report.disposition == "SEALED_WITHOUT_INPUT" and report.remaining == 47
+
+
+def test_original_03_inspects_approved_seal_after_prompt_changes(tmp_path, monkeypatch):
+    arguments, ledger, calls = _case_for_runner(tmp_path, monkeypatch, finish_reason="length")
+    approval = arguments["approval"]
+    inspection = dict(approval=approval, source_path=arguments["source_path"])
+    with pytest.raises(ValueError, match="no sealed response for the approved attempt"):
+        pma_original_03.inspect_original_03_sealed_attempt(**inspection)
+    assert not calls and ledger.counts() == (0, 0, 0, 48)
+    assert asyncio.run(pma_original_03.run_original_03_initial(**arguments)) is None
+    capture = approval.evidence_dir / "original-03.capture.json"
+    raw = approval.evidence_dir / "original-03.raw.json"
+    ledger_bytes, capture_bytes, raw_bytes = (
+        path.read_bytes() for path in (approval.ledger_path, capture, raw)
+    )
+
+    monkeypatch.setattr(
+        pma_original_03, "build_plan_extraction_prompt",
+        lambda *args, **kwargs: build_plan_extraction_prompt(*args, **kwargs) + "\nPrompt change",
+    )
+    with pytest.raises(ValueError, match="prompt differs from the approved v13 input"):
+        pma_original_03.preflight_original_03(**inspection, settings=arguments["settings"])
+
+    report = pma_original_03.inspect_original_03_sealed_attempt(**inspection)
+    assert (report.disposition, report.remaining, report.request_sha256) == (
+        "SEALED_WITHOUT_INPUT", 47, approval.request_sha256,
+    )
+    with pytest.raises(ValueError, match="capture identity differs"):
+        pma_original_03.inspect_original_03_sealed_attempt(
+            **(inspection | {"approval": replace(approval, prompt_sha256="f" * 64)})
+        )
+    assert (approval.ledger_path.read_bytes(), capture.read_bytes(), raw.read_bytes()) == (
+        ledger_bytes, capture_bytes, raw_bytes,
+    )
+
+    raw.write_bytes(raw_bytes + b"\n")
+    with pytest.raises(ValueError, match="raw response differs from the sealed capture"):
+        pma_original_03.inspect_original_03_sealed_attempt(**inspection)
+    assert len(calls) == 1 and ledger.counts() == (1, 1, 1, 47)
+    assert set(approval.evidence_dir.iterdir()) == {capture, raw}
+
+
+def test_original_03_mock_input_reread_keeps_risk_line_blocked(tmp_path, monkeypatch):
+    source, witness = _build_fixed_witness()
+    mock_response = witness.model_dump_json()
+    arguments, ledger, calls = _case_for_runner(
+        tmp_path,
+        monkeypatch,
+        source_response=(source, mock_response),
+    )
+    persist = pma_original_03._persist_initial_input
+    checkpoints = []
+
+    def retain_checkpoint(directory, item, evidence, checkpoint):
+        checkpoints.append(checkpoint)
+        return persist(directory, item, evidence, checkpoint)
+
+    monkeypatch.setattr(pma_original_03, "_persist_initial_input", retain_checkpoint)
+    registered = asyncio.run(pma_original_03.run_original_03_initial(**arguments))
+    assert registered is not None
+    assert asyncio.run(pma_original_03.run_original_03_initial(**arguments)) == registered
+    assert len(calls) == 1 and ledger.counts() == (1, 1, 1, 47)
+
+    assert registered.inputs.source_hash == sha256(source.encode("utf-8")).hexdigest()
+    derivation = registered.inputs.derivation
+    assert derivation.kind == "FULL_DRAFT" and derivation.raw_json == mock_response
+    assert [stage.phase for stage in derivation.stages] == ["SOURCE_NORMALIZED"]
+    coverage = registered.inputs.initial_coverage
+    assert coverage.normalization_hash is not None
+    assert coverage.status == "BLOCKED" and coverage.authority_granted is False
+    (tail,) = (row for row in coverage.obligations if (row.start, row.end) == (1555, 1570))
+    assert (tail.excerpt, tail.state, tail.paths) == (
+        "不向下移动原25.99风险线。",
+        "UNRESOLVED",
+        (),
+    )
+    (issue,) = (row for row in coverage.issues if (row.start, row.end) == (1555, 1570))
+    assert issue.code == "SOURCE_CONTEXT_UNVERIFIED"
+
+    database = arguments["approval"].evidence_dir / "original-03.preparation.sqlite3"
+    with closing(sqlite3.connect(f"{database.as_uri()}?mode=ro", uri=True)) as connection:
+        connection.execute("BEGIN")
+        store = Schema10PreparationStore(connection)
+        snapshot = store._snapshot
+        snapshot_owners = []
+
+        def count_snapshot(preparation_id, **options):
+            snapshot_owners.append((preparation_id, options))
+            return snapshot(preparation_id, **options)
+
+        monkeypatch.setattr(store, "_snapshot", count_snapshot)
+        proof = store.regenerate_actual_initial_assurance(
+            registered.preparation_id,
+            checkpoint=checkpoints[0],
+        )
+        assert snapshot_owners == [(registered.preparation_id, {"actual_initial": True})]
+        assert (
+            proof.binding.item_index,
+            proof.binding.candidate_revision,
+            proof.binding.attempt_id,
+            proof.binding.candidate_hash,
+            proof.binding.inputs_hash,
+        ) == (
+            0,
+            1,
+            registered.attempt_id,
+            registered.candidate_hash,
+            registered.inputs.evidence_hash,
+        )
+        assert proof.source_assessment == coverage
+        assert proof.status == "BLOCKED" and proof.authority_granted is False
+        assert any(
+            row.obligation_id == tail.obligation_id and row.state == "UNRESOLVED"
+            for row in proof.global_obligations
+        )
+        with pytest.raises(ValueError, match="immutable initial input differs from checkpoint"):
+            store.regenerate_actual_initial_assurance(
+                registered.preparation_id,
+                checkpoint=replace(checkpoints[0], input_evidence_hash="0" * 64),
+            )
+        assert connection.execute(
+            "SELECT kind FROM schema10_preparation_evidence",
+        ).fetchall() == [("INPUT",)]
+        with pytest.raises(Schema10StoreIntegrityError, match="synthetic admission"):
+            store.read_schema10_review(registered.preparation_id, 1)
+        # A candidate hash has the right shape for a reference, but supplies no reviewed manifest.
+        reference = ReviewedPlanReference(
+            preparation_id=registered.preparation_id,
+            manifest_hash=registered.candidate_hash,
+        )
+        with pytest.raises(Schema10StoreIntegrityError, match="synthetic admission"):
+            store.reread_synthetic_initial_review(reference)
+        assert connection.in_transaction and connection.total_changes == 0
+
+
+def test_original_03_does_not_send_again_after_raw_retention_failure(tmp_path, monkeypatch):
+    arguments, ledger, calls = _case_for_runner(tmp_path, monkeypatch)
+
+    def fail_to_retain(path, data):
+        raise OSError("isolated raw retention fault")
+
+    monkeypatch.setattr(pma_original_03, "_write_once", fail_to_retain)
+    with pytest.raises(OSError, match="raw retention fault"):
+        asyncio.run(pma_original_03.run_original_03_initial(**arguments))
+    assert len(calls) == 1 and ledger.counts() == (1, 1, 0, 47)
+    with pytest.raises(ValueError, match="already reserved without a sealed capture"):
+        asyncio.run(pma_original_03.run_original_03_initial(**arguments))
+    assert len(calls) == 1
+
+
+def test_original_03_refuses_a_preexisting_database_before_sending(tmp_path, monkeypatch):
+    arguments, ledger, calls = _case_for_runner(tmp_path, monkeypatch)
+    with pytest.raises(ValueError, match="explicit real-provider execution"):
+        asyncio.run(pma_original_03.run_original_03_initial(**(arguments | {"transport": None})))
+    database = arguments["approval"].evidence_dir / "original-03.preparation.sqlite3"
+    database.write_bytes(b"preexisting database")
+    with pytest.raises(ValueError, match="evidence already exists"):
+        asyncio.run(pma_original_03.run_original_03_initial(**arguments))
+    assert not calls and ledger.counts() == (0, 0, 0, 48)
+    assert database.read_bytes() == b"preexisting database"
+
+
+def test_original_03_preflight_checks_exact_wire_and_does_not_plan_or_reserve(
+    tmp_path, monkeypatch
+):
+    arguments, ledger, calls = _case_for_runner(tmp_path, monkeypatch)
+    approval = arguments["approval"]
+    before = approval.ledger_path.read_bytes()
+    request = {key: arguments[key] for key in ("approval", "settings", "source_path")}
+
+    def fail_if_credentials_are_materialized(**kwargs):
+        pytest.fail("preflight tried to materialize credentials")
+
+    monkeypatch.setattr(
+        pma_original_03, "create_configured_secret_store", fail_if_credentials_are_materialized
+    )
+    report = pma_original_03.preflight_original_03(**request)
+    assert report.disposition == "READY_TO_RESERVE" and report.remaining == 48
+    assert report.request_sha256 == approval.request_sha256
+    with pytest.raises(ValueError, match="wire request differs"):
+        pma_original_03.preflight_original_03(
+            **(request | {"approval": replace(approval, request_sha256="f" * 64)})
+        )
+    assert not calls and ledger.counts() == (0, 0, 0, 48)
+    assert approval.ledger_path.read_bytes() == before
+    assert list(approval.evidence_dir.iterdir()) == []
+
+    ledger.plan("original-03-v13", approval.attempt_id, approval.request_sha256)
+    ledger.reserve("original-03-v13", approval.attempt_id, approval.request_sha256)
+    report = pma_original_03.preflight_original_03(**request)
+    assert report.disposition == "RESERVED_WITHOUT_SEAL" and report.remaining == 47
+    assert not calls
+
+
+def test_original_03_preflight_rejects_slot_conflict_and_reports_exhausted_budget(
+    tmp_path,
+    monkeypatch,
+):
+    arguments, ledger, calls = _case_for_runner(tmp_path, monkeypatch, opening_reserved=48)
+    approval = arguments["approval"]
+    request = {key: arguments[key] for key in ("approval", "settings", "source_path")}
+    report = pma_original_03.preflight_original_03(**request)
+    assert report.disposition == "BUDGET_EXHAUSTED" and report.remaining == 0
+    ledger.plan("another-slot", approval.attempt_id, approval.request_sha256)
+    with pytest.raises(ValueError, match="slot or attempt conflicts"):
+        pma_original_03.preflight_original_03(**request)
+    assert not calls

@@ -158,6 +158,10 @@ def validate_source_bound_clarifications(draft, supplements, source_text):
     from trade_plan_monitor.ai.daily_review import DailyMapping, daily_source_clauses
     from trade_plan_monitor.ai.source_coverage_core import analyze_source
     from trade_plan_monitor.ai.source_obligations import MISSING, declarations, declared_value_at
+    from trade_plan_monitor.ai.source_reclaim_reviewed_criteria import (
+        is_reclaim_fact_path,
+        verified_reclaim_fact_criteria,
+    )
     from trade_plan_monitor.ai.source_treatments import buy_suspension_obligation_ids
 
     scoped = tuple(s for s in supplements if s.source_hash is not None)
@@ -179,7 +183,17 @@ def validate_source_bound_clarifications(draft, supplements, source_text):
     parsed = declarations(source_text)
     allowed = {"buy_suspension.condition.type", "buy_suspension.condition.timeframe_minutes",
                "buy_suspension.condition.price_fen", "buy_suspension.effective_from"}
+    verified_facts = verified_reclaim_fact_criteria(draft, source_text, scoped)
     for supplement in scoped:
+        if is_reclaim_fact_path(supplement.path):
+            if verified_facts.get(supplement.path) != supplement:
+                raise ValueError("reviewed reclaim criterion differs from its source or rule")
+            continue
+        if is_official_close_revocation_path(supplement.path):
+            if not official_close_revocation_obligations(draft, source_text, raw.obligations,
+                                                         supplement):
+                raise ValueError("official close revocation differs from its source or rule")
+            continue
         obligation = obligations.get(supplement.obligation_id)
         if (supplement.source_hash != scope_hash(source_text) or obligation is None
                 or supplement.candidate_content_hash != digest or supplement.path not in allowed):
