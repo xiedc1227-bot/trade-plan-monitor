@@ -373,6 +373,16 @@ Canonical monitor v2 OpenAPI snapshot SHA-256: `27f111593d3d95d2df5722122f5ec914
 
 Generated TypeScript SHA-256: compatibility `0e160cf924a1376893b2b463d6aac4970ca22c33caf4d2f13798dad6a985efb8`; canonical `1780d5e3801ddeef0f7105bfcd70ecfc5bd134bc0859ce010a0d9b396f9621f7`.
 
+### Retired case-specific minute entry (2026-12-09)
+
+Both public schema profiles retire `MINUTE_FIRST_BUY_PULLBACK`, its nested board gate, and `board_known_at`. The plan and replay decoders still enforce their closed contracts. The daily entry routes, confirmation-day index gate, route-specific stop and persistent Schema 10 buy suspension remain supported. For the original bytes and records, use the [read-only archive inspection guide](../../operations/stock-specific-archives.md).
+
+OpenAPI snapshot SHA-256: `2ece4cfcab1cc45b953416ac9a48ca82503f76a2f60b9328c5157d5a16b2c1f3`
+
+Canonical monitor v2 OpenAPI snapshot SHA-256: `c9116df8552df81792c90ffd1e586a85bf7237acf9a4f23fda7c1b6d4bd1371c`
+
+Generated TypeScript SHA-256: compatibility `4e463e45b774c81a630a6130b23f545158a0849cc2824a4f00faa87efdc81abf`, canonical `54d288f2ca5765d63df27c69a580e1894d548f3ba739f3dad055765360e45fcb`.
+
 ## U-PMA-readiness — Implemented monitor-readiness read contract (2026-11-14)
 
 This implementation-owner record follows the existing PMA and [monitor-readiness](SPEC-monitor-readiness.md) MRD-S01–MRD-S10 authorization. It records the actual dual-profile owner/lifecycle bridge in `5b35edd` and shared public route in `0dbdd07`; the fixed implementation fingerprints below are regression fixtures, not a new human signature, strategy approval or replacement of U-H04/U-PMA/U-MLP3 historical approvals. Add only `GET /api/v1/plan-versions/{version_id}/monitor-readiness`, with one required UUID path parameter, no request body or new global header rule, and the existing public error envelope.

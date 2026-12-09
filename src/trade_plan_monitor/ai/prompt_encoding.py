@@ -11,7 +11,6 @@ from trade_plan_monitor.domain.unified_plan_models import DAILY_ENTRY_ROUTE_TYPE
 
 class NoDailyEntryProviderSchema(GenerateJsonSchema):
     include_daily_entry = False
-    unsupported_conditions = frozenset()
 
     def __init__(
         self, *, include_open_ceiling=False, include_confirmation_index_gate=False,
@@ -37,22 +36,19 @@ class NoDailyEntryProviderSchema(GenerateJsonSchema):
         return super().model_fields_schema(schema)
 
     def tagged_union_schema(self, schema):
-        excluded = self.unsupported_conditions
-        if not self.include_daily_entry:
-            excluded = excluded | DAILY_ENTRY_ROUTE_TYPES
         choices = schema["choices"]
-        if schema["discriminator"] == "type" and excluded.intersection(choices):
+        if (not self.include_daily_entry and schema["discriminator"] == "type"
+                and DAILY_ENTRY_ROUTE_TYPES.intersection(choices)):
             schema = {**schema, "choices": {
-                tag: choice for tag, choice in choices.items() if tag not in excluded
+                tag: choice for tag, choice in choices.items() if tag not in DAILY_ENTRY_ROUTE_TYPES
             }}
         return super().tagged_union_schema(schema)
 
 
 class Schema5To9ProviderSchema(NoDailyEntryProviderSchema):
-    """Render conditions available to plans preceding the Schema 10 first-buy contract."""
+    """Render the Schema 5–9 condition and route-stop profile."""
 
     include_route_stop = False
-    unsupported_conditions = frozenset(("MINUTE_FIRST_BUY_PULLBACK",))
 
     def union_schema(self, schema):
         choices = schema["choices"]

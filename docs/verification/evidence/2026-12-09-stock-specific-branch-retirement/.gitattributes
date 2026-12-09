@@ -1,0 +1,2 @@
+*.archive -text
+sha256.tsv text eol=lf

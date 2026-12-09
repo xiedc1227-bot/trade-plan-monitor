@@ -373,6 +373,16 @@ OpenAPI 快照 SHA-256：`8821fa8577e72eab4b607bf18306c0ccca4e30b00fa686616c9f84
 
 生成TypeScript SHA-256：兼容版`0e160cf924a1376893b2b463d6aac4970ca22c33caf4d2f13798dad6a985efb8`；规范版`1780d5e3801ddeef0f7105bfcd70ecfc5bd134bc0859ce010a0d9b396f9621f7`。
 
+### 退役案例专用分钟入场条件（2026-12-09）
+
+两套公开 schema 均退役 `MINUTE_FIRST_BUY_PULLBACK`、其嵌套板块门槛和 `board_known_at`。计划和回放解码仍执行严格契约校验。继续支持通用日线入场路径、确认日指数门槛、按路径止损及 Schema 10 持续禁买。需要查看原始字节和记录时，使用[只读归档查询说明](../../operations/stock-specific-archives.zh-CN.md)。
+
+OpenAPI 快照 SHA-256：`2ece4cfcab1cc45b953416ac9a48ca82503f76a2f60b9328c5157d5a16b2c1f3`
+
+安装式监控 v2 OpenAPI 快照 SHA-256：`c9116df8552df81792c90ffd1e586a85bf7237acf9a4f23fda7c1b6d4bd1371c`
+
+生成 TypeScript SHA-256 为兼容版 `4e463e45b774c81a630a6130b23f545158a0849cc2824a4f00faa87efdc81abf`，安装式 `54d288f2ca5765d63df27c69a580e1894d548f3ba739f3dad055765360e45fcb`。
+
 ## U-PMA-readiness — 已实施的监控就绪读取契约（2026-11-14）
 
 本实施owner记录依据既有PMA及[monitor-readiness](SPEC-monitor-readiness.zh-CN.md) MRD-S01–MRD-S10授权，登记 `5b35edd` 中的实际双配置owner/生命周期连接及 `0dbdd07` 中的共有公开路由；下列固定实施指纹是回归夹具，不是新的人类签字、策略批准，也不替换U-H04/U-PMA/U-MLP3历史审批。仅增加 `GET /api/v1/plan-versions/{version_id}/monitor-readiness`，只有一个必填UUID路径参数，没有请求体或新全局header规则，沿用既有公开错误封套。

@@ -75,14 +75,11 @@ def test_server_only_coverage_keeps_the_exact_v12_prompt_and_output_schema():
     assert "normalization_trace" not in schema
 
 
-@pytest.mark.parametrize(
-    ("version", "supports_first_buy"),
-    [("plan-extract-v12", False), ("plan-extract-v13", True), ("plan-extract-v14", False)],
-)
-def test_only_schema10_advertises_the_first_buy_condition(version, supports_first_buy):
-    lines = build_plan_extraction_prompt(_PINNED_SOURCE, prompt_version=version).splitlines()
-    for definition in ("MinuteFirstBuyPullback=", "FirstBuyBoardGate="):
-        assert any(line.startswith(definition) for line in lines) is supports_first_buy
+@pytest.mark.parametrize("version", ("plan-extract-v12", "plan-extract-v13", "plan-extract-v14"))
+def test_extraction_prompt_omits_the_retired_minute_route(version):
+    prompt = build_plan_extraction_prompt(_PINNED_SOURCE, prompt_version=version)
+    for retired in ("MINUTE_FIRST_BUY_PULLBACK", "MinuteFirstBuyPullback", "FirstBuyBoardGate"):
+        assert retired not in prompt
 
 
 def test_parser_keeps_the_admitted_original_draft_before_model_normalization():

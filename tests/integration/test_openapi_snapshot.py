@@ -167,6 +167,21 @@ def test_openapi_snapshot_is_deterministic_canonical_and_current() -> None:
     assert OPENAPI_PATH.read_text(encoding="utf-8") == snapshot
 
 
+@pytest.mark.parametrize("profile", [1, 2])
+def test_snapshot_retires_case_minute_entry_without_removing_daily_routes(profile: int) -> None:
+    generator = _load_generator()
+    document = generator.build_openapi_document(monitor_contract_version=profile)
+    rendered = generator.render_openapi_snapshot(document)
+
+    assert "MINUTE_FIRST_BUY_PULLBACK" not in rendered
+    assert "FirstBuyBoardGate" not in rendered
+    assert "board_known_at" not in rendered
+    assert "DAILY_PULLBACK_ROUTE" in rendered
+    assert "DAILY_BREAKOUT_RETEST_ROUTE" in rendered
+    assert "DailyConfirmationIndexGate" in rendered
+    assert '"buySuspensionRevision"' in rendered
+
+
 def test_openapi_change_requires_bilingual_spec_approval() -> None:
     generator, snapshot, typescript = _generated_documents()
     digest = sha256(snapshot.encode("utf-8")).hexdigest()

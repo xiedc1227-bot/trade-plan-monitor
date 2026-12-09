@@ -185,13 +185,8 @@ class DailySupplement(DailyValue):
         if (self.source_hash is None) != (self.obligation_id is None):
             raise ValueError("source clarification requires both source hash and obligation")
         if self.source_hash is not None and not self.path.startswith("buy_suspension."):
-            from trade_plan_monitor.ai.source_august_13_position_update import (
-                is_august_13_b_retest_stock_path,
-            )
-            from trade_plan_monitor.ai.source_first_buy_board import is_first_buy_board_path
 
-            if not (is_first_buy_board_path(self.path) or is_august_13_b_retest_stock_path(self.path)):
-                raise ValueError("source-bound clarification needs a supported BUY restriction")
+            raise ValueError("source-bound clarification needs a supported BUY restriction")
         if self.buy_suspension_clarification is not None and (
                 self.source_hash is None or not self.path.startswith("buy_suspension.")):
             raise ValueError("persistent BUY clarification requires its exact source obligation")
@@ -235,8 +230,6 @@ class DailyReviewSnapshot(DailyValue):
 
 def semantic_values(draft):
     """All non-null policy leaves and ALL/ANY structure; identity/display are separate."""
-    from trade_plan_monitor.ai.source_first_buy_board import is_first_buy_board_path
-
     data = draft.executable_payload()
     for key in ("plan_id", "version", "name", "metadata"):
         data.pop(key)
@@ -244,9 +237,6 @@ def semantic_values(draft):
 
     def visit(value, path):
         if isinstance(value, dict):
-            if is_first_buy_board_path(path):
-                values[path] = value
-                return
             if value.get("type") in {"ALL", "ANY"}:
                 values[path] = value["type"]
             for key, child in value.items():
@@ -494,11 +484,6 @@ def daily_contract_bindings(draft):
 
 
 def build_daily_review(draft, mapping, source_text):
-    from trade_plan_monitor.ai.source_august_13_position_update import (
-        B_RETEST_STOCK_CLAUSE_ID,
-        bound_august_13_b_retest_supplements,
-    )
-
     mapping = DailyMapping.model_validate(mapping.model_dump())
     # These fixed software values need no source or human broker-rule evidence.
     existing_paths = {binding.path for binding in mapping.bindings}
@@ -816,10 +801,7 @@ def build_daily_review(draft, mapping, source_text):
                 "reason": "Bind this exact policy value to source or a scoped human supplement.",
             }
         )
-    retest_supplements = bound_august_13_b_retest_supplements(draft, source_text, mapping)
     for clause in mapping.clauses:
-        if retest_supplements and clause.clause_id == B_RETEST_STOCK_CLAUSE_ID:
-            continue
         if clause.semantic_role == "AMBIGUOUS":
             issues.append({"path": "source." + clause.clause_id,
                            "code": "SOURCE_CONTENT_AMBIGUOUS", "reason": clause.reason})

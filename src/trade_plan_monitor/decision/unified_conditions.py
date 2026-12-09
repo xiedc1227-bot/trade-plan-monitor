@@ -17,7 +17,6 @@ from trade_plan_monitor.domain.plan_models import (
 from trade_plan_monitor.domain.reviewed_fact_targets import matches_reviewed_fact_condition
 from trade_plan_monitor.domain.unified_plan_models import (
     DAILY_ENTRY_ROUTE_TYPES,
-    MinuteFirstBuyPullback,
     UnifiedCondition,
 )
 from trade_plan_monitor.market_data.models import ShanghaiDatetime
@@ -34,7 +33,6 @@ class UnifiedConditionEvidence(DailyValue):
     reason: str | None = None
     children: tuple[UnifiedConditionEvidence, ...] = ()
     execution_expires_at: ShanghaiDatetime | None = Field(default=None, exclude_if=lambda v: v is None)
-    board_known_at: ShanghaiDatetime | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
 def condition_evidence_matches(condition, evidence, *, verify_negative=False):
@@ -103,7 +101,6 @@ def evaluate_unified_condition(
     bars=(),
     target=None,
     trading_calendar=(),
-    first_buy_board_bars=(),
     evaluated_at=None,
     ma20_sessions=None,
     _fact_owner=None,
@@ -122,7 +119,6 @@ def evaluate_unified_condition(
                 bars=bars,
                 target=target,
                 trading_calendar=trading_calendar,
-                first_buy_board_bars=first_buy_board_bars,
                 evaluated_at=evaluated_at,
                 ma20_sessions=ma20_sessions,
                 _fact_owner=_fact_owner,
@@ -177,13 +173,6 @@ def evaluate_unified_condition(
         return UnifiedConditionEvidence(
             condition=condition, **evaluate_daily_entry_route(condition, series),
         )
-    if isinstance(condition, MinuteFirstBuyPullback):
-        from trade_plan_monitor.decision.first_buy_pullback import evaluate_first_buy_pullback
-
-        return UnifiedConditionEvidence(**evaluate_first_buy_pullback(
-            condition, series, bars=bars, target=target, trading_calendar=trading_calendar,
-            first_buy_board_bars=first_buy_board_bars, evaluated_at=evaluated_at,
-        ))
     if not tag.startswith("MINUTE_"):
         evidence = evaluate_daily_condition(
             condition,
@@ -230,9 +219,7 @@ def evaluate_unified_condition(
 def requires_daily(root):
     if root.type in {"ALL", "ANY"}:
         return any(requires_daily(c) for c in root.conditions)
-    return isinstance(root, MinuteFirstBuyPullback) or (
-        root.type != "REVIEWED_FACT" and not root.type.startswith("MINUTE_")
-    )
+    return root.type != "REVIEWED_FACT" and not root.type.startswith("MINUTE_")
 
 
 def _prior_close(condition, series):

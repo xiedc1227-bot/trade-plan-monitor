@@ -1255,7 +1255,6 @@ class DailyRuntimeEvaluationService:
                 source_missing=(ordinary_source is None or series is None
                     or inputs.linked_index is None))
             ordinary_evaluations = {}
-            first_buy_diagnostics = entry_history_blockers
             index_diagnostics = set()
             capture_ordinary = (self._observe is not None and inputs.runtime_generation is not None
                                 and self._source_authority_reader is None)
@@ -1364,7 +1363,7 @@ class DailyRuntimeEvaluationService:
                             if (route_entry and (rule != entry_rule or not entry_attempts)
                                     and signal is None and observed[0].outcome == "SATISFIED"
                                     and entry_route_index(rule, observed[0]) is None):
-                                first_buy_diagnostics.add("ENTRY_ROUTE_UNVERIFIED")
+                                entry_history_blockers.add("ENTRY_ROUTE_UNVERIFIED")
                         if signal is not None and candidate_only:
                             row = record_candidate(work, plan, active, binding,
                                 linkage_by_rule[rule.rule_id], signal,
@@ -1609,7 +1608,7 @@ class DailyRuntimeEvaluationService:
                 "risk_action": risk_action,
                 "risk_input_known": risk_known,
                 "data_blockers": [*data_blockers, *(code for code in dict.fromkeys(
-                    (*source_diagnostics, *sorted(first_buy_diagnostics),
+                    (*source_diagnostics, *sorted(entry_history_blockers),
                      *sorted(index_diagnostics),
                      *((NOMINAL_PRICE_REVIEW_REQUIRED,) if review_rules else ()),
                      *((BUY_LOCKED_AFTER_RISK_EXIT,) if version_buy_locked else ()))

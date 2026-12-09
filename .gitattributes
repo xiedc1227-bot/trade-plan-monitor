@@ -6,3 +6,10 @@ tests/fixtures/plan_assurance/pma-x03-source.txt text eol=lf
 tests/fixtures/plan_assurance/pma-x04-source.txt text eol=lf
 tests/fixtures/plan_assurance/pma-x05-source.txt text eol=lf
 tests/fixtures/plan_assurance/pma-x06-source.txt text eol=lf
+
+# The public contracts and browser entry point use canonical LF bytes.
+openapi.json text eol=lf
+openapi.runtime-status.json text eol=lf
+web/src/api/generated.ts text eol=lf
+web/src/api/generated-runtime-status.ts text eol=lf
+web/index.html text eol=lf
