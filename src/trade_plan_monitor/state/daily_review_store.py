@@ -44,11 +44,11 @@ def save_daily_draft(work, draft, *, mapping, source_text, clock, extraction_id=
     if existing is not None:
         raise DuplicatePlanVersionError(draft.plan_id, draft.version)
     from trade_plan_monitor.state.source_coverage_authority import (
-        validate_buy_suspension_clarifications,
         validate_buy_suspension_replacement_intent,
+        validate_source_bound_clarifications,
     )
 
-    validate_buy_suspension_clarifications(draft, mapping.supplements, source_text)
+    validate_source_bound_clarifications(draft, mapping.supplements, source_text)
     build_review = build_current_daily_review if extraction_id is None else build_daily_review
     snapshot = build_review(draft, mapping, source_text)
     if extraction_id is not None:

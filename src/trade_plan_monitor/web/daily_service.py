@@ -109,12 +109,12 @@ def mutate_daily(lifecycle, *, operation_name, command, context, request_hash):
 
                 values = semantic_values(draft)
                 from trade_plan_monitor.state.source_coverage_authority import (
-                    validate_buy_suspension_clarifications,
                     validate_buy_suspension_replacement_intent,
+                    validate_source_bound_clarifications,
                 )
 
-                validate_buy_suspension_clarifications(draft, command.supplements,
-                                                      command.source_text)
+                validate_source_bound_clarifications(draft, command.supplements,
+                                                     command.source_text)
                 intent = command.buy_suspension_replacement_intent
                 if intent is not None:
                     validate_buy_suspension_replacement_intent(draft, intent, command.source_text)

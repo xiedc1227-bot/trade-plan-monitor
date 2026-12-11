@@ -183,11 +183,11 @@ async def _preview(command: DailyReviewPreviewCommand, context: MutationContextD
         raise ValueError("registered supplements differ from the current candidate")
     supplements = tuple(DailySupplement.model_validate(s) for s in registered["supplements"])
     from trade_plan_monitor.state.source_coverage_authority import (
-        validate_buy_suspension_clarifications,
         validate_buy_suspension_replacement_intent,
+        validate_source_bound_clarifications,
     )
 
-    validate_buy_suspension_clarifications(draft, supplements, command.source_text)
+    validate_source_bound_clarifications(draft, supplements, command.source_text)
     intent = registered.get("buy_suspension_replacement_intent")
     if intent is not None:
         from trade_plan_monitor.domain.daily_scope import scope_hash
