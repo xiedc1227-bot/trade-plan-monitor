@@ -158,6 +158,10 @@ def validate_source_bound_clarifications(draft, supplements, source_text):
     from trade_plan_monitor.ai.daily_review import DailyMapping, daily_source_clauses
     from trade_plan_monitor.ai.source_coverage_core import analyze_source
     from trade_plan_monitor.ai.source_obligations import MISSING, declarations, declared_value_at
+    from trade_plan_monitor.ai.source_pressure_no_chase import (
+        is_pressure_no_chase_path,
+        pressure_no_chase_obligations,
+    )
     from trade_plan_monitor.ai.source_treatments import buy_suspension_obligation_ids
 
     scoped = tuple(s for s in supplements if s.source_hash is not None)
@@ -180,6 +184,10 @@ def validate_source_bound_clarifications(draft, supplements, source_text):
     allowed = {"buy_suspension.condition.type", "buy_suspension.condition.timeframe_minutes",
                "buy_suspension.condition.price_fen", "buy_suspension.effective_from"}
     for supplement in scoped:
+        if is_pressure_no_chase_path(supplement.path):
+            if not pressure_no_chase_obligations(draft, source_text, raw.obligations, supplement):
+                raise ValueError("pressure no-chase clarification differs from its source or rule")
+            continue
         obligation = obligations.get(supplement.obligation_id)
         if (supplement.source_hash != scope_hash(source_text) or obligation is None
                 or supplement.candidate_content_hash != digest or supplement.path not in allowed):

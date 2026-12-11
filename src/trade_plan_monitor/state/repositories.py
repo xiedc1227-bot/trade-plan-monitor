@@ -1115,6 +1115,11 @@ class PlanRepository:
         validation: PlanValidationResult,
         buy_suspension_current=None,
     ) -> ActivePlanRecord:
+        from trade_plan_monitor.decision.pressure_no_chase import (
+            PRESSURE_NO_CHASE_TRADE_SOURCE_REQUIRED,
+            requires_pressure_trade_source,
+        )
+
         if not isinstance(plan, TradePlan | ExplicitTradePlan | DailyTradePlan):
             raise TypeError("plan must be an executable trade plan")
         if type(expected_revision) is not int or expected_revision < 0:
@@ -1123,6 +1128,8 @@ class PlanRepository:
             raise TypeError("validation must be a PlanValidationResult")
         if not validation.can_activate:
             raise PlanActivationBlockedError("Plan is not ready for activation")
+        if requires_pressure_trade_source(plan):
+            raise PlanActivationBlockedError(PRESSURE_NO_CHASE_TRADE_SOURCE_REQUIRED)
 
         try:
             with self._session.begin_nested():

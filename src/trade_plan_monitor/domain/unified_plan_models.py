@@ -634,13 +634,34 @@ class UnifiedTradePlan(DailyTradePlan):
         return self
 
 
+PressureNoChase = Literal["TRADED_PRICE_TOUCH_UNTIL_CLOSE"]
+
+
+class Schema10OrdinaryRule(UnifiedRule):
+    pressure_no_chase: PressureNoChase | None = Field(default=None, exclude_if=lambda v: v is None)
+
+    @model_validator(mode="after")
+    def pressure_restriction_owner(self) -> Self:
+        if self.pressure_no_chase is not None and self.side != "BUY":
+            raise ValueError("pressure no-chase requires a BUY rule")
+        return self
+
+
 class BuySuspensionTradePlan(UnifiedTradePlan):
-    """Schema5 ordinary capabilities plus one optional persistent BUY guard."""
+    """Schema10 ordinary rules and persistent BUY protection."""
 
     schema_version: Literal[10] = 10
     execution_version: Literal["condition-plan-v6"] = "condition-plan-v6"
+    ordinary_rules: tuple[Schema10OrdinaryRule, ...] = Field(max_length=2)
     risk_branches: tuple[UnifiedRiskBranch, ...] = Field(max_length=64)
     buy_suspension: BuySuspensionDefinition | None = None
+
+    @model_validator(mode="after")
+    def pressure_restriction_range(self) -> Self:
+        if (any(rule.pressure_no_chase is not None for rule in self.ordinary_rules)
+                and (self.levels is None or self.levels.pressure is None)):
+            raise ValueError("pressure no-chase requires a pressure range")
+        return self
 
 
 class Schema11FixedIndicatorReference(DailyValue):

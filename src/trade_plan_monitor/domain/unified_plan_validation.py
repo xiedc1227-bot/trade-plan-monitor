@@ -27,6 +27,7 @@ from trade_plan_monitor.domain.unified_plan_models import (
     DailyBuyLifecycle,
     DailyConfirmationIndexGate,
     MinuteCloseBelow,
+    PressureNoChase,
     Schema11Condition,
     Schema11PlanVersion,
     Schema11TradePlan,
@@ -154,9 +155,14 @@ class BuySuspensionDraftDefinition(BuySuspensionDefinition):
     effective_from: ShanghaiDatetime | None
 
 
+class Schema10DraftRule(UnifiedDraftRule):
+    pressure_no_chase: PressureNoChase | None = Field(default=None, exclude_if=lambda v: v is None)
+
+
 class BuySuspensionPlanDraft(UnifiedPlanDraft):
     schema_version: Literal[10] = 10
     execution_version: Literal["condition-plan-v6"] = "condition-plan-v6"
+    ordinary_rules: tuple[Schema10DraftRule, ...] = Field(max_length=2)
     risk_branches: tuple[UnifiedDraftRisk, ...] = Field(max_length=64)
     buy_suspension: BuySuspensionDraftDefinition | None = None
 

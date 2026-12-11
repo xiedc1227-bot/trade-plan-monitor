@@ -385,6 +385,10 @@ OpenAPI 快照 SHA-256：`73d2c2867cfb842d8d1d21762b099b316ffc991cc299c492f0deb1
 
 生成 TypeScript SHA-256 为兼容版 `9baf38b15e4720cee4a412312f669ce376f163cefc47b1600c29f8292fa01a15`，安装式 `195e83d25b6f358b8c7bbf739ad2c82d7992ea8a05ccfee5907bad41c24b49bf`。
 
+### Schema 10 压力区不追审核
+
+Schema 10 编辑器 schema 为 `BUY` 规则提供可选的 `pressure_no_chase` 字段。草稿保存和来源审核支持归属于该规则的字段。生产环境缺少受信盘中成交价来源时，启用以 `PRESSURE_NO_CHASE_TRADE_SOURCE_REQUIRED` 阻断。两套监控配置均通过既有编辑器 schema 字典承载此改动。[压力区不追契约](SPEC-pressure-no-chase.zh-CN.md)
+
 ## U-PMA-readiness — 已实施的监控就绪读取契约（2026-11-14）
 
 本实施owner记录依据既有PMA及[monitor-readiness](SPEC-monitor-readiness.zh-CN.md) MRD-S01–MRD-S10授权，登记 `5b35edd` 中的实际双配置owner/生命周期连接及 `0dbdd07` 中的共有公开路由；下列固定实施指纹是回归夹具，不是新的人类签字、策略批准，也不替换U-H04/U-PMA/U-MLP3历史审批。仅增加 `GET /api/v1/plan-versions/{version_id}/monitor-readiness`，只有一个必填UUID路径参数，没有请求体或新全局header规则，沿用既有公开错误封套。

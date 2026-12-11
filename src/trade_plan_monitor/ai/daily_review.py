@@ -185,8 +185,10 @@ class DailySupplement(DailyValue):
         if (self.source_hash is None) != (self.obligation_id is None):
             raise ValueError("source clarification requires both source hash and obligation")
         if self.source_hash is not None and not self.path.startswith("buy_suspension."):
+            from trade_plan_monitor.ai.source_pressure_no_chase import is_pressure_no_chase_path
 
-            raise ValueError("source-bound clarification needs a supported BUY restriction")
+            if not is_pressure_no_chase_path(self.path):
+                raise ValueError("source-bound clarification needs a supported BUY restriction")
         if self.buy_suspension_clarification is not None and (
                 self.source_hash is None or not self.path.startswith("buy_suspension.")):
             raise ValueError("persistent BUY clarification requires its exact source obligation")

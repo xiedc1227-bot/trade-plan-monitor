@@ -385,6 +385,10 @@ Canonical monitor v2 OpenAPI snapshot SHA-256: `6d1e2e7c9f482c1707733ee7d2fe0810
 
 Generated TypeScript SHA-256: compatibility `9baf38b15e4720cee4a412312f669ce376f163cefc47b1600c29f8292fa01a15`, canonical `195e83d25b6f358b8c7bbf739ad2c82d7992ea8a05ccfee5907bad41c24b49bf`.
 
+### Schema 10 pressure restriction review
+
+The Schema 10 editor schema exposes the optional `pressure_no_chase` field for a `BUY` rule. Draft storage and source review accept the rule-owned field. Activation is blocked with `PRESSURE_NO_CHASE_TRADE_SOURCE_REQUIRED` while production has no trusted intraday traded-price source. The existing editor schema dictionary carries this change under both monitor profiles. [Pressure restriction contract](SPEC-pressure-no-chase.md)
+
 ## U-PMA-readiness — Implemented monitor-readiness read contract (2026-11-14)
 
 This implementation-owner record follows the existing PMA and [monitor-readiness](SPEC-monitor-readiness.md) MRD-S01–MRD-S10 authorization. It records the actual dual-profile owner/lifecycle bridge in `5b35edd` and shared public route in `0dbdd07`; the fixed implementation fingerprints below are regression fixtures, not a new human signature, strategy approval or replacement of U-H04/U-PMA/U-MLP3 historical approvals. Add only `GET /api/v1/plan-versions/{version_id}/monitor-readiness`, with one required UUID path parameter, no request body or new global header rule, and the existing public error envelope.

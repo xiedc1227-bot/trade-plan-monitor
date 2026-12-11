@@ -1006,12 +1006,25 @@ def _validated_plan_state(
             False,
         )
     if isinstance(plan, DailyPlanDraft):
+        from trade_plan_monitor.decision.pressure_no_chase import (
+            PRESSURE_NO_CHASE_TRADE_SOURCE_REQUIRED,
+            requires_pressure_trade_source,
+        )
+
         coverage_issues = () if coverage_issue is None or len(details.daily_issues) >= 512 else (
             ValidationIssue(
             code=coverage_issue, path="source", severity=ValidationSeverity.WARNING,
             message="Review all mandatory source conditions. Already confirmed versions need "
                     "a new version before receiving current authority.", activation_blocking=True,
         ),)
+        missing_trade_source = requires_pressure_trade_source(plan)
+        if missing_trade_source and len(details.daily_issues) + len(coverage_issues) < 512:
+            coverage_issues += (ValidationIssue(
+                code=PRESSURE_NO_CHASE_TRADE_SOURCE_REQUIRED, path="ordinary_rules",
+                severity=ValidationSeverity.WARNING,
+                message="Pressure no-chase needs a verified intraday traded-price source.",
+                activation_blocking=True,
+            ),)
         validation = PlanValidationResult(
             issues=tuple(
                 ValidationIssue(
@@ -1030,6 +1043,7 @@ def _validated_plan_state(
             plan.to_executable() is not None
             and not details.daily_issues
             and coverage_issue is None
+            and not missing_trade_source
             and details.review_id is not None,
         )
     raise RuntimeError("current plan is missing its server-owned source review")

@@ -35,6 +35,10 @@ from trade_plan_monitor.ai.source_obligations import (
     value_at,
 )
 from trade_plan_monitor.ai.source_policy_text import declaration_text_supported
+from trade_plan_monitor.ai.source_pressure_no_chase import (
+    is_pressure_no_chase_path,
+    pressure_no_chase_obligations,
+)
 from trade_plan_monitor.ai.source_risk_control_models import SourceRiskControlAnalysis
 from trade_plan_monitor.ai.source_risk_table_coverage import (
     RiskTableCoverage,
@@ -542,6 +546,35 @@ def analyze_source(draft, mapping, source, *, normalization=None, controls=None,
                 expanded_counts[clause.clause_id] += len(expanded)
                 total_expanded += len(expanded)
 
+    if allow_buy_suspension_clarifications:
+        pending_pressure = {path for path in values if is_pressure_no_chase_path(path)}
+        for supplement in mapping.supplements:
+            if supplement.path not in pending_pressure or not any(
+                binding.path == supplement.path and binding.origin == "HUMAN_SUPPLEMENT"
+                and not binding.clause_ids and binding.supplement_id == supplement.supplement_id
+                and binding.value == supplement.value for binding in mapping.bindings
+            ):
+                continue
+            confirmed = pressure_no_chase_obligations(draft, source, obligations, supplement)
+            if not confirmed:
+                continue
+            ids = {row.obligation_id for row in confirmed}
+            spans = {("source." + row.clause_id, row.start, row.end) for row in confirmed}
+            obligations = [
+                row.model_copy(update={
+                    "state": "MAPPED_WITH_REGISTERED_SUPPLEMENT", "paths": (supplement.path,),
+                }) if row.obligation_id in ids else row for row in obligations
+            ]
+            issues = [issue for issue in issues if not (
+                issue.code == "SOURCE_COVERAGE_REQUIRED"
+                and (issue.path, issue.start, issue.end) in spans
+            )]
+            pending_pressure.discard(supplement.path)
+        for path in sorted(pending_pressure):
+            issues.append(CoverageIssue(
+                code="SOURCE_COVERAGE_REQUIRED", path=path,
+                message="Pressure no-chase requires registered approval of the complete source.",
+            ))
     for binding in mapping.bindings:
         if binding.origin == "AI_PROPOSED":
             if not accept_ai_treatments:
