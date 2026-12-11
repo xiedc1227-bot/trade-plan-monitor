@@ -9,8 +9,9 @@ https://docs.pydantic.dev/latest/concepts/json/
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from hashlib import sha256
-from typing import Final
+from typing import TYPE_CHECKING, Final
 from uuid import UUID
 
 from pydantic import BaseModel, ValidationError
@@ -46,6 +47,10 @@ from trade_plan_monitor.domain.plan_validation import (
     ValidationSeverity,
 )
 from trade_plan_monitor.domain.unified_plan_models import DailyBuyLifecycle
+
+if TYPE_CHECKING:
+    from trade_plan_monitor.backtest.preparation_models import PreparationSource
+    from trade_plan_monitor.state.source_coverage_values import CoverageInputs
 
 MAX_EXTRACTION_OUTPUT_BYTES: Final = 1_048_576
 MAX_EXTRACTION_JSON_NODES: Final = 10_000
@@ -91,6 +96,63 @@ async def extract_plan(
     return _review_current_output(output, source_text, request_id, config, raw)
 
 
+async def _extract_schema10_initial_capture(
+    *,
+    request_id: UUID,
+    source: PreparationSource,
+    config: AIProviderConfig,
+    provider: AIProvider,
+    retain_raw: Callable[[RawAIResponse], None],
+) -> tuple[PlanExtractionResult, CoverageInputs | None]:
+    """Capture one initial v13 derivation for later independent verification."""
+    from trade_plan_monitor.ai.source_derivation import DerivationStage, SourceDerivationEvidence
+    from trade_plan_monitor.backtest.preparation_models import PreparationSource
+    from trade_plan_monitor.domain.daily_hash import canonical
+    from trade_plan_monitor.state.source_coverage_values import CoverageInputs
+
+    if config.prompt_version != BUY_SUSPENSION_PROMPT_VERSION or config.max_retries != 0:
+        raise ValueError("Schema10 initial capture requires v13 and zero retries")
+    if type(source) is not PreparationSource:
+        raise TypeError("Schema10 initial capture requires a PreparationSource")
+    if not callable(retain_raw):
+        raise TypeError("Schema10 initial capture requires a raw response callback")
+    source = PreparationSource.model_validate_json(source.model_dump_json())
+    result = await _extract_output(
+        request_id=request_id,
+        source_text=source.text,
+        config=config,
+        provider=provider,
+        prompt=build_plan_extraction_prompt(source.text, prompt_version=config.prompt_version),
+        output_model=BuySuspensionPlanExtractionOutput,
+        retain_raw=retain_raw,
+    )
+    if isinstance(result, PlanExtractionResult):
+        return result, None
+
+    output, raw = result
+    if raw.attempts != 1:
+        raise ValueError("Schema10 initial capture requires exactly one reported attempt")
+    stage = DerivationStage.build(
+        phase="SOURCE_NORMALIZED", output_json=canonical(output.model_dump(mode="json")),
+    )
+    reviewed = _review_current_output(output, source.text, request_id, config, raw)
+    if (
+        not isinstance(reviewed, BuySuspensionPlanExtractionResult)
+        or reviewed.normalization_trace is None
+    ):
+        return reviewed, None
+
+    derivation = SourceDerivationEvidence.build(
+        kind="FULL_DRAFT", source_hash=source.source_hash, raw_json=raw.content,
+        context_json=None, base_hash=None, stages=(stage,),
+    )
+    return reviewed, CoverageInputs.build(
+        source_hash=source.source_hash, source_binding_hash=source.binding_hash,
+        initial_coverage=reviewed.coverage, normalization=reviewed.normalization_trace,
+        derivation=derivation,
+    )
+
+
 async def _extract_output[OutputT: BaseModel](
     *,
     request_id: UUID,
@@ -99,6 +161,7 @@ async def _extract_output[OutputT: BaseModel](
     provider: AIProvider,
     prompt: str,
     output_model: type[OutputT],
+    retain_raw: Callable[[RawAIResponse], None] | None = None,
 ) -> tuple[OutputT, RawAIResponse] | PlanExtractionResult:
     """Shared transport, envelope and bounded parsing boundary for private adapters."""
 
@@ -150,6 +213,9 @@ async def _extract_output[OutputT: BaseModel](
             timeout_kind=(error.timeout_kind.value if error.timeout_kind is not None else None),
             timeout_elapsed_ms=error.timeout_elapsed_ms,
         )
+
+    if retain_raw is not None:
+        retain_raw(raw)
 
     if raw.request_id != request_id or raw.provider_id != config.provider_id:
         return _failure_result(

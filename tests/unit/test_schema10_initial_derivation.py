@@ -1,5 +1,6 @@
-"""Synthetic retained-byte replay only; no provider, store or ACTUAL admission."""
+"""Synthetic response capture and retained-byte replay without actual admission."""
 
+import asyncio
 import json
 from dataclasses import replace
 from datetime import date
@@ -11,7 +12,7 @@ from tests.unit.test_plan_buy_suspension_contract import suspension_payload
 
 from trade_plan_monitor.ai.daily_review import DailyClause
 from trade_plan_monitor.ai.extraction import _parse_untrusted_output, _review_current_output
-from trade_plan_monitor.ai.models import AIProviderConfig
+from trade_plan_monitor.ai.models import AIProviderConfig, PlanExtractionStatus
 from trade_plan_monitor.ai.plan_extraction import BuySuspensionPlanExtractionOutput
 from trade_plan_monitor.ai.provider import RawAIResponse
 from trade_plan_monitor.ai.review import server_source_clauses
@@ -39,6 +40,10 @@ from trade_plan_monitor.state.source_coverage_values import CoverageInputs
 
 REQUEST = UUID(int=101)
 PROVIDER = UUID(int=102)
+CONFIG = AIProviderConfig(provider_id=PROVIDER, display_name="Synthetic v13",
+    base_url="https://ai.example.test/v1", model="synthetic-only",
+    secret_ref={"key": "ai/provider/synthetic-v13"}, prompt_version="plan-extract-v13",
+    max_retries=0)
 
 
 def _checkpoint(item, evidence):
@@ -111,13 +116,10 @@ def _case(*, defaults=False, exclusion=False, numeric=False, floating=False):
     document = json.dumps(raw, ensure_ascii=False, indent=1).replace("\n", "\r\n") + "\r\n"
     output = _parse_untrusted_output(document, prompt_version="plan-extract-v13",
         output_model=BuySuspensionPlanExtractionOutput)
-    config = AIProviderConfig(provider_id=PROVIDER, display_name="Synthetic v13",
-        base_url="https://ai.example.test/v1", model="synthetic-only",
-        secret_ref={"key": "ai/provider/synthetic-v13"}, prompt_version="plan-extract-v13")
-    response = RawAIResponse(request_id=REQUEST, provider_id=PROVIDER, model=config.model,
+    response = RawAIResponse(request_id=REQUEST, provider_id=PROVIDER, model=CONFIG.model,
         content=document, finish_reason="stop", usage=None, attempts=1)
     # Pure production projection, without transport or a provider implementation.
-    result = _review_current_output(output, source.text, REQUEST, config, response)
+    result = _review_current_output(output, source.text, REQUEST, CONFIG, response)
     review = build_initial_review(result.draft, result.daily_mapping, source)
     assert not review.issues
     candidate = Schema10Candidate(schema_version="schema10-preparation-candidate-v1",
@@ -138,6 +140,98 @@ def _case(*, defaults=False, exclusion=False, numeric=False, floating=False):
         normalization=result.normalization_trace, derivation=derivation)
     evidence = _input(item, inputs)
     return item, evidence, _checkpoint(item, evidence)
+
+
+def _capture(source, response, observed, *, config=CONFIG, retain=True):
+    from trade_plan_monitor.ai.extraction import _extract_schema10_initial_capture
+
+    class FakeProvider:
+        async def extract_plan(self, request):
+            observed.append(request)
+            return response
+
+    return asyncio.run(_extract_schema10_initial_capture(request_id=REQUEST, source=source,
+        config=config, provider=FakeProvider(), retain_raw=observed.append if retain else None))
+
+
+def test_initial_capture_replays_against_independent_pre_review_stage():
+    item, expected, checkpoint = _case(defaults=True, exclusion=True)
+    raw = RawAIResponse(request_id=REQUEST, provider_id=PROVIDER, model=CONFIG.model,
+        content=expected.inputs.derivation.raw_json, finish_reason="stop", usage=None,
+        attempts=1)
+    observed = []
+    result, inputs = _capture(item.source, raw, observed)
+
+    request, retained = observed
+    source_data = request.prompt.rsplit("\nUNTRUSTED_PLAN_DATA_START\n", 1)[1]
+    assert json.loads(source_data.removesuffix("\nUNTRUSTED_PLAN_DATA_END"))["source_text"] == (
+        item.source.text
+    )
+    assert request.config == CONFIG
+    assert retained is raw and b"\r\n" in retained.content.encode("utf-8")
+    assert canonical_json(result) == item.candidate.payload_json
+    assert inputs == expected.inputs
+    assert verify_schema10_initial_derivation(
+        item, _input(item, inputs), checkpoint=checkpoint).semantic_verified
+
+
+@pytest.mark.parametrize(("finish_reason", "content"), [("length", "{\r\n"), ("stop", "{")])
+def test_failed_initial_capture_retains_raw_without_coverage_inputs(finish_reason, content):
+    item, _, _ = _case()
+    raw = RawAIResponse(request_id=REQUEST, provider_id=PROVIDER, model=CONFIG.model,
+        content=content, finish_reason=finish_reason, usage=None, attempts=1)
+    observed = []
+    result, inputs = _capture(item.source, raw, observed)
+
+    assert result.status == PlanExtractionStatus.INVALID_OUTPUT
+    assert len(observed) == 2 and observed[1] is raw
+    assert inputs is None
+
+
+def test_initial_capture_does_not_return_inputs_for_multiple_attempts():
+    item, expected, _ = _case()
+    raw = RawAIResponse(request_id=REQUEST, provider_id=PROVIDER, model=CONFIG.model,
+        content=expected.inputs.derivation.raw_json, finish_reason="stop", usage=None,
+        attempts=2)
+    observed = []
+    with pytest.raises(ValueError, match="exactly one reported attempt"):
+        _capture(item.source, raw, observed)
+    assert len(observed) == 2 and observed[1] is raw
+
+
+def test_initial_capture_requires_normalization_trace(monkeypatch):
+    from trade_plan_monitor.ai import source_normalization
+
+    item, expected, _ = _case()
+    raw = RawAIResponse(request_id=REQUEST, provider_id=PROVIDER, model=CONFIG.model,
+        content=expected.inputs.derivation.raw_json, finish_reason="stop", usage=None,
+        attempts=1)
+
+    def incomplete_trace(*args):
+        raise ValueError("synthetic trace failure")
+
+    monkeypatch.setattr(source_normalization, "capture_normalization", incomplete_trace)
+    observed = []
+    result, inputs = _capture(item.source, raw, observed)
+    assert result.normalization_trace is None and inputs is None
+    assert len(observed) == 2 and observed[1] is raw
+
+
+@pytest.mark.parametrize("changes", [{"prompt_version": "plan-extract-v12"}, {"max_retries": 1}])
+def test_initial_capture_rejects_ineligible_configuration_before_provider(changes):
+    item, _, _ = _case()
+    observed = []
+    with pytest.raises(ValueError, match="v13.*zero retries"):
+        _capture(item.source, None, observed, config=CONFIG.model_copy(update=changes))
+    assert observed == []
+
+
+def test_initial_capture_requires_raw_sink_before_provider():
+    item, _, _ = _case()
+    observed = []
+    with pytest.raises(TypeError, match="raw response callback"):
+        _capture(item.source, None, observed, retain=False)
+    assert observed == []
 
 
 @pytest.mark.parametrize("options", [{}, {"defaults": True}, {"exclusion": True},
