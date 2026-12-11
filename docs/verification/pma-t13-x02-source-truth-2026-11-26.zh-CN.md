@@ -1,5 +1,7 @@
 # PMA-X02 独立来源真值复核
 
+> X02 历史原文复核。固定原文分析器及其回归测试已退役。归档保留原始字节，供复核下文的比对证据。查阅方法见[只读归档查询说明](../operations/stock-specific-archives.zh-CN.md)。
+
 ## X02-T01 — 来源身份与范围
 
 本复核覆盖 2026-11-26 在 `3d25b74aa78fd2b4193714461a02ed27c2980fa4` 核对的英文构造正例 `PMA-X02`。留存条目为 `.pytest_cache/pma/corpus-truth-proposal-semantic-review-unfrozen-20261028.json` 中的 `cases["PMA-X02"].source_text`。归档 SHA-256 为 `0f31b793289c24cc123bfffb19326ff1719de2de9b531d3d14ce05b459898c07`。将解码字段按 UTF-8 编码得到 2,285 字节、2,285 码点，SHA-256 为 `de189ccc330601cdb9349f295497f388483dc847f6ee2ee9c18794b63ed11b28`。以下均为该精确文本从零开始的半开跨度。六行含 LF 的范围依次为 `[0,228)`、`[228,596)`、`[596,1024)`、`[1024,1432)`、`[1432,1978)` 和 `[1978,2285)`。
@@ -121,13 +123,13 @@
 
 `2dad6ed` 只在已校验的原生分钟量比进入求值时移除小数末尾填充零。干净检出通过 96 项回归，扩展运行停滞后排除 2 项既有 Windows 异步用例。工作区通过 125 项相关测试。定向检查确认原计划 JSON、计划哈希和旧显式分钟校验器对非规范原始输入的拒绝保持一致。
 
-`15d5cc7` 把确切留存原文的 `[1024,1431)` 绑定到唯一的 Schema5 SELL、实际价格叶与量能叶路径以及候选内容哈希。两叶可换序。隔离检查拒绝替换来源、错阈值、跨棒拼接、错窗口和额外 SELL。干净检出通过 124 项回归，排除同样的 2 项用例。结果为 `PARTIAL_OFFLINE`，`authority_granted=False`。未绑定原文的历史基线仍为 31 项 `UNRESOLVED` 义务和 0 条已证明路径。 [SELL 离线绑定](../../src/trade_plan_monitor/ai/source_x02_sell_offline.py) · [留存构造原文](../../tests/fixtures/plan_assurance/pma-x02-source.txt)
+`15d5cc7` 把确切留存原文的 `[1024,1431)` 绑定到唯一的 Schema5 SELL、实际价格叶与量能叶路径以及候选内容哈希。两叶可换序。隔离检查拒绝替换来源、错阈值、跨棒拼接、错窗口和额外 SELL。干净检出通过 124 项回归，排除同样的 2 项用例。结果为 `PARTIAL_OFFLINE`，`authority_granted=False`。未绑定原文的历史基线仍为 31 项 `UNRESOLVED` 义务和 0 条已证明路径。 [SELL 离线绑定](evidence/2026-12-09-stock-specific-branch-retirement/008-source_x02_sell_offline.py.archive) · [留存构造原文](../../tests/fixtures/plan_assurance/pma-x02-source.txt)
 
 BUY 量能条款 `[743,800)` 明确将 D 成交量与前 20 个时段的均量比较，并排除 D。原文未定义停牌时段的量能如何处理。单独的复牌条款适用于正式收盘风险确认。合成探针包含一个停牌时段，原生求值回取更早的一根棒得到均量 105。若固定窗口并把缺失时段假设为零，均量为 95。D 成交量为 100 时，两种口径产生不同结果。若前 20 根均有可信的零成交量，直接比较在 D 成交量为 0 时成立，为 1 时不成立。既有比率叶两种情况均返回 `MISSING_INPUT / ZERO_VOLUME_BASELINE`。日线求值行为未变。
 
 ## X02-T08 — BUY 原文离线绑定
 
-`1c45a63` 把确切留存的 BUY 原文 `[596,1023)` 和 MA20、D 声明 `[377,408)`、`[473,520)` 绑定至 Schema5 候选内容哈希及实际叶路径。检查覆盖 X02-BS01–06，包括 1,000–1,100 分含端点、当日 MA20、外层 `ALL` 与内层 `ANY`，以及正式收盘后在下一交易日整笔执行 100 股。量能叶核对前 20 个时段且排除 D 的声明。隔离检查验证两条替代分支都必须满足收盘区间，拒绝错偏移和错窗口。等价换序后仍记录实际路径。独立干净检出通过 183 项回归，排除 2 项既有 Windows 异步用例。 [BUY 离线绑定](../../src/trade_plan_monitor/ai/source_x02_buy_offline.py) · [BUY 回归](../../tests/unit/test_x02_buy_source_offline.py)
+`1c45a63` 把确切留存的 BUY 原文 `[596,1023)` 和 MA20、D 声明 `[377,408)`、`[473,520)` 绑定至 Schema5 候选内容哈希及实际叶路径。检查覆盖 X02-BS01–06，包括 1,000–1,100 分含端点、当日 MA20、外层 `ALL` 与内层 `ANY`，以及正式收盘后在下一交易日整笔执行 100 股。量能叶核对前 20 个时段且排除 D 的声明。隔离检查验证两条替代分支都必须满足收盘区间，拒绝错偏移和错窗口。等价换序后仍记录实际路径。独立干净检出通过 183 项回归，排除 2 项既有 Windows 异步用例。 [BUY 离线绑定](evidence/2026-12-09-stock-specific-branch-retirement/005-source_x02_buy_offline.py.archive) · [BUY 回归](evidence/2026-12-09-stock-specific-branch-retirement/117-test_x02_buy_source_offline.py.archive)
 
 结果仍为 `PARTIAL_OFFLINE`，`authority_granted=False`。前 20 个时段内有一个停牌时段时，复现的原生样本回取更早一根得到均量 105。若固定前 20 个时段并假设停牌量为零，均量为 95。若此前 20 个时段及 D 的成交量均已核实，直接与零均量比较时，D 成交量为 0 则通过，为 1 则失败。原生比率在两种情况下均返回 `MISSING_INPUT / ZERO_VOLUME_BASELINE`。在该片验收时，停牌取样与可信零均量的处理仍需明确案例口径。现有日线求值器和历史来源覆盖基线保持原样。
 
@@ -137,18 +139,18 @@ BUY 量能条款 `[743,800)` 明确将 D 成交量与前 20 个时段的均量�
 
 D 及此前 20 个时段的成交量全部核实时，离线量能叶用整数比较 `20 * volume(D) <= sum(prior_volumes)`。此前 20 个量均已核实为零时，D 成交量为 0 得到 `SATISFIED`，为 1 得到 `UNSATISFIED`。隔离样本还覆盖正均量等值、超出一股、非整数均量、停牌缺量但窗外更早一根放量，以及 15:00 截止边界。
 
-`ba3d4c3` 将结果绑定到确切 X02 原文、候选哈希、实际量能叶路径、截止时点、认证交易时段及观测的棒 ID 和成交量。独立干净检出通过 200 项定向回归，排除 2 项既有 Windows 异步用例。结果为 `PARTIAL_OFFLINE`，`authority_granted=False`。现有 `DailySeries` 契约没有单独承载停牌日可信成交量的字段。当前验收覆盖隔离的量能叶及获准输入形态。共用日线求值和 T13 冻结门槛维持原有行为。 [隔离量能入口](../../src/trade_plan_monitor/ai/source_x02_buy_volume_offline.py) · [隔离回归](../../tests/unit/test_x02_buy_volume_offline.py)
+`ba3d4c3` 将结果绑定到确切 X02 原文、候选哈希、实际量能叶路径、截止时点、认证交易时段及观测的棒 ID 和成交量。独立干净检出通过 200 项定向回归，排除 2 项既有 Windows 异步用例。结果为 `PARTIAL_OFFLINE`，`authority_granted=False`。现有 `DailySeries` 契约没有单独承载停牌日可信成交量的字段。当前验收覆盖隔离的量能叶及获准输入形态。共用日线求值和 T13 冻结门槛维持原有行为。 [隔离量能入口](evidence/2026-12-09-stock-specific-branch-retirement/006-source_x02_buy_volume_offline.py.archive) · [隔离回归](evidence/2026-12-09-stock-specific-branch-retirement/118-test_x02_buy_volume_offline.py.archive)
 
 ## X02-T10 — 同日 BUY 条件组合
 
 `cf9eeb7` 在同一份重验的 `DailySeries`、同一截止时点和同一个 D 上求值来源已绑定的收盘区间、当日 MA20 和固定前序时段量能。结果在 `P AND (M OR V)` 下保留各叶的实际路径和结果。收盘价越界时，即使量能满足，组合也不满足。价区内 MA20 满足时，量能缺失仍可使内层 OR 成立。MA20 不满足且量能缺失时，返回 `MISSING_INPUT`。D 缺少核实的日线棒时，3 个叶子均返回缺输入，不回退到旧 D。
 
-干净检出通过 212 项定向回归，排除 2 项既有 Windows 异步用例。另有六组独立向量与新入口一致，包含可信零量和 D 缺棒。结果为 `PARTIAL_OFFLINE`，`authority_granted=False`。本片验收范围为 BUY 条件。 [同日 BUY 入口](../../src/trade_plan_monitor/ai/source_x02_buy_condition_offline.py) · [组合测试](../../tests/unit/test_x02_buy_condition_offline.py)
+干净检出通过 212 项定向回归，排除 2 项既有 Windows 异步用例。另有六组独立向量与新入口一致，包含可信零量和 D 缺棒。结果为 `PARTIAL_OFFLINE`，`authority_granted=False`。本片验收范围为 BUY 条件。 [同日 BUY 入口](evidence/2026-12-09-stock-specific-branch-retirement/004-source_x02_buy_condition_offline.py.archive) · [组合测试](evidence/2026-12-09-stock-specific-branch-retirement/116-test_x02_buy_condition_offline.py.archive)
 
 ## X02-T11 — 双收盘风险离线绑定
 
 `560b6ab` 把确切留存原文 `[1432,1977)` 和 X02-RS01–05 绑定到候选内容哈希、原生分支路径及实际阈值和比较符路径。隔离检查核对含端点的观察区间和唯一普通技术风险分支，要求 2 次正式收盘严格低于 900 分。检查覆盖全部 CORE 和 TACTICAL 退出、保留目标 `0/0`、`RESUME_FIRST_CLOSE`，以及无额外分支或提醒。符合原文的分支覆盖指向其真实字段。冲突覆盖、缩窄范围、更换目标、更换停牌口径或替换来源会被拒绝。
 
-合成原生引擎在 2 次相邻收盘低于门槛时确认，经核实停牌后取首次复牌正式收盘。等于阈值或缺口未核实时，双收盘不获确认。最早可退出时段为随后交易日。X02-R06 同时复现了更晚时段仍有资格，延后执行保留为 `LATER_RISK_ELIGIBILITY` 待证。组合干净检出共通过 246 项定向回归，排除 2 项既有 Windows 异步用例。结果为 `PARTIAL_OFFLINE`，`authority_granted=False`。正式来源准入和 T13 冻结仍待完成。 [风险离线绑定](../../src/trade_plan_monitor/ai/source_x02_risk_offline.py) · [风险回归](../../tests/unit/test_x02_risk_source_offline.py)
+合成原生引擎在 2 次相邻收盘低于门槛时确认，经核实停牌后取首次复牌正式收盘。等于阈值或缺口未核实时，双收盘不获确认。最早可退出时段为随后交易日。X02-R06 同时复现了更晚时段仍有资格，延后执行保留为 `LATER_RISK_ELIGIBILITY` 待证。组合干净检出共通过 246 项定向回归，排除 2 项既有 Windows 异步用例。结果为 `PARTIAL_OFFLINE`，`authority_granted=False`。正式来源准入和 T13 冻结仍待完成。 [风险离线绑定](evidence/2026-12-09-stock-specific-branch-retirement/007-source_x02_risk_offline.py.archive) · [风险回归](evidence/2026-12-09-stock-specific-branch-retirement/120-test_x02_risk_source_offline.py.archive)
 
 未绑定原文的历史基线仍为 31 项未解决义务。新增的离线检查各有明确的原文跨度。剩余工作包括其他计划级声明、正式映射和来源审核，以及运行输入和执行证据。

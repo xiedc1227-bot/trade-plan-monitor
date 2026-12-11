@@ -1,5 +1,7 @@
 # PMA-T13 X02 read-only admission gap
 
+> Historical X02 admission review. The fixed-source verifier and its case-specific regressions were retired. The findings, source evidence and recorded decisions are retained. The current product verifies source admission through its generic review path. See the [read-only archive guide](../operations/stock-specific-archives.md).
+
 The same complete synthetic Schema5 candidate was used for the BUY, SELL and double-close risk. The retained X02 source is a constructed acceptance case. Its expected outcome is still `PASS_FOR_HUMAN_REVIEW`. The three isolated proofs returned `PARTIAL_OFFLINE` with `authority_granted=False`. The existing admission assessment returned `BLOCKED` with `authority_granted=False`. [Independent source truth](pma-t13-x02-source-truth-2026-11-26.md) · [Acceptance matrix](../specifications/monitoring/SPEC-extraction-v12-acceptance.md)
 
 ## Fixed inputs
@@ -162,7 +164,7 @@ The existing supplement endpoint recorded all six values at revision 1 as `EXPLI
 
 ## X02 offline prompt and output budget
 
-On 2026-11-28, the offline check used the fixed source and candidate above and the committed [X02 independent truth fixture](../../tests/fixtures/plan_assurance/pma-x02-truth.json). It checked the assembled single user message with the full original source. X02 has no predecessor payload. The synthetic request used an input cap of 50,000 characters, an output cap of 4,096 tokens, a 30-second timeout and zero retries. The check loaded no user configuration.
+On 2026-11-28, the offline check used the fixed source and candidate above and the committed [X02 independent truth fixture](evidence/2026-12-09-stock-specific-branch-retirement/017-pma-x02-truth.json.archive). It checked the assembled single user message with the full original source. X02 has no predecessor payload. The synthetic request used an input cap of 50,000 characters, an output cap of 4,096 tokens, a 30-second timeout and zero retries. The check loaded no user configuration.
 
 | Prompt snapshot | Characters | UTF-8 bytes | Characters remaining | UTF-8 SHA-256 |
 | --- | ---: | ---: | ---: | --- |
@@ -194,7 +196,7 @@ On 2026-11-28, the committed source and code snapshot `b78e18d` and the working 
 | `ordinary_rules[1].status` | `ENABLED` | The same model and validity distinction applies to SELL. The SELL status requires the existing human supplement. |
 | `ordinary_rules[1].invalidation` | `RISK_OR_REVIEWED_INVALIDATION` | The BUY clause at `[933,1023)` owns the pending BUY cancellation. Reusing it for SELL triggered `SOURCE_RELATION_MISMATCH`. The SELL value requires the existing human supplement covering cancellation of pending signals and preservation of completed fills. |
 
-Replaying each approved `HUMAN_SUPPLEMENT` separately in memory reduced the current review's 6 field gaps to 5. All 6 together reached 0. The raw v12 envelope refused the human origin on every path. The original 91-binding wire remains incomplete and its historical 6 field and 3 clause gaps were preserved. The clean source snapshot passed 397 X02 truth, daily review and source coverage tests. The 4,096-token result remains unverified. This check did not register any new supplement or issue a receipt. No provider call, contract change, execution change or corpus freeze occurred. [Independent truth](../../tests/fixtures/plan_assurance/pma-x02-truth.json#L316) · [Source ownership check](../../src/trade_plan_monitor/ai/source_coverage.py#L124)
+Replaying each approved `HUMAN_SUPPLEMENT` separately in memory reduced the current review's 6 field gaps to 5. All 6 together reached 0. The raw v12 envelope refused the human origin on every path. The original 91-binding wire remains incomplete and its historical 6 field and 3 clause gaps were preserved. The clean source snapshot passed 397 X02 truth, daily review and source coverage tests. The 4,096-token result remains unverified. This check did not register any new supplement or issue a receipt. No provider call, contract change, execution change or corpus freeze occurred. [Independent truth](evidence/2026-12-09-stock-specific-branch-retirement/017-pma-x02-truth.json.archive#L316) · [Source ownership check](../../src/trade_plan_monitor/ai/source_coverage.py#L124)
 
 ## T13 pending freeze record for PMA-X02
 
@@ -204,7 +206,7 @@ This record is limited to `PMA-X02` and remains pending freeze. Its source is `C
 | --- | --- |
 | [Retained source](../../tests/fixtures/plan_assurance/pma-x02-source.txt) | 2,285 UTF-8 bytes and code points. SHA-256 `de189ccc330601cdb9349f295497f388483dc847f6ee2ee9c18794b63ed11b28`. |
 | [Schema5 candidate](../../tests/fixtures/plan_assurance/pma-x02-candidate.json) | 2,998 bytes. JSON SHA-256 `217a70f627e1250b00b45277e68a191aad904deb21cde5136eae74132ce4bbb8`. Semantic content SHA-256 `b6dba5654607d2e08e13888003d935308809bdbe760e7b90133c6201b64e803d`. |
-| [Independent truth](../../tests/fixtures/plan_assurance/pma-x02-truth.json) | Committed UTF-8 bytes SHA-256 `9ed40705f7009280080a55f934696d8e8ebc89c5164b7ca6bb3029f99b106961`. The 25 obligations and 31 source spans were checked against the retained source. |
+| [Independent truth](evidence/2026-12-09-stock-specific-branch-retirement/017-pma-x02-truth.json.archive) | Committed UTF-8 bytes SHA-256 `9ed40705f7009280080a55f934696d8e8ebc89c5164b7ca6bb3029f99b106961`. The 25 obligations and 31 source spans were checked against the retained source. |
 
 | Evidence path | Field / clause gaps | Rechecked outcome |
 | --- | --- | --- |

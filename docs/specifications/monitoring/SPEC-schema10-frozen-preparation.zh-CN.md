@@ -78,6 +78,8 @@ S01/S02/R2只改本文档对及`tests/unit/test_schema10_preparation_proof_mappi
 
 准确hash对应：INITIAL_RESULT的wrapper evidence_hash为build_initial_review(result.draft,result.daily_mapping,source).evidence_hash，MATERIALIZED_UPDATE为materialized.review.evidence_hash，HUMAN_REVIEW为review.evidence_hash。嵌入update extraction evidence仍为SHA256(canonical_json({domain:monitor-loop-update-evidence-v2,source_binding_hash,context,output}).encode())，不变。CandidateBinding.inputs_hash指CoverageInputs.evidence_hash，HumanOperation.original_input_key/hash指PreparationInputEvidence.evidence_key/evidence_hash。CandidateBinding.candidate_hash是当前wrapper，input evidence candidate_hash是原已观察wrapper，不能互换。
 
+> Original 03 历史证据。固定案例的紧凑推导、`INPUT` 注册和 v2 响应格式已退役。现行通用准备路径遵循本节的归属和证据规则。退役证明见[只读归档查询说明](../../operations/stock-specific-archives.zh-CN.md)。
+
 ### SFP-04B — 辅助来源、version与manifest
 
 | 类型 | 准确字段 |

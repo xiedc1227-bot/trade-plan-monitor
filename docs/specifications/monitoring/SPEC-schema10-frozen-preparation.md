@@ -78,6 +78,8 @@ New initial adapter explicitly parses raw and normalized stages as `BuySuspensio
 
 Exact hash correspondence: wrapper evidence_hash is build_initial_review(result.draft,result.daily_mapping,source).evidence_hash for INITIAL_RESULT, materialized.review.evidence_hash for MATERIALIZED_UPDATE, and review.evidence_hash for HUMAN_REVIEW. The embedded update extraction evidence remains SHA256(canonical_json({domain:monitor-loop-update-evidence-v2,source_binding_hash,context,output}).encode()), unchanged. CandidateBinding.inputs_hash names CoverageInputs.evidence_hash, while HumanOperation.original_input_key/hash name PreparationInputEvidence.evidence_key/evidence_hash. CandidateBinding.candidate_hash is the current wrapper; input evidence candidate_hash is the original observed wrapper. These are not interchangeable.
 
+> Historical Original 03 evidence. The fixed-case compact derivation, `INPUT` registration and v2 response format were retired. The current generic preparation path follows the ownership and evidence rules in this section. Use the [read-only archive guide](../../operations/stock-specific-archives.md) to inspect the retired proof.
+
 ### SFP-04B — Sources, version and manifest
 
 | Type | Exact fields |

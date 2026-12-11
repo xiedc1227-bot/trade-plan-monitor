@@ -1,5 +1,7 @@
 # PMA-T13 source obligations and blockers — 2026-11-16
 
+> Links to retired case-specific fixtures and regressions in this matrix point to historical evidence. Their recorded obligation IDs, states and approval boundaries remain in the matrix. See the [read-only archive guide](../operations/stock-specific-archives.md).
+
 Status: **FIRST-SLICE RECONCILIATION; T13/C05 OPEN; NOT A FROZEN CORPUS**. [Chinese review copy](pma-t13-obligation-matrix-2026-11-16.zh-CN.md).
 
 ## TOM-01 — Baseline, method and evidence boundary
@@ -189,7 +191,7 @@ The fixture pins 1,252 Unicode code points, 2,950 UTF-8 bytes, 58 source anchors
 
 ### X05 sizing-order compatibility gap
 
-The source span `[1089,1118)` requires applying both the selected ATR tier and the market factor before one legal floor. The retained Schema8 witness selects the upper tier at exactly `0.06`. Existing P2 floors the tier quantity to Q0 before the market factor and the subsequent legal floor. With base 1,000 shares, multipliers 0.25 and 0.5, and the dated local 100/100 grid, P2 uses Q0=200 and a weak-market ceiling of 100, while the source order gives a ceiling of 125. Both finish at 100. With a synthetic 100/200 grid, P2 produces an authorization of 0 and the source order yields a legal candidate of 100. The synthetic grid distinguishes the formulas without asserting that it applies to the instrument. The original positive expectation remains. Full acceptance needs a carrier for the source's one-floor order, while existing Schema8 keeps its approved order. [Source](../../tests/fixtures/plan_assurance/pma-x05-source.txt) · [Independent sizing relation](../../tests/fixtures/plan_assurance/pma-x05-sizing-truth.json) · [Isolated regression](../../tests/unit/test_pma_x05_sizing_order.py)
+The source span `[1089,1118)` requires applying both the selected ATR tier and the market factor before one legal floor. The retained Schema8 witness selects the upper tier at exactly `0.06`. Existing P2 floors the tier quantity to Q0 before the market factor and the subsequent legal floor. With base 1,000 shares, multipliers 0.25 and 0.5, and the dated local 100/100 grid, P2 uses Q0=200 and a weak-market ceiling of 100, while the source order gives a ceiling of 125. Both finish at 100. With a synthetic 100/200 grid, P2 produces an authorization of 0 and the source order yields a legal candidate of 100. The synthetic grid distinguishes the formulas without asserting that it applies to the instrument. The original positive expectation remains. Full acceptance needs a carrier for the source's one-floor order, while existing Schema8 keeps its approved order. [Source](../../tests/fixtures/plan_assurance/pma-x05-source.txt) · [Independent sizing relation](evidence/2026-12-09-stock-specific-branch-retirement/055-pma-x05-sizing-truth.json.archive) · [Isolated regression](evidence/2026-12-09-stock-specific-branch-retirement/109-test_pma_x05_sizing_order.py.archive)
 
 ### X06 reference and REQUIRED economics gaps
 

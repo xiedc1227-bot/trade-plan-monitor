@@ -1,5 +1,7 @@
 # 实施计划与任务：plan-monitor-assurance
 
+> 下文引用的原始 03 工具及固定案例证明命令用于记录历史工作。可通过[只读归档查询说明](../docs/operations/stock-specific-archives.zh-CN.md)查阅其归档原始字节。当前通用 PMA 审核和审批要求继续适用。
+
 状态：实施中 — 2026-10-27。PMA-D01–D06及实施已批准，任务标记以实际证据为准。[英文规范版](plan-monitor-assurance.md) · [六项建议决策及模块地图](../docs/specifications/monitoring/SPEC-plan-monitor-assurance.zh-CN.md)。
 
 ## PMA-P01 — 授权、依赖与切片

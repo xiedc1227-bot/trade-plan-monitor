@@ -1,5 +1,7 @@
 # PMA-T13原文义务与阻断矩阵 — 2026-11-16
 
+> 本表中已退役的案例专用夹具和回归用例链接指向历史证据。对应的义务 ID、状态和审批边界保留在本表中。参见[只读归档查询说明](../operations/stock-specific-archives.zh-CN.md)。
+
 状态：**首片对账；T13/C05开放；不是已冻结语料**。[英文正式输入](pma-t13-obligation-matrix-2026-11-16.md)。
 
 ## TOM-01 — 基线、方法与证据边界
@@ -189,7 +191,7 @@ Schema11 离线分析对原尾句仍未验证，并在来源哈希校验处拒�
 
 ### X05 数量取整顺序差距
 
-原文 `[1089,1118)` 要求先应用 ATR 档位和大盘因子，再按合法网格取整一次。留存 Schema8 见证在比值恰好为 `0.06` 时命中最高档。现有 P2 先将档位数量取整得到 Q0，再乘大盘因子并按合法网格取整。以基数 1,000 股、乘数 0.25 和 0.5 及当日本地 100/100 网格计算，P2 的 Q0 为 200 股、偏弱上限为 100 股，原文顺序的上限为 125 股，两者最终均为 100 股。换成合成 100/200 网格，P2 授权 0 股，原文顺序得到合法候选 100 股。合成网格只用于区分两种公式。保留原始正例预期。完整验收需要能承载原文单次取整的表示，既有 Schema8 沿用获批顺序。[原文](../../tests/fixtures/plan_assurance/pma-x05-source.txt) · [独立数量关系](../../tests/fixtures/plan_assurance/pma-x05-sizing-truth.json) · [隔离回归](../../tests/unit/test_pma_x05_sizing_order.py)
+原文 `[1089,1118)` 要求先应用 ATR 档位和大盘因子，再按合法网格取整一次。留存 Schema8 见证在比值恰好为 `0.06` 时命中最高档。现有 P2 先将档位数量取整得到 Q0，再乘大盘因子并按合法网格取整。以基数 1,000 股、乘数 0.25 和 0.5 及当日本地 100/100 网格计算，P2 的 Q0 为 200 股、偏弱上限为 100 股，原文顺序的上限为 125 股，两者最终均为 100 股。换成合成 100/200 网格，P2 授权 0 股，原文顺序得到合法候选 100 股。合成网格只用于区分两种公式。保留原始正例预期。完整验收需要能承载原文单次取整的表示，既有 Schema8 沿用获批顺序。[原文](../../tests/fixtures/plan_assurance/pma-x05-source.txt) · [独立数量关系](evidence/2026-12-09-stock-specific-branch-retirement/055-pma-x05-sizing-truth.json.archive) · [隔离回归](evidence/2026-12-09-stock-specific-branch-retirement/109-test_pma_x05_sizing_order.py.archive)
 
 ### X06 参考价与 REQUIRED 经济性差距
 

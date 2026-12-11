@@ -1,6 +1,6 @@
 # X09 无日期固定指标阈值
 
-> 历史验收记录。X09 原始证明保留在归档中，固定原文分析器已从产品退役。继续保留与个股无关的 Schema 11 指标模型和求值器。
+> 历史验收记录。下文编号的实施步骤和固定原文分析描述原始 X09 证明。固定原文分析器已退役。与个股无关的 Schema 11 指标模型和求值器仍可通过显式离线入口使用。活动路径继续拒绝不受支持的契约。可通过[只读归档查询说明](../../operations/stock-specific-archives.zh-CN.md)查阅归档证明。
 用户于 2026-11-25 批准 `schema_version: 11` 与 `execution_version: "condition-plan-v7"` 的离线模型及编解码首片。新格式须经显式离线选择。现有 API、旧计划读法和冻结入口继续拒绝该格式。既有 X09 正例预期、T13 冻结要求及 C05 验收仍然有效。
 
 ## X09-FT01 — 原文与实测行为
@@ -75,13 +75,13 @@
 
 本片记录原文声明。运行时 `D`／`D-1` 选择、交易所日历、停牌和缺失观测仍需独立证据。相邻的合成求值回归覆盖从周五跨到周一，以及缺少周五观测时拒绝输入。测试也表明，当前求值器在缺少本日日线棒时可能使用前一棒。[日线条件回归](../../../tests/unit/test_daily_conditions.py)
 
-离线 `analyze_x09_buy_grid_offline` 检查将 `[180,219)` 绑定到留存原文和确切的 `plan-review-content-v8` 候选哈希。它核对候选固定的 100 股是否落在规则库中指定日期的最小买入量及递增单位与正 100 股模拟整手的交集中。结果保留规则日期、规则版本和计划数量。数量不符时返回 `UNSATISFIED`，指定日期的规则不可用时返回 `MISSING_INPUT`。计划数量保持固定，结果仍为 `PARTIAL_OFFLINE`，且 `authority_granted=False`。实际可交易性以及网格规则未知时的运行暂停仍需单独证据。[买入网格回归](../../../tests/unit/test_x09_buy_grid_source.py)
+离线 `analyze_x09_buy_grid_offline` 检查将 `[180,219)` 绑定到留存原文和确切的 `plan-review-content-v8` 候选哈希。它核对候选固定的 100 股是否落在规则库中指定日期的最小买入量及递增单位与正 100 股模拟整手的交集中。结果保留规则日期、规则版本和计划数量。数量不符时返回 `UNSATISFIED`，指定日期的规则不可用时返回 `MISSING_INPUT`。计划数量保持固定，结果仍为 `PARTIAL_OFFLINE`，且 `authority_granted=False`。实际可交易性以及网格规则未知时的运行暂停仍需单独证据。[买入网格回归](../../verification/evidence/2026-12-09-stock-specific-branch-retirement/124-test_x09_buy_grid_source.py.archive)
 
-独立的 `analyze_x09_sellable_inventory_offline` 核验将 `[226,231)`「和可卖库存」、T+1 锚点 `[219,226)`、留存 UTF-8 原文和固定的 `plan-review-content-v8` 候选绑定到一个传入的合成批次。它重新校验开仓批次和正整手请求量，并核对取得日和观测日的交易所开放日历记录。核实的报告量低于请求量时（含零）返回 `UNSATISFIED`，恰好足额时返回 `SATISFIED`。观测当日取得的批次不能具有正可卖量。缺少或不一致的日历证据，以及缺少必要的批次或请求事实，均返回 `MISSING_INPUT`。错绑跨度、改写原文和改变候选均被拒绝。独立结果保持 `PARTIAL_OFFLINE`，且 `authority_granted=False`。实际账户可卖量和提醒取消行为继续待证。[可卖库存回归](../../../tests/unit/test_x09_sellable_inventory_source.py)
+独立的 `analyze_x09_sellable_inventory_offline` 核验将 `[226,231)`「和可卖库存」、T+1 锚点 `[219,226)`、留存 UTF-8 原文和固定的 `plan-review-content-v8` 候选绑定到一个传入的合成批次。它重新校验开仓批次和正整手请求量，并核对取得日和观测日的交易所开放日历记录。核实的报告量低于请求量时（含零）返回 `UNSATISFIED`，恰好足额时返回 `SATISFIED`。观测当日取得的批次不能具有正可卖量。缺少或不一致的日历证据，以及缺少必要的批次或请求事实，均返回 `MISSING_INPUT`。错绑跨度、改写原文和改变候选均被拒绝。独立结果保持 `PARTIAL_OFFLINE`，且 `authority_granted=False`。实际账户可卖量和提醒取消行为继续待证。[可卖库存回归](../../verification/evidence/2026-12-09-stock-specific-branch-retirement/125-test_x09_sellable_inventory_source.py.archive)
 
-独立的 `analyze_x09_alert_purpose_offline` 核验将 `[602,608)`「取消买入计划」绑定到留存 UTF-8 原文、固定的 `plan-review-content-v8` 候选及其 `alert_rules[0]` 的 `RISK_ALERT`。它复用 `alert_span=(588,629)` 对正式日线收盘严格低于 900 分和仅提醒范围的核对。结果将确切用途引文记为 `CONTEXT_VERIFIED`，`paths=()`，保持 `PARTIAL_OFFLINE` 且 `authority_granted=False`。错选相邻跨度、非整数端点、等长改写后重算来源哈希以及改变候选均被拒绝。组合来源结果仍保留该用途的待证跨度。实际通知文案、送达和取消仍需单独证据。[提醒用途回归](../../../tests/unit/test_x09_alert_purpose_source.py)
+独立的 `analyze_x09_alert_purpose_offline` 核验将 `[602,608)`「取消买入计划」绑定到留存 UTF-8 原文、固定的 `plan-review-content-v8` 候选及其 `alert_rules[0]` 的 `RISK_ALERT`。它复用 `alert_span=(588,629)` 对正式日线收盘严格低于 900 分和仅提醒范围的核对。结果将确切用途引文记为 `CONTEXT_VERIFIED`，`paths=()`，保持 `PARTIAL_OFFLINE` 且 `authority_granted=False`。错选相邻跨度、非整数端点、等长改写后重算来源哈希以及改变候选均被拒绝。组合来源结果仍保留该用途的待证跨度。实际通知文案、送达和取消仍需单独证据。[提醒用途回归](../../verification/evidence/2026-12-09-stock-specific-branch-retirement/122-test_x09_alert_purpose_source.py.archive)
 
-独立的 `evaluate_x09_buy_on_session_offline` 核验将留存的 D 声明 `[167,179)` 和日线 BUY 关系 `[433,588)` 绑定至确切原文和候选哈希。它接收显式目标交易日 `D` 和上海时区截止时点。认证日线序列须以 D 为末棒，使用 D 的复权基准，且所有观测在截止时点前或当时已可用、已接收。D 缺棒、未确认或停牌、观测晚于截止时点，或末棒属于其他交易日时，返回 `MISSING_INPUT`。D 证据有效时，复用已有五叶 BUY 求值，历史停牌和成交量窗口行为沿用既有求值器。结果仍为 `PARTIAL_OFFLINE`，且 `authority_granted=False`。实际运行准入、提醒送达和取消仍需独立证据。[指定交易日回归](../../../tests/unit/test_x09_buy_daily_offline.py)
+独立的 `evaluate_x09_buy_on_session_offline` 核验将留存的 D 声明 `[167,179)` 和日线 BUY 关系 `[433,588)` 绑定至确切原文和候选哈希。它接收显式目标交易日 `D` 和上海时区截止时点。认证日线序列须以 D 为末棒，使用 D 的复权基准，且所有观测在截止时点前或当时已可用、已接收。D 缺棒、未确认或停牌、观测晚于截止时点，或末棒属于其他交易日时，返回 `MISSING_INPUT`。D 证据有效时，复用已有五叶 BUY 求值，历史停牌和成交量窗口行为沿用既有求值器。结果仍为 `PARTIAL_OFFLINE`，且 `authority_granted=False`。实际运行准入、提醒送达和取消仍需独立证据。[指定交易日回归](../../verification/evidence/2026-12-09-stock-specific-branch-retirement/123-test_x09_buy_daily_offline.py.archive)
 
 ## X09-FT04 — 获批后的最小实施片
 

@@ -1,5 +1,7 @@
 # Implementation plan and tasks: plan-monitor-assurance
 
+> The Original 03 tooling and fixed-case proof commands cited below document historical work. Inspect their archived bytes through the [read-only archive guide](../docs/operations/stock-specific-archives.md). The current generic PMA review and approval requirements still apply.
+
 Status: IMPLEMENTING — 2026-10-27. PMA-D01–D06 and implementation are approved; task marks reflect actual evidence. [Chinese copy](plan-monitor-assurance.zh-CN.md) · [six proposed decisions and module map](../docs/specifications/monitoring/SPEC-plan-monitor-assurance.md).
 
 ## PMA-P01 — Authority, dependencies and slicing

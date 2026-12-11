@@ -1,5 +1,7 @@
 # PMA-T13 X02 只读准入差距
 
+> X02 历史准入复核。固定原文校验器及案例专用回归用例已退役。复核结论、原文证据和当时的决策均保留。当前产品通过通用审核路径核验原文准入。参见[只读归档查询说明](../operations/stock-specific-archives.zh-CN.md)。
+
 BUY、SELL 和双收盘风险使用同一份完整的 Schema5 合成候选。留存的 X02 原文是构造验收案例，预期仍为 `PASS_FOR_HUMAN_REVIEW`。三项离线证据均返回 `PARTIAL_OFFLINE` 和 `authority_granted=False`。现有准入评估返回 `BLOCKED` 和 `authority_granted=False`。 [独立原文真值](pma-t13-x02-source-truth-2026-11-26.zh-CN.md) · [验收矩阵](../specifications/monitoring/SPEC-extraction-v12-acceptance.zh-CN.md)
 
 ## 固定输入
@@ -162,7 +164,7 @@ BUY 只读探针使用同一候选、同一天和同一认证序列，独立复�
 
 ## X02 提示和输出预算离线验收
 
-2026-11-28，离线检查沿用上文固定原文、候选及已提交的 [X02 独立真值夹具](../../tests/fixtures/plan_assurance/pma-x02-truth.json)。检查实际组装的完整单条用户消息，其中保留全部原文。X02 无前序载荷。合成请求使用 50,000 字符输入上限、4,096 token 输出上限、30 秒超时和零重试。检查未加载用户配置。
+2026-11-28，离线检查沿用上文固定原文、候选及已提交的 [X02 独立真值夹具](evidence/2026-12-09-stock-specific-branch-retirement/017-pma-x02-truth.json.archive)。检查实际组装的完整单条用户消息，其中保留全部原文。X02 无前序载荷。合成请求使用 50,000 字符输入上限、4,096 token 输出上限、30 秒超时和零重试。检查未加载用户配置。
 
 | 提示快照 | 字符数 | UTF-8 字节数 | 剩余字符 | UTF-8 SHA-256 |
 | --- | ---: | ---: | ---: | --- |
@@ -194,7 +196,7 @@ BUY 只读探针使用同一候选、同一天和同一认证序列，独立复�
 | `ordinary_rules[1].status` | `ENABLED` | SELL 同样区分状态、有效期和激活。SELL 状态仍须使用现有人工补证。 |
 | `ordinary_rules[1].invalidation` | `RISK_OR_REVIEWED_INVALIDATION` | 原文 `[933,1023)` 的待执行取消归属 BUY。借给 SELL 时返回 `SOURCE_RELATION_MISMATCH`。SELL 仍须使用现有人工补证，按确认口径取消待执行信号并保留已成交记录。 |
 
-逐项在内存复算已批准的 `HUMAN_SUPPLEMENT`，每次只将当前审核的 6 个字段缺项降到 5 个。合并全部 6 项后为 0。原始 v12 协议逐项拒绝人工来源。91 项绑定的原始输出仍不完整，保留原始 6 个字段和 3 个分句缺项。干净源码快照通过 397 项 X02 真值、日线审核和来源覆盖测试。4,096 token 继续待证。本轮没有新增补证登记、签发回执、调用供应商、修改契约或执行流程，也未冻结全表。[独立真值](../../tests/fixtures/plan_assurance/pma-x02-truth.json#L316) · [来源归属校验](../../src/trade_plan_monitor/ai/source_coverage.py#L124)
+逐项在内存复算已批准的 `HUMAN_SUPPLEMENT`，每次只将当前审核的 6 个字段缺项降到 5 个。合并全部 6 项后为 0。原始 v12 协议逐项拒绝人工来源。91 项绑定的原始输出仍不完整，保留原始 6 个字段和 3 个分句缺项。干净源码快照通过 397 项 X02 真值、日线审核和来源覆盖测试。4,096 token 继续待证。本轮没有新增补证登记、签发回执、调用供应商、修改契约或执行流程，也未冻结全表。[独立真值](evidence/2026-12-09-stock-specific-branch-retirement/017-pma-x02-truth.json.archive#L316) · [来源归属校验](../../src/trade_plan_monitor/ai/source_coverage.py#L124)
 
 ## PMA-X02 的 T13 单例待冻结记录
 
@@ -204,7 +206,7 @@ BUY 只读探针使用同一候选、同一天和同一认证序列，独立复�
 | --- | --- |
 | [留存原文](../../tests/fixtures/plan_assurance/pma-x02-source.txt) | 2,285 个 UTF-8 字节和码点。SHA-256 `de189ccc330601cdb9349f295497f388483dc847f6ee2ee9c18794b63ed11b28`。 |
 | [Schema5 候选](../../tests/fixtures/plan_assurance/pma-x02-candidate.json) | 2,998 字节。JSON SHA-256 `217a70f627e1250b00b45277e68a191aad904deb21cde5136eae74132ce4bbb8`。语义内容 SHA-256 `b6dba5654607d2e08e13888003d935308809bdbe760e7b90133c6201b64e803d`。 |
-| [独立真值](../../tests/fixtures/plan_assurance/pma-x02-truth.json) | 已提交 UTF-8 字节的 SHA-256 为 `9ed40705f7009280080a55f934696d8e8ebc89c5164b7ca6bb3029f99b106961`。25 条义务与 31 个原文跨度均已对留存原文复核。 |
+| [独立真值](evidence/2026-12-09-stock-specific-branch-retirement/017-pma-x02-truth.json.archive) | 已提交 UTF-8 字节的 SHA-256 为 `9ed40705f7009280080a55f934696d8e8ebc89c5164b7ca6bb3029f99b106961`。25 条义务与 31 个原文跨度均已对留存原文复核。 |
 
 | 证据路径 | 字段／分句缺项 | 复核结果 |
 | --- | --- | --- |

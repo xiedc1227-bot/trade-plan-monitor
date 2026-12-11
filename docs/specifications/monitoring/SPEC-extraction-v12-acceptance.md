@@ -43,6 +43,8 @@ Subject to approved PMA-D05 plus explicit implementation instruction: run each o
 
 Atomically reserve an attempt in the shared campaign ledger before sending. Concurrent commands and process restart cannot reset or overspend the48 ceiling. Crashes, timeouts and uncertain delivery never refund a reserved send; only a local preflight with proven zero I/O is not a physical attempt. Keep planned-run, reserved-send and received-response counts separate.
 
+> Historical Original 03 evidence. The fixed-case attempt ledger, transport and preflight were retired. The shared campaign budget and external authorization requirements above still apply. Use the [read-only archive guide](../../operations/stock-specific-archives.md) to inspect the original records.
+
 Use the existing configured extraction service, no new account/model shopping. Keep current resource/admission settings in the frozen manifest, including the existing50000-character default input budget where applicable; do not truncate source, remove bindings, raise limits or change expected positives merely to pass. If a full plan cannot fit or complete under the declared configuration, record that capability/resource failure and present any proposed limit/cost change for review. Capture cancellation/timeout honestly; a transport timeout is not proof that no request reached the provider.
 
 All response artifacts and grading occur in a dedicated isolated acceptance directory/store. No actual plan save/review/activation, inventory/capital mutation, migration, market acquisition or notification sending is part of these extraction calls. Commit only approved redacted evidence; never provider keys, full sensitive configuration or unapproved original material.
