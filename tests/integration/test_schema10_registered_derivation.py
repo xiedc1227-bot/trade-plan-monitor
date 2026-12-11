@@ -2,7 +2,7 @@
 
 import json
 import sqlite3
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from dataclasses import replace
 from datetime import datetime, timedelta
 from hashlib import sha256
@@ -405,6 +405,55 @@ def registered_initial_review(mode, *, auxiliary_sources=()):
         register(store, command, reviewed, receipt)
         connection.commit()
         yield mode, connection, reviewed.record, receipt
+
+
+def test_first_automatic_review_rolls_back_wrong_manifest_then_reopens_exact_review(
+    initial_snapshot, synthetic_initial_review, tmp_path,
+):
+    candidate_db, before, original_input = initial_snapshot
+    _, reviewed_db, expected, receipt = synthetic_initial_review
+    assert (before.revision, before.review_revision) == (2, 0)
+    assert (expected.revision, expected.review_revision) == (3, 1)
+    with cloned((reviewed_db,)) as reference_db:
+        command, response = Schema10PreparationStore(reference_db).read_schema10_operation(
+            receipt.command_id,
+        )
+    wrong_manifest = b2_signed(type(receipt), receipt.model_dump(mode="json") | {
+        "frozen_manifest_hash": "0" * 64,
+    })
+    assert wrong_manifest.evidence_key == receipt.evidence_key
+    assert wrong_manifest.evidence_hash != receipt.evidence_hash
+
+    path = tmp_path / "first-review.sqlite3"
+    with closing(sqlite3.connect(path)) as writer:
+        candidate_db.backup(writer)
+        writer.execute("BEGIN IMMEDIATE")
+        store = Schema10PreparationStore(writer)
+        original_rows = tuple(writer.iterdump())
+        with pytest.raises(Schema10StoreIntegrityError) as rejected:
+            register(store, command, response, wrong_manifest)
+        assert "review receipt differs" in str(rejected.value.__cause__)
+        assert writer.in_transaction
+        assert tuple(writer.iterdump()) == original_rows
+
+        assert register(store, command, response, receipt) == response
+        reviewed_rows = tuple(writer.iterdump())
+        assert register(store, command, response, receipt) == response
+        assert writer.in_transaction
+        assert tuple(writer.iterdump()) == reviewed_rows
+        writer.commit()
+
+    reference = models.ReviewedPlanReference(
+        preparation_id=before.preparation_id, manifest_hash=expected.manifest.manifest_hash,
+    )
+    with closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)) as reader:
+        reader.execute("BEGIN")
+        selected = Schema10PreparationStore(reader).reread_synthetic_initial_review(reference)
+        assert (selected.record, selected.review) == (expected, receipt)
+        assert (selected.review_command, selected.review_response) == (command, response)
+        (registered_input,) = selected.record.inputs
+        assert models.content_bytes(registered_input) == models.content_bytes(original_input)
+        assert reader.in_transaction and reader.total_changes == 0
 
 
 @pytest.mark.parametrize(
