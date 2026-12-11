@@ -46,6 +46,9 @@ def test_crlf_original01_price_roles_leave_inclusivity_and_risk_scope_open():
     no_chase = json.loads(rows[1243].constraint.semantics_json)
     assert no_chase["range_fen"] == [2730, 2770]
     assert no_chase["outcome"] == "DO_NOT_CHASE" and no_chase["include_low"] is None
+    cancel = json.loads(rows[1292].constraint.semantics_json)
+    assert rows[1292].scope == "BUY" and cancel["comparator"] == "LT"
+    assert cancel["price_fen"] == 2599 and cancel["requires_rule_owner"]
     assert {891, 922}.isdisjoint(rows)
 
 
