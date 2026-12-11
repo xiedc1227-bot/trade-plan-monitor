@@ -876,6 +876,9 @@ class Schema10CreateCommand(_Schema10Command):
         return self
 
 
+Schema10InitialInput = PreparationInputEvidence
+
+
 class Schema10CandidateCommand(_Schema10Command):
     schema_version: Literal["schema10-preparation-candidate-command-v1"]
     preparation_id: StableIdentifier
@@ -883,7 +886,7 @@ class Schema10CandidateCommand(_Schema10Command):
     item_index: Index
     candidate: Schema10Candidate
     mapping: BuySuspensionPlanCandidateReview
-    input: PreparationInputEvidence | None
+    input: Schema10InitialInput | None
     attempt: CollectionPreparationAttempt | None
 
     @model_validator(mode="after")
@@ -1123,7 +1126,7 @@ class Schema10PreparationRecord(_Content):
     reviewed_base: ReviewedPlanReference | None
     items: tuple[Schema10RecordItem, ...] = Field(min_length=1, max_length=256)
     auxiliary_sources: tuple[Schema10AuxiliarySource, ...] = Field(max_length=256)
-    inputs: tuple[PreparationInputEvidence, ...] = Field(max_length=768)
+    inputs: tuple[Schema10InitialInput, ...] = Field(max_length=768)
     status: Literal["DRAFT", "CANDIDATE", "REVIEWED", "FAILED"]
     review_revision: Revision
     review: Schema10ReviewDeclaration | None

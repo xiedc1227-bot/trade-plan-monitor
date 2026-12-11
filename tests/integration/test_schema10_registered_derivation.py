@@ -3,6 +3,7 @@
 import json
 import sqlite3
 from contextlib import contextmanager
+from dataclasses import replace
 from datetime import datetime, timedelta
 from hashlib import sha256
 from uuid import UUID
@@ -42,13 +43,14 @@ from trade_plan_monitor.ai.source_candidate_models import (
     SourceCandidateAssurance,
     source_prefix_hash,
 )
-from trade_plan_monitor.ai.source_coverage_models import CoverageIssue
+from trade_plan_monitor.ai.source_coverage_models import CoverageAssessment, CoverageIssue
 from trade_plan_monitor.ai.source_derivation_replay import expand_update_with_evidence
 from trade_plan_monitor.ai.source_human_initial_assurance import (
     _assess_schema10_human_initial_current,
 )
 from trade_plan_monitor.ai.source_reuse_assurance import build_reuse_alias
 from trade_plan_monitor.ai.update_review import context_from_review, materialize_extraction
+from trade_plan_monitor.backtest import schema10_preparation_codec as codec
 from trade_plan_monitor.backtest import schema10_preparation_models as models
 from trade_plan_monitor.backtest.canonical import canonical_json
 from trade_plan_monitor.backtest.plan_schedule import LoopAccountContext
@@ -74,6 +76,137 @@ def initial_record(item, evidence):
         inputs=[evidence], status="CANDIDATE", review_revision=0, review=None, manifest=None,
         created_at="2026-11-19T09:00:00+08:00", updated_at="2026-11-19T09:00:01+08:00",
     ))
+
+
+def actual_initial_operations(item, evidence):
+    candidate_record = initial_record(item, evidence).model_copy(
+        update={"evidence_class": "ACTUAL_SOURCE"},
+    )
+    draft_record = json.loads(canonical_json(candidate_record))
+    draft_record.update(
+        revision=1, status="DRAFT", inputs=[], updated_at=draft_record["created_at"],
+    )
+    draft_record["items"][0].update(
+        candidate=None, mapping=None, candidate_revision=0, attempts=[], status="DRAFT",
+    )
+    create = parse(models.Schema10CreateCommand, dict(
+        schema_version="schema10-preparation-create-v1", preparation_id=evidence.preparation_id,
+        source=item.source, auxiliary_sources=[], reviewed_base=None,
+        evidence_class="ACTUAL_SOURCE",
+    ))
+    put = parse(models.Schema10CandidateCommand, dict(
+        schema_version="schema10-preparation-candidate-command-v1",
+        preparation_id=evidence.preparation_id, expected_revision=1, item_index=0,
+        candidate=item.candidate, mapping=item.mapping, input=evidence, attempt=item.attempts[-1],
+    ))
+    return ((create, response(create, draft_record, "actual-create-" + evidence.preparation_id)),
+            (put, response(put, candidate_record, "actual-put-" + evidence.preparation_id)))
+
+
+def register_actual_initial(store, operation, checkpoint=None):
+    command, observed = operation
+    return store.register_actual_initial_operation(
+        command, observed, expected_request_hash=command.request_hash,
+        expected_response_hash=observed.response_hash, checkpoint=checkpoint,
+    )
+
+
+def test_actual_initial_input_is_registered_and_read_from_its_owned_attempt(tmp_path):
+    item, evidence, checkpoint = initial_case(defaults=True, exclusion=True)
+    create, put = actual_initial_operations(item, evidence)
+    path = tmp_path / "actual-input.sqlite"
+    with sqlite3.connect(path) as connection:
+        initialize_schema10_store(connection)
+        store = Schema10PreparationStore(connection)
+        connection.execute("BEGIN IMMEDIATE")
+        register_actual_initial(store, create)
+        assert register_actual_initial(store, put, checkpoint) == put[1]
+        assert register_actual_initial(store, put, checkpoint) == put[1]
+        assert connection.execute(
+            "SELECT count(*) FROM schema10_preparation_evidence",
+        ).fetchone() == (1,)
+    with sqlite3.connect(path) as connection:
+        store = Schema10PreparationStore(connection)
+        connection.execute("BEGIN")
+        assert store.read_actual_initial_input(
+            evidence.preparation_id, checkpoint=checkpoint,
+        ) == evidence
+        assert connection.total_changes == 0
+        with pytest.raises(Schema10StoreIntegrityError, match="synthetic admission"):
+            store.read_schema10_input(evidence.preparation_id, 0, evidence.attempt_id)
+
+
+def test_actual_initial_input_rejects_missing_or_substituted_capture():
+    item, evidence, checkpoint = initial_case()
+    create, put = actual_initial_operations(item, evidence)
+    substituted = _resign_derivation(
+        evidence, raw_json=evidence.inputs.derivation.raw_json + "\r\n",
+    )
+    _, changed_put = actual_initial_operations(item, substituted)
+    with sqlite3.connect(":memory:") as connection:
+        initialize_schema10_store(connection)
+        store = Schema10PreparationStore(connection)
+        connection.execute("BEGIN IMMEDIATE")
+        register_actual_initial(store, create)
+        with pytest.raises(ValueError, match="checkpoint"):
+            register_actual_initial(store, put)
+        with pytest.raises(ValueError, match="immutable initial input differs"):
+            register_actual_initial(store, changed_put, checkpoint)
+        assert connection.execute(
+            "SELECT count(*) FROM schema10_preparation_idempotency",
+        ).fetchone() == (1,)
+        assert connection.execute(
+            "SELECT count(*) FROM schema10_preparation_evidence",
+        ).fetchone() == (0,)
+        register_actual_initial(store, put, checkpoint)
+        with pytest.raises(ValueError, match="independently captured checkpoint"):
+            store.read_actual_initial_input(evidence.preparation_id, checkpoint=replace(
+                checkpoint, item_bytes=b"{}",
+            ))
+
+
+def test_actual_initial_input_cannot_register_the_same_attempt_for_a_second_owner():
+    item, evidence, checkpoint = initial_case()
+    create, put = actual_initial_operations(item, evidence)
+    another = PreparationInputEvidence.build(
+        preparation_id="another-initial-owner", item_index=0, attempt_id=evidence.attempt_id,
+        source_binding_hash=evidence.source_binding_hash, candidate_hash=evidence.candidate_hash,
+        candidate_json=evidence.candidate_json, inputs=evidence.inputs,
+        created_at=evidence.created_at,
+    )
+    another_create, another_put = actual_initial_operations(item, another)
+    with sqlite3.connect(":memory:") as connection:
+        initialize_schema10_store(connection)
+        store = Schema10PreparationStore(connection)
+        connection.execute("BEGIN IMMEDIATE")
+        register_actual_initial(store, create)
+        register_actual_initial(store, put, checkpoint)
+        register_actual_initial(store, another_create)
+        with pytest.raises(ValueError, match="attempt already belongs to another preparation"):
+            register_actual_initial(store, another_put, replace(
+                checkpoint, preparation_id=another.preparation_id,
+                input_evidence_hash=another.evidence_hash,
+            ))
+
+
+def test_actual_initial_input_codec_refuses_valid_wrapper_with_a_coverage_blocker():
+    item, evidence, _ = initial_case()
+    coverage = evidence.inputs.initial_coverage
+    blocked = CoverageAssessment.build(**(
+        coverage.model_dump(mode="python", exclude={"status", "evidence_hash", "issues"})
+        | {"obligations": coverage.obligations,
+           "issues": (CoverageIssue(code="SOURCE_CONTEXT_UNVERIFIED", path="source",
+                                    message="Test source coverage blocker"),)}
+    ))
+    create, (command, observed) = actual_initial_operations(
+        item, _resign_input(evidence, initial_coverage=blocked),
+    )
+    draft = create[1].record
+    with pytest.raises(ValueError, match="blocked coverage cannot be labeled VALID"):
+        codec._encode_actual_initial_response(
+            observed, expected_hash=observed.response_hash, command=command, context=draft,
+            expected_context_bytes=models.content_bytes(draft),
+        )
 
 
 def update_case(prior, source, preparation_id, *, warning=True, modify_position=False):

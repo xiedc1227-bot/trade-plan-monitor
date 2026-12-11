@@ -1,4 +1,4 @@
-"""Private synthetic SQLite registration, without ACTUAL or semantic proof authority.
+"""Private Schema10 SQLite registration and scoped semantic replays.
 
 The caller owns one connection and its transaction. Reads perform no DDL. Every
 read checks the reachable local registration graph, including historical operation
@@ -238,8 +238,13 @@ def _verify_prefix_aliases(proofs, lineage, parent_review, parent_manifest_hash)
 class _Snapshot:
     """One transaction-local check; no persistent cache or selected trust roots."""
 
-    def __init__(self, connection, preparation_id, *, command_id=None, evidence_key=None):
+    def __init__(self, connection, preparation_id, *, command_id=None, evidence_key=None,
+                 actual_initial=False):
         _schema(connection)
+        evidence_class = "ACTUAL_SOURCE" if actual_initial else "SYNTHETIC_CONTRACT"
+        admission = "actual initial" if actual_initial else "synthetic"
+        encode_response = (codec._encode_actual_initial_response if actual_initial
+                           else codec.encode_synthetic_response)
         self.records, self.operations, self.history, self.evidence = {}, {}, {}, {}
         self.review_floors, self.latest_review_revisions = {}, {}
         self.verified_review_proofs = {}
@@ -258,9 +263,9 @@ class _Snapshot:
             if row is not None:
                 record = _typed(row[1], models.Schema10PreparationRecord)
                 if row[0] != record.preparation_id or (
-                    record.evidence_class != "SYNTHETIC_CONTRACT"
+                    record.evidence_class != evidence_class
                 ):
-                    _fail("record SQL identity or synthetic admission differs")
+                    _fail(f"record SQL identity or {admission} admission differs")
                 self.records[target] = record
                 queue.extend(entry.preparation_id for entry in record.inputs)
             # The frozen operation table has no preparation_id projection. Safe
@@ -329,7 +334,7 @@ class _Snapshot:
             if response.operation == "REVIEW_AND_FREEZE":
                 floor = self.latest_review_revisions.get(record.preparation_id, 0)
                 self.review_floors[response.command_id] = floor
-            codec.encode_synthetic_response(
+            encode_response(
                 response, expected_hash=response.response_hash, command=command,
                 context=before,
                 expected_context_bytes=None if before is None else _validated_bytes(before),
@@ -441,7 +446,7 @@ class _Snapshot:
             ):
                 required.add(_key("LINEAGE", preparation_id=record.preparation_id))
         for value in self.evidence.values():
-            if isinstance(value, PreparationInputEvidence):
+            if isinstance(value, models.Schema10InitialInput):
                 if value.evidence_key not in required:
                     _fail("input has no owned producer command registration")
                 continue
@@ -567,12 +572,13 @@ class Schema10PreparationStore:
         self._connection = connection
         _schema(connection)
 
-    def _snapshot(self, preparation_id, *, command_id=None, evidence_key=None):
+    def _snapshot(self, preparation_id, *, command_id=None, evidence_key=None,
+                  actual_initial=False):
         if not self._connection.in_transaction:
             raise ValueError("caller-owned transaction required")
         try:
             return _Snapshot(self._connection, preparation_id, command_id=command_id,
-                             evidence_key=evidence_key)
+                             evidence_key=evidence_key, actual_initial=actual_initial)
         except (ValueError, TypeError, sqlite3.DatabaseError) as error:
             if isinstance(error, Schema10StoreIntegrityError):
                 raise
@@ -615,6 +621,44 @@ class Schema10PreparationStore:
     ) -> PreparationInputEvidence | None:
         return self._read_evidence("INPUT", preparation_id=preparation_id,
                                    item_index=item_index, attempt_id=attempt_id)
+
+    def read_actual_initial_input(
+        self, preparation_id: str, *, checkpoint: InitialDerivationCheckpoint,
+    ) -> models.Schema10InitialInput:
+        """Read the current initial INPUT using independently retained capture pins."""
+        item, evidence = self._actual_initial_input(preparation_id)
+        self._verify_actual_initial_input(item, evidence, checkpoint=checkpoint)
+        return evidence
+
+    def _verify_actual_initial_input(self, item, evidence, *, checkpoint):
+        verify_schema10_initial_derivation(item, evidence, checkpoint=checkpoint)
+
+    def regenerate_actual_initial_assurance(
+        self, preparation_id: str, *, checkpoint: InitialDerivationCheckpoint,
+    ) -> SourceCandidateAssurance:
+        """Rebuild initial source and ownership proof without admitting a review."""
+        item, evidence = self._actual_initial_input(preparation_id)
+        return _regenerate_initial_assurance(item, evidence, checkpoint=checkpoint)
+
+    def _actual_initial_input(
+        self, preparation_id: str,
+    ) -> tuple[models.Schema10Item, models.Schema10InitialInput]:
+        preparation_id = _IDENTIFIER.validate_python(preparation_id)
+        snapshot = self._snapshot(preparation_id, actual_initial=True)
+        _, item, evidence = self._registered_automatic_tail(snapshot, preparation_id)
+        self._require_actual_attempt_owner(evidence)
+        return item, evidence
+
+    def _require_actual_attempt_owner(self, evidence):
+        another_owner = self._connection.execute(
+            f"SELECT 1 FROM {_EVIDENCE} e JOIN {_RECORD} r USING (preparation_id) "
+            "WHERE e.preparation_id != ? AND e.kind='INPUT' "
+            "AND json_extract(r.document_json,'$.evidence_class')='ACTUAL_SOURCE' "
+            "AND json_extract(e.payload_json,'$.attempt_id')=? LIMIT 1",
+            (evidence.preparation_id, evidence.attempt_id),
+        ).fetchone()
+        if another_owner is not None:
+            _fail("actual initial attempt already belongs to another preparation")
 
     def read_schema10_human(
         self, preparation_id: str, item_index: int, after_revision: int,
@@ -758,7 +802,7 @@ class Schema10PreparationStore:
         if record is None:
             raise KeyError(preparation_id)
         if record.workflow != "SINGLE":
-            _fail("semantic replay requires the current synthetic SINGLE")
+            _fail("semantic replay requires the current SINGLE")
         index = len(record.items) - 1
         tail = record.items[index]
         if (tail.status != "CANDIDATE" or tail.candidate is None or tail.mapping is None
@@ -775,7 +819,7 @@ class Schema10PreparationStore:
         key = _key("INPUT", preparation_id=preparation_id, item_index=index,
                    attempt_id=attempt.attempt_id)
         evidence = snapshot.evidence.get(key)
-        if (type(evidence) is not PreparationInputEvidence or command.input is None
+        if (not isinstance(evidence, models.Schema10InitialInput) or command.input is None
                 or (command.attempt is not None
                     and _validated_bytes(command.attempt) != _validated_bytes(attempt))
                 or _validated_bytes(command.input) != _validated_bytes(evidence)
@@ -1063,11 +1107,50 @@ class Schema10PreparationStore:
         transaction active. Exact replay returns its historic response even after
         later revisions; it never applies again. ACTUAL admission is unavailable.
         """
+        return self._register_operation(
+            command, response, expected_request_hash=expected_request_hash,
+            expected_response_hash=expected_response_hash, evidence=evidence,
+        )
+
+    def register_actual_initial_operation(
+        self, command: models.Schema10CreateCommand | models.Schema10CandidateCommand,
+        response: models.Schema10OperationResponse, *, expected_request_hash: str,
+        expected_response_hash: str, checkpoint: InitialDerivationCheckpoint | None = None,
+    ) -> models.Schema10OperationResponse:
+        """Register the isolated initial draft or its one independently pinned v13 INPUT."""
+        if type(response) is not models.Schema10OperationResponse:
+            raise ValueError("exact actual initial response required")
+        if type(command) is models.Schema10CreateCommand:
+            if checkpoint is not None:
+                raise ValueError("actual initial creation does not accept an input checkpoint")
+            evidence = ()
+        elif type(command) is models.Schema10CandidateCommand:
+            if command.input is None or type(checkpoint) is not InitialDerivationCheckpoint:
+                raise ValueError("actual initial candidate requires its captured input checkpoint")
+            item = models.Schema10Item.model_validate(
+                response.record.items[0].model_dump(mode="python", exclude={"status"}),
+            )
+            self._verify_actual_initial_input(item, command.input, checkpoint=checkpoint)
+            evidence = (command.input,)
+        else:
+            raise ValueError("actual initial input supports only CREATE_SINGLE and PUT_CANDIDATE")
+        return self._register_operation(
+            command, response, expected_request_hash=expected_request_hash,
+            expected_response_hash=expected_response_hash, evidence=evidence, actual_initial=True,
+        )
+
+    def _register_operation(
+        self, command, response, *, expected_request_hash, expected_response_hash,
+        evidence, actual_initial=False,
+    ):
         if type(command) not in models.COMMAND_TYPES or type(response) is not (
             models.Schema10OperationResponse
         ):
             raise ValueError("exact new command and response required")
-        before = self._snapshot(command.preparation_id, command_id=response.command_id)
+        before = self._snapshot(command.preparation_id, command_id=response.command_id,
+                                actual_initial=actual_initial)
+        if actual_initial and evidence:
+            self._require_actual_attempt_owner(evidence[0])
         if command.request_hash != expected_request_hash or response.response_hash != (
             expected_response_hash
         ):
@@ -1089,7 +1172,9 @@ class Schema10PreparationStore:
                 raise ValueError("PREPARATION_EXISTS")
         elif previous is None or response.record.revision != previous.revision + 1:
             raise ValueError("REVISION_CONFLICT")
-        codec.encode_synthetic_response(
+        encode_response = (codec._encode_actual_initial_response if actual_initial
+                           else codec.encode_synthetic_response)
+        encode_response(
             response, expected_hash=expected_response_hash, command=command,
             context=previous,
             expected_context_bytes=None if previous is None else models.content_bytes(previous),
@@ -1123,7 +1208,8 @@ class Schema10PreparationStore:
                     entry.evidence_key, entry.preparation_id, entry.kind,
                     models.content_bytes(entry).decode(), entry.evidence_hash,
                 ))
-            self._snapshot(command.preparation_id, command_id=response.command_id)
+            self._snapshot(command.preparation_id, command_id=response.command_id,
+                           actual_initial=actual_initial)
         except BaseException:
             self._connection.execute(f"ROLLBACK TO {savepoint}")
             self._connection.execute(f"RELEASE {savepoint}")

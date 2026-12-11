@@ -86,18 +86,23 @@ def _same(left, right):
     return canonical_json(left) == canonical_json(right)
 
 
-def _synthetic_record(value):
+def _checked_record(value, evidence_class="SYNTHETIC_CONTRACT"):
     if type(value) is not _values.Schema10PreparationRecord:
         raise ValueError("exact new record context required")
     checked = type(value).model_validate(value)
-    if checked.evidence_class != "SYNTHETIC_CONTRACT":
+    if checked.evidence_class != evidence_class:
+        if evidence_class == "ACTUAL_SOURCE":
+            raise ValueError("actual initial input requires an ACTUAL_SOURCE record")
         raise ValueError("ACTUAL_SOURCE admission is not connected")
     return checked
 
 
 def encode_synthetic_record(value, *, expected_bytes: bytes) -> bytes:
     """Record C bytes have no invented record-domain hash or authority meaning."""
-    checked = _synthetic_record(value)
+    return _record_bytes(_checked_record(value), expected_bytes)
+
+
+def _record_bytes(checked, expected_bytes):
     if type(expected_bytes) is not bytes:
         raise ValueError("independent expected record bytes required")
     encoded = content_bytes(checked)
@@ -120,24 +125,25 @@ def decode_synthetic_record(encoded: bytes, *, expected_bytes: bytes):
     return value
 
 
-def _before_record(context, expected_context_bytes):
+def _before_record(context, expected_context_bytes, evidence_class):
     if context is None:
         raise ValueError("explicit synthetic before-record context required")
-    encode_synthetic_record(context, expected_bytes=expected_context_bytes)
-    return _synthetic_record(context)
+    checked = _checked_record(context, evidence_class)
+    _record_bytes(checked, expected_context_bytes)
+    return checked
 
 
-def _command_value(value, context, expected_context_bytes):
+def _command_value(value, context, expected_context_bytes, evidence_class="SYNTHETIC_CONTRACT"):
     if type(value) not in _values.COMMAND_TYPES:
         raise ValueError("exact new Schema10 command required; legacy fallback is forbidden")
     checked = type(value).model_validate(value)
     if type(checked) in {_values.Schema10CreateCommand, _values.Schema10ComposeCommand}:
-        if checked.evidence_class != "SYNTHETIC_CONTRACT":
+        if checked.evidence_class != evidence_class:
             raise ValueError("ACTUAL_SOURCE admission is not connected")
         if context is not None or expected_context_bytes is not None:
             raise ValueError("create/compose commands do not use a before-record context")
         return checked, None
-    before = _before_record(context, expected_context_bytes)
+    before = _before_record(context, expected_context_bytes, evidence_class)
     if (
         before.workflow != "SINGLE"
         or before.preparation_id != checked.preparation_id
@@ -256,12 +262,15 @@ def _candidate_attempts(before, attempt):
     return (*attempts, attempt)
 
 
-def _response_pair(value, command, context, expected_context_bytes, previous_review_revision):
+def _response_pair(
+    value, command, context, expected_context_bytes, previous_review_revision,
+    evidence_class="SYNTHETIC_CONTRACT",
+):
     if type(value) is not _values.Schema10OperationResponse:
         raise ValueError("exact new operation response required")
     checked = type(value).model_validate(value)
-    after = _synthetic_record(checked.record)
-    command, before = _command_value(command, context, expected_context_bytes)
+    after = _checked_record(checked.record, evidence_class)
+    command, before = _command_value(command, context, expected_context_bytes, evidence_class)
     if previous_review_revision is not None:
         if type(command) is not _values.Schema10ReviewCommand or (
             type(previous_review_revision) is not int
@@ -399,6 +408,42 @@ def encode_synthetic_response(
     checked = _response_pair(
         value, command, context, expected_context_bytes, previous_review_revision
     )
+    if checked.response_hash != expected_hash:
+        raise ValueError("independent expected response hash differs")
+    return content_bytes(checked)
+
+
+def _encode_actual_initial_response(
+    value, *, expected_hash: str, command, context=None,
+    expected_context_bytes: bytes | None = None,
+    previous_review_revision: None = None,
+) -> bytes:
+    if type(command) not in {_values.Schema10CreateCommand, _values.Schema10CandidateCommand}:
+        raise ValueError("actual initial input supports only CREATE_SINGLE and PUT_CANDIDATE")
+    checked = _response_pair(
+        value, command, context, expected_context_bytes, previous_review_revision,
+        evidence_class="ACTUAL_SOURCE",
+    )
+    record = checked.record
+    item = record.items[0]
+    if (record.reviewed_base is not None or record.auxiliary_sources or len(record.items) != 1
+            or not item.independent or item.source_revision != 1):
+        raise ValueError("actual initial input requires one independent source without a base")
+    if type(command) is _values.Schema10CreateCommand:
+        if item.status != "DRAFT" or item.attempts or record.inputs:
+            raise ValueError("actual initial creation requires an empty draft")
+    elif (record.revision != 2 or item.candidate_revision != 1 or len(item.attempts) != 1
+            or command.input is None or command.attempt is None
+            or command.attempt.status != "SUCCEEDED" or len(record.inputs) != 1
+            or command.input.inputs.initial_coverage is None
+            or command.attempt.started_at < record.created_at
+            or command.input.created_at < command.attempt.finished_at):
+        raise ValueError("actual initial registration requires one successful captured input")
+    elif item.candidate.validation == "VALID" and (
+        not command.input.inputs.initial_coverage.coverage_complete
+        or command.input.inputs.derivation_issues
+    ):
+        raise ValueError("actual initial candidate with blocked coverage cannot be labeled VALID")
     if checked.response_hash != expected_hash:
         raise ValueError("independent expected response hash differs")
     return content_bytes(checked)
@@ -556,7 +601,7 @@ def encode_synthetic_human(
         value, response, command, expected_response_hash, context, expected_context_bytes,
         previous_review_revision,
     )
-    before, after = _synthetic_record(context), response.record
+    before, after = _checked_record(context), response.record
     if (
         value.after_record_hash != response.response_hash
         or (value.before_revision, value.after_revision) != (before.revision, after.revision)
@@ -776,7 +821,7 @@ def encode_synthetic_lineage(
         strict=True,
     ):
         encode_synthetic_record(owner, expected_bytes=expected)
-        owner = _synthetic_record(owner)
+        owner = _checked_record(owner)
         review = _pinned_sidecar(
             review, _values.Schema10ReviewReceipt, review.identity(), review_hash
         )
