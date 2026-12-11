@@ -1061,7 +1061,7 @@ class BacktestResultStore:
         run_input: BacktestRunInput,
         retention_at: datetime | None = None,
     ) -> bool:
-        """Stage one active v2 completed row backed by independently verified input."""
+        """Stage a verified v2 result using its write time as the retention origin."""
 
         _validate_summary_input(summary, run_input)
         with self._connect() as connection:
@@ -1071,7 +1071,7 @@ class BacktestResultStore:
                 connection,
                 summary,
                 version="v2",
-                retention_at=retention_at,
+                retention_at=datetime.now(UTC) if retention_at is None else retention_at,
             )
             connection.commit()
         return created
