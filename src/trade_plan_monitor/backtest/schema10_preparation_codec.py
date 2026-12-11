@@ -174,11 +174,15 @@ def _command_value(value, context, expected_context_bytes, evidence_class="SYNTH
             _values.item_review_binding(item) for item in before.items
         ):
             raise ValueError("review command item bindings differ")
-        if any(
-            item.candidate.validation != "VALID" or item.candidate.issues or item.mapping.issues
-            for item in before.items
-        ):
-            raise ValueError("review requires valid issue-free local candidates")
+        for item in before.items:
+            issues = item.mapping.issues or item.candidate.issues
+            if item.candidate.validation != "VALID" or issues:
+                reason = "review requires valid issue-free local candidates"
+                if evidence_class == "ACTUAL_SOURCE":
+                    reason += f" ({item.source.source_id}, {item.candidate.validation})"
+                    if issues:
+                        reason += f" — {issues[0]}"
+                raise ValueError(reason)
         if checked.opening_evidence is not None:
             _values.validate_opening_evidence(checked.opening_evidence, before.items[0].source.text)
         if checked.account_origin == "SOURCE":
@@ -773,6 +777,68 @@ def encode_synthetic_review(
     ):
         raise ValueError("review receipt operation/response differs")
     _review_record(value, response.record)
+    return content_bytes(value)
+
+
+def _encode_actual_initial_review(
+    value,
+    *,
+    expected_key: str,
+    expected_hash: str,
+    command: _values.Schema10ReviewCommand,
+    expected_request_hash: str,
+    response: _values.Schema10OperationResponse,
+    expected_response_hash: str,
+    context: _values.Schema10PreparationRecord,
+    expected_context_bytes: bytes,
+    expected_proof_bytes: bytes,
+) -> bytes:
+    """Encode the first independent actual initial review against caller-held pins."""
+    value = _pinned_sidecar(value, _values.Schema10ReviewReceipt, expected_key, expected_hash)
+    if type(command) is not _values.Schema10ReviewCommand:
+        raise ValueError("actual initial review requires exact new review command")
+    response = _response_pair(
+        response, command, context, expected_context_bytes, previous_review_revision=0,
+        evidence_class="ACTUAL_SOURCE",
+    )
+    if response.request_hash != expected_request_hash:
+        raise ValueError("independent expected review request hash differs")
+    if response.response_hash != expected_response_hash:
+        raise ValueError("independent expected response hash differs")
+    record = response.record
+    if ((context.status, context.revision, context.review_revision) != ("CANDIDATE", 2, 0)
+            or record.reviewed_base is not None or record.auxiliary_sources
+            or len(record.items) != 1 or len(record.inputs) != 1):
+        raise ValueError("actual initial review requires the first independent captured candidate")
+    item, captured = record.items[0], record.inputs[0]
+    if (not item.independent or (item.source_revision, item.candidate_revision) != (1, 1)
+            or item.candidate.payload_kind != "INITIAL_RESULT" or len(item.attempts) != 1):
+        raise ValueError("actual initial review requires one independent automatic candidate")
+    attempt = item.attempts[0]
+    if (attempt.status != "SUCCEEDED" or attempt.started_at < record.created_at
+            or captured.created_at < attempt.finished_at
+            or (captured.preparation_id, captured.item_index, captured.attempt_id,
+                captured.candidate_hash, captured.candidate_json) != (
+                record.preparation_id, 0, attempt.attempt_id,
+                item.candidate.candidate_hash, item.candidate.payload_json,
+            )):
+        raise ValueError("actual initial review requires its own successful captured input")
+    coverage = captured.inputs.initial_coverage
+    if coverage is None or not coverage.coverage_complete or captured.inputs.derivation_issues:
+        raise ValueError("actual initial review requires recorded complete initial coverage")
+    if (value.command_id, value.command_request_hash, value.response_hash,
+            value.previous_revision) != (
+        response.command_id, response.request_hash, expected_response_hash, context.revision,
+    ):
+        raise ValueError("review receipt operation/response differs")
+    _review_record(value, record)
+    proof = value.proofs[0]
+    if proof.source_assessment != coverage:
+        raise ValueError("review source assessment differs from registered initial coverage")
+    if (proof.reuse_ref is not None or not proof.current_automatic_fidelity_verified
+            or type(expected_proof_bytes) is not bytes
+            or canonical_json(proof).encode("utf-8") != expected_proof_bytes):
+        raise ValueError("independently regenerated complete automatic review proof differs")
     return content_bytes(value)
 
 

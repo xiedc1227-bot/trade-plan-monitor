@@ -176,6 +176,8 @@ SINGLE审核的无循环顺序：原input/checkpoint → candidate/mapping → m
 
 `read_actual_initial_input` 在调用方的同一份读取快照中选择已登记候选及其 `INPUT`，并依据独立检查点复核。`regenerate_actual_initial_assurance` 按相同的归属查询和重放路径重建 `SourceCandidateAssurance`，保留重放确认的 `BLOCKED` 结果和未解决义务。两个读取入口均零行写入。检查点绑定完整输入证据哈希，`CandidateBinding.inputs_hash` 标识其内部覆盖输入。实际提供方身份及审核准入仍需独立证据。 [隔离登记测试](../../../tests/integration/test_schema10_registered_derivation.py)
 
+私有离线编码器 `_encode_actual_initial_review` 校验一份独立 `ACTUAL_SOURCE` `SINGLE` 的首次自动审核。准备修订须从 2 到 3，审核修订须从 0 到 1，且来源和候选修订保持为 1。成功尝试、原始 `INITIAL_RESULT` 和已登记 `INPUT` 均绑定同一份准备记录、来源和候选。编码器核对独立保留的变更前记录字节、命令和响应哈希、以及回执键和哈希。候选须为 `VALID`，记录的覆盖须完整，独立重建的自动证明须逐字节符合规范编码并且没有复用引用。证明必须保留全部已记录义务及字段路径。回执绑定操作、原始声明和清单，在内存中以规范字节返回。实际审核验收另需认证提供方身份、登记审核、以及受信复读当前已审核记录。 [离线审核编码测试](../../../tests/unit/test_schema10_preparation_codec.py)
+
 私有 `reread_synthetic_initial_review(reference)` 核对无辅助来源的独立当前 `SINGLE`/`REVIEWED` 记录。在调用方已有事务内，通过单份快照选择确切 manifest、登记审核操作和回执。重建完整证明组，并逐字节比对其规范表示与回执。此入口保持现有事务且零行写入。它拒绝依赖型 `SINGLE`、`COMPOSITION`、`ACTUAL_SOURCE`、缺失或替换的归属以及重算哈希的残缺证明。 [私有存储](../../../src/trade_plan_monitor/backtest/schema10_preparation_store.py#L638)
 
 私有 `reread_synthetic_dependent_review(reference)` 对当前合成依赖型 `SINGLE`/`REVIEWED` 沿用相同的事务和确切引用要求，并核对其自身的 `CREATE_SINGLE` 谱系。它要求确切的已审核祖先链且不含辅助来源，重建父证明和子记录的继承前缀与尾项，再与相应当前登记回执逐字节比对完整证明组。事务保持打开，读取零行写入。初始记录继续使用单独的初始入口。 [依赖型审核回归](../../../tests/integration/test_schema10_registered_derivation.py)

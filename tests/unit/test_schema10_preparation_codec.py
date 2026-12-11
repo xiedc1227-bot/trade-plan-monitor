@@ -2,7 +2,7 @@
 
 import copy
 import json
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from functools import cache, wraps
 from hashlib import sha256
 from pathlib import Path
@@ -3396,6 +3396,181 @@ def test_b2_automatic_claim_preserves_retained_raw_bytes_without_semantic_replay
     assert reread == value and reread.authority_granted is False
     assert reread.proofs[0].evidence_hash == value.proofs[0].evidence_hash
     assert captured.inputs.derivation.raw_json == original["inputs"]["derivation"]["raw_json"]
+
+
+@b2_cached
+def actual_initial_review_control(
+    *, candidate_revision=1, review_revision=1, without_coverage=False,
+):
+    """Build the actual record shape from a disposable, complete mock capture."""
+    from tests.unit.test_schema10_initial_derivation import _case, _checkpoint, _resign_input
+
+    from trade_plan_monitor.backtest.schema10_initial_derivation import (
+        _regenerate_initial_assurance,
+    )
+    from trade_plan_monitor.backtest.schema10_preparation_models import content_bytes
+    from trade_plan_monitor.domain.plan_hash import plan_sha256
+
+    item, evidence, _ = _case(defaults=True, exclusion=True)
+    if without_coverage:
+        evidence = _resign_input(evidence, initial_coverage=None)
+    item = item.model_copy(update={"candidate_revision": candidate_revision})
+    proof = _regenerate_initial_assurance(item, evidence, checkpoint=_checkpoint(item, evidence))
+    assert proof.current_automatic_fidelity_verified and proof.authority_granted is False
+    attempt = item.attempts[0]
+    source = item.source
+    before = parse(models.Schema10PreparationRecord, dict(
+        schema_version="schema10-preparation-record-v1", preparation_id=evidence.preparation_id,
+        evidence_class="ACTUAL_SOURCE", workflow="SINGLE", revision=2, review_revision=0,
+        status="CANDIDATE", review=None, manifest=None, reviewed_base=None, auxiliary_sources=(),
+        items=(item.model_dump(mode="json") | dict(status="CANDIDATE"),), inputs=(evidence,),
+        created_at=attempt.started_at, updated_at=evidence.created_at,
+    ))
+    command = parse(models.Schema10ReviewCommand, dict(
+        schema_version="schema10-preparation-review-command-v1",
+        preparation_id=before.preparation_id, expected_revision=2,
+        items=(models.item_review_binding(before.items[0]),), confirmed=True,
+        evidence="Offline mock control", account=None, account_origin="ABSENT",
+        opening_evidence=None, continuity=(),
+    ))
+    reviewed_at = before.updated_at + timedelta(minutes=1)
+    plan = item.mapping.draft.to_executable()
+    evidence_hash = item.mapping.evidence_hash
+    source_hashes = (source.binding_hash,)
+    version = parse(models.Schema10PreparedVersion, dict(
+        version_id="schema10-prepared-" + h("schema10-prepared-version-id-v1", dict(
+            source_id=source.source_id, source_binding_hash=source.binding_hash,
+            candidate_hash=item.candidate.candidate_hash, reviewed_at=reviewed_at,
+        )),
+        plan_hash=plan_sha256(plan), snapshot=plan, source_hashes=source_hashes,
+        evidence_hash=evidence_hash, authored_at=None, authored_date=None,
+        available_at=source.execution_available_at, information_cutoff=reviewed_at,
+        account_context=None, review=dict(
+            content_hash=daily_draft_content_sha256(item.mapping.draft), reviewed_at=reviewed_at,
+            confirmed=True, evidence=command.evidence, source_hashes=source_hashes,
+            evidence_hash=evidence_hash,
+        ),
+    ))
+    response = parse(models.Schema10OperationResponse, dict(
+        schema_version="schema10-preparation-response-v1", operation=command.operation,
+        command_id="mock-actual-initial-review", request_hash=command.request_hash,
+        record=before.model_dump(mode="json") | dict(
+            revision=3, status="REVIEWED", review_revision=review_revision, updated_at=reviewed_at,
+            review=dict(items=command.items, confirmed=True, evidence=command.evidence,
+                        reviewed_at=reviewed_at),
+            manifest=dict(
+                schema_version="schema10-preparation-manifest-v1", evidence_class="ACTUAL_SOURCE",
+                preparation_id=before.preparation_id, revision=3,
+                items=(item.model_dump(mode="json") | dict(version=version),),
+                auxiliary_sources=(), inputs=before.inputs, account=None, account_origin="ABSENT",
+                opening_evidence=None, continuity=(), reviewed_at=reviewed_at,
+                authority_granted=False,
+                schedule=(dict(effective_trade_date=source.effective_trade_date, item_index=0,
+                               version_hash=version.version_hash),),
+            ),
+        ),
+    ))
+    receipt = b2_signed(models.Schema10ReviewReceipt, dict(
+        version="schema10-preparation-review-v1", kind="REVIEW",
+        preparation_id=before.preparation_id, command_id=response.command_id,
+        command_request_hash=command.request_hash, response_hash=response.response_hash,
+        previous_revision=2, reviewed_revision=3, review_revision=review_revision,
+        original_review_hash=response.record.original_review_hash,
+        frozen_manifest_hash=response.record.manifest.manifest_hash, proofs=(proof,),
+        created_at=reviewed_at, authority_granted=False,
+    ))
+    return receipt, dict(
+        expected_key=receipt.evidence_key, expected_hash=receipt.evidence_hash,
+        command=command, expected_request_hash=command.request_hash,
+        response=response, expected_response_hash=response.response_hash,
+        context=before, expected_context_bytes=content_bytes(before),
+        expected_proof_bytes=canonical_json(proof).encode("utf-8"),
+    )
+
+
+def test_actual_initial_review_codec_accepts_exact_first_offline_control():
+    receipt, arguments = actual_initial_review_control()
+    encoded = codec()._encode_actual_initial_review(receipt, **arguments)
+    assert encoded == canonical_json(receipt).encode("utf-8")
+    assert receipt.authority_granted is False
+
+
+@pytest.mark.parametrize(("revision_change", "message"), [
+    ({"candidate_revision": 2}, "review command item bindings differ"),
+    ({"review_revision": 2}, "current reviewed revision must advance by one"),
+])
+def test_actual_initial_review_codec_rejects_rehashed_revision(revision_change, message):
+    original, pinned = actual_initial_review_control()
+    receipt, arguments = actual_initial_review_control(**revision_change)
+    assert receipt.evidence_hash != original.evidence_hash
+    assert arguments["expected_response_hash"] != pinned["expected_response_hash"]
+    arguments.update(
+        context=pinned["context"], expected_context_bytes=pinned["expected_context_bytes"],
+        expected_proof_bytes=pinned["expected_proof_bytes"],
+    )
+    with pytest.raises(ValueError, match=message):
+        codec()._encode_actual_initial_review(receipt, **arguments)
+
+
+def test_actual_initial_review_codec_rejects_coherent_noninitial_candidate():
+    receipt, arguments = actual_initial_review_control(candidate_revision=2)
+    with pytest.raises(ValueError, match="one independent automatic candidate"):
+        codec()._encode_actual_initial_review(receipt, **arguments)
+
+
+def test_actual_initial_review_codec_requires_the_registered_coverage_capture():
+    receipt, arguments = actual_initial_review_control(without_coverage=True)
+    assert receipt.proofs[0].current_automatic_fidelity_verified
+    with pytest.raises(ValueError, match="requires recorded complete initial coverage"):
+        codec()._encode_actual_initial_review(receipt, **arguments)
+
+
+def test_actual_initial_review_codec_rejects_proof_missing_registered_risk_line_obligation():
+    original, arguments = actual_initial_review_control()
+    proof = original.proofs[0]
+    captured = arguments["context"].inputs[0].inputs.initial_coverage
+    assert captured == proof.source_assessment
+    (risk_line,) = (row for row in captured.obligations if row.paths == ("levels.risk_line_fen",))
+    reduced = b2_native(captured, {
+        "obligations": tuple(row for row in captured.obligations if row != risk_line),
+    })
+    proof_ref = {"proof_hash": reduced.evidence_hash}
+    changed = b2_native(proof, {
+        "source_assessment": reduced,
+        "source_refs": tuple(row.model_copy(update=proof_ref) for row in proof.source_refs),
+        "owners": tuple(row.model_copy(update=proof_ref | {
+            "obligation_ids": tuple(
+                key for key in row.obligation_ids if key != risk_line.obligation_id
+            ),
+        }) for row in proof.owners),
+        "global_obligations": tuple(
+            row.model_copy(update=proof_ref) for row in proof.global_obligations
+            if row.obligation_id != risk_line.obligation_id
+        ),
+    })
+    assert reduced.coverage_complete and changed.current_automatic_fidelity_verified
+    assert changed.binding == proof.binding
+    receipt = b2_signed(type(original), original.model_dump(mode="json") | {"proofs": (changed,)})
+    arguments.update(
+        expected_hash=receipt.evidence_hash, expected_proof_bytes=canonical_json(changed).encode(),
+    )
+    with pytest.raises(
+        ValueError, match="source assessment differs from registered initial coverage",
+    ):
+        codec()._encode_actual_initial_review(receipt, **arguments)
+
+
+def test_actual_initial_review_codec_rejects_rehashed_incomplete_ownership():
+    original, arguments = actual_initial_review_control()
+    proof = original.proofs[0]
+    reduced = b2_native(proof, {"owners": proof.owners[1:]})
+    assert reduced.binding == proof.binding and reduced.current_automatic_fidelity_verified
+    receipt = b2_signed(type(original), original.model_dump(mode="json") | {"proofs": (reduced,)})
+    assert receipt.evidence_key == original.evidence_key
+    assert receipt.evidence_hash != original.evidence_hash
+    arguments["expected_hash"] = receipt.evidence_hash
+    with pytest.raises(ValueError, match="independently regenerated complete automatic"):
+        codec()._encode_actual_initial_review(receipt, **arguments)
 
 
 def test_b2_lineage_cannot_select_automatic_review_without_original_capture():
