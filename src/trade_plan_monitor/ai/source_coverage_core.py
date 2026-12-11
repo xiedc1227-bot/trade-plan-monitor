@@ -86,13 +86,13 @@ def _integrity(draft, mapping, clauses):
     return mapping
 
 
-def _risk_parts(source, parts, controls):
-    if not controls:
+def _split_at_spans(source, parts, spans):
+    if not spans:
         return parts
     result = []
     for part in parts:
         cuts = {part.start, part.end}
-        for row in controls:
+        for row in spans:
             cuts.update(point for point in (row.start, row.end) if part.start < point < part.end)
         ordered = sorted(cuts)
         for start, end in zip(ordered, ordered[1:], strict=False):
@@ -168,7 +168,8 @@ def analyze_source(draft, mapping, source, *, normalization=None, controls=None,
     metadata = draft.model_dump(mode="json")
     preamble = simulated_plan_preamble(source) if draft.schema_version == 5 else ()
     include_report_forms = draft.schema_version == 10
-    sentences = (*literal_sentences(source, include_report_forms=include_report_forms), *preamble)
+    sentences = (*literal_sentences(source, draft=draft, include_report_forms=include_report_forms),
+                 *preamble)
     parsed = declarations(source)
     human_sides = {}
     for declaration in parsed:
@@ -182,8 +183,10 @@ def analyze_source(draft, mapping, source, *, normalization=None, controls=None,
     proven_paths = {}
     obligations, issues = [], []
     accepted_proposals = set()
-    parts = _risk_parts(source, buy_suspension_parts(source, source_parts(source, clauses)),
-                        (*all_risks, *preamble, *background_treatments))
+    constraint_spans = tuple(row for row in sentences
+                             if row.constraint is not None and row.constraint.split_span)
+    parts = _split_at_spans(source, buy_suspension_parts(source, source_parts(source, clauses)),
+                            (*all_risks, *preamble, *background_treatments, *constraint_spans))
     base_counts = Counter(row.clause_id for row in parts)
     expanded_counts = Counter()
     atom_cache, total_expanded = {}, 0

@@ -12,6 +12,22 @@ from trade_plan_monitor.domain.daily_scope import scope_hash
 _N = r"[1-9][0-9]{0,8}"
 _P = r"[0-9]{1,9}(?:\.[0-9]{1,2})?"
 _DAY = r"(?:[1-9]|[12][0-9]|3[01])日"
+_DATE = rf"(?:(?:[1-9]|1[0-2])月)?{_DAY}"
+_ITEM = r"(?:(?:[1-9][0-9]{0,2}[.、)]|[-+])[ \t]+)?"
+_IF = r"(?:如果|若)"
+_BAND_SEPARATOR = r"(?:[—–－-]|至|到)"
+_STRICT_BELOW = r"(?:跌破|低于)"
+_OFFICIAL_CLOSE = r"(?:日线|日K线?)?收盘"
+_FLAT = r"(?:继续0股|继续空仓|保持空仓|维持空仓)"
+_WITHDRAW = r"(?:取消|撤销)"
+_LOW_BUY = r"(?:低吸|买入|入场)"
+_NO_UNUSUAL_VOLUME = r"(?:量能不能|成交量不得|量能不|成交不|成交量不)异常放大"
+_TABLE_DIVIDER = r"[ \t]*\|[ \t]*"
+_LINE_END = r"(?=\r?$)"
+_TABLE_BAND = rf"(?:\*\*)?(?P<low>{_P}){_BAND_SEPARATOR}(?P<high>{_P})(?:元)?(?:\*\*)?"
+_TABLE_PRICE = rf"(?:\*\*)?(?P<price>{_P})(?:元)?(?:\*\*)?"
+_RISK_LINE_ROLE = r"(?:核心)?风险线"
+_DO_NOT_LOWER = r"(?:不下移|不得下移|禁止下移)"
 _RANGE = (
     rf"当(?P<one>一根)?已完成的?(?P<tf>{_N})分钟K线收盘价"
     rf"(?P<range>处于)(?P<low>{_P})至(?P<high>{_P})元之间，\s*"
@@ -27,7 +43,8 @@ _ALERT = re.compile(
     r"(?P<alert>发出风险提醒)。"
 )
 _SIMULATED_PLAN_PREAMBLE = re.compile(
-    r"\A(?P<identity>(?:This (?:independent )?simulated monitoring plan is|Simulated monitoring plan)"
+    r"\A(?P<identity>(?:This (?:independent )?simulated monitoring plan is"
+    r"|Simulated monitoring plan)"
     r" for (?P<symbol>[0-9]{6}\.(?:SH|SZ|BJ)) on (?P<market>SSE|SZSE|BSE),) "
     r"(?P<dates>valid from (?P<start_date>[0-9]{4}-[0-9]{2}-[0-9]{2}) (?:through|to) "
     r"(?P<end_date>[0-9]{4}-[0-9]{2}-[0-9]{2}) inclusive,) "
@@ -44,10 +61,88 @@ _SIMULATED_TRADING_DECLARATIONS = (
      "trading_rules.settlement", "NEXT_EXCHANGE_SESSION"),
 )
 _CAP = re.compile(rf"最大计划持仓(?P<qty>{_N})股。")
+_REPORTED_CAP = re.compile(
+    rf"(?m)^(?:\*\*(?:等待|观望)。)?(?P<account>(?:\*\*)?(?:你目前|当前账户(?:为)?)"
+    r"(?:\*\*)?(?:0股持仓|持仓0股|空仓)，)"
+    rf"(?P<cap>(?:最大计划(?:持仓)?|持仓上限)(?P<qty>{_N})股(?:\*\*)?。)"
+)
+_PRESSURE_ROW = re.compile(
+    rf"(?m)^{_TABLE_DIVIDER}(?:主要)?(?:压力|反压)区{_TABLE_DIVIDER}{_TABLE_BAND}"
+    rf"{_TABLE_DIVIDER}(?:原多次支撑区；|[0-9]{{1,2}}/[0-9]{{1,2}}日横盘平台，|{_LINE_END})"
+)
+_LOW_BUY_ROW = re.compile(
+    rf"(?m)^{_TABLE_DIVIDER}低吸(?:观察)?区{_TABLE_DIVIDER}"
+    rf"(?:\*\*)?(?:暂不设置|未设定)(?:\*\*)?{_TABLE_DIVIDER}"
+    rf"(?:{_P}已被收盘跌破，|{_LINE_END})"
+)
+_LOW_BUY_BAND_ROW = re.compile(
+    rf"(?m)^{_TABLE_DIVIDER}低吸(?:观察)?区{_TABLE_DIVIDER}{_TABLE_BAND}{_TABLE_DIVIDER}"
+    rf"(?:{_DATE}低{_P}、收{_P}，|{_LINE_END})"
+)
+_RISK_PRICE_ROW = re.compile(
+    rf"(?m)^{_TABLE_DIVIDER}{_RISK_LINE_ROLE}{_TABLE_DIVIDER}{_TABLE_PRICE}{_TABLE_DIVIDER}"
+    rf"(?:中期结构底线，|(?:[1-9]|1[0-2])月核心低点；|"
+    rf"(?={_DO_NOT_LOWER}{_TABLE_DIVIDER}{_LINE_END})|{_LINE_END})"
+)
+_ORDINARY_CLOSES = re.compile(
+    rf"(?m)^{_ITEM}{_IF}(?:仍有持仓|仍持仓|尚有持仓)，"
+    rf"(?P<first>(?:{_DATE}(?:属于|构成))?(?:\*\*)?首次(?:普通)?{_OFFICIAL_CLOSE}"
+    rf"{_STRICT_BELOW}[ \t]*(?P<price>{_P})(?:元)?(?:\*\*)?(?:触发普通风险)?："
+    r"(?:(?:按你原定规则|按既有规则|按原规则)，)?)"
+    r"(?P<stop>(?:停止|暂停)(?:加仓|新增仓位)[，；])"
+    rf"(?P<second>下一交易日{_OFFICIAL_CLOSE}(?:若|如)(?:仍未收回|仍低于)"
+    rf"[ \t]*(?P<next_price>{_P})(?:元)?，)"
+    r"(?P<exit>(?:才|方可)确认普通风险退出[；。])"
+)
+_OLD_LOW_BUY = (
+    rf"(?:原|既有)[ \t]*(?P<low>{_P}){_BAND_SEPARATOR}(?P<high>{_P})(?:元)?"
+    rf"{_LOW_BUY}计划(?:正式)?{_WITHDRAW}。"
+)
 _DAILY_NO_CHASE = re.compile(
     rf"^(?P<range>3\. 如果直接反弹至\*\*(?P<low>{_P})—(?P<high>{_P})\*\*，)"
     rf"(?P<no_chase>\*\*不追\*\*；)这是{_DAY}跌破后的反压区域。(?=\r?$)",
     re.MULTILINE,
+)
+_RISK_LINE_NOT_LOWERED = re.compile(
+    rf"(?m)^{_TABLE_DIVIDER}{_RISK_LINE_ROLE}{_TABLE_DIVIDER}{_TABLE_PRICE}{_TABLE_DIVIDER}"
+    rf"(?:中期结构底线，)?(?P<retain>{_DO_NOT_LOWER}{_TABLE_DIVIDER}){_LINE_END}"
+)
+_CLOSE_CANCELLATION = re.compile(
+    rf"^(?:风险更新[，：])?"
+    rf"(?:\*\*)?{_DATE}首次{_OFFICIAL_CLOSE}{_STRICT_BELOW}"
+    rf"[ \t]*(?P<line>{_P})(?:元)?{_RISK_LINE_ROLE}，"
+    rf"(?P<cancel>{_OLD_LOW_BUY})(?:\*\*)?{_LINE_END}", re.MULTILINE,
+)
+_REPEATED_CANCELLATION = re.compile(
+    rf"^(?P<below>{_ITEM}(?:\*\*)?(?:若在)?(?P<line>{_P})(?:元)?"
+    rf"以下(?:运行|交易)：{_FLAT}，)"
+    r"(?P<stay_flat>(?:不接刀|不买入)。)"
+    rf"(?P<cancel>(?:\*\*)?{_OLD_LOW_BUY}){_LINE_END}", re.MULTILINE,
+)
+_RECOVERY_OBSERVATION = re.compile(
+    rf"^(?P<reclaim>{_ITEM}{_IF}(?:后续)?(?:重新|再次)?{_OFFICIAL_CLOSE}"
+    rf"(?:重新)?(?:站回|站稳|收复)(?:\*\*)?[ \t]*(?P<price>{_P})(?:元)?(?:\*\*)?，)"
+    r"(?P<relief>(?:只代表|只说明|仅表明)(?:风险原因开始缓解|风险减轻|风险缓解)，)"
+    r"(?P<no_buy>(?:\*\*)?(?:仍不立即(?:买入|买)|仍须等待)(?:\*\*)?；)"
+    r"(?P<evidence>(?:还需|需要|须有)新的(?:止跌平台|企稳结构)(?:和|及)量价确认。)(?=\r?$)",
+    re.MULTILINE,
+)
+_FIRST_LOT_ASSESSMENT = re.compile(
+    rf"^(?P<reclaim>{_ITEM}{_IF}(?:进一步)?(?:收回|收复)并(?:站稳|守住)"
+    rf"(?:\*\*)?[ \t]*(?P<low>{_P}){_BAND_SEPARATOR}(?P<high>{_P})"
+    r"(?:元)?(?:\*\*)?，)"
+    rf"(?P<facts>(?:且|并)(?:出现)?(?:回踩不破|回测守住)[、且]{_NO_UNUSUAL_VOLUME}，)"
+    rf"(?P<assessment>(?:再)?重新(?:设置|划定|确定){_LOW_BUY}区(?:并|后)"
+    rf"(?:评估|审核)(?:第一笔|首笔)(?:\*\*)?(?P<shares>{_N})股(?:\*\*)?。)(?=\r?$)",
+    re.MULTILINE,
+)
+_NEW_LOW_ENTRY_RESTRICTION = re.compile(
+    rf"^(?P<new_low>{_ITEM}{_IF}(?:后续)?(?:继续创新低|再次出现新低)，)"
+    rf"(?P<flat>(?:则)?{_FLAT}，)"
+    r"(?P<new_base>等待新的(?:结构底形成|底部结构)；)"
+    rf"(?P<keep_line>(?:不把(?P<price>{_P})(?:元)?风险线向下移动|"
+    rf"不得下移(?P<lower_price>{_P})(?:元)?风险线)"
+    r"来制造(?:买点|入场点)。)(?=\r?$)", re.MULTILINE,
 )
 _HOLDINGS = re.compile(
     rf"(?P<symbol>[0-9]{{6}}\.(?:SZ|SH|BJ))当前持仓{_N}股，"
@@ -57,8 +152,18 @@ _NO_FILL = "提醒及确认收到提醒不代表成交，未登记成交时持�
 
 
 _REPORT_HEADING = re.compile(
-    rf"(?m)^(?P<heading>## [1-9][0-9]?\. (?:{_DAY}行情与结论|三个位置更新|"
-    rf"{_DAY}有没有买点/卖点|更新后的交易计划))(?=\r?$)"
+    rf"(?m)^(?P<heading>## [1-9][0-9]?\. (?:当前结论与行情摘要|三个核心价格位置|"
+    rf"{_DAY}买点／卖点|更新后的执行计划|{_DAY}行情与结论|三个位置更新|"
+    rf"{_DAY}有没有买点/卖点|更新后的交易计划|行情摘要|持仓与市场回顾|价格观察))(?=\r?$)"
+)
+_PRICE_TABLE_FRAME = re.compile(
+    rf"(?m)^(?P<header>{_TABLE_DIVIDER}(?:位置|价位){_TABLE_DIVIDER}价格"
+    rf"{_TABLE_DIVIDER}(?:当前含义|说明){_TABLE_DIVIDER})\r?\n"
+    rf"(?P<separator>{_TABLE_DIVIDER}:?---+:?{_TABLE_DIVIDER}:?---+:?"
+    rf"{_TABLE_DIVIDER}:?---+:?{_TABLE_DIVIDER}){_LINE_END}"
+)
+_CLOSED_ZERO_BUY_REPORT = re.compile(
+    rf"(?m)^(?P<zero>(?:当日结果|{_DATE}(?:执行|成交)结果)：(?:实际)?买入0股。)(?=\r?$)"
 )
 
 
@@ -72,6 +177,7 @@ _HISTORICAL_BUY_EXCLUSION = re.compile(
 class EntryConstraint:
     semantics_json: str
     reason: str
+    split_span: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -100,25 +206,84 @@ class LiteralSentence:
         return tuple(path for path, begin, stop in self.atoms if begin < end and stop > start)
 
 
-def _report_context(source, digest):
-    for match in _REPORT_HEADING.finditer(source):
-        start, end = match.span("heading")
-        treatment = "REPORT_SECTION_HEADING"
+def _ordinary_close_sequences(source):
+    for match in _ORDINARY_CLOSES.finditer(source):
+        price, next_price = (int(Decimal(match[key]) * 100) for key in ("price", "next_price"))
+        if price == next_price and price > 0:
+            yield match, price
+
+
+def _price_policy_fragments(source, digest, draft):
+    """Bind only the stated price roles and the linked ordinary close sequence."""
+    def fragment(span, expected, paths, scope, group_span=None):
+        start, end = span
+        group_start, group_end = span if group_span is None else group_span
         group = daily_hash("source-literal-sentence-v1", dict(
-            source_hash=digest, start=start, end=end, expected=(),
-            context=treatment, collection_sizes=[],
+            source_hash=digest, start=group_start, end=group_end, expected=expected,
+            context=None, collection_sizes=[],
         ))
-        yield LiteralSentence(start, end, group, "PLAN", (), (), context=treatment)
+        return LiteralSentence(start, end, group, scope, expected,
+                               tuple((path, start, end) for path in paths))
+
+    for pattern, role in ((_PRESSURE_ROW, "pressure"), (_LOW_BUY_BAND_ROW, "low_buy")):
+        for match in pattern.finditer(source):
+            low, high = (int(Decimal(match[field]) * 100) for field in ("low", "high"))
+            if 0 < low <= high:
+                expected = ((f"levels.{role}.low_fen", low), (f"levels.{role}.high_fen", high))
+                yield fragment(match.span(), expected, (path for path, _ in expected), "PLAN")
+    for match in _LOW_BUY_ROW.finditer(source):
+        yield fragment(match.span(), (("levels.low_buy", None),), ("levels.low_buy",), "PLAN")
+    for match in _RISK_PRICE_ROW.finditer(source):
+        price = int(Decimal(match["price"]) * 100)
+        if price > 0:
+            yield fragment(match.span(), (("levels.risk_line_fen", price),),
+                           ("levels.risk_line_fen",), "RISK")
+    owners = [] if draft is None else [
+        index for index, risk in enumerate(draft.risk_branches)
+        if risk.kind == "ORDINARY_TECHNICAL" and risk.evidence_mode == "TWO_OFFICIAL_CLOSES"
+    ]
+    if len(owners) != 1:
+        return
+    owner, = owners
+    comparator = "levels.risk_comparison"
+    kind = f"risk_branches[{owner}].kind"
+    mode = f"risk_branches[{owner}].evidence_mode"
+    for match, price in _ordinary_close_sequences(source):
+        expected = (("levels.risk_line_fen", price), (comparator, "LT"),
+                    (kind, "ORDINARY_TECHNICAL"), (mode, "TWO_OFFICIAL_CLOSES"))
+        for part, paths in (("first", (comparator, kind, mode)), ("second", (mode,)),
+                            ("exit", (kind, mode))):
+            yield fragment(match.span(part), expected, paths, "RISK", match.span())
+
+
+def _report_context(source, digest):
+    """Recognize exact formatting and reported outcomes without adding policy fields."""
+    forms = (
+        (_REPORT_HEADING, ("heading",), "REPORT_SECTION_HEADING"),
+        (_PRICE_TABLE_FRAME, ("header", "separator"), "OBSERVATION_TABLE_FRAME"),
+        (_REPORTED_CAP, ("account",), "REPORTED_EMPTY_HOLDINGS"),
+        (_CLOSED_ZERO_BUY_REPORT, ("zero",), "DATED_ZERO_BUY_REPORT"),
+    )
+    for pattern, parts, treatment in forms:
+        for match in pattern.finditer(source):
+            group = daily_hash("source-literal-sentence-v1", dict(
+                source_hash=digest, start=match.start(), end=match.end(), expected=(),
+                context=treatment, collection_sizes=[],
+            ))
+            for part in parts:
+                start, end = match.span(part)
+                if start >= 0:
+                    yield LiteralSentence(start, end, group, "PLAN", (), (), context=treatment)
 
 
 def _entry_constraints(source, digest):
     """Retain exact non-authorizing BUY constraints until their owners are proved."""
-    def parts(match, names, meaning, reason, *, scope="BUY"):
+    def parts(match, names, meaning, reason, *, scope="BUY", split_span=False):
         semantics = canonical(meaning)
         group_id = daily_hash("source-entry-constraint-v1", dict(
             source_hash=digest, start=match.start(), end=match.end(), semantics=semantics,
         ))
-        constraint = EntryConstraint(semantics, reason)
+        constraint = EntryConstraint(semantics, reason, split_span=split_span)
         for name in names:
             start, end = match.span(name)
             yield LiteralSentence(start, end, group_id, scope, (), (), constraint=constraint)
@@ -130,6 +295,84 @@ def _entry_constraints(source, digest):
                            range_fen=[low, high], include_low=None, include_high=None)
             yield from parts(match, ("range", "no_chase"), meaning,
                              "No-chase needs reviewed pressure boundaries and trigger scope.")
+    for match in _RISK_LINE_NOT_LOWERED.finditer(source):
+        price = int(Decimal(match["price"]) * 100)
+        if price > 0:
+            yield from parts(
+                match, ("retain",),
+                dict(treatment="PRESERVE_RISK_LINE", price_fen=price, outcome="DO_NOT_LOWER"),
+                "The protection needs the stable risk rule and holding scope.",
+                scope="RISK",
+            )
+
+    for match, price in _ordinary_close_sequences(source):
+        meaning = dict(
+            treatment="STOP_ADDING_ON_FIRST_RISK_CLOSE",
+            risk_kind="ORDINARY_TECHNICAL",
+            trigger=dict(requires_existing_holdings=True, comparator="LT", price_fen=price,
+                         event="FIRST_OFFICIAL_DAILY_CLOSE_BELOW_RISK_LINE"),
+        )
+        # The colon before this stop does not split the canonical source clause.
+        yield from parts(
+            match, ("stop",), meaning,
+            "Stop-adding needs the reviewed ordinary risk owner and holding scope.",
+            split_span=True,
+        )
+
+    for pattern, occurrence in ((_CLOSE_CANCELLATION, "FIRST_CLOSE_BREAK"),
+                                (_REPEATED_CANCELLATION, "RESTATED_CANCELLATION")):
+        for match in pattern.finditer(source):
+            low, high, line = (int(Decimal(match[key]) * 100) for key in ("low", "high", "line"))
+            if 0 < low <= high and line > 0:
+                meaning = dict(treatment="CANCEL_PRIOR_LOW_BUY", occurrence=occurrence,
+                               prior_low_buy_fen=[low, high], referenced_risk_line_fen=line)
+                yield from parts(match, ("cancel",), meaning,
+                    "Cancellation needs a unique bound LOW_BUY rule in the current predecessor.")
+                if pattern is _REPEATED_CANCELLATION:
+                    restriction = dict(treatment="FLAT_WHILE_BELOW_RISK_REFERENCE",
+                        outcome="REMAIN_FLAT_NO_ENTRY", requires_flat_position=True,
+                        price_fen=line, source_comparison="以下", comparator=None)
+                    yield from parts(match, ("below", "stay_flat"), restriction,
+                        "Flat-position restraint needs a reviewed boundary and current scope.")
+
+    for match in _RECOVERY_OBSERVATION.finditer(source):
+        price = int(Decimal(match["price"]) * 100)
+        if price > 0:
+            meaning = dict(
+                treatment="BUY_RECOVERY_OBSERVATION", price_fen=price,
+                outcome="RELIEF_ONLY_NO_IMMEDIATE_BUY",
+                requires=[
+                    "DAILY_CLOSE_RECLAIM", "NEW_STABILIZATION_BASE", "PRICE_VOLUME_CONFIRMATION",
+                ],
+            )
+            yield from parts(match, ("reclaim", "relief", "no_buy", "evidence"), meaning,
+                "Recovery needs reviewed observation criteria and no-entry coverage.")
+
+    for match in _FIRST_LOT_ASSESSMENT.finditer(source):
+        low, high = (int(Decimal(match[key]) * 100) for key in ("low", "high"))
+        if 0 < low <= high:
+            meaning = dict(
+                treatment="BUY_RECOVERY_FIRST_LOT_ASSESSMENT", range_fen=[low, high],
+                outcome="ASSESS_FIRST_LOT_ONLY", shares=int(match["shares"]),
+                follows="BUY_RECOVERY_OBSERVATION",
+                requires=["RECLAIM_AND_HOLD_RANGE", "RETEST_HOLDS", "VOLUME_NOT_ABNORMAL"],
+            )
+            yield from parts(match, ("reclaim", "facts", "assessment"), meaning,
+                "First-lot assessment needs reviewed qualitative evidence and range boundaries.")
+
+    for match in _NEW_LOW_ENTRY_RESTRICTION.finditer(source):
+        price = int(Decimal(match["price"] or match["lower_price"]) * 100)
+        if price > 0:
+            meaning = dict(treatment="NEW_LOW_REMAIN_FLAT", outcome="REMAIN_FLAT_NO_ENTRY",
+                           requires_flat_position=True, preserve_risk_line_fen=price,
+                           requires=["NEW_LOW", "WAIT_FOR_NEW_BASE"])
+            yield from parts(
+                match,
+                ("new_low", "flat", "new_base", "keep_line"),
+                meaning,
+                "A new-low restraint needs reviewed observation criteria "
+                "and the original risk owner.",
+            )
 
 
 def _historical_buy_exclusion(source, digest):
@@ -212,7 +455,7 @@ def simulated_plan_preamble(source: str) -> tuple[LiteralSentence, ...]:
     return (*preamble, *trading_rules)
 
 
-def literal_sentences(source, *, include_report_forms=True):
+def literal_sentences(source, *, draft=None, include_report_forms=True):
     """Unrecognized sentences and every unknown suffix remain outside this registry."""
     result, ordinary_index, alert_index = [], 0, 0
     digest = scope_hash(source)
@@ -297,6 +540,23 @@ def literal_sentences(source, *, include_report_forms=True):
     result.extend(_historical_buy_exclusion(source, digest))
     if not include_report_forms:
         return tuple(result)
+    result.extend(_schema10_report_sentences(source, digest, draft))
+    return tuple(sorted(result, key=lambda row: row.start))
+
+
+def _schema10_report_sentences(source, digest, draft):
+    result = []
+    for match in _REPORTED_CAP.finditer(source):
+        start, end = match.span("cap")
+        expected = (("position.max_qty", int(match["qty"])),)
+        group = daily_hash("source-literal-sentence-v1", dict(
+            source_hash=digest, start=start, end=end, expected=expected,
+            context=None, collection_sizes=[],
+        ))
+        result.append(LiteralSentence(start, end, group, "PLAN", expected, (
+            ("position.max_qty", *match.span("qty")),
+        )))
+    result.extend(_price_policy_fragments(source, digest, draft))
     result.extend(_report_context(source, digest))
     result.extend(_entry_constraints(source, digest))
-    return tuple(sorted(result, key=lambda row: row.start))
+    return result
