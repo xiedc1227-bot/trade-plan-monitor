@@ -9200,6 +9200,18 @@
             ],
             "title": "Execution Date"
           },
+          "execution_expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Execution Expires At"
+          },
           "execution_window": {
             "default": "NEXT_EXCHANGE_SESSION_ONLY",
             "enum": [
@@ -16258,6 +16270,18 @@
             ],
             "title": "Executiondate"
           },
+          "executionExpiresAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Executionexpiresat"
+          },
           "executionWindow": {
             "default": "NEXT_EXCHANGE_SESSION_ONLY",
             "enum": [
@@ -16516,6 +16540,18 @@
               }
             ],
             "title": "Execution Date"
+          },
+          "execution_expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Execution Expires At"
           },
           "execution_window": {
             "default": "NEXT_EXCHANGE_SESSION_ONLY",
@@ -43129,6 +43165,18 @@
               }
             ],
             "title": "Execution Date"
+          },
+          "execution_expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Execution Expires At"
           },
           "execution_window": {
             "default": "NEXT_EXCHANGE_SESSION_ONLY",

@@ -377,11 +377,13 @@ OpenAPI 快照 SHA-256：`8821fa8577e72eab4b607bf18306c0ccca4e30b00fa686616c9f84
 
 两套公开 schema 均退役 `MINUTE_FIRST_BUY_PULLBACK`、其嵌套板块门槛和 `board_known_at`。计划和回放解码仍执行严格契约校验。继续支持通用日线入场路径、确认日指数门槛、按路径止损及 Schema 10 持续禁买。需要查看原始字节和记录时，使用[只读归档查询说明](../../operations/stock-specific-archives.zh-CN.md)。
 
-OpenAPI 快照 SHA-256：`2ece4cfcab1cc45b953416ac9a48ca82503f76a2f60b9328c5157d5a16b2c1f3`
+通用信号截止时间仍使用 `execution_expires_at`（Web 契约中为 `executionExpiresAt`）。具有日内截止时间的信号，在该时间或执行交易日收盘时到期，以较早者为准。
 
-安装式监控 v2 OpenAPI 快照 SHA-256：`c9116df8552df81792c90ffd1e586a85bf7237acf9a4f23fda7c1b6d4bd1371c`
+OpenAPI 快照 SHA-256：`b17de7b3239f2f069b8ad0c655a3f920c3c1b84df015345c485f069c322f0ec0`
 
-生成 TypeScript SHA-256 为兼容版 `4e463e45b774c81a630a6130b23f545158a0849cc2824a4f00faa87efdc81abf`，安装式 `54d288f2ca5765d63df27c69a580e1894d548f3ba739f3dad055765360e45fcb`。
+安装式监控 v2 OpenAPI 快照 SHA-256：`c09a8dd6d710ced3da204620ac044dad13bdc0b9314d58588bd8437e6ac31c28`
+
+生成 TypeScript SHA-256 为兼容版 `9baf38b15e4720cee4a412312f669ce376f163cefc47b1600c29f8292fa01a15`，安装式 `195e83d25b6f358b8c7bbf739ad2c82d7992ea8a05ccfee5907bad41c24b49bf`。
 
 ## U-PMA-readiness — 已实施的监控就绪读取契约（2026-11-14）
 

@@ -385,6 +385,9 @@ class DailySignalState(DailyValue):
         "NEXT_EXCHANGE_SESSION_ONLY"
     )
     confirmed_at: ShanghaiDatetime | None = None
+    execution_expires_at: ShanghaiDatetime | None = Field(
+        default=None, exclude_if=lambda v: v is None,
+    )
     revision: Qty | None = None
 
     @field_validator("confirmation_index_proof", mode="before")
@@ -423,6 +426,11 @@ class DailySignalState(DailyValue):
             and self.executable_qty != 0
             or self.state in {"EXPIRED", "INVALIDATED", "SIMULATED"}
             and self.executable_qty != 0
+            or self.execution_expires_at is not None and (
+                self.confirmed_at is None or self.execution_window != "CURRENT_SESSION"
+                or self.execution_expires_at.date() != self.execution_date
+                or self.execution_expires_at <= self.confirmed_at
+            )
             or self.execution_date is not None
             and (
                 self.execution_date < self.confirmed_trade_date

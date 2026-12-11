@@ -1378,6 +1378,7 @@ export type CapitalSignalReference = {
   evidence_fingerprint: string;
   executable_qty: number;
   execution_date: (string) | (null);
+  execution_expires_at?: (string) | (null);
   execution_window?: "NEXT_EXCHANGE_SESSION_ONLY" | "CURRENT_SESSION";
   lineage: string;
   market_linkage_ref: string;
@@ -2341,6 +2342,7 @@ export type DailySignalApiView = {
   evidenceFingerprint: string;
   executableQty: number;
   executionDate: (string) | (null);
+  executionExpiresAt?: (string) | (null);
   executionWindow?: "NEXT_EXCHANGE_SESSION_ONLY" | "CURRENT_SESSION";
   lineage: string;
   marketLinkage?: (components["schemas"]["CapitalMarketDecision"]) | (components["schemas"]["MarketExceptionDecision"]) | (components["schemas"]["MarketLinkageDecision"]) | (null);
@@ -2372,6 +2374,7 @@ export type DailySignalState = {
   evidence_fingerprint: string;
   executable_qty: number;
   execution_date: (string) | (null);
+  execution_expires_at?: (string) | (null);
   execution_window?: "NEXT_EXCHANGE_SESSION_ONLY" | "CURRENT_SESSION";
   lineage: string;
   market_linkage?: (components["schemas"]["CapitalMarketDecision"]) | (components["schemas"]["MarketExceptionDecision"]) | (components["schemas"]["MarketLinkageDecision"]) | (null);
@@ -5767,6 +5770,7 @@ export type ResearchSignalReference = {
   evidence_fingerprint: string;
   executable_qty: number;
   execution_date: (string) | (null);
+  execution_expires_at?: (string) | (null);
   execution_window?: "NEXT_EXCHANGE_SESSION_ONLY" | "CURRENT_SESSION";
   lineage: string;
   market_linkage_ref: string;
