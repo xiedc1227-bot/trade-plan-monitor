@@ -1,4 +1,5 @@
 import asyncio
+import json
 from datetime import datetime
 from types import SimpleNamespace
 
@@ -13,6 +14,7 @@ from trade_plan_monitor.ai.daily_review import (
     daily_source_clauses,
 )
 from trade_plan_monitor.ai.source_coverage import assess_source_coverage
+from trade_plan_monitor.ai.source_literal_sentences import literal_sentences
 from trade_plan_monitor.domain.daily_plan_models import DailyZone
 from trade_plan_monitor.domain.daily_plan_validation import (
     daily_draft_content_sha256,
@@ -136,20 +138,53 @@ def test_touch_is_latched_until_close_and_missing_prefix_is_unknown():
     )
 
 
-def test_only_exact_source_bound_approval_closes_both_parts():
+@pytest.mark.parametrize(("source", "range_fen"), [
+    ("进入压力区31.10至31.60元时，禁止追涨。", [3110, 3160]),
+    ("- 若触及反压区**32.10－32.60**，则**不追高**；该区间是6月8日跌破后的压力区域。",
+     [3210, 3260]),
+], ids=("plain-pressure-range", "number-free-section-with-comment"))
+def test_complete_pressure_line_keeps_two_unowned_spans(source, range_fen):
+    trigger, restriction = literal_sentences(source + "\r\n")
+    assert trigger.group_id == restriction.group_id
+    assert trigger.end == restriction.start and trigger.start == 0
+    assert all(row.scope == "BUY" and not row.atoms and not row.expected
+               for row in (trigger, restriction))
+    expected = {"treatment": "PRESSURE_NO_CHASE", "outcome": "DO_NOT_CHASE",
+                "range_fen": range_fen, "include_low": None, "include_high": None}
+    assert json.loads(trigger.constraint.semantics_json) == expected
+    assert json.loads(restriction.constraint.semantics_json) == expected
+
+
+@pytest.mark.parametrize("source", [
+    "进入压力区31.10至31.60元时，禁止追涨，除非立即买入100股。",
+    "进入压力区31.10至31.60元时，禁止追涨。随后买入100股。",
+    "进入压力区31.10至31.60元时，计划买入100股。",
+    "进入压力区31.10至31.60元时，",
+    "进入压力区31.60至31.10元时，禁止追涨。",
+    "进入压力区31.10至31.10元时，禁止追涨。",
+])
+def test_pressure_line_with_unknown_or_incomplete_terms_stays_unrecognized(source):
+    assert literal_sentences(source) == ()
+
+
+@pytest.mark.parametrize(("source", "range_fen"), [
+    ("3. 如果直接反弹至**27.30—27.70**，**不追**；这是23日跌破后的反压区域。\r\n",
+     (2730, 2770)),
+    ("进入压力区31.10至31.60元时，禁止追涨。", (3110, 3160)),
+], ids=("archived-spans", "independent-pressure-line"))
+def test_only_exact_source_bound_approval_closes_both_parts(source, range_fen):
     from trade_plan_monitor.state.source_coverage_authority import (
         validate_source_bound_clarifications,
     )
 
     raw = guarded_payload()
     raw["levels"]["pressure"] = {
-        "low_fen": 2730,
-        "high_fen": 2770,
+        "low_fen": range_fen[0],
+        "high_fen": range_fen[1],
         "include_low": True,
         "include_high": True,
     }
     draft = UnifiedPlanDraft.from_executable(BuySuspensionTradePlan.model_validate(raw))
-    source = "3. 如果直接反弹至**27.30—27.70**，**不追**；这是23日跌破后的反压区域。\r\n"
     path = "ordinary_rules[0].pressure_no_chase"
     digest = daily_draft_content_sha256(draft)
     empty = DailyMapping(
@@ -190,12 +225,33 @@ def test_only_exact_source_bound_approval_closes_both_parts():
     for bad in (
         approved.model_copy(update={"source_hash": "0" * 64}),
         approved.model_copy(update={"obligation_id": parts[1].obligation_id}),
+        approved.model_copy(update={"path": "ordinary_rules[1].pressure_no_chase"}),
     ):
         with pytest.raises(ValueError, match="pressure no-chase"):
             validate_source_bound_clarifications(draft, (bad,), source)
-        invalid = mapping.model_copy(update={"supplements": (bad,)})
+        invalid = mapping.model_copy(update={
+            "bindings": (binding.model_copy(update={"path": bad.path}),),
+            "supplements": (bad,),
+        })
         proof = assess_source_coverage(draft, invalid, source, origin="HUMAN")
         assert not any(path in row.paths for row in proof.obligations)
+
+    background = "A. 执行计划\nB. 背景说明\n" + source
+    background_mapping = empty.model_copy(update={"clauses": daily_source_clauses(background)})
+    review = assess_source_coverage(draft, background_mapping, background, origin="HUMAN")
+    first, second = [row for row in review.obligations if row.kind == "RELATION"
+                     and row.scope == "BUY"]
+    assert first.group_id == second.group_id
+    background_approval = approved.model_copy(update={
+        "source_hash": review.source_hash, "obligation_id": first.obligation_id,
+    })
+    with pytest.raises(ValueError, match="pressure no-chase"):
+        validate_source_bound_clarifications(draft, (background_approval,), background)
+    invalid = background_mapping.model_copy(update={
+        "bindings": (binding,), "supplements": (background_approval,),
+    })
+    review = assess_source_coverage(draft, invalid, background, origin="HUMAN")
+    assert not any(path in row.paths for row in review.obligations)
 
 
 def test_pressure_field_needs_its_own_source_approval():

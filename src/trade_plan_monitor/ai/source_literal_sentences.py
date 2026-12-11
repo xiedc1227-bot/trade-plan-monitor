@@ -19,6 +19,7 @@ _BAND_SEPARATOR = r"(?:[—–－-]|至|到)"
 _STRICT_BELOW = r"(?:跌破|低于)"
 _OFFICIAL_CLOSE = r"(?:日线|日K线?)?收盘"
 _FLAT = r"(?:继续0股|继续空仓|保持空仓|维持空仓)"
+_NO_CHASE = r"(?:不追(?:高|涨)?|禁止追涨)"
 _WITHDRAW = r"(?:取消|撤销)"
 _LOW_BUY = r"(?:低吸|买入|入场)"
 _NO_UNUSUAL_VOLUME = r"(?:量能不能|成交量不得|量能不|成交不|成交量不)异常放大"
@@ -99,8 +100,11 @@ _OLD_LOW_BUY = (
     rf"{_LOW_BUY}计划(?:正式)?{_WITHDRAW}。"
 )
 _DAILY_NO_CHASE = re.compile(
-    rf"^(?P<range>3\. 如果直接反弹至\*\*(?P<low>{_P})—(?P<high>{_P})\*\*，)"
-    rf"(?P<no_chase>\*\*不追\*\*；)这是{_DAY}跌破后的反压区域。(?=\r?$)",
+    rf"^(?P<range>{_ITEM}{_IF}?(?:直接)?(?:反弹至|进入|触及)(?:反压区|压力区)?"
+    rf"(?:\*\*)?[ \t]*(?P<low>{_P}){_BAND_SEPARATOR}(?P<high>{_P})"
+    r"(?:元)?(?:\*\*)?(?:时)?，)"
+    rf"(?P<no_chase>(?:则)?(?:\*\*)?{_NO_CHASE}(?:\*\*)?[。；])"
+    rf"(?:(?:这是|该区间是){_DATE}跌破后的(?:反压|压力)区域。)?(?=\r?$)",
     re.MULTILINE,
 )
 _DAILY_LEFT_SIDE_CANCEL = re.compile(
