@@ -291,8 +291,10 @@ def test_approved_supplements_complete_isolated_draft_review(pinned, workspace, 
         active = original(*args, **kwargs)
         fields = active.model_dump(mode="python", exclude={"status", "evidence_hash"})
         fields["obligations"] = active.obligations
-        fields["issues"] = (CoverageIssue(code="SOURCE_COVERAGE_REQUIRED",
-                                          message="Current source evidence could not be verified."),)
+        fields["issues"] = (CoverageIssue(
+            code="SOURCE_COVERAGE_REQUIRED",
+            message="Current source evidence could not be verified.",
+        ),)
         return CoverageAssessment.build(**fields)
 
     monkeypatch.setattr(authority, "assess_source_coverage", reassess)

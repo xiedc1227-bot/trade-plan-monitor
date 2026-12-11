@@ -14,7 +14,6 @@ from trade_plan_monitor.ai.source_boundaries import (
     repeats_executable,
     source_partitions,
 )
-from trade_plan_monitor.ai.source_carried_levels import carried_report_context
 from trade_plan_monitor.ai.source_context import positive_context
 from trade_plan_monitor.ai.source_control_models import SourceControlAnalysis
 from trade_plan_monitor.ai.source_coverage_models import (
@@ -36,13 +35,6 @@ from trade_plan_monitor.ai.source_obligations import (
     value_at,
 )
 from trade_plan_monitor.ai.source_policy_text import declaration_text_supported
-from trade_plan_monitor.ai.source_reclaim_reviewed_criteria import (
-    verified_reclaim_fact_criteria,
-)
-from trade_plan_monitor.ai.source_report_context import (
-    benchmark_report_context,
-    dated_report_context,
-)
 from trade_plan_monitor.ai.source_risk_control_models import SourceRiskControlAnalysis
 from trade_plan_monitor.ai.source_risk_table_coverage import (
     RiskTableCoverage,
@@ -174,29 +166,10 @@ def analyze_source(draft, mapping, source, *, normalization=None, controls=None,
     values = semantic_values(draft)
     payload = draft.executable_payload()
     metadata = draft.model_dump(mode="json")
-    reclaim_approvals = (verified_reclaim_fact_criteria(draft, source, mapping.supplements)
-                         if allow_buy_suspension_clarifications else {})
-    reclaim_fact_criteria = {
-        binding.path: approval.value
-        for binding in mapping.bindings
-        if (approval := reclaim_approvals.get(binding.path)) is not None
-        and binding.origin == "HUMAN_SUPPLEMENT" and not binding.clause_ids
-        and binding.supplement_id == approval.supplement_id
-        and binding.value == approval.value == values.get(binding.path)
-    }
     preamble = simulated_plan_preamble(source) if draft.schema_version == 5 else ()
     include_report_forms = draft.schema_version == 10
-    sentences = (*literal_sentences(source, draft=draft, include_report_forms=include_report_forms,
-                                    reclaim_fact_criteria=reclaim_fact_criteria), *preamble)
+    sentences = (*literal_sentences(source, include_report_forms=include_report_forms), *preamble)
     parsed = declarations(source)
-    report_context_spans = {(row.start, row.end) for row in mapping.clauses
-                            if row.disposition == "CONTEXT"}
-    report_context = {}
-    if draft.schema_version == 10 and report_context_spans:
-        subject = {"instrument": draft.name, "symbol": draft.symbol}
-        report_context = (dated_report_context(source, **subject)
-                          | benchmark_report_context(source, **subject)
-                          | carried_report_context(source, **subject))
     human_sides = {}
     for declaration in parsed:
         if declaration.path.endswith(".side"):
@@ -460,8 +433,6 @@ def analyze_source(draft, mapping, source, *, normalization=None, controls=None,
         else:
             treatment = positive_context(clause.excerpt, metadata=metadata,
                                          include_report_forms=include_report_forms)
-            if treatment is None and (clause.start, clause.end) in report_context_spans:
-                treatment = report_context.get((clause.start, clause.end))
             kind, scope = ("CONTEXT", "PLAN") if treatment else ("UNKNOWN", "UNKNOWN")
             state = "CONTEXT_VERIFIED" if treatment else "UNRESOLVED"
             meaning = None if treatment is None else canonical(dict(treatment=treatment))
