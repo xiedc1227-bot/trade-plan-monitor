@@ -1,6 +1,7 @@
 # X09 无日期固定指标阈值
 
 > 历史验收记录。下文编号的实施步骤和固定原文分析描述原始 X09 证明。固定原文分析器已退役。与个股无关的 Schema 11 指标模型和求值器仍可通过显式离线入口使用。活动路径继续拒绝不受支持的契约。可通过[只读归档查询说明](../../operations/stock-specific-archives.zh-CN.md)查阅归档证明。
+
 用户于 2026-11-25 批准 `schema_version: 11` 与 `execution_version: "condition-plan-v7"` 的离线模型及编解码首片。新格式须经显式离线选择。现有 API、旧计划读法和冻结入口继续拒绝该格式。既有 X09 正例预期、T13 冻结要求及 C05 验收仍然有效。
 
 ## X09-FT01 — 原文与实测行为
@@ -82,6 +83,10 @@
 独立的 `analyze_x09_alert_purpose_offline` 核验将 `[602,608)`「取消买入计划」绑定到留存 UTF-8 原文、固定的 `plan-review-content-v8` 候选及其 `alert_rules[0]` 的 `RISK_ALERT`。它复用 `alert_span=(588,629)` 对正式日线收盘严格低于 900 分和仅提醒范围的核对。结果将确切用途引文记为 `CONTEXT_VERIFIED`，`paths=()`，保持 `PARTIAL_OFFLINE` 且 `authority_granted=False`。错选相邻跨度、非整数端点、等长改写后重算来源哈希以及改变候选均被拒绝。组合来源结果仍保留该用途的待证跨度。实际通知文案、送达和取消仍需单独证据。[提醒用途回归](../../verification/evidence/2026-12-09-stock-specific-branch-retirement/122-test_x09_alert_purpose_source.py.archive)
 
 独立的 `evaluate_x09_buy_on_session_offline` 核验将留存的 D 声明 `[167,179)` 和日线 BUY 关系 `[433,588)` 绑定至确切原文和候选哈希。它接收显式目标交易日 `D` 和上海时区截止时点。认证日线序列须以 D 为末棒，使用 D 的复权基准，且所有观测在截止时点前或当时已可用、已接收。D 缺棒、未确认或停牌、观测晚于截止时点，或末棒属于其他交易日时，返回 `MISSING_INPUT`。D 证据有效时，复用已有五叶 BUY 求值，历史停牌和成交量窗口行为沿用既有求值器。结果仍为 `PARTIAL_OFFLINE`，且 `authority_granted=False`。实际运行准入、提醒送达和取消仍需独立证据。[指定交易日回归](../../verification/evidence/2026-12-09-stock-specific-branch-retirement/123-test_x09_buy_daily_offline.py.archive)
+
+独立的 `evaluate_x09_buy_window_offline` 核验将指定 D 的 BUY 结果、留存的下一交易日整笔条款 `[389,407)` 及含当日的到期条款 `[408,431)` 组合为一份证据。它使用传入的同一交易所日历，核对从 D 至第一个后续开放交易日的每个自然日。若该日历跳过日线序列已认证的交易日，核验会记录冲突并将后继交易日保留为待证。两日均须处于固定计划及规则的有效期内，期限含 2026-12-31 当日。BUY 条件满足、后继交易日已核实且日期有效时，按执行日网格及传入的持仓容量核验固定 100 股。结果为 `SATISFIED` 时，假设情形的整笔数量为 100 股，其余结果为零。后继交易日、网格或持仓等输入缺证时返回 `MISSING_INPUT`。已知日期、网格或容量不符时返回 `UNSATISFIED`。结果保持 `PARTIAL_OFFLINE`，且 `authority_granted=False`。实际盘中准入、执行、单次消费、提醒送达和取消仍需独立证据。[下一交易日回归](../../verification/evidence/2026-12-09-stock-specific-retirement/tests/unit/test_x09_buy_window_offline.py.txt)
+
+`evaluate_x09_alert_on_session_offline` 将留存提醒用途 `[602,608)` 与指定交易日 `D`、上海时区截止时点及当日认证的正式收盘组合核验。它复用日线证据的交易日、计价基准和可用性校验。收盘为 899 分时条件满足，900 分时不满足。目标日缺棒、未获认证或晚于截止时点时返回 `MISSING_INPUT`，即使前一收盘已满足条件也保持待证。结果仍为 `PARTIAL_OFFLINE`，且 `authority_granted=False`。实际提醒送达和取消仍需单独证据。[指定交易日提醒回归](../../verification/evidence/2026-12-09-stock-specific-retirement/tests/unit/test_x09_alert_daily_offline.py.txt)
 
 ## X09-FT04 — 获批后的最小实施片
 
