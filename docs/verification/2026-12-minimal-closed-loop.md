@@ -101,3 +101,18 @@ The v14 extraction adapter now canonicalizes `SOURCE` to `SOURCE_SEMANTIC` for `
 The exact archived provider response for request `04873b57-38b8-4fbd-aac6-5d0b335db35f` replayed as `SUCCEEDED` with the original source, v14 prompt, 115 executable values and 115 source clauses. Only the first risk-scope binding origin changed. The targeted run passed 176 offline tests, including the nine new cases. The initial extraction's v1 annotation issues remained visible, and the first-save v2 assessment had zero issues.
 
 The local application saved draft `6f76b194-c0cc-4971-98f0-5d9bdbc1b667`, version 1 for `000833.SZ`. Its readback showed `source-coverage-rules-v2`, complete independent coverage over 115 obligations and zero remaining review blockers. The draft can be reviewed and remains unconfirmed and inactive, with both review and activation at revision 0. No new provider, market-data or Webhook request was made.
+
+## Isolated closed-loop replay of the saved v2 draft
+
+The mapping correction was committed to local `main` as `ee974cf`. Its isolated candidate passed 176 offline tests. The scenario loaded the saved production draft and its recorded extraction evidence through a read-only connection. It restored them in a fresh SQLite store with an October 2026 clock and verified the same plan, source, content, review-evidence and v2 coverage hashes. The isolated copy passed review with zero blockers across 115 obligations. Only the isolated copy was activated.
+
+The archive lacked a complete Yuegui price history and the Shenzhen Component Index confirmation window. The scenario used synthetic market observations and simulated manual fills on the October exchange-session sequence. It validates the application workflow. It does not establish actual market triggers or fills.
+
+| Isolated event | Confirmed at close | Next-session simulation | Core / tactical / total shares |
+| --- | --- | --- | --- |
+| Opening inventory | — | October 9 initialized | 100 / 0 / 100 |
+| A1 pullback | October 9 | October 12 BUY 100 at 19.18 | 100 / 100 / 200 |
+| A2 following A1 | October 20 | October 21 BUY 100 at 20.53 | 100 / 200 / 300 |
+| Tactical risk exit | October 21, 19.00 close below 19.70 | October 22 SELL 200 at 19.02 | 100 / 0 / 100 |
+
+The next-session in-app channel delivered two BUY alerts and one RISK_EXIT alert. Delivery left inventory unchanged. Each fill registered the supplied price and quantity, and repeated use of the same idempotency key returned the original receipt. After the exit, the next official-close evaluation still reported the same-version buy lock. Before and after the run, the production draft remained unconfirmed and inactive at review and activation revision 0. The scenario made no network calls.
