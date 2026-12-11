@@ -389,6 +389,10 @@ Generated TypeScript SHA-256: compatibility `9baf38b15e4720cee4a412312f669ce376f
 
 The Schema 10 editor schema exposes the optional `pressure_no_chase` field for a `BUY` rule. Draft storage and source review accept the rule-owned field. Activation is blocked with `PRESSURE_NO_CHASE_TRADE_SOURCE_REQUIRED` while production has no trusted intraday traded-price source. The existing editor schema dictionary carries this change under both monitor profiles. [Pressure restriction contract](SPEC-pressure-no-chase.md)
 
+### Schema 10 official-close withdrawal
+
+The Schema 10 editor schema supplies the optional `official_close_revocation` and `revocation_recovery` fields for a `BUY` rule. Source review binds an exact formal close and rule owner. The runtime checks the nominal official price and permanently records a qualifying withdrawal. A new rule requires its own source review and exact predecessor withdrawal. Schema 10 public frozen replay remains unavailable. [Official-close withdrawal contract](SPEC-official-close-rule-revocation.md)
+
 ## U-PMA-readiness — Implemented monitor-readiness read contract (2026-11-14)
 
 This implementation-owner record follows the existing PMA and [monitor-readiness](SPEC-monitor-readiness.md) MRD-S01–MRD-S10 authorization. It records the actual dual-profile owner/lifecycle bridge in `5b35edd` and shared public route in `0dbdd07`; the fixed implementation fingerprints below are regression fixtures, not a new human signature, strategy approval or replacement of U-H04/U-PMA/U-MLP3 historical approvals. Add only `GET /api/v1/plan-versions/{version_id}/monitor-readiness`, with one required UUID path parameter, no request body or new global header rule, and the existing public error envelope.

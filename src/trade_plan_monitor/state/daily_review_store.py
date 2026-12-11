@@ -348,6 +348,9 @@ def confirm_daily_review(work, command, *, clock, buy_suspension_current=None):
     work.plans._session.flush()
     confirmed = work.plans.get_version_details(details.id)
     save_coverage_receipt(work, confirmed, coverage)
+    from trade_plan_monitor.state.official_close_revocation import freeze_rule_recovery
+
+    freeze_rule_recovery(work.plans, confirmed, draft.to_executable())
     return confirmed
 
 

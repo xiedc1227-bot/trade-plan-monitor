@@ -364,7 +364,7 @@ def confirm_signal(
 def check_execution(
     plan, signal, *, inventory, quote_fen, evaluated_at, tradable, risk_blocked, risk_known,
     capital_inputs=None, buy_suspension_allowed=None, buy_suspension_latched=False,
-    session_open=None, entry_attempts=None,
+    rule_revocation_blocker=None, session_open=None, entry_attempts=None,
 ):
     simulated = signal["simulated_qty"]
     remaining = signal["planned_qty"] - simulated
@@ -378,6 +378,12 @@ def check_execution(
         remaining = 0
     signal = expire_daily_signal(signal, evaluated_at)
     state, blockers = signal["state"], []
+    if signal["side"] == "BUY" and rule_revocation_blocker is not None:
+        from trade_plan_monitor.decision.official_close_revocation import RULE_REVOKED
+
+        blockers.append(rule_revocation_blocker)
+        if rule_revocation_blocker == RULE_REVOKED and state != "SIMULATED":
+            state = "INVALIDATED"
     if signal["side"] == "BUY" and (buy_suspension_allowed is False or (
         getattr(plan, "buy_suspension", None) is not None and buy_suspension_allowed is not True
     )):

@@ -103,6 +103,13 @@ _DAILY_NO_CHASE = re.compile(
     rf"(?P<no_chase>\*\*不追\*\*；)这是{_DAY}跌破后的反压区域。(?=\r?$)",
     re.MULTILINE,
 )
+_DAILY_LEFT_SIDE_CANCEL = re.compile(
+    rf"^(?P<close>{_ITEM}{_IF}(?:重新|再次)?{_OFFICIAL_CLOSE}"
+    rf"{_STRICT_BELOW}(?:\*\*)?[ \t]*(?P<price>{_P})(?:元)?(?:\*\*)?，)"
+    rf"(?P<flat>(?:则)?{_FLAT}，)"
+    rf"(?P<cancel>{_WITHDRAW}(?:原)?(?:左侧)?{_LOW_BUY}计划。){_LINE_END}",
+    re.MULTILINE,
+)
 _RISK_LINE_NOT_LOWERED = re.compile(
     rf"(?m)^{_TABLE_DIVIDER}{_RISK_LINE_ROLE}{_TABLE_DIVIDER}{_TABLE_PRICE}{_TABLE_DIVIDER}"
     rf"(?:中期结构底线，)?(?P<retain>{_DO_NOT_LOWER}{_TABLE_DIVIDER}){_LINE_END}"
@@ -295,6 +302,14 @@ def _entry_constraints(source, digest):
                            range_fen=[low, high], include_low=None, include_high=None)
             yield from parts(match, ("range", "no_chase"), meaning,
                              "No-chase needs reviewed pressure boundaries and trigger scope.")
+    for match in _DAILY_LEFT_SIDE_CANCEL.finditer(source):
+        price = int(Decimal(match["price"]) * 100)
+        if price > 0:
+            meaning = dict(treatment="LEFT_SIDE_BUY_CANCELLATION", price_fen=price,
+                           event="OFFICIAL_DAILY_CLOSE", comparator="LT",
+                           outcome="REMAIN_FLAT_AND_CANCEL", requires_rule_owner=True)
+            yield from parts(match, ("close", "flat", "cancel"), meaning,
+                             "The cancellation needs its exact BUY rule and validity scope.")
     for match in _RISK_LINE_NOT_LOWERED.finditer(source):
         price = int(Decimal(match["price"]) * 100)
         if price > 0:

@@ -34,6 +34,10 @@ from trade_plan_monitor.ai.source_obligations import (
     source_scope,
     value_at,
 )
+from trade_plan_monitor.ai.source_official_close_revocation import (
+    is_official_close_revocation_path,
+    official_close_revocation_obligations,
+)
 from trade_plan_monitor.ai.source_policy_text import declaration_text_supported
 from trade_plan_monitor.ai.source_pressure_no_chase import (
     is_pressure_no_chase_path,
@@ -547,15 +551,22 @@ def analyze_source(draft, mapping, source, *, normalization=None, controls=None,
                 total_expanded += len(expanded)
 
     if allow_buy_suspension_clarifications:
-        pending_pressure = {path for path in values if is_pressure_no_chase_path(path)}
+        treatment_paths = (
+            (is_pressure_no_chase_path, pressure_no_chase_obligations),
+            (is_official_close_revocation_path, official_close_revocation_obligations),
+        )
+        pending_approvals = {
+            path: verify for path in values for matches, verify in treatment_paths if matches(path)
+        }
         for supplement in mapping.supplements:
-            if supplement.path not in pending_pressure or not any(
+            verify = pending_approvals.get(supplement.path)
+            if verify is None or not any(
                 binding.path == supplement.path and binding.origin == "HUMAN_SUPPLEMENT"
                 and not binding.clause_ids and binding.supplement_id == supplement.supplement_id
                 and binding.value == supplement.value for binding in mapping.bindings
             ):
                 continue
-            confirmed = pressure_no_chase_obligations(draft, source, obligations, supplement)
+            confirmed = verify(draft, source, obligations, supplement)
             if not confirmed:
                 continue
             ids = {row.obligation_id for row in confirmed}
@@ -569,11 +580,13 @@ def analyze_source(draft, mapping, source, *, normalization=None, controls=None,
                 issue.code == "SOURCE_COVERAGE_REQUIRED"
                 and (issue.path, issue.start, issue.end) in spans
             )]
-            pending_pressure.discard(supplement.path)
-        for path in sorted(pending_pressure):
+            del pending_approvals[supplement.path]
+        for path in sorted(pending_approvals):
+            treatment = ("Rule revocation" if is_official_close_revocation_path(path)
+                         else "Pressure no-chase")
             issues.append(CoverageIssue(
                 code="SOURCE_COVERAGE_REQUIRED", path=path,
-                message="Pressure no-chase requires registered approval of the complete source.",
+                message=treatment + " requires registered approval of the complete source.",
             ))
     for binding in mapping.bindings:
         if binding.origin == "AI_PROPOSED":

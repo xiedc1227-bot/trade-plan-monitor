@@ -121,6 +121,24 @@ class PlanVersionReview(Base):
     review_issues_json: Mapped[str] = mapped_column(Text)
 
 
+class OfficialCloseRuleWithdrawal(Base):
+    __tablename__ = "official_close_rule_withdrawal"
+
+    id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    owner_plan_version_id: Mapped[str] = mapped_column(ForeignKey("plan_version.id"))
+    symbol: Mapped[str] = mapped_column(String(SYMBOL_LENGTH), index=True)
+    rule_id: Mapped[str] = mapped_column(String(128))
+    evidence_json: Mapped[str] = mapped_column(Text)
+    evidence_hash: Mapped[str] = mapped_column(String(HASH_LENGTH))
+
+
+class FrozenRuleRecovery(Base):
+    __tablename__ = "frozen_rule_recovery"
+
+    plan_version_id: Mapped[str] = mapped_column(ForeignKey("plan_version.id"), primary_key=True)
+    binding_hash: Mapped[str] = mapped_column(String(HASH_LENGTH))
+
+
 class StoredPlanExtractionReview(Base):
     """Immutable server-owned review facts for one successful AI extraction."""
 

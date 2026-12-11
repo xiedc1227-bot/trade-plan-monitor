@@ -84,6 +84,7 @@ from trade_plan_monitor.state.entry_route_fills import (
     recording_route_births,
     route_fills_at_close,
 )
+from trade_plan_monitor.state.official_close_revocation import rule_revocation_blockers
 from trade_plan_monitor.state.plan_buy_lifecycle import (
     BUY_LOCKED_AFTER_RISK_EXIT,
     risk_exit_buy_locked,
@@ -215,6 +216,8 @@ class DailyRuntimeInputs(DailyValue):
     official_trade_date: date | None
     series: DailySeries | None
     route_stop_nominal_close: DailyBar | None = Field(default=None, exclude_if=lambda v: v is None)
+    official_revocation_closes: tuple[DailyBar, ...] = Field(
+        default=(), max_length=2, exclude_if=lambda values: not values)
     # The production calendar is bounded to 3000 history days plus 32 future
     # days (inclusive). Keep this proof complete for recovery/next-session timing;
     # each separate DailySeries still carries only its own <=1000-date window.
@@ -830,6 +833,11 @@ class DailyRuntimeEvaluationService:
             ordinary_source, source_generation = (None, {}) if _alert_only(plan) else (
                 _ordinary_source(work, active.plan_version_id,
                     reader=self._source_authority_reader, activation_revision=active.revision))
+            revocation_blockers = rule_revocation_blockers(work.daily.session, plan,
+                active.plan_version_id, now,
+                record=ordinary_source is not None and self._source_authority_reader is None,
+                acquired_closes=inputs.official_revocation_closes,
+                suspended_dates=inputs.suspended_dates)
             source_blockers = ([source_generation["blocker"]]
                 if "blocker" in source_generation else [])
             _, risk_source_generation, risk_source_denied = _risk_sources(work,
@@ -839,6 +847,8 @@ class DailyRuntimeEvaluationService:
                 and ordinary_source is not None and not risk_source_denied)
             target = {
                 **({"version_buy_locked": True} if version_buy_locked else {}),
+                **({"rule_revocation_blockers": revocation_blockers}
+                   if revocation_blockers else {}),
                 **({"buy_suspension_allowed": buy_allowed,
                     "buy_suspension_current_target": suspension_facts.get("buy_suspension_target")}
                    if suspension_facts else {}),
@@ -1261,7 +1271,8 @@ class DailyRuntimeEvaluationService:
             if (not risk_blocked and ordinary_eligible and ordinary_source is not None
                     and qfq_blocker is None):
                 for rule in plan.ordinary_rules:
-                    if (rule.rule_id in review_rules
+                    if (rule.rule_id in revocation_blockers
+                            or rule.rule_id in review_rules
                             or version_buy_locked and rule.side == "BUY"):
                         continue
                     if isinstance(plan, UnifiedTradePlan):
@@ -1313,7 +1324,8 @@ class DailyRuntimeEvaluationService:
                                 confirmation_index=confirmation_index,
                                 _index_blocker_observer=index_blockers.append,
                             )
-                        if condition_facts is not None and supports_ordinary_condition_facts(plan, rule):
+                        if (condition_facts is not None
+                                and supports_ordinary_condition_facts(plan, rule)):
                             scoped_facts = (condition_facts if daily_rule else
                                 _minute_condition_facts(plan, rule, active.plan_version_id,
                                                         inputs, condition_facts))
@@ -1466,6 +1478,7 @@ class DailyRuntimeEvaluationService:
                     risk_known=risk_known,
                     **({"buy_suspension_allowed": buy_allowed,
                         "buy_suspension_latched": buy_latched,
+                        "rule_revocation_blocker": revocation_blockers.get(signal["rule_id"]),
                         "session_open": session_open,
                         "entry_attempts": entry_attempts}
                        if isinstance(plan, UnifiedTradePlan) else {}),
@@ -1948,6 +1961,8 @@ def _daily_delivery_allowed(session, event, now, source, *, buy_suspension_curre
         return False
     if event.signal_type == "BUY":
         if risk_exit_buy_locked(repo, plan, event.plan_version_id, now):
+            return False
+        if s["rule_id"] in rule_revocation_blockers(session, plan, event.plan_version_id, now):
             return False
         allowed, _, facts = _buy_suspension_status(source.work, plan, now,
             buy_suspension_current,

@@ -1167,6 +1167,13 @@ class PlanRepository:
                     current=buy_suspension_current)
 
                 activated_at = _aware_now(self._clock)
+                from trade_plan_monitor.state.official_close_revocation import (
+                    require_rule_recovery_for_activation,
+                )
+
+                require_rule_recovery_for_activation(
+                    self, self.get_version_details(target.id), plan, activated_at
+                )
                 state_statement = sqlite_insert(PlanActivationState).values(
                     symbol=plan.symbol,
                     plan_version_id=target.id,

@@ -176,7 +176,7 @@ def test_packaged_upgrade_accepts_suspension_from_fresh_and_old_schema(tmp_path,
             assert actual["state"] == state
         with engine.connect() as connection:
             assert connection.scalar(text("SELECT version_num FROM alembic_version")) == (
-                "0030_buy_suspension")
+                "0031_official_close_revocation")
     finally:
         engine.dispose()
 
@@ -228,7 +228,7 @@ def test_downgrade_with_suspension_refuses_before_ddl_and_keeps_all_state(tmp_pa
     engine = create_sqlite_engine(tmp_path / "refuse-loss.sqlite3")
     statements = []
     try:
-        upgrade_database(engine)
+        _migrate(engine, "0030_buy_suspension")
         state = DailyBuySuspensionState.model_validate(state_payload())
         with Session(engine) as session:
             save(session, state)

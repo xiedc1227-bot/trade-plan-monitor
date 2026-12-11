@@ -27,7 +27,9 @@ from trade_plan_monitor.domain.unified_plan_models import (
     DailyBuyLifecycle,
     DailyConfirmationIndexGate,
     MinuteCloseBelow,
+    OfficialCloseRuleRevocation,
     PressureNoChase,
+    RevocationRecovery,
     Schema11Condition,
     Schema11PlanVersion,
     Schema11TradePlan,
@@ -157,6 +159,17 @@ class BuySuspensionDraftDefinition(BuySuspensionDefinition):
 
 class Schema10DraftRule(UnifiedDraftRule):
     pressure_no_chase: PressureNoChase | None = Field(default=None, exclude_if=lambda v: v is None)
+    official_close_revocation: OfficialCloseRuleRevocation | None = Field(
+        default=None, exclude_if=lambda value: value is None)
+    revocation_recovery: RevocationRecovery | None = Field(
+        default=None, exclude_if=lambda value: value is None)
+
+    @model_validator(mode="after")
+    def revocation_owner(self):
+        if (self.official_close_revocation is not None or self.revocation_recovery is not None
+                ) and (self.side != "BUY" or self.rule_id is None):
+            raise ValueError("official close revocation and recovery require an exact BUY rule")
+        return self
 
 
 class BuySuspensionPlanDraft(UnifiedPlanDraft):

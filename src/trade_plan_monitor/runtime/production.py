@@ -4885,6 +4885,46 @@ class ProductionMonitorPipeline:
             self._confirmation_index[code] = snapshot
         return snapshot
 
+    async def _prepare_revocation_closes(self, plan, observed, session_dates, suspended, raw):
+        from trade_plan_monitor.decision.official_close_revocation import (
+            official_close_is_usable,
+            revocation_close_at,
+        )
+
+        definitions = {definition.trade_date: definition for rule in plan.ordinary_rules
+                       if (definition := getattr(rule, "official_close_revocation", None))
+                       is not None}
+        acquired = []
+        for day, definition in sorted(definitions.items()):
+            if day not in session_dates or day in suspended or observed < revocation_close_at(
+                definition
+            ):
+                continue
+            candidates = tuple(bar for bar in raw if bar.trade_date == day)
+            if not candidates:
+                with self._work() as work:
+                    stored = work.history.list_daily_bars(plan.symbol, start=day, end=day)
+                if any(official_close_is_usable(definition, plan.symbol, bar, observed)
+                       for bar in stored):
+                    continue
+                try:
+                    candidates = tuple(await self._controller.execute(
+                        TushareOperation.DAILY_BARS,
+                        lambda day=day: self.provider.historical_daily_bars(plan.symbol, day, day),
+                        work_key=f"rule-revocation-close:{plan.symbol}:{day}",
+                        priority=RequestPriority.MARKET_DEADLINE,
+                    ))
+                except asyncio.CancelledError:
+                    raise
+                except Exception:
+                    continue
+                observed = max(observed, self._clock.now())
+            if len(candidates) == 1 and official_close_is_usable(
+                definition, plan.symbol, candidates[0], observed
+            ):
+                acquired.append(candidates[0])
+        return tuple(acquired), observed
+
     async def prepare_daily_inputs(self, plan, evaluated_at, official_trade_date, minutes):
         """Real same-provider adapter; offline tests inject the SDK, not another runtime."""
         blockers = []
@@ -5035,6 +5075,7 @@ class ProductionMonitorPipeline:
                         complete=official_trade_date is not None and not stored_current)
                     if needs_daily else None)
         provider = self.provider
+        raw = ()
         # Preserve same-context admission/backoff keys; isolate different source contexts.
         source_key = "" if captured is None else f":owner-{captured[1]}"
         if needs_daily and official_trade_date is not None and not stored_current:
@@ -5178,6 +5219,9 @@ class ProductionMonitorPipeline:
                 self._daily_source_finish(plan, captured, None, self._clock.now())
         elif needs_daily and series is None:
             blockers.append("PRICE_BASIS_UNVERIFIED")
+        revocation_closes, observed = await self._prepare_revocation_closes(
+            plan, observed, session_dates, suspended, raw,
+        )
         session_open = None
         if opening_request is not None:
             session_open = await self._prepare_execution_opening(
@@ -5233,6 +5277,7 @@ class ProductionMonitorPipeline:
             evaluated_at=observed,
             official_trade_date=official_trade_date,
             series=series,
+            official_revocation_closes=revocation_closes,
             session_dates=session_dates,
             suspended_dates=suspended,
             quote=quote,
@@ -5534,6 +5579,7 @@ def _daily_risk_monitoring_required(session, plan, now):
 def _unified_daily_required(plan):
     return isinstance(plan, UnifiedTradePlan) and (bool(plan.risk_branches) or any(
         r.confirmation.kind == "OFFICIAL_DAILY_CLOSE" or requires_daily(r.condition)
+        or getattr(r, "official_close_revocation", None) is not None
         or hasattr(r.independent_signal, "reset_condition")
         and requires_daily(r.independent_signal.reset_condition) for r in plan.ordinary_rules)
         or any(r.confirmation.kind == "OFFICIAL_DAILY_CLOSE"

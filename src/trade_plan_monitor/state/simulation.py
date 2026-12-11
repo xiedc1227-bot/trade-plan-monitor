@@ -174,8 +174,15 @@ def simulate_inventory(
             raise SourceCoverageIntegrityError() from None
         _reject(error.reason)
     if cause["kind"] == "SIGNAL" and cause["payload"]["side"] == "BUY":
+        from trade_plan_monitor.state.official_close_revocation import rule_revocation_blockers
+
         if risk_exit_buy_locked(work.daily, plan, details.id, now):
             _reject(BUY_LOCKED_AFTER_RISK_EXIT)
+        blocker = rule_revocation_blockers(work.daily.session, plan, details.id, now).get(
+            cause["payload"]["rule_id"]
+        )
+        if blocker is not None:
+            _reject(blocker)
         _require_buy_suspension(work, plan, state, now, buy_suspension_current)
     if not accounting.evaluation_current(
         state,

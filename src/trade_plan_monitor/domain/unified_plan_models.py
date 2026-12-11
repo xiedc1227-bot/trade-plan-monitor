@@ -637,13 +637,35 @@ class UnifiedTradePlan(DailyTradePlan):
 PressureNoChase = Literal["TRADED_PRICE_TOUCH_UNTIL_CLOSE"]
 
 
+class OfficialCloseRuleRevocation(DailyValue):
+    """One strict official close that permanently withdraws its owning BUY rule."""
+
+    trade_date: date
+    price_fen: Fen
+
+
+class RevocationRecovery(DailyValue):
+    """The exact predecessor version and its durable withdrawal of the old rule."""
+
+    predecessor_plan_version_id: Identifier
+    revocation_record_id: Identifier
+
+
 class Schema10OrdinaryRule(UnifiedRule):
     pressure_no_chase: PressureNoChase | None = Field(default=None, exclude_if=lambda v: v is None)
+    official_close_revocation: OfficialCloseRuleRevocation | None = Field(
+        default=None, exclude_if=lambda value: value is None)
+    revocation_recovery: RevocationRecovery | None = Field(
+        default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def pressure_restriction_owner(self) -> Self:
         if self.pressure_no_chase is not None and self.side != "BUY":
             raise ValueError("pressure no-chase requires a BUY rule")
+        if self.side != "BUY" and (
+            self.official_close_revocation is not None or self.revocation_recovery is not None
+        ):
+            raise ValueError("official close revocation and recovery require a BUY rule")
         return self
 
 
