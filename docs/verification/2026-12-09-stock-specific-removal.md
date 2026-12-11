@@ -34,3 +34,44 @@ Nine Python cases initially failed during the grouped run. The R22 and R24 prefl
 - `python scripts/generate_frontend_types.py --check` passed for both OpenAPI snapshots and their generated frontend types. Rendered `plan-extract-v12` and `plan-extract-v14` retained their SHA-256 values. `plan-extract-v13` removed the retired minute first-buy entry type. The packaged V1 minute dictionary retained its original 198 bytes and SHA-256 `649365073c90b34767a6997ac10f1d059c5f9ad29f391de2576ac4162be98933`.
 - [`scripts/inspect_trade_archive.py`](../../scripts/inspect_trade_archive.py) supports raw byte copies and SQLite inspection with a read-only connection to a temporary copy, including WAL bytes when present. The private PMA sample exposed `pma_attempt` and `pma_campaign`, and its SHA-256 matched before and after inspection. The [archive guide](../operations/stock-specific-archives.md) documents access and the current runtime's rejection of unsupported historical contracts.
 - Verification ran with offline fixtures and loopback-only test connections. No production data was migrated, no real service was called, and no commits were pushed.
+
+## 2026-12-11 local main re-verification
+
+**Passed the agreed offline acceptance.** Commit `1266819` retired the remaining Original01/02 report recognizers and their source-specific review bindings. It also removed the corresponding dedicated tests and fixed the X02 test line wrap. Generic pressure-zone and official-close withdrawal review remain covered in the existing working-tree changes. The exact prior approval proof retained five source spans and three official-close approval fragments. Two local tests affected by the retirement were adjusted in the working tree and excluded from the commit.
+
+The offline run used the verified post-commit working-tree snapshot, including the preserved local features. All 3,680 source and worktree files in scope were checked against the capture before updating this report. The isolated input builds were hash-verified. Test execution excluded the four live-marked nodes. No real interface was called, no production data was migrated, and the cleanup branch and worktree remained in place.
+
+| Check | Result |
+| --- | --- |
+| Python | 15,074 offline cases. 14,627 passed, 382 failed, 63 setup errors and 2 skipped. 445 failure or error IDs matched Phase 1 and 0 were new. The same 422 outcomes cite missing predecessor evidence. |
+| Coverage change | Compared with the December 9 run, 41 retired or replaced node IDs and 3 added node IDs. 0 removals lack a recorded reason. 0 common-node outcomes changed. |
+| Performance | All four replay, heap, export and shutdown budget tests passed without changing their limits. |
+| Ruff | 23 diagnostics against 199 in Phase 1, with 0 new by path, rule and message. The X02 `E501` has been removed. |
+| Frontend | 104 Vitest files and 1,865 cases passed. Exact case outcomes and Vue type checking matched the prior run. |
+| API contracts | Both OpenAPI and TypeScript profiles passed. Their four output SHA-256 values are unchanged. |
+| Retained capabilities | 226/226 selected tests passed, covering index gating, daily entry and path stops, adjusted prices, ex-rights blocking, overlay v2, fill synchronization, persistent buy suspension, market linkage, B06 evidence, pressure-zone restrictions and official-close withdrawal. |
+| Archives | 141 original byte payloads matched the SHA-256 manifests. |
+
+### Exact committed source and test comparison
+
+`git diff main refactor/remove-stock-specific-logic -- src tests` returned the complete output below. The direction is from `main` to the cleanup branch. The only difference is the approved X02 line wrap. The cleanup branch remains at `5660deb`.
+
+```diff
+diff --git a/tests/integration/test_x02_manual_activation.py b/tests/integration/test_x02_manual_activation.py
+index 944d289..668b4b2 100644
+--- a/tests/integration/test_x02_manual_activation.py
++++ b/tests/integration/test_x02_manual_activation.py
+@@ -291,10 +291,8 @@ def test_approved_supplements_complete_isolated_draft_review(pinned, workspace,
+         active = original(*args, **kwargs)
+         fields = active.model_dump(mode="python", exclude={"status", "evidence_hash"})
+         fields["obligations"] = active.obligations
+-        fields["issues"] = (CoverageIssue(
+-            code="SOURCE_COVERAGE_REQUIRED",
+-            message="Current source evidence could not be verified.",
+-        ),)
++        fields["issues"] = (CoverageIssue(code="SOURCE_COVERAGE_REQUIRED",
++                                          message="Current source evidence could not be verified."),)
+         return CoverageAssessment.build(**fields)
+ 
+     monkeypatch.setattr(authority, "assess_source_coverage", reassess)
+```
