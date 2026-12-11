@@ -15878,7 +15878,7 @@
             "items": {
               "$ref": "#/components/schemas/CertifiedDailyBar"
             },
-            "maxItems": 500,
+            "maxItems": 501,
             "minItems": 1,
             "title": "Bars",
             "type": "array"

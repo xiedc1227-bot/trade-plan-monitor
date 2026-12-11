@@ -18,6 +18,7 @@ from trade_plan_monitor.domain.reviewed_fact_targets import matches_reviewed_fac
 from trade_plan_monitor.domain.unified_plan_models import (
     DAILY_ENTRY_ROUTE_TYPES,
     UnifiedCondition,
+    prior_macd_histogram,
 )
 from trade_plan_monitor.market_data.models import ShanghaiDatetime
 
@@ -168,6 +169,8 @@ def evaluate_unified_condition(
             reason=("REVIEWED_FACT_REQUIRED" if not matching else
                 "CONFLICTING_REVIEWED_FACT" if len(outcomes) != 1 else None))
     if tag == "DAILY_PRIOR_CLOSE":
+        if series is not None and len(series.bars) > 500:
+            series = series.model_copy(update={"bars": series.bars[-500:]})
         return _prior_close(condition, series)
     if tag in DAILY_ENTRY_ROUTE_TYPES:
         return UnifiedConditionEvidence(
@@ -181,6 +184,7 @@ def evaluate_unified_condition(
             signal_id=signal_id,
             macd_min_observations=macd_min_observations,
             evidence_model=UnifiedConditionEvidence,
+            history_limit=501 if prior_macd_histogram(condition, macd_min_observations) else 500,
             ma20_sessions=ma20_sessions,
         )
         return UnifiedConditionEvidence.model_validate(evidence.model_dump())

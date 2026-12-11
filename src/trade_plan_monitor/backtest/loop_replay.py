@@ -12,7 +12,10 @@ from tempfile import TemporaryDirectory
 
 from trade_plan_monitor.backtest.canonical import canonical_json
 from trade_plan_monitor.backtest.control import BacktestProgress, CancellationToken
-from trade_plan_monitor.backtest.loop_dataset import loop_dataset_requirements
+from trade_plan_monitor.backtest.loop_dataset import (
+    loop_dataset_requirements,
+    scheduled_dataset_requirements,
+)
 from trade_plan_monitor.backtest.loop_input import ScheduledLoopInput
 from trade_plan_monitor.backtest.loop_publication import stage_loop_report
 from trade_plan_monitor.backtest.loop_report import LoopReportWriter, decode_loop_event
@@ -187,8 +190,13 @@ class _Frames:
         self.adjustment_factors = adjustment_factors
         self.linked_source = linked_source
         self.latest, self.target = None, None
-        self.daily_needed = loop_dataset_requirements(plan).requires_daily
         self.session_open = None
+        requirements = loop_dataset_requirements(plan)
+        self.daily_needed = requirements.requires_daily
+        self.history_limit = max(500, requirements.daily_observations)
+        capacity = (scheduled_dataset_requirements(run.schedule, run.boundary)
+                    if isinstance(run, ScheduledLoopInput) else requirements)
+        self.daily_capacity = max(500, capacity.daily_observations)
 
     def __iter__(self):
         total = int(
@@ -223,7 +231,7 @@ class _Frames:
                     elif kind == "DAILY":
                         daily = DailyBar.model_validate_json(payload)
                         self.daily[daily.trade_date] = daily
-                        self.daily = dict(sorted(self.daily.items())[-500:])
+                        self.daily = dict(sorted(self.daily.items())[-self.daily_capacity:])
                         official = daily.trade_date
                     elif kind == "BASIS" and self.daily:
                         official = max(self.daily)
@@ -283,12 +291,13 @@ class _Frames:
     def _inputs(self, now, official):
         if isinstance(self.run, ScheduledLoopInput):
             selection = self.run.schedule.select(now)
-            self.daily_needed = (
-                selection is not None
-                and loop_dataset_requirements(selection.version.snapshot).requires_daily
-            )
+            self.daily_needed = False
+            self.history_limit = 500
             if selection is not None:
                 self.plan = selection.version.snapshot
+                requirements = loop_dataset_requirements(self.plan)
+                self.daily_needed = requirements.requires_daily
+                self.history_limit = max(500, requirements.daily_observations)
         past = tuple(day for day in self.calendar if day.cal_date <= now.date())
         future = []
         for day in self.calendar:
@@ -348,6 +357,9 @@ class _Frames:
         )
 
     def _daily_series(self, now, calendar):
+        if self.history_limit == 501 and self.daily:
+            earliest = min(self.daily)
+            calendar = (day for day in self.calendar if day.cal_date >= earliest)
         sessions = tuple(
             day.cal_date for day in calendar if day.is_open and day.cal_date <= now.date()
         )
@@ -360,7 +372,8 @@ class _Frames:
             return None, ("PRICE_BASIS_UNVERIFIED",)
         try:
             series = admit_qfq_daily(
-                raw_bars=tuple(self.daily.values()),
+                raw_bars=tuple(self.daily.values())[-self.history_limit:],
+                history_limit=self.history_limit,
                 factors=eligible,
                 adjustment_as_of=sessions[-1],
                 quote_basis_factor=eligible[sessions[-1]],

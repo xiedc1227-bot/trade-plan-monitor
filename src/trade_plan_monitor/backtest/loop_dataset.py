@@ -40,10 +40,7 @@ from trade_plan_monitor.backtest.plan_schedule import (
 from trade_plan_monitor.backtest.research_input import ResearchValue
 from trade_plan_monitor.backtest.time import SHANGHAI
 from trade_plan_monitor.domain.daily_plan_models import required_daily_observations
-from trade_plan_monitor.domain.unified_plan_models import (
-    UnifiedTradePlan,
-    condition_leaves,
-)
+from trade_plan_monitor.domain.unified_plan_models import UnifiedTradePlan, plan_condition_leaves
 from trade_plan_monitor.market_data.historical_provider import HistoricalOpeningSpecial
 from trade_plan_monitor.market_data.models import DailyBar, DailyLimit, MinuteBar, TradingDay
 from trade_plan_monitor.market_data.opening import OfficialSessionOpen, frozen_session_open
@@ -56,19 +53,12 @@ LOOP_DATASET_VERSION = "monitor-loop-dataset-v1"
 class LoopDatasetRequirements(ResearchValue):
     requires_minutes: bool
     requires_daily: bool
-    daily_observations: int = Field(ge=0, le=500)
+    daily_observations: int = Field(ge=0, le=501)
     minute_observations: int = Field(ge=0, le=501)
 
 
 def loop_dataset_requirements(plan: UnifiedTradePlan) -> LoopDatasetRequirements:
-    roots = [branch.condition for branch in plan.risk_branches if branch.condition is not None]
-    roots.extend(rule.condition for rule in plan.alert_rules)
-    for rule in plan.ordinary_rules:
-        roots.append(rule.condition)
-        reset = getattr(rule.independent_signal, "reset_condition", None)
-        if reset is not None:
-            roots.append(reset)
-    leaves = [leaf for root in roots for leaf in condition_leaves(root)]
+    leaves = tuple(plan_condition_leaves(plan))
     identified = (*plan.ordinary_rules, *plan.alert_rules)
     daily = (
         bool(plan.risk_branches)

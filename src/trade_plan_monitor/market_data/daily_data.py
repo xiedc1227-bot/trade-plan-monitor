@@ -48,7 +48,7 @@ class CertifiedDailyBar(DailyValue):
 
 class DailySeries(DailyValue):
     symbol: str
-    bars: tuple[CertifiedDailyBar, ...] = Field(min_length=1, max_length=500)
+    bars: tuple[CertifiedDailyBar, ...] = Field(min_length=1, max_length=501)
     basis_id: Text
     adjustment_as_of: date
     provider: Text
@@ -104,12 +104,15 @@ def admit_qfq_daily(
     session_dates: tuple[date, ...],
     suspended_dates: tuple[date, ...],
     cutoff: datetime,
+    history_limit: Literal[500, 501] = 500,
 ) -> DailySeries:
     """Apply verified same-provider corporate-action factors without tick rounding.
 
     The quote basis factor is separately obtained for the current adjustment date;
     a missing factor or incompatible current basis never becomes a raw fallback.
     """
+    if history_limit not in (500, 501) or len(raw_bars) > history_limit:
+        raise DailyAdmissionError("DAILY_SESSION_OR_BASIS_UNVERIFIED")
     anchor = factors.get(adjustment_as_of)
     if not raw_bars or anchor is None or anchor <= 0 or anchor != quote_basis_factor:
         raise DailyAdmissionError("PRICE_BASIS_UNVERIFIED")

@@ -42,7 +42,12 @@ from trade_plan_monitor.domain.plan_models import (
     TradingDayActivation,
     activation_is_eligible_on,
 )
-from trade_plan_monitor.domain.unified_plan_models import UnifiedTradePlan, condition_leaves
+from trade_plan_monitor.domain.unified_plan_models import (
+    UnifiedTradePlan,
+    condition_leaves,
+    daily_history_limit,
+    plan_condition_leaves,
+)
 from trade_plan_monitor.live_profiles import (
     StockLiveCertification,
     load_index_certification,
@@ -201,7 +206,6 @@ from trade_plan_monitor.state.repositories import (
 )
 
 _REFERENCE_DAYS = 366
-_DAILY_HISTORY_LIMIT = 500
 _DAILY_CALENDAR_MAX_DAYS = 3000
 _INDEX_PERMISSION_GUARD = (
     timedelta(seconds=2 * LIVE_TUSHARE_TIMEOUT_SECONDS) + LIVE_TUSHARE_MIN_INTERVAL
@@ -3576,6 +3580,10 @@ class ProductionMonitorPipeline:
                 isinstance(plan, UnifiedTradePlan) and plan.market == exchange
                 and _unified_daily_required(plan) for plan in plans
             )
+            history_limit = max(
+                (daily_history_limit(plan) for plan in plans if plan.market == exchange),
+                default=500,
+            )
             calendar_start = (
                 trade_date - timedelta(days=750)
                 if daily_exchange
@@ -3595,7 +3603,7 @@ class ProductionMonitorPipeline:
                 while (
                     daily_exchange
                     and sum(day.is_open and day.cal_date < trade_date for day in days)
-                    < _DAILY_HISTORY_LIMIT
+                    < history_limit
                     and calendar_lookback < _DAILY_CALENDAR_MAX_DAYS
                 ):
                     calendar_lookback = min(calendar_lookback * 2, _DAILY_CALENDAR_MAX_DAYS)
@@ -4997,8 +5005,11 @@ class ProductionMonitorPipeline:
             elif prior_proof is not None:
                 # A strict plan cannot inherit a series admitted only under opt-in.
                 stored = None
+        history_limit = daily_history_limit(plan)
         if stored is not None:
             series = DailySeries.model_validate(stored)
+            if len(series.bars) > history_limit:
+                series = series.model_copy(update={"bars": series.bars[-history_limit:]})
         latest_completed = next((day for day in reversed(session_dates)
             if datetime.combine(day, time(15), observed.tzinfo) <= observed), None)
         incoming_official_target = official_trade_date is not None
@@ -5013,6 +5024,10 @@ class ProductionMonitorPipeline:
             and official_trade_date is not None
             and series.bars[-1].trade_date == official_trade_date
             and series.cutoff <= observed
+            # A short series may be complete for this listing, but an old plan's
+            # 500-bar window cannot satisfy the first 501-bar acquisition.
+            and (history_limit == 500 or len(series.bars) == history_limit
+                 or (current_owner and head["payload"].get("plan_hash") == plan_sha256(plan)))
         )
         if stored_current and current_owner and has_route_stop:
             route_stop_close = head["payload"].get("route_stop_nominal_close")
@@ -5027,22 +5042,15 @@ class ProductionMonitorPipeline:
             try:
                 historical_sessions = tuple(
                     day for day in session_dates if day <= official_trade_date
+                    and (history_limit == 500 or day not in suspended)
                 )
                 start = (
-                    historical_sessions[-_DAILY_HISTORY_LIMIT]
-                    if len(historical_sessions) >= _DAILY_HISTORY_LIMIT
+                    historical_sessions[-history_limit]
+                    if len(historical_sessions) >= history_limit
                     else historical_sessions[0] if historical_sessions
                     else official_trade_date - timedelta(days=_DAILY_CALENDAR_MAX_DAYS)
                 )
-                conditions = ([leaf for root in (
-                    *(rule.condition for rule in plan.ordinary_rules),
-                    *(rule.condition for rule in plan.alert_rules),
-                    *(rule.independent_signal.reset_condition for rule in plan.ordinary_rules
-                        if hasattr(rule.independent_signal, "reset_condition")),
-                    *(branch.condition for branch in plan.risk_branches
-                        if branch.condition is not None),
-                )
-                    for leaf in condition_leaves(root)
+                conditions = ([leaf for leaf in plan_condition_leaves(plan)
                     if not leaf.type.startswith("MINUTE_") and leaf.type != "REVIEWED_FACT"]
                     if isinstance(plan, UnifiedTradePlan) else [condition
                     for rule in plan.ordinary_rules if isinstance(rule, DailyEnabledRule)
@@ -5067,7 +5075,7 @@ class ProductionMonitorPipeline:
                         work_key=f"daily-qfq-bars:{plan.symbol}:{official_trade_date}{source_key}",
                         priority=RequestPriority.MARKET_DEADLINE,
                     )
-                )[-_DAILY_HISTORY_LIMIT:]
+                )[-history_limit:]
                 anchor_date = observed.date()
                 if continuity:
                     factor_start = next(
@@ -5104,6 +5112,7 @@ class ProductionMonitorPipeline:
                     adjustment_as_of=observed.date(),
                     quote_basis_factor=factors.get(observed.date()),
                     provider="Tushare",
+                    history_limit=history_limit,
                     session_dates=tuple(
                         day for day in session_dates
                         if raw and raw[0].trade_date <= day <= raw[-1].trade_date

@@ -377,11 +377,11 @@ Generated TypeScript SHA-256: compatibility `0e160cf924a1376893b2b463d6aac4970ca
 
 Both public schema profiles retire `MINUTE_FIRST_BUY_PULLBACK`, its nested board gate, and `board_known_at`. The plan and replay decoders still enforce their closed contracts. The daily entry routes, confirmation-day index gate, route-specific stop and persistent Schema 10 buy suspension remain supported. For the original bytes and records, use the [read-only archive inspection guide](../../operations/stock-specific-archives.md).
 
-The generic signal cutoff remains `execution_expires_at` (`executionExpiresAt` in the Web contract). A signal with a stored intraday cutoff expires at that cutoff or at the execution session close, whichever comes first.
+The generic signal cutoff remains `execution_expires_at` (`executionExpiresAt` in the Web contract). A signal with a stored intraday cutoff expires at that cutoff or at the execution session close, whichever comes first. The [Schema 10 MACD history exception](SPEC-market-linkage-workflow.md) still permits 501 completed observations for the prior-session `MACD_HIST(12,26,9)` comparison with a warmup of 500. Other leaves retain their 500-observation bound.
 
-OpenAPI snapshot SHA-256: `b17de7b3239f2f069b8ad0c655a3f920c3c1b84df015345c485f069c322f0ec0`
+OpenAPI snapshot SHA-256: `73d2c2867cfb842d8d1d21762b099b316ffc991cc299c492f0deb1b82f87b7f7`
 
-Canonical monitor v2 OpenAPI snapshot SHA-256: `c09a8dd6d710ced3da204620ac044dad13bdc0b9314d58588bd8437e6ac31c28`
+Canonical monitor v2 OpenAPI snapshot SHA-256: `6d1e2e7c9f482c1707733ee7d2fe08106551482c84dcde30fa5917baff1d84c1`
 
 Generated TypeScript SHA-256: compatibility `9baf38b15e4720cee4a412312f669ce376f163cefc47b1600c29f8292fa01a15`, canonical `195e83d25b6f358b8c7bbf739ad2c82d7992ea8a05ccfee5907bad41c24b49bf`.
 

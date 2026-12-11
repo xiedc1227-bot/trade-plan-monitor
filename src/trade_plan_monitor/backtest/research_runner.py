@@ -26,6 +26,7 @@ from trade_plan_monitor.backtest.run_input import BacktestRunInput
 from trade_plan_monitor.backtest.time import SHANGHAI, format_shanghai_datetime
 from trade_plan_monitor.decision.unified_conditions import requires_daily
 from trade_plan_monitor.decision.unified_lifecycle import evaluate_rule_condition
+from trade_plan_monitor.domain.unified_plan_models import daily_history_limit
 from trade_plan_monitor.market_data.aggregation import aggregate_five_minute_bar
 from trade_plan_monitor.market_data.daily_data import DailyExecutionQuote, admit_qfq_daily
 from trade_plan_monitor.market_data.models import DailyBar, DailyLimit, MinuteBar
@@ -184,6 +185,7 @@ class _Replay:
         self.spool = spool
         self.session, self.calendar, self.cancellation = session, calendar, cancellation
         self.plan = session.plan
+        self.history_limit = daily_history_limit(self.plan)
         self.frozen = session.run_input.research_input
         self.end = datetime.combine(session.run_input.end, time.max, SHANGHAI)
         self.open_dates = tuple(day.cal_date for day in calendar if day.is_open)
@@ -394,7 +396,7 @@ class _Replay:
             if now < datetime.combine(daily.trade_date, time(15), SHANGHAI):
                 raise ValueError("OFFICIAL_DAILY_VISIBLE_TOO_EARLY")
             self.raw_daily[daily.trade_date] = daily
-            self.raw_daily = dict(sorted(self.raw_daily.items())[-500:])
+            self.raw_daily = dict(sorted(self.raw_daily.items())[-self.history_limit:])
             return (
                 None,
                 daily.trade_date if daily.trade_date >= self.frozen.started_at.date() else None,
@@ -437,13 +439,19 @@ class _Replay:
         )
         if self.proof is not None and self.raw_daily:
             try:
+                history_sessions = session_dates
+                if self.history_limit == 501:
+                    earliest = min(self.raw_daily)
+                    history_sessions = tuple(day.cal_date for day in self.calendar if day.is_open
+                                             and earliest <= day.cal_date <= now.date())
                 series = admit_qfq_daily(
                     raw_bars=tuple(self.raw_daily.values()),
+                    history_limit=self.history_limit,
                     factors={factor.trade_date: factor.factor for factor in self.proof.factors},
                     adjustment_as_of=self.proof.adjustment_as_of,
                     quote_basis_factor=self.proof.quote_basis_factor,
                     provider=self.proof.provider,
-                    session_dates=session_dates,
+                    session_dates=history_sessions,
                     suspended_dates=(),
                     cutoff=now,
                 )

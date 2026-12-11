@@ -90,13 +90,14 @@ def evaluate_daily_condition(
     signal_id: str | None = None,
     macd_min_observations: int = 500,
     evidence_model=DailyConditionEvidence,
+    history_limit: Literal[500, 501] = 500,
     ma20_sessions: tuple[date, ...] | None = None,
 ) -> DailyConditionEvidence:
     """Evaluate a legacy daily condition, with its existing customizable evidence shape."""
     return _evaluate_daily_condition(
         condition, series, facts=facts, signal_id=signal_id,
         macd_min_observations=macd_min_observations, evidence_model=evidence_model,
-        schema11=False, ma20_sessions=ma20_sessions,
+        history_limit=history_limit, schema11=False, ma20_sessions=ma20_sessions,
     )
 
 
@@ -108,6 +109,7 @@ def _evaluate_daily_condition(
     signal_id,
     macd_min_observations,
     evidence_model,
+    history_limit,
     schema11,
     ma20_sessions=None,
 ):
@@ -128,6 +130,7 @@ def _evaluate_daily_condition(
                 signal_id=signal_id,
                 macd_min_observations=macd_min_observations,
                 evidence_model=evidence_model,
+                history_limit=500,
                 schema11=schema11,
                 ma20_sessions=ma20_sessions,
             )
@@ -150,6 +153,8 @@ def _evaluate_daily_condition(
             outcome=outcome, condition=condition.model_dump(mode="json"), children=children,
         )
     raw = condition.model_dump(mode="json")
+    if series is not None and len(series.bars) > history_limit:
+        series = series.model_copy(update={"bars": series.bars[-history_limit:]})
     base = {"condition": raw, "basis_id": None if series is None else series.basis_id}
 
     def missing(reason):
@@ -352,5 +357,5 @@ def evaluate_schema11_daily_condition(
         series = DailySeries.model_validate(series.model_dump())
     return _evaluate_daily_condition(
         condition, series, facts=(), signal_id=None, macd_min_observations=500,
-        evidence_model=Schema11DailyConditionEvidence, schema11=True,
+        evidence_model=Schema11DailyConditionEvidence, history_limit=500, schema11=True,
     )

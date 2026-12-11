@@ -179,6 +179,21 @@ def condition_leaves(condition):
     return (condition,)
 
 
+def prior_macd_histogram(leaf, warmup):
+    """The reviewed Schema10 current/previous histogram comparison uses one EMA seed."""
+    if not isinstance(leaf, DailyIndicatorCompare) or warmup != 500:
+        return False
+    from trade_plan_monitor.market_data.daily_indicators import PARAMETERS
+
+    ref = leaf.reference
+    return (
+        leaf.indicator == "MACD_HIST" and leaf.offset == 0 and leaf.comparator == "LT"
+        and isinstance(ref, DynamicDailyReference) and ref.indicator == leaf.indicator
+        and ref.offset == 1 and ref.formula_version == leaf.formula_version
+        and ref.parameters == leaf.parameters == PARAMETERS["MACD_HIST"]
+    )
+
+
 def plan_condition_leaves(plan):
     roots = [branch.condition for branch in plan.risk_branches if branch.condition is not None]
     roots.extend(rule.condition for rule in plan.alert_rules)
@@ -211,6 +226,15 @@ def check_daily_entry_routes(plan):
                 DailyPullbackRoute, DailyBreakoutRetestRoute)
             or routes[0].start_date != routes[1].start_date):
         raise ValueError("the first one-shot daily BUY requires both ordered A1 routes")
+
+
+def daily_history_limit(plan):
+    if plan.schema_version == 10 and plan.monitoring is not None and any(
+        prior_macd_histogram(leaf, plan.monitoring.macd_min_observations)
+        for leaf in plan_condition_leaves(plan)
+    ):
+        return 501
+    return 500
 
 
 class OfficialDailyConfirmation(DailyValue):
@@ -596,13 +620,17 @@ class UnifiedTradePlan(DailyTradePlan):
         check_confirmation_index_gates(self)
         check_buy_lifecycle(self)
         for leaf in plan_condition_leaves(self):
-            if leaf.type.startswith("DAILY_"):
-                if self.monitoring is None:
-                    raise ValueError("daily conditions require reviewed data settings")
-                needed = (leaf.offset + 15 if isinstance(leaf, Schema11IndicatorCompare)
-                          else required_daily_observations(leaf, self.monitoring.macd_min_observations))
-                if needed > 500:
-                    raise ValueError("daily condition history exceeds 500 observations")
+            if not leaf.type.startswith("DAILY_"):
+                continue
+            if self.monitoring is None:
+                raise ValueError("daily conditions require reviewed data settings")
+            warmup = self.monitoring.macd_min_observations
+            limit = 501 if self.schema_version == 10 and prior_macd_histogram(leaf, warmup) else 500
+            # RSI14 needs 15 observations, including the current close.
+            needed = (leaf.offset + 15 if isinstance(leaf, Schema11IndicatorCompare)
+                      else required_daily_observations(leaf, warmup))
+            if needed > limit:
+                raise ValueError("daily condition history exceeds 500 observations")
         return self
 
 
