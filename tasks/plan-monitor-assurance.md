@@ -203,6 +203,8 @@ Record exact commands/revisions/counts, original failures and exact reruns. Mark
 ### PMA-C05 — Real extraction checkpoint
 
 - [ ] Frozen matrix scored and actual required real runs pass for the exact deployed version; baseline failures retained separately. A07/A08 complete. Missing authorization/evidence remains pending, not an accepted shortcut.
+- The historical Original 03 campaign record through 2026-12-03 shows 4 of 48 physical attempts reserved, with 44 remaining at that point. All four remained `SEALED_WITHOUT_INPUT` with `inputs=null`. C05 still needs an actual registered `INPUT`, the current `REVIEW` receipt and trusted reread. [Read-only archive guide](../docs/operations/stock-specific-archives.md)
+- The confirmed validity of the first-entry retest, volume and relative-strength facts is limited to their own trade date. Later dates require fresh review. The recovery-before-retest relationship, independent retest evidence, the original confirmation-index data and same-source, same-candidate evidence that the risk line was not lowered remain open. The offline encoder regression covers a missing registered risk-line obligation. [Regression test](../tests/unit/test_schema10_preparation_codec.py#L3528)
 
 ### PMA-T16 — Define readiness states and dependency aggregation
 
@@ -249,6 +251,7 @@ Record exact commands/revisions/counts, original failures and exact reruns. Mark
 ### PMA-T20 — Audit the actual installation read-only
 
 - [ ] Complete actual installation fact collection. Auditor engineering passes (R100,16 tests); the authorized attempt stopped before SQLite because WAL companions were unavailable. Actual schema/plan/evaluation/channel evidence remains uncollected. Independent T21 engineering may proceed under P07.
+- The 2026-11-25 metadata-only preflight found the main file and both WAL/SHM companions. Actual installation facts, including runtime ownership and channel configuration, remain pending. Any new actual run requires authorization or an approved independent snapshot. [Installation audit](../docs/verification/plan-readiness-installation.md)
 - Depends on: T19.
 - Files/scope: explicit `scripts/audit_plan_readiness.py`, offline audit test, paired installation report (4 files).
 - Acceptance: A09,A10; Verify: V10,V08. Record actual schema/plans/scope/review/activation/runtime/evaluation/channel facts with timestamps; missing prerequisites remain NOT_READY. Never launch/migrate/activate/send/fetch to manufacture success. Positive real readiness, if absent, is an explicitly unfulfilled operational result, not an engineering PASS claim.
