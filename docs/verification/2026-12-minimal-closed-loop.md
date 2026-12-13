@@ -94,6 +94,10 @@ The isolated pre-fix build reproduced five failures in the new tests. All eight 
 
 The same A source and content hashes passed static v14 import, fresh v2 save, complete review and activation in isolated SQLite. Default v1 coverage still blocks review on the two annotation fields described above. No real v14, market-data or Webhook call was made.
 
+## Single live v14 extraction of the October 8 sample
+
+On 2026-12-07, one authorized `plan-extract-v14` request used `deepseek-flash` with zero retries and returned `finish_reason=stop`. All 115 reviewed executable values and their source clauses matched. The extraction returned `INVALID_OUTPUT` and `AI_FIELD_EVIDENCE_INVALID` because `risk_branches[0].involves_core` was tagged `SOURCE`. The request produced no savable draft, pinned v2 assessment or review summary. Changing only that binding to `SOURCE_SEMANTIC` in an offline copy passed review and v2 coverage with zero issues.
+
 ## v14 risk-scope binding correction and first v2 save
 
 The v14 extraction adapter now canonicalizes `SOURCE` to `SOURCE_SEMANTIC` for `risk_branches[0].involves_core` when one cited executable-section declaration exactly matches the draft and binding Boolean. The clause's identity, span and scope are checked. The existing field reviewer and independent source-coverage gate still run. Older prompts and the other risk branches keep their earlier binding behavior.
@@ -116,3 +120,9 @@ The archive lacked a complete Yuegui price history and the Shenzhen Component In
 | Tactical risk exit | October 21, 19.00 close below 19.70 | October 22 SELL 200 at 19.02 | 100 / 0 / 100 |
 
 The next-session in-app channel delivered two BUY alerts and one RISK_EXIT alert. Delivery left inventory unchanged. Each fill registered the supplied price and quantity, and repeated use of the same idempotency key returned the original receipt. After the exit, the next official-close evaluation still reported the same-version buy lock. Before and after the run, the production draft remained unconfirmed and inactive at review and activation revision 0. The scenario made no network calls.
+
+## Tushare archive replay of the saved v2 draft
+
+The earlier strict-factor replay rejected the full stock series because 2026-06-29 and 2026-09-30 each returned 2.0949 and 2.095. The replay used a shorter window of unambiguous stock history and produced zero executable signals, zero alerts and zero simulated fills. The original conflicting values were retained.
+
+The subsequent `QFQ_FACTOR_CONTINUITY_V1` verification selected 2.095 for both dates after confirming continuity and integer-fen equivalence. All 11 official closes in the October window were evaluated with no data blockers. The breakout entered `DAILY_BREAKOUT_RETEST_REQUIRED` and was later invalidated by the October 19 official close. The separate 2026-12-07 replay returned `DAILY_NOMINAL_PRICE_REVIEW_REQUIRED`. Both verification windows produced zero signals, zero alerts and zero simulated fills. The formal draft remained unconfirmed and inactive. The positive live closed loop remains pending. [QFQ continuity verification](2026-12-07-yuegui-qfq-implementation.md#same-draft-offline-replays)
