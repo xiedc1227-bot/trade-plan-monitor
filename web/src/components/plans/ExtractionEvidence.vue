@@ -10,6 +10,7 @@ import {
   extractionReviewItems,
 } from "./extractionReview";
 import ExtractionSourceCoverage from "./ExtractionSourceCoverage.vue";
+import ExtractionFailureDetails from "./ExtractionFailureDetails.vue";
 
 interface Props {
   extraction: PlanExtractionView;
@@ -127,7 +128,7 @@ function isResolved(item: ReviewItem): boolean {
       class="extraction-evidence__error"
       role="alert"
     >
-      <p>AI 输出未通过封闭契约校验，未保存为可执行规则。</p>
+      <ExtractionFailureDetails :key="extraction.id" :issues="extraction.validationIssues ?? []" :source="sourceText" />
       <button
         data-testid="retry-extraction"
         type="button"

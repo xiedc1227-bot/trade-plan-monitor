@@ -8,7 +8,8 @@ let base: string;
 let server: ChildProcess | undefined;
 let log = "";
 
-test.beforeAll(async ({ request }) => {
+test.beforeEach(async ({ request }) => {
+  log = "";
   const listener = createServer();
   await new Promise<void>(done => listener.listen(0, "127.0.0.1", done));
   const address = listener.address();
@@ -22,7 +23,9 @@ test.beforeAll(async ({ request }) => {
     { timeout: 30_000, message: "Offline condition fixture readiness" }).toBe(200);
 });
 
-test.afterAll(async ({ request }) => {
+test.afterEach(async ({ page, request }) => {
+  // Detach the monitor stream before the local server exits.
+  if (!page.isClosed()) await page.goto("about:blank");
   if (server?.exitCode === null) {
     await request.post(`${base}/_test/shutdown`).catch(() => null);
     await Promise.race([new Promise<void>(done => server?.once("exit", () => done())), new Promise<void>(done => setTimeout(done, 5000))]);
@@ -31,9 +34,17 @@ test.afterAll(async ({ request }) => {
   if (log.includes("Traceback")) console.log(log);
 });
 
-test("one production workspace extracts, edits mixed periods, reviews, explicitly enables and simulates once in SQLite", async ({ page, request }, testInfo) => {
+for (const entry of ["plan", "alerts"] as const) {
+  test(`extract, review, explicitly activate and record once from ${entry} with both views open`,
+    ({ page, request }, testInfo) => exerciseWorkspace(page, request, testInfo, entry));
+}
+
+async function exerciseWorkspace(
+  page: import("@playwright/test").Page, request: import("@playwright/test").APIRequestContext,
+  testInfo: import("@playwright/test").TestInfo, entry: "plan" | "alerts",
+) {
   test.setTimeout(120_000);
-  await page.clock.install({ time: new Date("2026-09-22T10:00:00+08:00") });
+  await page.clock.install({ time: new Date(entry === "plan" ? "2026-09-18T16:00:00+08:00" : "2026-09-22T10:00:00+08:00") });
   const setup = await (await request.post(`${base}/_test/setup?source_contract=MIXED_PERIOD_EDITS`)).json();
   const external: string[] = [];
   page.on("request", req => { if (new URL(req.url()).origin !== base) external.push(req.url()); });
@@ -73,6 +84,36 @@ test("one production workspace extracts, edits mixed periods, reviews, explicitl
   expect(document.alert_rules).toMatchObject([{ kind: "RISK_ALERT", rule_id: "five-minute-low-risk",
     condition: { type: "MINUTE_CLOSE_BELOW", price_fen: 950 } }]);
   await expect(page.getByRole("button", { name: "启用当前审核绑定" })).toBeDisabled();
+  if (entry === "plan") {
+    const calendarPath = "/api/v1/plan-calendar-preparations";
+    const writes: string[] = [];
+    const observe = (req: import("@playwright/test").Request) => {
+      if (req.method() === "POST") writes.push(new URL(req.url()).pathname);
+    };
+    page.on("request", observe);
+    await page.getByLabel("选择独立操作").selectOption("POSITION");
+    const button = page.getByRole("button", { name: "准备交易日历", exact: true });
+    await expect(button).toBeEnabled();
+    expect(writes).toEqual([]);
+    const prepared = page.waitForResponse(r => r.url().endsWith(calendarPath));
+    await button.click();
+    const response = await prepared;
+    expect(response.status(), await response.text()).toBe(200);
+    expect(await response.json()).toMatchObject({ source: "PROVIDER", asOf: "2026-09-18",
+      previousOpen: "2026-09-17", firstOpen: "2026-09-18", nextOpen: "2026-09-22" });
+    expect(response.request().postDataJSON()).toEqual({ planVersionId: saved.id, contentHash: saved.contentHash });
+    expect(response.request().headers()["idempotency-key"]).toBeTruthy();
+    await expect(page.getByRole("status").filter({ hasText: "上交所交易日历已就绪" })).toContainText("2026-09-22");
+    await expect(button).toBeDisabled();
+    expect(writes).toEqual([calendarPath]);
+    page.off("request", observe);
+    const cached = await request.post(`${base}${calendarPath}`, { data: response.request().postDataJSON(),
+      headers: { "Idempotency-Key": "isolated-second-calendar-request" } });
+    expect(cached.status(), await cached.text()).toBe(200);
+    expect(await cached.json()).toMatchObject({ source: "CACHE", firstOpen: "2026-09-18" });
+    expect((await (await request.get(`${base}/api/v1/plan-activation-states/601021.SH`)).json()).active).toBe(false);
+    await page.clock.setSystemTime(new Date("2026-09-22T10:00:00+08:00"));
+  }
   await page.getByRole("link", { name: "打开此版本继续审核（可刷新恢复）" }).click();
   await expect(page).toHaveURL(`${base}/plans/${saved.id}`);
   await page.reload();
@@ -99,14 +140,32 @@ test("one production workspace extracts, edits mixed periods, reviews, explicitl
   expect((await inventory()).totalQty).toBe(100);
   await expect(operations.getByRole("heading", { name: /风险提醒 five-minute-low-risk/ })).toBeVisible();
   await expect(operations.getByText("这些规则只产生提醒，不创建模拟交易，也不改变模拟仓位。")).toBeVisible();
-  await expect(operations.getByRole("button", { name: "已在交易软件买入，同步 100 股", exact: true })).toBeEnabled();
-  const simulation = page.waitForResponse(r => r.url().endsWith("/simulated-trades") && r.request().method() === "POST");
-  await operations.getByRole("button", { name: "已在交易软件买入，同步 100 股", exact: true }).click();
+  const planConfirm = operations.getByRole("button", { name: "已在交易软件买入，同步 100 股", exact: true });
+  await expect(planConfirm).toBeEnabled();
+  const alerts = await page.context().newPage();
+  alerts.on("request", req => { if (new URL(req.url()).origin !== base) external.push(req.url()); });
+  await alerts.goto(`${base}/alerts`);
+  const confirm = alerts.getByRole("button", { name: "已买入 100 股", exact: true });
+  await expect(confirm).toBeEnabled();
+  expect((await inventory()).totalQty).toBe(100);
+  const sender = entry === "alerts" ? alerts : page;
+  const simulation = sender.waitForResponse(r => r.url().endsWith("/simulated-trades") && r.request().method() === "POST");
+  await (entry === "alerts" ? confirm : planConfirm).click();
   const traded = await simulation;
   expect(traded.status(), await traded.text()).toBe(200);
   const receipt = await traded.json();
   expect(receipt).toMatchObject({ side: "BUY", quantity: 100, priceFen: 3970 });
-  await expect(operations.getByRole("button", { name: "已在交易软件买入，同步 100 股", exact: true })).toHaveCount(0);
+  if (entry === "plan") {
+    await expect(planConfirm).toHaveCount(0);
+    await alerts.reload();
+    await expect(alerts.getByRole("table", { name: "服务端生成的文字提醒" })).toBeVisible();
+  } else {
+    await operations.getByRole("button", { name: "刷新当前状态" }).click();
+  }
+  await expect(confirm).toHaveCount(0);
+  await alerts.goto("about:blank");
+  await alerts.close();
+  await expect(planConfirm).toHaveCount(0);
   expect(await inventory()).toMatchObject({ totalQty: 200, coreQty: 100, tacticalQty: 100, sellableTactical: 0 });
   const replay = await request.post(`${base}/api/v1/simulated-trades`, { data: traded.request().postDataJSON(), headers: { "Idempotency-Key": traded.request().headers()["idempotency-key"]! } });
   expect(replay.status(), await replay.text()).toBe(200);
@@ -122,6 +181,7 @@ test("one production workspace extracts, edits mixed periods, reviews, explicitl
   await expect(page.getByText("传输连接正常；监控已停止")).toBeVisible();
   await expect(page.getByRole("heading", { name: "提醒历史" })).toBeVisible();
   await expect(page.locator("[data-risk-reminder]")).toBeVisible();
+  await expect(page.locator("[data-risk-reminder] .trade-confirmation")).toHaveCount(0);
   await page.getByLabel("信号类型").selectOption("RISK_ALERT");
   const filteredResponse = page.waitForResponse(r => r.url().includes("/api/v1/alerts?") && r.url().includes("signalType=RISK_ALERT"));
   await page.getByRole("button", { name: "查询" }).click();
@@ -152,4 +212,4 @@ test("one production workspace extracts, edits mixed periods, reviews, explicitl
   await expect(page.getByRole("button", { name: "启用当前审核绑定" })).toBeDisabled();
   await expect(operations).toHaveCount(0);
   expect(external).toEqual([]);
-});
+}

@@ -10,6 +10,7 @@ import { createPlanReadinessApi } from "../api/planReadiness";
 import type { ReadinessBuySuspension } from "../api/generated-runtime-status";
 import { ApiClientError } from "../api/transport";
 import { usePlanDrafting } from "./usePlanDrafting";
+import { usePlanReplacement } from "./usePlanReplacement";
 import { usePlanWorkspaceOwner, type WorkspaceOperation } from "./usePlanWorkspaceOwner";
 import { useSourceCoverage, type SourceCoverageContext } from "./useSourceCoverage";
 import { summaryBinding } from "../components/plans/sourceCoveragePresentation";
@@ -114,6 +115,7 @@ export function usePlanWorkspace() {
   const api = createConditionPlanApi(fetcher, controller.signal);
   const reads = createPlanApi(fetcher);
   const request = api.request;
+  const replacement = usePlanReplacement(saved, activated, reads, request);
   function coverageContext(): SourceCoverageContext | null {
     const version = saved.value;
     if (!version || dirty.value || historyOnly.value || !isConditionPlanJson(version.planJson) ||
@@ -514,8 +516,15 @@ export function usePlanWorkspace() {
   async function activateVersion(operation: WorkspaceOperation) {
     const initial = snapshot(), version = initial.version;
     if (version?.status !== "DRAFT" || !version.canActivate || initial.historyOnly || dirty.value) return;
+    if (replacement.loading.value) throw new Error("请等待换版对比读取完成后再启用。");
+    const shown = activated.value;
     const state = await reads.getPlanActivationState(version.symbol);
     if (!owner.current(operation)) return;
+    if (!shown || state.revision !== shown.revision || state.planVersionId !== shown.planVersionId ||
+        state.active !== shown.active || state.symbol !== shown.symbol) {
+      activated.value = state;
+      throw new Error("当前启用版本已变化，本次未换版。请重新核对持仓与规则后再启用。");
+    }
     const result = await request<ActivePlanView>("/api/v1/plan-activations", { planVersionId: version.id,
       contentHash: version.contentHash, sourceHash: version.sourceHash, reviewEvidenceHash: version.reviewEvidenceHash,
       reviewRevision: version.reviewRevision, reviewId: version.reviewId, expectedRevision: state.revision });
@@ -535,7 +544,7 @@ export function usePlanWorkspace() {
       version.reviewId != null && proof?.reviewId === version.reviewId &&
       proof.reviewRevision === version.reviewRevision && proof.currentReviewBound;
   }
-  const canApproveAndActivate = computed(() => aiReviewRows.value !== null &&
+  const canApproveAndActivate = computed(() => !replacement.loading.value && aiReviewRows.value !== null &&
     sourceCoverage.summary.value?.coverageComplete === true && (canConfirmSourceReview.value || reviewedDraftReady()));
   async function approveAndActivate() {
     if (!canApproveAndActivate.value) return;
@@ -570,7 +579,7 @@ export function usePlanWorkspace() {
     });
   }
   return { extraction, retryExtraction, stopWaiting, versions, providers, historyOnly, dirty, extractionStatus, openVersion, candidate, source, provider, schema, definitions, mapping, preview, saved, activated, busy, error, notice,
-    ownerGeneration: owner.generation, sourceCoverage, canConfirmSourceReview, refreshSourceCoverage,
+    ownerGeneration: owner.generation, sourceCoverage, canConfirmSourceReview, refreshSourceCoverage, replacement,
     aiReviewRows, canApproveAndActivate, approveAndActivate,
     buySuspensionObligations, buySuspensionPredecessor, loadBuySuspensionObligations, registerBuySuspensionClarification, registerBuySuspensionReplacement,
     values, request, action, load, extract, edit, editSource, refreshPreview, exclude, supplement, save, confirm, activate, deactivate };

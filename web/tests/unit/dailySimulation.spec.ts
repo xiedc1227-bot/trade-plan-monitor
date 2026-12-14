@@ -1,6 +1,8 @@
 import { flushPromises, mount } from "@vue/test-utils";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DailyAlertCenterView, PlanVersionView } from "../../src/api/generated";
+import { createConditionPlanApi } from "../../src/api/conditionPlans";
+import { ApiClientError } from "../../src/api/transport";
 import DailyOperationsPanel from "../../src/components/plans/PlanSimulationPanel.vue";
 import PlanOperationForm from "../../src/components/plans/PlanOperationForm.vue";
 import AlertTable from "../../src/components/alerts/AlertTable.vue";
@@ -9,14 +11,25 @@ import reviewedVersion from "../fixtures/workbench-reviewed-version.json";
 
 const version = { id: "version-1", symbol: "601021.SH", contentHash: "a".repeat(64) } as PlanVersionView;
 
-function fixture(state: object = { status: "AWAITING_EVALUATION", snapshot: null }, known = false) {
+function fixture(state: object = { status: "AWAITING_EVALUATION", snapshot: null }, known = false,
+                 at = "2026-09-22T10:00:00+08:00") {
+  const snapshot = "snapshot" in state && state.snapshot && typeof state.snapshot === "object" ? state.snapshot : null;
+  const quote = { symbol: version.symbol, quote_at: at, available_at: at, price_fen: 3970, tradable: true,
+    special_state_verified: true, liquidity_available: true };
   const respond = async (url: string, body?: object) => {
     if (url.endsWith("editor-schema")) return { operationSchemas: { POSITION: { type: "object", properties: {
       symbol: { type: "string" }, coreQty: { type: "integer" }, tacticalQty: { type: "integer" }, expectedRevision: { type: "integer" },
     } }, FACT: { type: "object", properties: { tradeDate: { type: "string", format: "date" }, evidence: { type: "string" } } } } };
-    if (url.includes("position-inventory")) return { snapshot: { known, revision: 3, totalQty: 100, coreQty: 100, tacticalQty: 0, sellableCore: 100, sellableTactical: 0 } };
-    if (url.includes("plan-runtime")) return state;
-    if (url.endsWith("simulated-trades")) return { simulationId: "simulation-1", side: "BUY", quantity: 100, priceFen: 3970 };
+    if (url.includes("position-inventory")) return { status: "CURRENT", symbol: version.symbol, evaluatedAt: at,
+      snapshot: { symbol: version.symbol, known, revision: 3, totalQty: 100, coreQty: 100, tacticalQty: 0, sellableCore: 100, sellableTactical: 0 } };
+    if (url.includes("plan-runtime")) return snapshot ? { ...state, snapshot: { quote, ...snapshot } } : state;
+    if (url.endsWith("simulated-trades")) {
+      const { quantity, causeId, actualPriceFen } = body as { quantity: number; causeId: string; actualPriceFen?: number };
+      const risk = causeId === "risk-1";
+      return { simulationId: "simulation-1", side: risk ? "SELL" : "BUY", quantity, priceFen: actualPriceFen ?? 3970,
+        inventoryRevision: 4, signalId: risk ? null : causeId,
+        inventory: { symbol: version.symbol, revision: 4, known: true, totalQty: risk ? 0 : 100 + quantity } };
+    }
     return body;
   };
   const request = vi.fn(async (url: string, body?: object, _key?: string): Promise<unknown> => respond(url, body));
@@ -26,6 +39,151 @@ function fixture(state: object = { status: "AWAITING_EVALUATION", snapshot: null
 function apiRequest(request: ReturnType<typeof fixture>) {
   return async <T>(url: string, body?: object, key?: string): Promise<T> => await request(url, body, key) as T;
 }
+
+describe("draft trading calendar preparation", () => {
+  const endpoint = "/api/v1/plan-calendar-preparations";
+  const draft: PlanVersionView = { ...version, status: "DRAFT" };
+  const receipt = { planVersionId: draft.id, symbol: draft.symbol, exchange: "SSE", source: "PROVIDER",
+    asOf: "2026-09-19", previousOpen: "2026-09-18", firstOpen: "2026-09-21", nextOpen: "2026-09-22" };
+  const button = '[data-prepare-calendar]';
+  const mountPanel = async (request = fixture(), plan = draft) => {
+    const wrapper = mount(DailyOperationsPanel, { props: { version: plan, request: apiRequest(request) } });
+    await flushPromises();
+    await wrapper.get("#daily-operation-kind").setValue("POSITION");
+    return wrapper;
+  };
+  const rejection = (code: string) => new ApiClientError({
+    code: "CONFLICT", status: 409, message: "provider-secret",
+    details: [{ location: [], code, message: "provider-secret" }],
+  });
+  function delayedResponse() {
+    let resolve!: (value: unknown) => void;
+    const promise = new Promise<unknown>(done => { resolve = done; });
+    return { resolve, promise };
+  }
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    vi.setSystemTime(new Date("2026-09-19T23:59:59+08:00"));
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it("requires a separate click, preserves edits and expires the receipt at Shanghai midnight", async () => {
+    const request = fixture();
+    const wrapper = await mountPanel(request);
+    const inputs = wrapper.get("form").findAll("input[type='number']");
+    await inputs[0]!.setValue("300");
+    await inputs[1]!.setValue("0");
+    expect(wrapper.get('button[type="submit"]').attributes("disabled")).toBeUndefined();
+    expect(request.mock.calls.filter(([, body]) => body)).toHaveLength(0);
+    const pending = delayedResponse();
+    request.mockReturnValueOnce(pending.promise);
+    const prepare = wrapper.get(button);
+    expect(prepare.text()).toBe("准备交易日历");
+    expect(prepare.attributes("type")).toBe("button");
+    await prepare.trigger("click");
+    await prepare.trigger("click");
+    expect(prepare.attributes("disabled")).toBeDefined();
+    expect(request.mock.calls.filter(([, body]) => body)).toEqual([[endpoint,
+      { planVersionId: draft.id, contentHash: draft.contentHash }, expect.any(String)]]);
+    pending.resolve(receipt);
+    await flushPromises();
+    expect(wrapper.text()).toContain("上交所");
+    for (const date of [receipt.previousOpen, receipt.firstOpen, receipt.nextOpen]) expect(wrapper.text()).toContain(date);
+    expect((inputs[0]!.element as HTMLInputElement).value).toBe("300");
+    expect(prepare.attributes("disabled")).toBeDefined();
+    await wrapper.get("#daily-operation-kind").setValue("FACT");
+    expect(wrapper.find(button).exists()).toBe(false);
+    await wrapper.get("#daily-operation-kind").setValue("POSITION");
+    expect(wrapper.get(button).attributes("disabled")).toBeDefined();
+    await vi.advanceTimersByTimeAsync(1100);
+    expect(wrapper.text()).not.toContain(receipt.firstOpen);
+    expect(wrapper.get(button).attributes("disabled")).toBeUndefined();
+    expect(request.mock.calls.filter(([, body]) => body)).toHaveLength(1);
+    wrapper.unmount();
+  });
+
+  it("ignores a late response after switching drafts and hides the command outside a saved draft", async () => {
+    const request = fixture();
+    const wrapper = await mountPanel(request);
+    const pending = delayedResponse();
+    request.mockReturnValueOnce(pending.promise);
+    await wrapper.get(button).trigger("click");
+    const next = { ...draft, id: "version-2", symbol: "000001.SZ" };
+    await wrapper.setProps({ version: next });
+    await flushPromises();
+    request.mockResolvedValueOnce({ ...receipt, source: "CACHE", planVersionId: next.id, symbol: next.symbol, exchange: "SZSE" });
+    await wrapper.get(button).trigger("click");
+    await flushPromises();
+    pending.resolve(receipt);
+    await flushPromises();
+    expect(wrapper.text()).toContain("深交所");
+    expect(wrapper.text()).toContain("本地缓存");
+    expect(wrapper.text()).not.toContain("上交所");
+    await wrapper.setProps({ version: { ...next, status: "ACTIVE" } });
+    expect(wrapper.find(button).exists()).toBe(false);
+    await wrapper.setProps({ version: { ...next, contentHash: null } });
+    expect(wrapper.find(button).exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  it.each([
+    ["PLAN_CALENDAR_STALE", "重新打开草稿"],
+    ["PLAN_CALENDAR_CONFLICT", "已有日历"],
+    ["PLAN_CALENDAR_UNAVAILABLE", "稍后重试"],
+  ])("explains %s and allows a manual retry without leaking provider errors", async (code, expected) => {
+    const request = fixture();
+    const wrapper = await mountPanel(request);
+    request.mockRejectedValueOnce(rejection(code!));
+    await wrapper.get(button).trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).toContain(expected);
+    expect(wrapper.text()).not.toContain("provider-secret");
+    expect(wrapper.get(button).attributes("disabled")).toBeUndefined();
+    wrapper.unmount();
+  });
+
+  it("keeps registration separate and explains how to prepare a missing calendar", async () => {
+    const request = fixture();
+    const wrapper = await mountPanel(request);
+    const form = wrapper.get("form");
+    for (const input of form.findAll("input[type='number']")) await input.setValue("0");
+    request.mockRejectedValueOnce(rejection("TRADING_CALENDAR_MISSING"));
+    await form.trigger("submit");
+    await flushPromises();
+    expect(wrapper.get('[role="alert"]').text()).toContain("准备交易日历");
+    expect(wrapper.text()).not.toContain("provider-secret");
+    expect(request.mock.calls.some(([url]) => url === endpoint)).toBe(false);
+    wrapper.unmount();
+  });
+
+  it.each([{ planVersionId: "wrong" }, { symbol: "000001.SZ" }, { exchange: "BSE" },
+    { asOf: "2026-09-18", previousOpen: "2026-09-17" }])("rejects a mismatched receipt %o", async change => {
+    const request = fixture();
+    const wrapper = await mountPanel(request);
+    request.mockResolvedValueOnce({ ...receipt, ...change });
+    await wrapper.get(button).trigger("click");
+    await flushPromises();
+    expect(wrapper.find('[role="alert"]').exists()).toBe(true);
+    expect(wrapper.text()).not.toContain(receipt.firstOpen);
+    wrapper.unmount();
+  });
+
+  it("validates the calendar transport, identity header, source and ordered trading dates", async () => {
+    const response = (body: object) => new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json" } });
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(response(receipt));
+    const api = createConditionPlanApi(fetcher);
+    const body = { planVersionId: draft.id, contentHash: draft.contentHash };
+    await expect(api.request(endpoint, body, "calendar-test")).resolves.toEqual(receipt);
+    const call = fetcher.mock.calls[0]!;
+    expect(call[1]?.method).toBe("POST");
+    expect(new Headers(call[1]?.headers).get("Idempotency-Key")).toBe("calendar-test");
+    for (const change of [{ nextOpen: receipt.firstOpen }, { firstOpen: "2026-09-18" },
+      { previousOpen: receipt.asOf }, { nextOpen: "2026-09-31" }, { source: "unexpected" }]) {
+      fetcher.mockResolvedValueOnce(response({ ...receipt, ...change }));
+      await expect(api.request(endpoint, body)).rejects.toMatchObject({ code: "INVALID_RESPONSE" });
+    }
+  });
+});
 
 describe("daily simulation operations", () => {
   it("preserves edited quantities on an equivalent binding refresh but resets changed authority", async () => {
@@ -95,7 +253,7 @@ describe("daily simulation operations", () => {
     expect(mutation?.[1]).toEqual({ planVersionId: version.id, causeId: kind === "ordinary" ? "ordinary-1" : "risk-1",
       expectedCauseRevision: kind === "ordinary" ? 2 : 4, expectedInventoryRevision: 3, quantity: kind === "ordinary" ? 100 : 200 });
     expect(mutation?.[2]).toBeTruthy();
-    expect(wrapper.findAll(".daily-signal input")).toHaveLength(kind === "ordinary" ? 2 : 0);
+    expect(wrapper.findAll(".daily-signal input[type='number']")).toHaveLength(0);
     expect(wrapper.findAll(".daily-risk input")).toHaveLength(0);
     expect(wrapper.text()).not.toMatch(/内部扣账|外部订单编号|本次实际成交/);
   });
@@ -145,9 +303,33 @@ describe("daily simulation operations", () => {
     expect(wrapper.find(".daily-signal").exists()).toBe(false);
   });
 
+  it.each([null, { price_fen: 3970, symbol: version.symbol, tradable: true, special_state_verified: true,
+    liquidity_available: true, quote_at: "2026-09-22T09:54:59+08:00", available_at: "2026-09-22T09:55:00+08:00" }])
+    ("即使有 READY 信号，行情缺失或超过五分钟时仍不能同步", async quote => {
+      const request = fixture({ status: "CURRENT", snapshot: { planVersionId: version.id, dataBlockers: [],
+        quote, risks: [], riskAction: { status: "NONE" }, signals: [{ signalId: "ordinary-1", side: "BUY",
+          state: "READY", revision: 2, plannedQty: 100, simulatedQty: 0, executableQty: 100, blockers: [], evidence: [] }] } }, true);
+      const wrapper = mount(DailyOperationsPanel, { props: { version, request: apiRequest(request) } });
+      await flushPromises();
+      expect(wrapper.find(".trade-confirmation").exists()).toBe(false);
+      expect(request.mock.calls.filter(([, body]) => body !== undefined)).toHaveLength(0);
+    });
+
+  it.each(["09:29", "11:30", "12:59", "15:00"])("时段外 %s 的旧 READY 不能登记", async clock => {
+    const request = fixture({ status: "CURRENT", snapshot: {
+      planVersionId: version.id, dataBlockers: [], risks: [], riskAction: { status: "NONE" },
+      signals: [{ signalId: "ordinary-1", side: "BUY", state: "READY", executionDate: "2026-09-22",
+        revision: 2, plannedQty: 100, simulatedQty: 0, executableQty: 100, blockers: [], evidence: [] }],
+    } }, true, `2026-09-22T${clock}:00+08:00`);
+    const wrapper = mount(DailyOperationsPanel, { props: { version, request: apiRequest(request) } });
+    await flushPromises();
+    expect(wrapper.find(".trade-confirmation").exists()).toBe(false);
+  });
+
   it("reuses the exact idempotency key when a simulation response is unavailable", async () => {
     const request = fixture({ status: "CURRENT", snapshot: { planVersionId: version.id, dataBlockers: [], risks: [], riskAction: { status: "NONE" },
-      signals: [{ signalId: "ordinary-1", side: "BUY", state: "READY", revision: 2, plannedQty: 100, simulatedQty: 0, executableQty: 100, blockers: [], evidence: [] }] } }, true);
+      signals: [{ signalId: "ordinary-1", side: "BUY", state: "READY", executionDate: "2026-09-22",
+        revision: 2, plannedQty: 100, simulatedQty: 0, executableQty: 100, blockers: [], evidence: [] }] } }, true);
     const respond = request.getMockImplementation()!;
     let failOnce = true;
     request.mockImplementation(async (url: string, body?: object, key?: string): Promise<unknown> => {
@@ -288,11 +470,13 @@ describe("reminder-only drafts with legacy simulation protection", () => {
 describe("按实际成交同步持仓", () => {
   async function readySignal(linked = false) {
     const signal = { signalId: "ordinary-1", ruleId: linkedDecision.rule_id,
-      side: "BUY", state: "READY", revision: 2, plannedQty: 300, executableQty: 300,
+      side: "BUY", state: "READY", revision: 2, executionDate: "2026-09-22",
+      plannedQty: 500, executableQty: linked ? 300 : 500,
       simulatedQty: 0, blockers: [], evidence: [], marketLinkage: linked ? linkedDecision : null };
     const request = fixture({ status: "CURRENT", snapshot: {
       planVersionId: version.id, signals: [signal], risks: [], riskAction: { status: "NONE" },
-      dataBlockers: [],
+      dataBlockers: [], quote: { price_fen: 4000, symbol: version.symbol, tradable: true, special_state_verified: true,
+        liquidity_available: true, quote_at: "2026-09-22T10:00:00+08:00", available_at: "2026-09-22T10:00:00+08:00" },
     } }, true);
     const wrapper = mount(DailyOperationsPanel, { props: {
       version: { ...version, planJson: reviewedVersion.planJson }, request: apiRequest(request),
@@ -306,57 +490,58 @@ describe("按实际成交同步持仓", () => {
       if (!input) throw new Error(`Missing signal input: ${name}`);
       return input;
     }
-    return { price: namedInput("实际成交价（元）"), quantity: namedInput("实际成交数量（股）"),
-      button: article.get("button"), request };
+    expect(article.find("input[type='number']").exists()).toBe(false);
+    return { price: namedInput("实际成交价（元）"), button: article.get("button"), request, wrapper };
   }
 
-  it("填写 39.65 元与 200 股时只登记实际成交价量", async () => {
-    const { price, quantity, button, request } = await readySignal();
+  it("按成交价一次同步全部授权数量，展示回执及持仓变化", async () => {
+    const { price, button, request, wrapper } = await readySignal();
     expect(price.element.value).toBe("");
-    expect(quantity.element.value).toBe("300");
-    expect(quantity.attributes("step")).toBe("100");
     await price.setValue("39.65");
-    await quantity.setValue("200");
-    expect(button.text()).toBe("已在交易软件买入，同步 200 股");
+    expect(button.text()).toBe("已在交易软件买入，同步 500 股");
     expect(button.attributes("disabled")).toBeUndefined();
-    await button.trigger("click");
+    await Promise.all([button.trigger("click"), button.trigger("click")]);
     await flushPromises();
     const writes = request.mock.calls.filter(([url]) => url.endsWith("/simulated-trades"));
     expect(writes).toHaveLength(1);
     expect(writes[0]![1]).toStrictEqual({ planVersionId: version.id, causeId: "ordinary-1",
-      expectedCauseRevision: 2, expectedInventoryRevision: 3, quantity: 200, actualPriceFen: 3965 });
+      expectedCauseRevision: 2, expectedInventoryRevision: 3, quantity: 500, actualPriceFen: 3965 });
+    expect(wrapper.text()).toContain("100 股 → 600 股");
+    expect(wrapper.text()).toContain("simulation-1");
+    expect(wrapper.text()).toContain("实际成交价");
+    expect(wrapper.find(".daily-signal button").exists()).toBe(false);
   });
 
-  it.each([
-    { shares: "150", yuan: "39.65" },
-    { shares: "400", yuan: "39.65" },
-    { shares: "200", yuan: "39.651" },
-  ])("数量 $shares 股或价格 $yuan 元无效时禁用同步", async ({ shares, yuan }) => {
-    const { price, quantity, button, request } = await readySignal();
-    await quantity.setValue(shares);
+  it.each(["27.99", "52.01", "39.651", "0", "-1"])("价格 %s 元无效时禁用同步", async yuan => {
+    const { price, button, request } = await readySignal();
     await price.setValue(yuan);
     expect(button.attributes("disabled")).toBeDefined();
     await button.trigger("click");
     expect(request.mock.calls.filter(([, body]) => body !== undefined)).toHaveLength(0);
   });
 
-  it("清空成交价时省略 actualPriceFen 并按已填写数量提交", async () => {
-    const { price, quantity, button, request } = await readySignal();
+  it.each(["28", "52"])("恰好偏离行情价 30% 时允许同步 %s 元", async yuan => {
+    const { price, button } = await readySignal();
+    await price.setValue(yuan);
+    expect(button.attributes("disabled")).toBeUndefined();
+  });
+
+  it("清空成交价时省略 actualPriceFen 并标明采用行情价", async () => {
+    const { price, button, request, wrapper } = await readySignal();
     await price.setValue("39.65");
     await price.setValue("");
-    await quantity.setValue("200");
     await button.trigger("click");
     await flushPromises();
     const writes = request.mock.calls.filter(([url]) => url.endsWith("/simulated-trades"));
     expect(writes).toHaveLength(1);
     expect(writes[0]![1]).toStrictEqual({ planVersionId: version.id, causeId: "ordinary-1",
-      expectedCauseRevision: 2, expectedInventoryRevision: 3, quantity: 200 });
+      expectedCauseRevision: 2, expectedInventoryRevision: 3, quantity: 500 });
+    expect(wrapper.text()).toContain("行情价");
   });
 
   it("市场联动只允许同步冻结的完整数量", async () => {
-    const { price, quantity, button, request } = await readySignal(true);
-    expect(quantity.element.value).toBe("300");
-    expect(quantity.element.disabled || quantity.element.readOnly).toBe(true);
+    const { price, button, request } = await readySignal(true);
+    expect(button.text()).toBe("已在交易软件买入，同步 300 股");
     expect(price.element.disabled || price.element.readOnly).toBe(false);
     expect(button.attributes("disabled")).toBeUndefined();
     await button.trigger("click");
@@ -371,12 +556,13 @@ describe("按实际成交同步持仓", () => {
     const request = fixture({ status: "CURRENT", snapshot: {
       planVersionId: version.id, signals: [], risks: [], dataBlockers: [],
       riskAction: { status: "RISK_EXIT", causeId: "risk-1", causeRevision: 4, coreQty: 100,
-        tacticalQty: 100, unavailableCoreQty: 0, unavailableTacticalQty: 0 },
+        tacticalQty: 100, unavailableCoreQty: 0, unavailableTacticalQty: 300 },
     } }, true);
     const wrapper = mount(DailyOperationsPanel, { props: { version, request: apiRequest(request) } });
     await flushPromises();
     const actions = wrapper.get(".daily-runtime");
-    expect(actions.findAll("input")).toHaveLength(0);
+    expect(actions.findAll("input[type='number']")).toHaveLength(0);
+    await actions.get("input[inputmode='decimal']").setValue("39.65");
     const button = actions.findAll("button").find(item => item.text() === "确认一次模拟风险减仓200股")!;
     expect(button.attributes("disabled")).toBeUndefined();
     await button.trigger("click");
@@ -384,7 +570,7 @@ describe("按实际成交同步持仓", () => {
     const writes = request.mock.calls.filter(([url]) => url.endsWith("/simulated-trades"));
     expect(writes).toHaveLength(1);
     expect(writes[0]![1]).toStrictEqual({ planVersionId: version.id, causeId: "risk-1",
-      expectedCauseRevision: 4, expectedInventoryRevision: 3, quantity: 200 });
+      expectedCauseRevision: 4, expectedInventoryRevision: 3, quantity: 200, actualPriceFen: 3965 });
   });
 
   it("提醒页查看计划链接直达该版本的同步面板", async () => {

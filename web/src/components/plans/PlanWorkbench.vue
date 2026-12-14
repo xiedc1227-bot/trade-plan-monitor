@@ -6,7 +6,9 @@ import PlanSourceExtraction from "./PlanSourceExtraction.vue";
 import PlanFieldEditor from "./PlanFieldEditor.vue";
 import PlanSourceReview from "./PlanSourceReview.vue";
 import AiReviewSummary from "./AiReviewSummary.vue";
+import PlanReplacementPreview from "./PlanReplacementPreview.vue";
 import { summarizeAiReview } from "./aiReviewSummary";
+import { reviewRules } from "./reviewRules";
 import SourceCoverageReview from "./SourceCoverageReview.vue";
 import PlanReadiness from "./PlanReadiness.vue";
 import PlanSimulationPanel from "./PlanSimulationPanel.vue";
@@ -20,11 +22,17 @@ const { phase: coveragePhase, page: coveragePage, safeError: coverageError,
   verifiedSourceHash: coverageVerifiedSourceHash } = work.sourceCoverage;
 const aiSummary = computed(() => {
   const rows = work.aiReviewRows.value;
-  if (!rows) return null;
+  const version = saved.value, currentMapping = mapping.value;
+  if (!rows || !version || !currentMapping || source.value !== version.sourceText ||
+      !version.sourceHash || coverageVerifiedSourceHash.value !== version.sourceHash) return null;
   return summarizeAiReview(
     rows.flatMap(row => row.kind === "OBLIGATION" ? [row.obligation] : []),
-    mapping.value?.bindings ?? [],
-    rows.flatMap(row => row.kind === "ISSUE" ? [row.issue] : []),
+    currentMapping.bindings,
+    [...rows.flatMap(row => row.kind === "ISSUE" ? [row.issue] : []),
+      ...(version.dailyIssues ?? []).map(issue => ({
+        code: issue.code, path: issue.path, message: issue.reason, start: null, end: null,
+      }))],
+    reviewRules(candidate.value, currentMapping, source.value),
   );
 });
 const coverageNotice = shallowRef("");
@@ -110,13 +118,16 @@ watch(work.ownerGeneration, () => { coverageNotice.value = ""; }, { flush: "sync
 
 <template>
   <article class="plan-workbench" :aria-busy="busy">
-    <header><h1>计划工作台</h1><p>每条规则明确日线或5分钟确认方式与执行窗口，条件组可混合两种周期。提醒不改变模拟仓位，确认模拟交易才更新仓位；不连接券商。</p></header>
+    <header><h1>计划工作台</h1><p>买卖规则按日线或5分钟确认，条件组可混合两种周期。1 分钟价格观察只提醒。提醒不改变持仓，请在交易软件整笔成交后同步。</p></header>
     <p v-if="error" role="alert">{{ error }}</p><button v-if="error && extraction && ['QUEUED', 'RUNNING'].includes(extraction.status)" type="button" :disabled="busy" @click="work.retryExtraction">重新查询提取状态</button><p v-if="notice" role="status">{{ notice }}</p>
     <nav aria-label="计划版本" class="plan-versions"><button v-for="version in versions" :key="version.id" type="button" :disabled="busy" :aria-current="saved?.id === version.id ? 'page' : undefined" @click="work.openVersion(version.id)">v{{ version.version }} · {{ version.symbol }} · {{ version.status }} · {{ version.canActivate ? '来源已审核' : '待审核或不兼容' }}</button></nav>
     <section v-if="historyOnly" aria-label="历史计划"><h2>历史版本仅供查看</h2><p>此版本不属于当前条件计划，请从原文重新提取、审核并明确启用。</p><pre>{{ JSON.stringify(candidate, null, 2) }}</pre></section>
     <PlanSourceExtraction :extraction="extraction" :initial-source-text="source" :initial-provider-id="provider?.providerId ?? null"
       :providers="providers" :runtime-loading="busy && !providers.length" :submitting="busy"
       @source-change="work.editSource" @submit-extraction="work.extract" @stop-waiting="work.stopWaiting" />
+    <PlanReplacementPreview v-if="!historyOnly && saved && (work.replacement.loading.value || work.replacement.preview.value)"
+      :candidate="saved" :preview="work.replacement.preview.value" :busy="busy || work.replacement.loading.value"
+      @refresh="work.openVersion(saved.id)" />
     <AiReviewSummary v-if="candidate && !historyOnly && saved?.sourceCoverage?.rulesVersion === 'source-coverage-rules-v2'"
       :summary="aiSummary" :can-approve="work.canApproveAndActivate.value" :busy="busy"
       :read-error="work.sourceCoverage.aiReviewError.value?.message ?? coverageError?.message ?? null"
@@ -139,7 +150,7 @@ watch(work.ownerGeneration, () => { coverageNotice.value = ""; }, { flush: "sync
       <PlanFieldEditor :schema="schema" :definitions="definitions" path="" :model-value="candidate" :hidden-fields="[]" @update:model-value="work.edit" />
       <button type="button" :disabled="busy" @click="work.action(work.refreshPreview)">检查当前参数与来源</button>
     </section>
-    <PlanSourceReview v-if="candidate && !historyOnly" :preview="preview" :saved="saved" :mapping="mapping" :values="values" :busy="busy"
+    <PlanSourceReview v-if="candidate && !historyOnly" :preview="preview" :saved="saved" :mapping="mapping" :values="values" :busy="busy || work.replacement.loading.value"
       :can-confirm-review="work.canConfirmSourceReview.value" :source-owner-key="work.ownerGeneration.value"
       :active-version-id="activated?.active ? activated.planVersionId : null"
       :guard-obligations="work.buySuspensionObligations.value" :predecessor-guard="work.buySuspensionPredecessor.value"

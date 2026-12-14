@@ -76,7 +76,7 @@ const extractionBusy = computed(
 );
 const reviewStale = computed(
   () =>
-    props.extraction?.status === "SUCCEEDED" &&
+    (props.extraction?.status === "SUCCEEDED" || props.extraction?.status === "INVALID_OUTPUT") &&
     (awaitingNewExtraction.value ||
       (reviewedSourceText.value !== null && sourceText.value !== reviewedSourceText.value)),
 );

@@ -8,17 +8,23 @@ import type {
 import type { PublicAlertSignalType, PublicAlertView } from "../../api/alerts";
 import { isDailySimulationAlert, isObsoleteDailyReminder } from "../../api/alerts";
 import type { AlertQuery } from "../../views/AlertsView.vue";
+import type { TradeOffer } from "../../composables/useTradeConfirmation";
+import TradeConfirmation from "../plans/TradeConfirmation.vue";
+import MinuteObservation from "./MinuteObservation.vue";
 import { formatDisplayDateTime, formatDisplayFactValue } from "../../formatters/dateTime";
 
 interface Props {
   busy: boolean;
   page: AlertPage | null;
   pendingAcknowledgements: ReadonlySet<string>;
+  tradeOffers?: ReadonlyMap<string, TradeOffer>;
+  tradeLocked?: boolean;
   query: AlertQuery;
 }
 
 interface Emits {
   acknowledge: [alert: PublicAlertView];
+  confirmTrade: [eventId: string, offer: TradeOffer];
   applyFilters: [query: AlertQuery];
   pageChange: [offset: number];
 }
@@ -248,6 +254,10 @@ function toLocalInput(value: string | null): string {
                 <strong>{{ item.name }} · {{ item.symbol }}</strong>
                 <span class="alert-history__signal">{{ isRiskReminder(item) ? '风险提醒' : item.signalType }} · {{ 'severity' in item ? item.severity : '历史诊断' }}</span>
                 <span v-if="isRiskReminder(item)" class="alert-history__historical" data-risk-reminder>仅提醒；不产生交易，也不改变模拟仓位</span>
+                <MinuteObservation v-if="isDailySimulationAlert(item) && item.signalType === 'REMINDER' && item.evidence[0]?.type === 'MINUTE_PRICE_THRESHOLD'"
+                  :evidence="item.evidence[0]" />
+                <span v-else-if="isDailySimulationAlert(item) && item.alertKind === 'EXCEPTION_REVIEW'"
+                  class="alert-history__historical">待审核例外，请在计划页核验。</span>
                 <span v-if="isObsoleteDailyReminder(item)" class="alert-history__historical">旧日线记录 · 不支持模拟</span>
                 <span v-if="!item.currentActionable" class="alert-history__historical">
                   历史提醒 · 当前不可操作
@@ -291,6 +301,11 @@ function toLocalInput(value: string | null): string {
                   data-daily-plan
                   :href="`/plans/${encodeURIComponent(item.planVersionId)}#daily-operations`"
                 >{{ isRiskReminder(item) ? '查看计划并审核风险提醒（不改变模拟仓位）' : '查看计划（模拟须核验当前状态）' }}</a>
+                <TradeConfirmation v-if="tradeOffers?.has(item.eventId)"
+                  :key="JSON.stringify(tradeOffers.get(item.eventId)?.command)"
+                  :offer="tradeOffers.get(item.eventId)!" from-alert
+                  :busy="busy || !!tradeLocked || pendingAcknowledgements.has(item.eventId)"
+                  @submit="emit('confirmTrade', item.eventId, $event)" />
                 <a
                   v-if="canRegisterTrade(item)"
                   data-trade-registration
@@ -310,9 +325,14 @@ function toLocalInput(value: string | null): string {
                   <p>请审核来源证据；此提醒不产生交易，也不改变模拟仓位。</p>
                   <pre class="alert-history__message">{{ JSON.stringify(item.evidence, null, 2) }}</pre>
                 </section>
+                <section v-else-if="isDailySimulationAlert(item) && item.alertKind === 'EXCEPTION_REVIEW'">
+                  <h3>例外审核提醒</h3>
+                  <p>规则 {{ item.ruleId }} 需先在计划页审核，已查看不代表已批准。</p>
+                  <pre class="alert-history__message">{{ JSON.stringify(item.evidence, null, 2) }}</pre>
+                </section>
                 <section v-else-if="isDailySimulationAlert(item)" :aria-label="`${item.name}计划提醒证据`">
                   <h3>模拟候选提醒</h3>
-                  <p>正式收盘确认：{{ item.confirmedTradeDate ?? '待核验' }}；执行交易日：{{ item.executionDate ?? '待核验' }}。</p>
+                  <p>条件确认日 {{ item.confirmedTradeDate ?? '待核验' }}，执行交易日 {{ item.executionDate ?? '待核验' }}。</p>
                   <p>生成提醒时数量：{{ item.quantity ?? '待核验' }}股；当时已模拟：{{ item.simulatedQty }}股。</p>
                   <p>查看当前计划状态并单独确认模拟交易；确认已查看不会改变模拟仓位。</p>
                 </section>

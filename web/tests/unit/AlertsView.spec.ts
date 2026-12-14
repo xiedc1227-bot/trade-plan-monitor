@@ -1,7 +1,13 @@
 import { enableAutoUnmount, flushPromises, mount } from "@vue/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { defineComponent, h, provide, shallowRef } from "vue";
+import { desktopAlertsKey, useDesktopAlerts } from "../../src/composables/useDesktopAlerts";
+import AlertRail from "../../src/components/alerts/AlertRail.vue";
 
-import type { AlertPage, AlertView } from "../../src/api/generated";
+import type { AlertPage, AlertView, DailyAlertCenterView, DailySimulationCommand, PlanVersionView } from "../../src/api/generated";
+import { createConditionPlanApi } from "../../src/api/conditionPlans";
+import PlanSimulationPanel from "../../src/components/plans/PlanSimulationPanel.vue";
+import { apiFetchKey } from "../../src/api/context";
 import type { MonitorEventEnvelope } from "../../src/stores/monitor";
 import AlertsView from "../../src/views/AlertsView.vue";
 import type { AlertOperations } from "../../src/views/AlertsView.vue";
@@ -12,6 +18,162 @@ const firstId = "00000000-0000-4000-8000-000000000021";
 const secondId = "00000000-0000-4000-8000-000000000022";
 const thirdId = "00000000-0000-4000-8000-000000000023";
 const marketTime = "2026-08-24T10:05:00+08:00";
+
+describe("从提醒同步整笔成交", () => {
+  function setup(item: Partial<DailyAlertCenterView> = {}, signal: Record<string, unknown> = {}) {
+    const trade: DailyAlertCenterView = {
+      eventId: firstId, sequence: 1, symbol: "003043.SZ", name: "整笔同步测试", planId: "plan",
+      planVersion: 1, planVersionId: "v1", reviewId: "review-1", activationRevision: 4, revision: 0,
+      currentActionable: true, confirmedTradeDate: "2026-08-21", evaluatedAt: marketTime,
+      createdAt: marketTime, tradingDate: "2026-08-24", executionDate: "2026-08-24",
+      payloadSchemaVersion: "daily-simulation-alert-v1", nextStep: "CONFIRM_SIMULATED_TRADE",
+      signalType: "BUY", severity: "ACTION", alertKind: null, causeId: "s1", quantity: 500,
+      simulatedQty: 0, riskScope: null, evidence: [], messageText: "已满足条件",
+      dedupKey: "b".repeat(64), planHash: "a".repeat(64), ...item,
+    };
+    const source = () => page([], { items: [{ ...trade }], total: 1 });
+    const snapshot = {
+      symbol: trade.symbol, planVersionId: "v1", reviewId: "review-1", activationRevision: 4,
+      planHash: trade.planHash, inventory: { revision: 8 }, quote: { price_fen: 4000, symbol: trade.symbol,
+        quote_at: marketTime, available_at: marketTime, tradable: true, special_state_verified: true, liquidity_available: true }, risks: [],
+      riskAction: trade.signalType === "RISK_EXIT" ? { status: "RISK_EXIT", causeId: trade.causeId,
+        causeRevision: 6, coreQty: 0, tacticalQty: 500 } : { status: "NONE" }, dataBlockers: [],
+      signals: [{ signalId: "s1", ruleId: "r1", side: trade.signalType, revision: 6, state: "READY",
+        planVersionId: "v1", reviewId: "review-1", simulatedQty: 0, plannedQty: 500,
+        executionDate: trade.executionDate, executableQty: 500, blockers: [], ...signal }],
+    };
+    const stock = { symbol: trade.symbol, known: true, totalQty: trade.signalType === "BUY" ? 100 : 900, revision: 8 };
+    const writes: { body: DailySimulationCommand; key: string | null }[] = [];
+    let loseResponse = false;
+    const request = vi.fn(async (url: string, init: RequestInit) => {
+      if (url.endsWith("plan-editor-schema")) return Response.json({ candidateSchema: {}, operationSchemas: {} });
+      if (url.includes("plan-runtime")) return Response.json({ symbol: trade.symbol, status: "CURRENT", snapshot });
+      if (url.includes("position-inventory")) return Response.json({ symbol: trade.symbol, status: "CURRENT",
+        evaluatedAt: marketTime, snapshot: stock });
+      if (!url.endsWith("/simulated-trades")) throw new Error("Unexpected request " + url);
+      const body = JSON.parse(String(init.body)) as DailySimulationCommand;
+      writes.push({ body, key: new Headers(init.headers).get("Idempotency-Key") });
+      if (trade.currentActionable) {
+        trade.currentActionable = false;
+        stock.totalQty += trade.signalType === "BUY" ? body.quantity : -body.quantity;
+        stock.revision++;
+      }
+      if (loseResponse) { loseResponse = false; throw new Error("Lost response"); }
+      const risk = trade.signalType === "RISK_EXIT";
+      return Response.json({ simulationId: "trade-1", signalId: risk ? null : body.causeId, side: risk ? "SELL" : trade.signalType,
+        priceFen: body.actualPriceFen ?? 4000, quantity: body.quantity, inventoryRevision: 9, inventory: stock });
+    });
+    const listAlerts = vi.fn(async () => source());
+    const wrapper = mount(AlertsView, { props: { initialPage: source(), operations: operations({ listAlerts }) },
+      global: { provide: { [apiFetchKey as symbol]: request } } });
+    return { wrapper, request, listAlerts, writes, snapshot, lose: () => { loseResponse = true; } };
+  }
+
+  it.each(["BUY", "SELL"] as const)("核实 %s 对应的原因及持仓修订，只同步一次", async signalType => {
+    const { wrapper, writes, listAlerts } = setup({ signalType });
+    await flushPromises();
+    const button = wrapper.get(".trade-confirmation button");
+    expect(button.text()).toBe(signalType === "BUY" ? "已买入 500 股" : "已卖出 500 股");
+    await wrapper.get(".trade-confirmation input").setValue("39.65");
+    await Promise.all([button.trigger("click"), button.trigger("click")]);
+    await flushPromises();
+    expect(writes).toHaveLength(1);
+    expect(writes[0]!.body).toStrictEqual({ planVersionId: "v1", causeId: "s1", expectedCauseRevision: 6,
+      expectedInventoryRevision: 8, quantity: 500, actualPriceFen: 3965 });
+    expect(listAlerts).toHaveBeenCalledOnce();
+    expect(wrapper.text()).toContain(signalType === "BUY" ? "100 股 → 600 股" : "900 股 → 400 股");
+    expect(wrapper.find(".trade-confirmation button").exists()).toBe(false);
+    expect(wrapper.get("[data-daily-plan]").attributes("href")).toBe("/plans/v1#daily-operations");
+  });
+
+  it("提交前授权量变更时提示重新核对，不静默改量", async () => {
+    const { wrapper, snapshot, writes } = setup();
+    await flushPromises();
+    snapshot.signals[0]!.executableQty = 300;
+    await wrapper.get(".trade-confirmation button").trigger("click");
+    await flushPromises();
+    expect(writes).toHaveLength(0);
+    expect(wrapper.text()).toContain("重新核对");
+    expect(wrapper.find(".trade-confirmation button").exists()).toBe(false);
+  });
+
+  it("计划页已完成登记时，提醒中心提交前复查持仓版本，不再写入", async () => {
+    const { wrapper, request, writes } = setup();
+    const api = createConditionPlanApi(request as unknown as typeof fetch);
+    const plan = mount(PlanSimulationPanel, { props: {
+      version: { id: "v1", symbol: "003043.SZ", planJson: "{}" } as PlanVersionView,
+      request: api.request,
+    } });
+    await flushPromises();
+    const alertButton = wrapper.get(".trade-confirmation button");
+    await plan.get(".trade-confirmation button").trigger("click");
+    await flushPromises();
+    expect(plan.text()).toContain("100 股 → 600 股");
+    await alertButton.trigger("click");
+    await flushPromises();
+    expect(writes).toHaveLength(1);
+    expect(wrapper.text()).toContain("重新核对");
+    expect(wrapper.find(".trade-confirmation").exists()).toBe(false);
+  });
+
+  it("风险退出核对本次可卖范围，不能登记不可卖的余量", async () => {
+    const { wrapper, writes } = setup({ signalType: "RISK_EXIT", nextStep: "REVIEW_RISK_EXIT",
+      severity: "RISK", riskScope: { status: "RISK_EXIT", cause_revision: 6, core_qty: 0,
+        tactical_qty: 500, unavailable_tactical_qty: 100 } });
+    await flushPromises();
+    const action = wrapper.get(".trade-confirmation button");
+    expect(action.text()).toBe("已风险减仓 500 股");
+    await action.trigger("click");
+    await flushPromises();
+    expect(writes[0]?.body).toStrictEqual({ planVersionId: "v1", causeId: "s1", expectedCauseRevision: 6,
+      expectedInventoryRevision: 8, quantity: 500 });
+    expect(wrapper.text()).toContain("900 股 → 400 股");
+  });
+
+  it("仅确认提醒已查看时不发送同步请求", async () => {
+    const { wrapper, writes } = setup();
+    await flushPromises();
+    await wrapper.get("[data-acknowledge]").trigger("click");
+    await flushPromises();
+    expect(writes).toHaveLength(0);
+  });
+
+  it("响应丢失后保留同键同体，收到原回执再刷新提醒", async () => {
+    const { wrapper, lose, writes } = setup();
+    await flushPromises();
+    lose();
+    await wrapper.get(".trade-confirmation button").trigger("click");
+    await flushPromises();
+    await wrapper.get("[data-retry-trade]").trigger("click");
+    await flushPromises();
+    expect(writes).toHaveLength(2);
+    expect(writes[0]!.key).toBeTruthy();
+    expect(writes[0]).toEqual(writes[1]);
+    expect(wrapper.text()).toContain("trade-1");
+    expect(wrapper.text()).toContain("100 股 → 600 股");
+    expect(wrapper.find(".trade-confirmation button").exists()).toBe(false);
+  });
+
+  it.each([
+    { currentActionable: false },
+    { signalType: "REMINDER", alertKind: "RISK_ALERT", nextStep: "REVIEW_ALERT", quantity: null },
+    { signalType: "REMINDER", alertKind: "EXCEPTION_REVIEW", nextStep: "REVIEW_ALERT", quantity: null },
+    { signalType: "RISK_EXIT", nextStep: "REVIEW_RISK_EXIT", quantity: null },
+  ] satisfies Partial<DailyAlertCenterView>[])("不向历史、仅提醒和待核验事件提供同步", async item => {
+    const { wrapper, request } = setup(item);
+    await flushPromises();
+    expect(request).not.toHaveBeenCalled();
+    expect(wrapper.find(".trade-confirmation").exists()).toBe(false);
+  });
+
+  it.each([{ state: "EXPIRED" }, { state: "SIMULATED" }, { revision: null }, { signalId: "another" },
+    { planVersionId: "old" }, { executionExpiresAt: marketTime }])("拒绝失效或错配的信号 %o", async signal => {
+    const { wrapper, writes } = setup({}, signal);
+    await flushPromises();
+    expect(wrapper.find(".trade-confirmation").exists()).toBe(false);
+    expect(writes).toHaveLength(0);
+  });
+});
 
 function alert(
   eventId: string,
@@ -139,6 +301,91 @@ function streamEvent(
 }
 
 describe("AlertsView", () => {
+  describe("可选桌面通知", () => {
+    afterEach(() => vi.unstubAllGlobals());
+    function setup(permission: NotificationPermission) {
+      const requestPermission = vi.fn(async () => permission);
+      const sent: { title: string; options: NotificationOptions; onclick?: () => void }[] = [];
+      vi.stubGlobal("Notification", class {
+        static requestPermission = requestPermission;
+        static permission: NotificationPermission = "default";
+        constructor(readonly title: string, readonly options: NotificationOptions) {
+          sent.push(this);
+        }
+        close() {}
+      });
+      const sequence = shallowRef<number | null>(21);
+      const events = [alert(firstId, 21)];
+      const list = vi.fn(async ({ offset, limit }: { offset: number; limit: number }) =>
+        page(events.slice(offset, offset + limit), { offset, limit, total: events.length }));
+      const open = vi.fn();
+      const wrapper = mount(defineComponent({
+        setup() {
+          const desktop = useDesktopAlerts({ sequence: () => sequence.value, list, open });
+          provide(desktopAlertsKey, desktop);
+          return () => h(AlertRail, { busy: false, liveUpdateCount: 0 });
+        },
+      }));
+      return { wrapper, sent, requestPermission, list, sequence, events, open };
+    }
+    it("默认关闭，权限拒绝保留应用内提醒，重连不请求权限", async () => {
+      const { wrapper, sent, requestPermission, sequence, list } = setup("denied");
+      expect(requestPermission).not.toHaveBeenCalled();
+      await wrapper.get("[data-desktop-alerts]").trigger("click");
+      await flushPromises();
+      sequence.value = 23;
+      await flushPromises();
+      expect(requestPermission).toHaveBeenCalledOnce();
+      expect(wrapper.text()).toContain("应用内提醒");
+      expect(sent).toHaveLength(0);
+      expect(list).not.toHaveBeenCalled();
+    });
+    it("不重放历史，重连仅提示一次新事件，点击只打开提醒中心", async () => {
+      const { wrapper, sent, sequence, events, open } = setup("granted");
+      await wrapper.get("[data-desktop-alerts]").trigger("click");
+      await flushPromises();
+      expect(sent).toHaveLength(0);
+      events.push(alert(secondId, 22));
+      sequence.value = 22;
+      await flushPromises();
+      sequence.value = null;
+      await flushPromises();
+      sequence.value = 22;
+      await flushPromises();
+      sequence.value = 23;
+      await flushPromises();
+      expect(sent).toHaveLength(1);
+      expect(JSON.stringify(sent)).not.toMatch(/003043|华亚智能|买入/);
+      expect(open).not.toHaveBeenCalled();
+      sent[0]!.onclick!();
+      expect(open).toHaveBeenCalledOnce();
+      await wrapper.get("[data-desktop-alerts]").trigger("click");
+      events.push(alert(thirdId, 24));
+      sequence.value = 24;
+      await flushPromises();
+      expect(sent).toHaveLength(1);
+    });
+
+    it("分页时不丢失快照位置之前的新提醒，也不提前提示后续事件", async () => {
+      const { wrapper, sequence, events, sent, open } = setup("granted");
+      await wrapper.get("[data-desktop-alerts]").trigger("click");
+      await flushPromises();
+      events.push(alert(secondId, 22));
+      for (let index = 23; index <= 123; index++) {
+        events.push(alert(String(index), index, { currentActionable: false }));
+      }
+      events.push(alert(thirdId, 124));
+      sequence.value = 22;
+      await flushPromises();
+      expect(sent).toHaveLength(1);
+      sent[0]!.onclick!();
+      expect(open).toHaveBeenCalledWith(1);
+      sequence.value = 124;
+      await flushPromises();
+      expect(sent).toHaveLength(2);
+    });
+  });
+
   it("links actionable buy and sell reminders to manual trade registration only", () => {
     const buy = alert(firstId, 21);
     const risk = alert(secondId, 22, {

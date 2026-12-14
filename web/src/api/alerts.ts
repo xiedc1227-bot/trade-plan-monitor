@@ -361,7 +361,8 @@ function isObsoleteDailyAlert(value: unknown): value is ObsoleteDailyAlertView {
 function isCurrentDailyAlert(value: unknown): value is DailyAlertCenterView {
   const fields = ["activationRevision", "alertKind", "causeId", "confirmedTradeDate", "evidence", "executionDate", "nextStep", "planVersionId",
     "quantity", "reviewId", "riskScope", "ruleId", "severity", "simulatedQty"];
-  if (!isDailyRecord(value) || !validDailyIdentity(value, true) || !hasOnlyKeys(value, [...dailyIdentityKeys, ...fields]) || !hasKeys(value, fields) ||
+  if (!isDailyRecord(value) || !validDailyIdentity(value, true) ||
+    !hasOnlyKeys(value, [...dailyIdentityKeys, ...fields, "pretradeMode", "capitalMode"]) || !hasKeys(value, fields) ||
     value.payloadSchemaVersion !== "daily-simulation-alert-v1" || typeof value.currentActionable !== "boolean" ||
     !isIntegerBetween(value.activationRevision, 1, MAX_SAFE_REVISION) || !isBoundedText(value.causeId, 128) ||
     !isBoundedText(value.planVersionId, 128) || !isBoundedText(value.reviewId, 128) ||
@@ -370,11 +371,15 @@ function isCurrentDailyAlert(value: unknown): value is DailyAlertCenterView {
     !(value.quantity === null || isWholeQuantity(value.quantity)) || !isWholeQuantity(value.simulatedQty) ||
     !(value.riskScope === null || isDailyRecord(value.riskScope)) ||
     !Array.isArray(value.evidence) || value.evidence.length > 50 || !value.evidence.every(isDailyRecord)) return false;
+  const linked = value.pretradeMode != null || value.capitalMode != null;
+  if (linked && ((value.signalType !== "BUY" && value.alertKind !== "EXCEPTION_REVIEW") ||
+      (value.pretradeMode != null && value.pretradeMode !== "NONE" && value.pretradeMode !== "PREVIEW_ONLY" && value.pretradeMode !== "REQUIRED") ||
+      (value.capitalMode != null && value.capitalMode !== "OPEN_COST_CAP" && value.capitalMode !== "MARKET_VALUE_CAP"))) return false;
   if (value.signalType === "REMINDER") return value.severity === "RISK" && value.nextStep === "REVIEW_ALERT" &&
-    value.alertKind === "RISK_ALERT" && isBoundedText(value.ruleId, 128) &&
+    (value.alertKind === "RISK_ALERT" || value.alertKind === "EXCEPTION_REVIEW") && isBoundedText(value.ruleId, 128) &&
     isCalendarDate(value.confirmedTradeDate) && value.executionDate === null &&
     value.quantity === null && value.simulatedQty === 0 && value.riskScope === null;
-  if (value.ruleId !== null || value.alertKind !== null) return false;
+  if ((value.ruleId !== null && !(linked && isBoundedText(value.ruleId, 128))) || value.alertKind !== null) return false;
   if (value.signalType === "RISK_EXIT") return value.severity === "RISK" && value.nextStep === "REVIEW_RISK_EXIT";
   return value.severity === "ACTION" && value.nextStep === "CONFIRM_SIMULATED_TRADE" && isBoardLot(value.quantity) &&
     (value.simulatedQty === 0 || value.simulatedQty === value.quantity) && (!value.currentActionable || value.simulatedQty === 0);

@@ -1,10 +1,12 @@
 import type { DailyReviewPreview, PlanVersionView, ConfiguredAIRuntimeView } from "./generated";
 import { resolveApiFetch } from "./context";
 import { requestJson, invalidResponse } from "./transport";
+import { isCalendarDate } from "./shanghaiTime";
 import type { Schema } from "../components/plans/planSchema";
 import { validP2Preview } from "./p2Pretrade";
 import { validExceptionResponse } from "./planExceptions";
 import { validCapitalResponse } from "./p3Capital";
+import { validInventoryReview, validReconciliationOption, validReconciliationReceipt } from "./tradeReconciliation";
 
 export interface PlanEditorContract {
   candidateSchema: Schema;
@@ -35,8 +37,22 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 function validResponse(url: string, value: unknown): boolean {
-  if (!isRecord(value)) return false;
   const path = url.split("?")[0] ?? url;
+  if (path.startsWith("/api/v1/trade-reconciliations/"))
+    return Array.isArray(value) && value.every(validReconciliationOption) &&
+      new Set(value.map(entry => entry.causeId)).size === value.length;
+  if (path === "/api/v1/trade-reconciliations") return validReconciliationReceipt(value);
+  if (path === "/api/v1/inventory-reviews" || path.startsWith("/api/v1/inventory-reviews/"))
+    return validInventoryReview(value);
+  if (!isRecord(value)) return false;
+  if (path === "/api/v1/plan-calendar-preparations") {
+    const { planVersionId, symbol, exchange, source, previousOpen, asOf, firstOpen, nextOpen } = value;
+    return typeof planVersionId === "string" && !!planVersionId && typeof symbol === "string" &&
+      (exchange === "SSE" || exchange === "SZSE" || exchange === "BSE") &&
+      (source === "CACHE" || source === "PROVIDER") && isCalendarDate(previousOpen) &&
+      isCalendarDate(asOf) && isCalendarDate(firstOpen) && isCalendarDate(nextOpen) &&
+      previousOpen < asOf && asOf <= firstOpen && firstOpen < nextOpen;
+  }
   if (path.includes("/simulation-capital-") || path.endsWith("/plan-capital-previews"))
     return validCapitalResponse(path, value);
   if (path.endsWith("/plan-economics-previews")) return validP2Preview(value);

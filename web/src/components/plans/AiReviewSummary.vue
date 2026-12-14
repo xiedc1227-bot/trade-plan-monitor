@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useId } from "vue";
 import type { AiReviewSummaryData } from "./aiReviewSummary";
+import ReviewRuleList from "./ReviewRuleList.vue";
 
 defineProps<{ summary: AiReviewSummaryData | null; canApprove: boolean; readError: string | null; busy: boolean }>();
 const emit = defineEmits<{ approve: []; retry: [] }>();
@@ -15,6 +16,7 @@ function displayValue(value: unknown): string {
   <section class="ai-review-summary" :aria-labelledby="title" :aria-busy="summary === null && !readError">
     <h2 :id="title">AI 审核摘要</h2>
     <template v-if="summary">
+      <ReviewRuleList v-if="summary.rules.length" :rules="summary.rules" />
       <div>
         <h3>AI 判为不需监控</h3>
         <ul v-if="summary.notMonitored.length">
@@ -37,7 +39,9 @@ function displayValue(value: unknown): string {
         <template v-if="summary.blockers.length">
           <p role="status">仍有 {{ summary.blockers.length }} 处需处理</p>
           <ul>
-            <li v-for="(item, index) in summary.blockers" :key="index">{{ item.excerpt }} <code>{{ item.code }}</code></li>
+            <li v-for="(item, index) in summary.blockers" :key="index">
+              {{ item.excerpt }} · {{ item.reason }} <code>{{ item.code }}</code>
+            </li>
           </ul>
         </template>
         <p v-else>无</p>

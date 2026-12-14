@@ -1,7 +1,9 @@
 """Isolated offline daily browser fixture; real APIs, SQLite and daily participant."""
 
 import argparse
+import asyncio
 import json
+import sys
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -21,7 +23,11 @@ from tests.integration.test_daily_plan_chain import (
     OfflineRuntime,
 )
 from tests.integration.test_market_linkage_review import source_mapping
-from tests.integration.test_unified_runtime import current_plan, minute_inputs
+from tests.integration.test_unified_runtime import (
+    current_plan,
+    minute_inputs,
+    persist_minute_inputs,
+)
 from tests.integration.test_web_api import _runtime_health_payload
 from tests.unit.test_ai_plan_extraction_v4 import _config
 
@@ -298,6 +304,11 @@ def main():
             if source_contract == "MIXED_PERIOD_EDITS":
                 if expected_draft.schema_version != 5:
                     raise ValueError("Mixed-period edits require the ordinary Schema 5 fixture")
+                from tests.integration.test_plan_calendar_preparation import days, provider
+
+                # The draft starts with gaps in its local calendar. Exercise the real
+                # preparation endpoint using the same synthetic sessions as its API tests.
+                provider(chain, days("SSE"))
                 # The source specifies 40.01 yuan for both periods and 100 shares.
                 # The offline extraction still returns 40.00 for the editor to correct.
                 source_plan = expected_draft.model_dump(mode="json")
@@ -391,9 +402,9 @@ def main():
                 return chain.runtime.run_inputs(
                     plan=chain.plan, inputs=linked_inputs(chain)
                 ).model_dump(mode="json")
-            return chain.runtime.run_inputs(
-                plan=chain.plan, inputs=minute_inputs(chain, series=chain.series())
-            ).model_dump(mode="json")
+            inputs = minute_inputs(chain, series=chain.series())
+            persist_minute_inputs(chain, inputs)
+            return chain.runtime.run_inputs(plan=chain.plan, inputs=inputs).model_dump(mode="json")
 
         @app.post("/_test/p2-quote/{price}")
         def p2_quote(price: int):
@@ -467,6 +478,7 @@ def main():
                     tradable=True, special_state_verified=True, liquidity_available=True,
                 ),
             })
+            persist_minute_inputs(chain, inputs)
             return chain.runtime.run_inputs(plan=chain.plan, inputs=inputs).model_dump(mode="json")
 
         @app.post("/_test/risk-close")
@@ -494,7 +506,12 @@ def main():
         app.router.routes.sort(
             key=lambda route: not getattr(route, "path", "").startswith("/_test/")
         )
-        server.run()
+        if sys.platform == "win32":
+            # This loopback-only server needs sockets, not subprocess transports.
+            # Chromium can close both tabs while Proactor is shutting down a pipe.
+            asyncio.run(server.serve(), loop_factory=asyncio.SelectorEventLoop)
+        else:
+            server.run()
 
 
 if __name__ == "__main__":

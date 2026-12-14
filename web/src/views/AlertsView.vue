@@ -30,6 +30,7 @@ import { computed, nextTick, shallowRef, useTemplateRef, watch } from "vue";
 import AlertRail from "../components/alerts/AlertRail.vue";
 import PageIntro from "../components/common/PageIntro.vue";
 import AlertTable from "../components/alerts/AlertTable.vue";
+import { useAlertTrades } from "../composables/useAlertTrades";
 import type { MonitorEventEnvelope } from "../stores/monitor";
 
 interface Props {
@@ -93,6 +94,7 @@ let requestGeneration = 0;
 let latestRefreshCompletion: Promise<boolean> | null = null;
 
 applyAuthoritativePage(props.initialPage, initialQuery);
+const trades = useAlertTrades(page, () => refreshAndResumeLive(requestedQuery.value));
 
 watch(
   () => props.initialPage,
@@ -585,6 +587,16 @@ function isConflict(value: unknown): boolean {
     <PageIntro title="文字提醒中心" title-id="alerts-title" description="关注需要行动的时刻。提醒、确认与人工成交是彼此独立的操作。" />
 
     <p v-if="error !== null" class="alerts-view__error" role="alert">{{ error }}</p>
+    <p v-if="trades.message.value" class="alerts-view__operation-status" role="status">{{ trades.message.value }}</p>
+    <p v-if="trades.failure.value" class="alerts-view__error" role="alert">{{ trades.failure.value }}</p>
+    <button v-if="trades.pending.value && !trades.submitting.value" type="button" data-retry-trade
+      :disabled="busy" @click="trades.submit(trades.pending.value.offer)">
+      使用原请求重试同步 {{ trades.pending.value.offer.symbol }} {{ trades.pending.value.offer.command.quantity }} 股
+    </button>
+    <div v-if="trades.changed.value">
+      <p role="status">{{ trades.changed.value }}</p>
+      <button type="button" :disabled="busy || trades.locked.value" @click="retryAlerts">刷新交易授权</button>
+    </div>
     <p
       ref="operationStatus"
       v-show="operationStatus !== ''"
@@ -607,7 +619,10 @@ function isConflict(value: unknown): boolean {
         :busy="busy || initialLoading"
         :page="page"
         :pending-acknowledgements="pendingAcknowledgements"
+        :trade-offers="trades.offers.value"
+        :trade-locked="trades.locked.value || error !== null"
         :query="query"
+        @confirm-trade="trades.confirm"
         @acknowledge="acknowledge"
         @apply-filters="applyFilters"
         @page-change="changePage"

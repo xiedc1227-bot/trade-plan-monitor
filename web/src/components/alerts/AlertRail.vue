@@ -1,4 +1,8 @@
 <script setup lang="ts">
+import { inject } from "vue";
+import { desktopAlertsKey } from "../../composables/useDesktopAlerts";
+
+const desktop = inject(desktopAlertsKey, null);
 interface Props {
   busy: boolean;
   liveUpdateCount: number;
@@ -18,6 +22,14 @@ defineProps<Props>();
       <template v-else>尚无新的实时提醒更新</template>
     </p>
     <p class="alert-rail__boundary">实时事件仅触发权威提醒刷新，不作为提醒正文。</p>
+    <section v-if="desktop" class="alert-rail__desktop" aria-label="桌面通知">
+      <button type="button" data-desktop-alerts :aria-pressed="desktop.enabled.value"
+        :disabled="desktop.requesting.value" @click="desktop.toggle">
+        {{ desktop.enabled.value ? '关闭桌面通知' : '开启桌面通知' }}
+      </button>
+      <small>只提示开启后的新提醒。请保持本标签页打开，重新加载后需再次开启。</small>
+      <small v-if="desktop.notice.value" role="status">{{ desktop.notice.value }}</small>
+    </section>
   </aside>
 </template>
 
@@ -41,5 +53,10 @@ defineProps<Props>();
 .alert-rail__boundary {
   margin-block-end: 0;
   color: var(--color-text-muted);
+}
+.alert-rail__desktop {
+  display: grid;
+  gap: var(--space-2);
+  margin-block-start: var(--space-4);
 }
 </style>

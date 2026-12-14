@@ -24,6 +24,40 @@ const page: AlertPage = { ...query, items: [obsolete, current], total: 2 };
 function api(body: object) { return createAlertApi(async () => new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } })); }
 
 describe("daily alert compatibility boundary", () => {
+  it.each([
+    ["LOW", "LTE", "最低价", "≤"], ["HIGH", "GTE", "最高价", "≥"], ["CLOSE", "GTE", "收盘价", "≥"],
+  ])("在列表直接展示 %s 的一分钟观察证据和延迟", async (field, operator, label, comparison) => {
+    const observation = { ...reminder, evidence: [{ type: "MINUTE_PRICE_THRESHOLD", field, operator,
+      price_fen: 1950, observed_fen: operator === "LTE" ? 1949 : 1951,
+      bar_end: "2026-09-22T09:59:00+08:00", received_at: "2026-09-22T09:59:12.500000+08:00", delay_seconds: 12.5 }] };
+    const result = await api({ ...page, items: [observation], total: 1 }).listAlerts(query);
+    const wrapper = mount(AlertTable, { props: { busy: false, page: result,
+      pendingAcknowledgements: new Set<string>(), query } });
+    const row = wrapper.get("[data-minute-observation]");
+    expect(row.text()).toContain("1 分钟" + label);
+    expect(row.text()).toContain(operator === "LTE" ? "19.49" : "19.51");
+    expect(row.text()).toContain(comparison + " 19.50 元");
+    expect(row.text()).toContain("行情时间 2026-09-22 09:59:00");
+    expect(row.text()).toContain("接收时间 2026-09-22 09:59:12");
+    expect(row.text()).toContain("延迟 12.5 秒");
+    expect(wrapper.find(".trade-confirmation").exists()).toBe(false);
+  });
+
+  it("缺失分钟证据时保留原始提醒且不猜时间和数值", async () => {
+    const observation = { ...reminder, evidence: [{ type: "MINUTE_PRICE_THRESHOLD", delay_seconds: -1 }] };
+    const wrapper = mount(AlertTable, { props: { busy: false, page: { ...page, items: [observation], total: 1 },
+      pendingAcknowledgements: new Set<string>(), query } });
+    expect(wrapper.text()).toContain("分钟观察数据不完整");
+    expect(wrapper.text()).toContain(reminder.messageText);
+    expect(wrapper.find(".trade-confirmation").exists()).toBe(false);
+  });
+  it.each([
+    { ...current, ruleId: "entry", pretradeMode: "REQUIRED", capitalMode: "OPEN_COST_CAP" },
+    { ...reminder, alertKind: "EXCEPTION_REVIEW", pretradeMode: "PREVIEW_ONLY" },
+  ])("accepts linked purchases and exception review reminders", async item => {
+    const supplied = { ...page, items: [item], total: 1 };
+    await expect(api(supplied).listAlerts(query)).resolves.toEqual(supplied);
+  });
   it.each([false, true])("acknowledges an unread reminder with an omitted timestamp: %s", async omitted => {
     const item = { ...reminder };
     if (omitted) delete item.acknowledgedAt;
@@ -67,6 +101,8 @@ describe("daily alert compatibility boundary", () => {
     { ...reminder, executionDate: "2026-09-22" },
     { ...reminder, confirmedTradeDate: null },
     { ...current, ruleId: "five-minute-low-risk" },
+    { ...current, pretradeMode: "UNKNOWN" },
+    { ...reminder, capitalMode: "OPEN_COST_CAP" },
     { ...current, alertKind: "RISK_ALERT" },
     { ...reminder, filledQty: 100 },
   ])("rejects reminder authority drift and extra fields", async item => {

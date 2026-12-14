@@ -1,4 +1,7 @@
 import { createPinia, setActivePinia } from "pinia";
+import { reactive } from "vue";
+import { routeLocationKey } from "vue-router";
+import { runtimeContextKey } from "../../src/runtime-status/context";
 import { enableAutoUnmount, flushPromises, mount } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -30,6 +33,28 @@ afterEach(() => {
 });
 
 describe("/alerts route", () => {
+  it("uses the notification offset and refreshes the same page when a v2 snapshot advances", async () => {
+    const snapshot = reactive({ sequence: 42 });
+    const route = reactive({ query: { alertOffset: "24" } });
+    const listAlerts = vi.fn(async ({ offset }: { offset: number }) => ({ ...emptyPage, offset, total: 24 }));
+    const wrapper = mount(AlertsRouteView, {
+      props: { api: { acknowledgeAlert: vi.fn(), listAlerts } },
+      global: { provide: {
+        [runtimeContextKey as symbol]: { store: { snapshot } },
+        [routeLocationKey as symbol]: route,
+      } },
+    });
+    await flushPromises();
+    expect(listAlerts).toHaveBeenCalledTimes(1);
+    snapshot.sequence++;
+    await flushPromises();
+    expect(listAlerts).toHaveBeenCalledTimes(2);
+    expect(listAlerts.mock.calls[1]?.[0].offset).toBe(24);
+    route.query.alertOffset = "30";
+    await flushPromises();
+    expect(listAlerts.mock.calls[2]?.[0].offset).toBe(30);
+    expect(wrapper.getComponent({ name: "AlertsView" }).props("initialPage").offset).toBe(30);
+  });
   it("loads the default authoritative page and passes only alert operations", async () => {
     const listAlerts = vi.fn(async () => emptyPage);
     const acknowledgeAlert = vi.fn();

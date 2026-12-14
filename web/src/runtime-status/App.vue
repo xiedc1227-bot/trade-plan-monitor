@@ -2,6 +2,8 @@
 import { computed, onMounted, onBeforeUnmount, provide, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { apiFetchKey } from "../api/context";
+import { createAlertApi } from "../api/alerts";
+import { desktopAlertsKey, useDesktopAlerts } from "../composables/useDesktopAlerts";
 import type { MonitorStreamConnectionState } from "../composables/useMonitorStream";
 import AppShell from "../layouts/AppShell.vue";
 import { shellConnectionKey } from "../layouts/connection";
@@ -27,6 +29,14 @@ const startup = createInitialResultStartup(monitor.start);
 provide(initialResultSettledKey, startup.settled);
 provide(apiFetchKey, protocol.fetch);
 provide(runtimeContextKey, { api, monitor, store });
+provide(desktopAlertsKey, useDesktopAlerts({
+  sequence: () => store.snapshot?.sequence ?? null,
+  list: createAlertApi(protocol.fetch).listAlerts,
+  open: offset => {
+    window.focus();
+    void router.push({ name: "alerts", query: { alertOffset: String(offset) } });
+  },
+}));
 const connectionState = computed<MonitorStreamConnectionState>(() => {
   switch (store.transport) {
     case "LIVE": return { code: "LIVE", label: store.runtimeStatus?.lifecycle === "STOPPED"

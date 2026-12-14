@@ -1,8 +1,13 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, reactive, shallowRef, useTemplateRef, watch } from "vue";
-import type { DailyStateView, DailyInventoryResource, PlanVersionView, DailySimulationCommand, DailySimulationReceipt, DailyRuleReminderState } from "../../api/generated";
+import { computed, nextTick, onMounted, shallowRef, useTemplateRef, watch } from "vue";
+import type { DailyStateView, DailyInventoryResource, PlanVersionView, DailyRuleReminderState } from "../../api/generated";
+import { ApiClientError } from "../../api/transport";
+import { readTradeState, sameOffer, shanghaiDay as day, tradeOffer, useTradeConfirmation, type TradeOffer } from "../../composables/useTradeConfirmation";
+import TradeConfirmation from "./TradeConfirmation.vue";
 import { planBlockerLabel } from "../../formatters/planBlocker";
 import PlanOperationForm from "./PlanOperationForm.vue";
+import PlanCalendarPreparation from "./PlanCalendarPreparation.vue";
+import TradeReconciliationPanel from "./TradeReconciliationPanel.vue";
 import ReviewedFactSelection from "./ReviewedFactSelection.vue";
 import { reviewedFactChoices } from "./reviewedFactSelection";
 import P2RuntimeEvidence from "./P2RuntimeEvidence.vue";
@@ -23,18 +28,24 @@ const factSignalId = shallowRef("");
 const factSelectionKey = shallowRef("");
 const factChoices = computed(() => reviewedFactChoices(props.version));
 const selectedFact = computed(() => factChoices.value.find(choice => choice.key === factSelectionKey.value) ?? null);
-const busy = shallowRef(false);
+const editing = shallowRef(false);
+const { submitting, pending, completed, message, failure, submit: confirmTrade, reset } =
+  useTradeConfirmation(props.request, refresh);
+const preparingCalendar = shallowRef(false);
+const busy = computed(() => editing.value || submitting.value || preparingCalendar.value);
 const error = shallowRef("");
 const notice = shallowRef("");
+const missingCalendar = "缺少交易日历，请先点击“准备交易日历”，核对日期后再单独登记期初仓位。";
+function calendarPending(pending: boolean) {
+  preparingCalendar.value = pending;
+  if (pending && error.value === missingCalendar) error.value = "";
+}
 const commandNonce = shallowRef(crypto.randomUUID());
-const simulationKeys = new Map<string, string>();
 const panel = useTemplateRef<HTMLElement>("panel");
-type FillInputs = { price?: string; quantity?: string };
-const fillInputs = reactive(new Map<string, FillInputs>());
 const versionKey = () => JSON.stringify([props.version.id, props.version.contentHash, props.version.planJson]);
 let refreshSequence = 0, mounted = false;
 watch(versionKey, () => {
-  fillInputs.clear();
+  reset();
   factSelectionKey.value = ""; factSignalId.value = ""; commandNonce.value = crypto.randomUUID();
   inventory.value = null; runtime.value = null; error.value = ""; notice.value = "";
   if (mounted) {
@@ -73,7 +84,6 @@ const openingBlockerLabels = new Map([
   ["A1_OPEN_PRICE_UNVERIFIED", "等待核验执行日正式开盘价"],
   ["A1_OPEN_PRICE_ABOVE_LIMIT", "执行日正式开盘价高于计划上限，今天不买入"],
 ]);
-const day = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 const binding = computed<Record<string, Json>>(() => selected.value === "FACT" ? {
   planVersionId: props.version.id, contentHash: props.version.contentHash ?? null, expectedRevision: 0,
   factId: `fact-${commandNonce.value}`, signalId: factSignalId.value || null,
@@ -87,73 +97,43 @@ const formBlocked = computed(() => runtime.value?.status === "UNSUPPORTED" || in
   (selected.value === "REASSESSMENT" && !reassessedRisk.value));
 const riskAction = computed(() => runtime.value?.snapshot?.riskAction);
 const reminders = computed<readonly DailyRuleReminderState[]>(() => runtime.value?.snapshot?.alerts ?? []);
-const riskQuantity = computed(() => (riskAction.value?.coreQty ?? 0) + (riskAction.value?.tacticalQty ?? 0));
 const currentVersion = computed(() => runtime.value?.status === "CURRENT" && runtime.value.snapshot?.planVersionId === props.version.id);
-const ordinaryPlan = computed(() => {
-  try {
-    return [4, 5, 10].includes(JSON.parse(props.version.planJson).schema_version);
-  } catch { return false; }
-});
 const capitalPolicy = computed(() => {
   try {
     const value = JSON.parse(props.version.planJson);
     return value.schema_version === 9 ? value.position?.limit?.capital_policy : null;
   } catch { return null; }
 });
-function wholeQuantity(quantity: number) { return Number.isSafeInteger(quantity) && quantity > 0 && quantity % 100 === 0; }
-function priceInFen(input: string) {
-  if (!input) return undefined;
-  if (!/^(?:\d+(?:\.\d{1,2})?|\.\d{1,2})$/.test(input)) return null;
-  const fen = Math.round(Number(input) * 100);
-  return Number.isSafeInteger(fen) && fen > 0 ? fen : null;
+function offerFor(causeId: string | null | undefined, risk = false) {
+  const offer = tradeOffer(runtime.value, inventory.value, props.version, causeId, risk);
+  return offer && !sameOffer(offer, completed.value) ? offer : null;
 }
-function updateFill(key: string, field: keyof FillInputs, event: Event) {
-  const input = event.target;
-  if (input instanceof HTMLInputElement && !input.readOnly && !input.disabled)
-    fillInputs.set(key, { ...fillInputs.get(key), [field]: input.value });
+const signals = computed(() => (runtime.value?.snapshot?.signals ?? []).map(signal => ({
+  signal,
+  key: JSON.stringify([props.version.id, signal.signalId, signal.revision, inventory.value?.snapshot?.revision]),
+  offer: offerFor(signal.signalId),
+  openingBlocked: signal.blockers.some(code => openingBlockerLabels.has(code)),
+  blockerText: signal.blockers.map(code => openingBlockerLabels.get(code) ?? planBlockerLabel(code)).join("；"),
+})));
+const riskOffer = computed(() => offerFor(riskAction.value?.causeId, true));
+function submitTrade(offer: TradeOffer) {
+  if (busy.value || !sameOffer(offer, offerFor(offer.command.causeId, offer.risk))) return;
+  notice.value = ""; error.value = "";
+  void confirmTrade(offer);
 }
-function simulationCommand(causeId: string | null | undefined, revision: number | null | undefined,
-                           quantity: number, actualPriceFen?: number): DailySimulationCommand | null {
-  const stock = inventory.value?.snapshot;
-  if (!currentVersion.value || !stock?.known || !causeId || revision == null || !wholeQuantity(quantity)) return null;
-  return { planVersionId: props.version.id, causeId, expectedCauseRevision: revision,
-    expectedInventoryRevision: stock.revision, quantity, ...(actualPriceFen === undefined ? {} : { actualPriceFen }) };
-}
-const signals = computed(() => (runtime.value?.snapshot?.signals ?? []).map(signal => {
-  const key = JSON.stringify([props.version.id, signal.signalId, signal.revision, inventory.value?.snapshot?.revision]);
-  const editable = ordinaryPlan.value && signal.marketLinkage == null && signal.pretrade == null
-    && signal.pretradeExecution == null && signal.capitalExecution == null;
-  const inputs = fillInputs.get(key);
-  const price = inputs?.price ?? "";
-  const quantity = editable ? inputs?.quantity ?? String(signal.plannedQty)
-    : String(signal.state === "READY" ? signal.executableQty : signal.plannedQty);
-  const shares = Number(quantity);
-  const fen = priceInFen(price);
-  const openingBlocked = signal.blockers.some(code => openingBlockerLabels.has(code));
-  const blockerText = signal.blockers.map(code => openingBlockerLabels.get(code) ?? planBlockerLabel(code)).join("；");
-  const command = !openingBlocked && signal.state === "READY" && fen !== null && /^\d+$/.test(quantity)
-    && shares <= signal.executableQty && (editable || shares === signal.plannedQty)
-    ? simulationCommand(signal.signalId, signal.revision, shares, fen) : null;
-  return { signal, key, editable, price, quantity, command, openingBlocked, blockerText };
-}));
-const riskCommand = computed(() => riskAction.value?.status === "RISK_EXIT"
-  ? simulationCommand(riskAction.value.causeId, riskAction.value.causeRevision, riskQuantity.value) : null);
 async function refresh() {
-  const expected = versionKey(), sequence = ++refreshSequence, symbol = props.version.symbol;
-  const [actual, state] = await Promise.all([
-    props.request<DailyInventoryResource>(`/api/v1/simulation-position-inventory?symbol=${symbol}&asOfTradeDate=${day()}`),
-    props.request<DailyStateView>(`/api/v1/plan-runtime/${symbol}`),
-  ]);
+  const expected = versionKey(), sequence = ++refreshSequence;
+  const state = await readTradeState(props.request, props.version.symbol);
   if (expected !== versionKey() || sequence !== refreshSequence) return;
-  inventory.value = actual; runtime.value = state;
+  inventory.value = state.inventory; runtime.value = state.runtime;
   authorityRevision.value++;
 }
 async function refreshCurrent() {
   if (busy.value) return;
-  busy.value = true; error.value = "";
+  editing.value = true; error.value = "";
   try { await refresh(); }
   catch (cause) { error.value = cause instanceof Error ? cause.message : "当前状态不可用"; }
-  finally { busy.value = false; }
+  finally { editing.value = false; }
 }
 async function submit(value: Json) {
   if (value === null || typeof value !== "object" || Array.isArray(value) || busy.value || formBlocked.value) return;
@@ -167,7 +147,7 @@ async function submit(value: Json) {
       error.value = "核验证据与当前条件绑定不一致，请重新选择并填写。"; return;
     }
   }
-  busy.value = true; error.value = ""; notice.value = "";
+  editing.value = true; error.value = ""; notice.value = "";
   try {
     await props.request(`/api/v1${operation.path}`, value, `daily-${selected.value}-${nonce}`);
     if (expected !== versionKey() || nonce !== commandNonce.value) return;
@@ -175,24 +155,15 @@ async function submit(value: Json) {
     if (expected !== versionKey() || nonce !== commandNonce.value) return;
     commandNonce.value = crypto.randomUUID(); notice.value = "已记录并更新当前状态。";
   }
-  catch (cause) { if (expected === versionKey() && nonce === commandNonce.value) error.value = cause instanceof Error ? cause.message : "登记失败"; }
-  finally { busy.value = false; }
-}
-async function simulate(command: DailySimulationCommand | null) {
-  if (!command || busy.value || (command !== riskCommand.value && !signals.value.some(row => row.command === command))) return;
-  const expected = versionKey();
-  const identity = JSON.stringify(command);
-  const key = simulationKeys.get(identity) ?? crypto.randomUUID();
-  simulationKeys.set(identity, key);
-  busy.value = true; error.value = ""; notice.value = "";
-  try {
-    const receipt = await props.request<DailySimulationReceipt>("/api/v1/simulated-trades", command, key);
-    if (expected !== versionKey()) return;
-    await refresh();
-    if (expected !== versionKey()) return;
-    notice.value = `已一次完成模拟${receipt.side === "BUY" ? "买入" : "卖出"}${receipt.quantity}股，模拟价格${(receipt.priceFen / 100).toFixed(2)}元。`;
-  } catch (cause) { if (expected === versionKey()) error.value = cause instanceof Error ? cause.message : "同步失败，请刷新当前状态后重试"; }
-  finally { busy.value = false; }
+  catch (cause) {
+    if (expected !== versionKey() || nonce !== commandNonce.value) return;
+    if (operation.kind === "POSITION" && cause instanceof ApiClientError &&
+        cause.details.some(item => item.code === "TRADING_CALENDAR_MISSING")) {
+      error.value = props.version.status === "DRAFT" && props.version.contentHash
+        ? missingCalendar : "缺少交易日历，请核对日历后再登记期初仓位。";
+    } else error.value = cause instanceof Error ? cause.message : "登记失败";
+  }
+  finally { editing.value = false; }
 }
 onMounted(async () => {
   mounted = true;
@@ -205,7 +176,10 @@ onMounted(async () => {
 <template>
   <section id="daily-operations" ref="panel" class="daily-operations" aria-labelledby="daily-operations-title">
     <h2 id="daily-operations-title">模拟仓位与技术核验</h2>
-    <p>提醒不会改变模拟仓位。在交易软件成交后，填写实际价量并同步持仓。</p>
+    <p>提醒不会改变模拟仓位。请在交易软件完成整笔成交后同步持仓，成交价可选填。</p>
+    <p v-if="failure" role="alert">{{ failure }}</p>
+    <p v-if="message" role="status">{{ message }}</p>
+    <button v-if="pending && !submitting" type="button" :disabled="busy" @click="confirmTrade(pending.offer)">使用原请求重试同步 {{ pending.offer.command.quantity }} 股</button>
     <p v-if="error" role="alert">{{ error }}</p><p v-if="notice" role="status">{{ notice }}</p>
     <button type="button" :disabled="busy" @click="refreshCurrent">刷新当前状态</button>
     <P3CapitalOpening v-if="capitalPolicy" :plan-version-id="version.id" :symbol="version.symbol"
@@ -230,7 +204,7 @@ onMounted(async () => {
         <PlanExceptionApproval v-for="resource in runtime.snapshot.exceptionCandidates ?? []" :key="resource.candidate.candidate_id"
           :resource="resource" :current="currentVersion && !busy" :authority-revision="authorityRevision" :request="request" @refresh="refreshCurrent" />
         <ul v-if="runtime.snapshot.dataBlockers.length"><li v-for="blocker in runtime.snapshot.dataBlockers" :key="blocker">{{ planBlockerLabel(blocker) }}</li></ul>
-        <article v-for="{ signal, key, editable, price, quantity, command, openingBlocked, blockerText } in signals" :key="key" class="daily-signal">
+        <article v-for="{ signal, key, offer, openingBlocked, blockerText } in signals" :key="key" class="daily-signal">
           <h4>{{ signal.side === 'BUY' ? '计划买入' : '计划卖出' }} · {{ stateLabels[signal.state] ?? signal.state }}</h4>
           <dl class="daily-operations__inventory"><dt>条件确认日期</dt><dd>{{ signal.confirmedTradeDate }}</dd>
             <dt>执行交易日</dt><dd>{{ signal.executionDate ?? '日历待核验' }}（当天收盘过期）</dd>
@@ -240,14 +214,10 @@ onMounted(async () => {
           <P3CapitalAssessment v-if="signal.capitalExecution" :assessment="signal.capitalExecution" :historical="!currentVersion || signal.state === 'SIMULATED'" />
           <p v-if="signal.state === 'SIMULATED'">本笔模拟已完成，同一信号不会因刷新或重启再次增加仓位。</p>
           <p v-else-if="blockerText">模拟限制：{{ blockerText }}</p>
-          <div v-if="!openingBlocked && signal.state === 'READY'" class="daily-operations__fill">
-            <label>实际成交价（元）<input type="text" inputmode="decimal" placeholder="留空使用当前行情价"
-              :value="price" :disabled="busy" @input="updateFill(key, 'price', $event)" /></label>
-            <label>实际成交数量（股）<input type="number" min="100" step="100" :max="signal.executableQty"
-              :value="quantity" :readonly="!editable" :disabled="busy" @input="updateFill(key, 'quantity', $event)" /></label>
-          </div>
-          <button v-if="!openingBlocked && signal.state !== 'SIMULATED'" type="button" :disabled="busy || !command"
-            @click="simulate(command)">已在交易软件{{ signal.side === 'BUY' ? '买入' : '卖出' }}，同步 {{ quantity }} 股</button>
+          <TradeConfirmation v-if="offer" :offer="offer" :busy="busy || !!pending && !sameOffer(offer, pending.offer)"
+            :retry="!!pending" @submit="submitTrade" />
+          <button v-else-if="!openingBlocked && signal.state !== 'SIMULATED' && signal.state !== 'EXPIRED' && signal.state !== 'INVALIDATED' && completed?.command.causeId !== signal.signalId"
+            type="button" disabled>已在交易软件{{ signal.side === 'BUY' ? '买入' : '卖出' }}，同步 {{ signal.plannedQty }} 股</button>
           <details><summary>查看逐组条件证据</summary><pre class="daily-operations__evidence">{{ JSON.stringify(signal.evidence, null, 2) }}</pre></details>
         </article>
         <article v-for="risk in runtime.snapshot.risks" :key="risk.kind" class="daily-risk">
@@ -268,7 +238,8 @@ onMounted(async () => {
         <template v-if="riskAction?.status === 'RISK_EXIT'">
           <p>当前可模拟风险减仓：CORE {{ riskAction.coreQty }}股 / TACTICAL {{ riskAction.tacticalQty }}股。</p>
           <p>暂不可模拟减仓：CORE {{ riskAction.unavailableCoreQty }}股 / TACTICAL {{ riskAction.unavailableTacticalQty }}股。买入当日不可卖，等待下一交易日结算与可交易核验。</p>
-          <button type="button" :disabled="busy || !riskCommand" @click="simulate(riskCommand)">确认一次模拟风险减仓{{ riskQuantity }}股</button>
+          <TradeConfirmation v-if="riskOffer" :key="JSON.stringify(riskOffer.command)" :offer="riskOffer"
+            :busy="busy || !!pending && !sameOffer(riskOffer, pending.offer)" :retry="!!pending" @submit="submitTrade" />
         </template>
       </template><p v-else-if="reminderDraftState">该版本尚未启用，暂不执行技术提醒监测。</p>
       <p v-else>{{ runtime.status === 'UNSUPPORTED' ? '此历史记录保留用于查看，不能转换为模拟交易。' : '等待首次完整评估' }}</p>
@@ -280,7 +251,7 @@ onMounted(async () => {
         </article>
       </section>
     </div>
-    <label for="daily-operation-kind">选择独立操作</label><select id="daily-operation-kind" v-model="selected">
+    <label for="daily-operation-kind">选择独立操作</label><select id="daily-operation-kind" v-model="selected" :disabled="preparingCalendar">
       <option v-for="action in actions" :key="action.kind" :value="action.kind">{{ action.title }}</option></select>
     <template v-if="selected === 'FACT' && runtime?.snapshot?.signals.length">
       <label for="daily-fact-signal">关联现有提醒（新独立结构或信号失效核验）</label><select id="daily-fact-signal" v-model="factSignalId">
@@ -289,6 +260,9 @@ onMounted(async () => {
       </select>
     </template>
     <ReviewedFactSelection v-if="selected === 'FACT'" v-model="factSelectionKey" :choices="factChoices" :disabled="busy || !!factSignalId" />
+    <PlanCalendarPreparation v-if="version.status === 'DRAFT' && version.id && version.contentHash" :visible="selected === 'POSITION'"
+      :key="`${version.id}:${version.contentHash}:${version.symbol}`" :plan-version-id="version.id"
+      :content-hash="version.contentHash" :symbol="version.symbol" :request="request" :busy="busy" @pending="calendarPending" />
     <template v-if="selected === 'REASSESSMENT'">
       <label for="daily-reassessment-risk">重评技术风险</label><select id="daily-reassessment-risk" v-model="riskKind">
         <option v-for="risk in runtime?.snapshot?.risks ?? []" :key="risk.kind" :value="risk.kind">{{ risk.kind === 'ORDINARY_TECHNICAL' ? '普通技术风险' : '严重技术风险' }}</option>
@@ -297,13 +271,11 @@ onMounted(async () => {
     <PlanOperationForm v-if="schemas[selected]" :key="selected === 'FACT' ? `${selected}:${commandNonce}` : selected" :schema="schemas[selected] ?? {}" :binding="binding"
       :title="current.title" :description="current.description" :busy="busy" :operation="selected"
       :initial-values="selected === 'FACT' ? { tradeDate: day() } : {}" :hidden-fields="hiddenFields" :blocked="formBlocked" @submit="submit" />
+    <TradeReconciliationPanel v-if="version.status === 'ACTIVE'" :version="version" :request="request" :busy="busy || !!pending" :inventory="inventory" @refresh="refreshCurrent" />
   </section>
 </template>
 <style scoped>
 .daily-operations { display: grid; gap: var(--space-4); }
-.daily-operations__fill { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: var(--space-2); margin-block: var(--space-2); }
-.daily-operations__fill label { display: grid; gap: var(--space-1); }
-.daily-operations__fill input { min-width: 0; }
 .daily-operations__inventory { display: grid; grid-template-columns: minmax(10rem, 1fr) 1fr; gap: var(--space-2); }
 .daily-operations__evidence { overflow: auto; max-height: 30rem; }
 @media (max-width: 48rem) { .daily-operations__inventory { grid-template-columns: 1fr; } }
