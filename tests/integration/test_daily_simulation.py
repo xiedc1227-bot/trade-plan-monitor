@@ -220,7 +220,8 @@ def test_atomic_rollback_includes_inventory_consumption_and_receipt(chain, monke
         assert work.daily.list(symbol=SYMBOL, kind="SIMULATION") == ()
 
 
-def test_two_distinct_confirmation_keys_cannot_consume_one_signal(chain):
+@pytest.mark.parametrize("same_key", [False, True])
+def test_concurrent_confirmations_consume_one_signal(chain, same_key):
     from concurrent.futures import ThreadPoolExecutor
     _, ready = ready_chain(chain)
     payload = command(chain, ready.snapshot["signals"][0])
@@ -229,9 +230,10 @@ def test_two_distinct_confirmation_keys_cannot_consume_one_signal(chain):
         return chain.client.post("/api/v1/simulated-trades", json=payload,
             headers={"Idempotency-Key": key}).status_code
 
+    keys = ["concurrent-a", "concurrent-a" if same_key else "concurrent-b"]
     with ThreadPoolExecutor(max_workers=2) as pool:
-        outcomes = list(pool.map(execute, ["concurrent-a", "concurrent-b"]))
-    assert sorted(outcomes) == [200, 409]
+        outcomes = list(pool.map(execute, keys))
+    assert sorted(outcomes) == ([200, 200] if same_key else [200, 409])
     assert inventory(chain)["totalQty"] == 200
     with chain.plans._unit_of_work() as work:
         assert len(work.daily.list(symbol=SYMBOL, kind="SIMULATION")) == 1
@@ -267,10 +269,13 @@ def test_risk_simulation_keeps_tplusone_obligation_then_fulfills_without_revivin
     assert final.snapshot["signals"][0]["executable_qty"] == 0
 
 
-def reviewed_ready(chain, *, planned=100, core=100, tactical=0):
+def reviewed_ready(chain, *, planned=100, core=100, tactical=0, max_qty=300, side="BUY"):
     from trade_plan_monitor.domain.unified_plan_models import UnifiedTradePlan
     raw = chain.plan.model_dump(mode="json")
+    raw["position"]["max_qty"] = max_qty
     raw["ordinary_rules"][0]["quantity"] = planned
+    if side == "SELL":
+        raw["ordinary_rules"][0].update(side="SELL", rule_id="tactical-sell", zone=None)
     chain.plan = UnifiedTradePlan.model_validate(raw)
     chain.activate(version=2, activation_revision=1, supplement_revision=1 if planned == 100 else 0)
     series = chain.series()
@@ -281,12 +286,65 @@ def reviewed_ready(chain, *, planned=100, core=100, tactical=0):
     return series, chain.evaluate(series=series, price=3970)
 
 
-def test_planned200_partial100_consumes_signal_and_discards_remainder(chain):
+def seed_historical_partial_fill(chain, payload, key):
+    """Seed a pre-whole-fill ledger and receipt without enabling partial writes in production."""
+    from trade_plan_monitor.state.daily_accounting import DailyAccounting
+    from trade_plan_monitor.web.idempotency import operation_hash
+    from trade_plan_monitor.web.routers.daily_plans import (
+        DailySimulationCommand,
+        DailySimulationReceipt,
+    )
+
+    intent = DailySimulationCommand.model_validate(payload)
+    digest = operation_hash("DAILY_SIMULATION", intent)
+    identity = str(uuid4())
+    with chain.plans._unit_of_work() as work:
+        work.idempotency.claim(key, digest)
+        accounting = DailyAccounting(work.daily)
+        cause = work.daily.get(intent.cause_id)
+        accounting.simulate(
+            symbol=SYMBOL, identity=identity, side="BUY", quantities={"TACTICAL": intent.quantity},
+            expected_revision=intent.expected_inventory_revision, now=chain.now,
+            plan_version_id=payload["planVersionId"],
+        )
+        work.daily.save(
+            intent.cause_id, kind="SIGNAL", symbol=SYMBOL, lineage=cause["lineage"],
+            expected_revision=intent.expected_cause_revision,
+            payload={**cause["payload"], "state": "SIMULATED", "simulated_qty": intent.quantity,
+                     "executable_qty": 0},
+        )
+        snapshot = accounting.snapshot(SYMBOL, chain.now.date())
+        receipt = DailySimulationReceipt(
+            simulation_id=identity, side="BUY", quantity=intent.quantity,
+            price_fen=intent.actual_price_fen, simulated_at=chain.now,
+            inventory_revision=snapshot["revision"], inventory=snapshot, signal_id=intent.cause_id,
+        )
+        work.daily.save(
+            identity, kind="SIMULATION", symbol=SYMBOL, lineage=chain.plan.plan_id,
+            expected_revision=0,
+            payload={**receipt.model_dump(mode="json"), "simulation_version": "daily-simulation-v1",
+                     "plan_version_id": payload["planVersionId"], "cause_id": intent.cause_id,
+                     "cause_revision": intent.expected_cause_revision},
+        )
+        response = receipt.model_dump(mode="json", by_alias=True)
+        work.idempotency.complete(key, digest, response_code=200, response=response)
+        work.commit()
+    return response
+
+
+def test_historical_partial_replays_without_reopening_the_remainder(chain):
     series, ready = reviewed_ready(chain, planned=200)
     signal = ready.snapshot["signals"][0]
     assert signal["executable_qty"] == 200
     before = inventory(chain)
-    receipt = chain.post("simulated-trades", command(chain, signal, 100))
+    payload = {**command(chain, signal, 100), "actualPriceFen": 3965}
+    receipt = seed_historical_partial_fill(chain, payload, "historical-partial")
+    assert chain.post("simulated-trades", payload, key="historical-partial") == receipt
+    chain.post(
+        "simulated-trades", {**payload, "quantity": 200}, key="historical-partial", status=409
+    )
+    chain.post("simulated-trades", payload, key="different-key", status=409)
+    assert chain.post("simulated-trades", payload, key="historical-partial") == receipt
     assert receipt["quantity"] == 100
     assert inventory(chain)["totalQty"] == before["totalQty"] + 100
     chain.now += timedelta(seconds=1)

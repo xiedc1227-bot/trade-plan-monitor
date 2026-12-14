@@ -190,6 +190,7 @@ class MonitorWebComposition:
         market_index_read_service: object | None = None,
         legacy_maintenance_factory: Callable[[], SqlAlchemyUnitOfWork] | None = None,
         daily_reevaluate=None,
+        calendar_loader=None,
         buy_suspension_current=None,
     ) -> None:
         self._validate_runtime(runtime)
@@ -211,6 +212,7 @@ class MonitorWebComposition:
         self._market_index_read_service = market_index_read_service
         self._legacy_maintenance_factory = legacy_maintenance_factory
         self._daily_reevaluate = daily_reevaluate
+        self._calendar_loader = calendar_loader
         self._buy_suspension_current = buy_suspension_current
         self._maintenance_lock = asyncio.Lock()
         self._runner_task: asyncio.Task[None] | None = None
@@ -229,6 +231,11 @@ class MonitorWebComposition:
     async def reevaluate_daily(self, version_id):
         if self._daily_reevaluate is not None:
             return await self._daily_reevaluate(version_id)
+
+    async def load_plan_calendar(self, exchange, start, end):
+        if self._stopping or self._stopped or self._calendar_loader is None:
+            return None
+        return await self._calendar_loader(exchange, start, end)
 
     def buy_suspension_current(self, work, plan, *, expected_revision=None):
         """Delegate under the caller's transaction to the presently owned runtime."""
@@ -1738,6 +1745,13 @@ def create_monitor_composition(
         ),
     )
 
+    async def load_plan_calendar(exchange, start, end):
+        owner = composition._runtime
+        state = runtime_states.get(owner.runtime_generation)
+        if state is None or state._pipeline is None:
+            return None
+        return await state._pipeline.load_plan_calendar(exchange, start, end)
+
     async def daily_reevaluate(version_id):
         owner = composition._runtime
         state = runtime_states.get(owner.runtime_generation)
@@ -1773,6 +1787,7 @@ def create_monitor_composition(
         market_index_read_service=market_index_read_service,
         legacy_maintenance_factory=unit_of_work_factory,
         daily_reevaluate=daily_reevaluate,
+        calendar_loader=load_plan_calendar,
         buy_suspension_current=current_buy_suspension,
     )
     health_binding.bind(composition.health)

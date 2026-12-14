@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from sqlalchemy.exc import SQLAlchemyError
 
 from trade_plan_monitor.domain.plan_codec import load_plan_json
+from trade_plan_monitor.runtime.minute_observations import minute_rules
 from trade_plan_monitor.state.daily_repository import DailyRepository
 from trade_plan_monitor.state.events import MonitorEventLog
 from trade_plan_monitor.state.repositories import (
@@ -46,9 +47,9 @@ def read_delivery_source(session, event, now):
 
     The caller keeps ``no_autoflush`` around its entire remaining native check.
     This function neither locks nor commits, and its context cannot authorize I/O.
-    Ordinary and exception reminders need CURRENT; a real risk cause can retain
-    its independently proven historical technical-risk basis. Other reminders
-    retain their existing read-only admission without acquiring trade authority.
+    Ordinary actions, one-minute observations and exception reminders need CURRENT.
+    A real risk cause can retain its independently proven historical technical-risk
+    basis. Other reminders retain their read-only admission.
     """
     def clock():
         return now
@@ -75,7 +76,11 @@ def read_delivery_source(session, event, now):
                 return None
             basis = None
             plan = load_plan_json(details.payload_json)
-            if event.signal_type != "REMINDER" or event.alert_kind == "EXCEPTION_REVIEW":
+            minute_reminder = event.signal_type == "REMINDER" and any(
+                r.rule_id == event.rule_id for r in minute_rules(plan)
+            )
+            if (event.signal_type != "REMINDER" or event.alert_kind == "EXCEPTION_REVIEW"
+                    or minute_reminder):
                 basis = require_source_action_authority(work, event.plan_version_id,
                     cause_id=None if event.signal_type == "REMINDER" else event.cause_id)
                 if (basis.plan_version_id != event.plan_version_id
@@ -124,7 +129,7 @@ def read_delivery_source(session, event, now):
                         return None
                     if context.blockers:
                         return None
-                else:
+                elif not minute_reminder:
                     head = reads.daily("evaluation-head-" + event.symbol)
                     alert = None if head is None else next((item
                         for item in head["payload"].get("alerts", ())

@@ -82,6 +82,28 @@ class DailyMutationReceipt(ApiValue):
     recorded_at: ShanghaiDatetime
 
 
+class PlanCalendarCommand(ApiValue):
+    plan_version_id: UUID = Field(strict=False)
+    content_hash: Sha256Hex
+
+
+class PlanCalendarReceipt(ApiValue):
+    plan_version_id: UUID
+    symbol: str
+    exchange: Literal["SSE", "SZSE", "BSE"]
+    as_of: date
+    previous_open: date
+    first_open: date
+    next_open: date
+    source: Literal["CACHE", "PROVIDER"]
+
+    @model_validator(mode="after")
+    def ordered(self):
+        if not self.previous_open < self.as_of <= self.first_open < self.next_open:
+            raise ValueError("inconsistent trading sessions")
+        return self
+
+
 class DailyReviewPreviewCommand(ApiValue):
     candidate_json: PlanDocument
     source_text: str = Field(min_length=1, max_length=200_000)
@@ -383,6 +405,70 @@ class DailySimulationReceipt(ApiValue):
     signal_id: str | None
 
 
+class InventoryReviewView(ApiValue):
+    paused: bool
+    revision: Qty
+    inventory_revision: Qty
+    reason: str | None
+
+
+class InventoryReviewCommand(ApiValue):
+    plan_version_id: UUID = Field(strict=False)
+    expected_revision: Qty
+    expected_inventory_revision: Qty
+    paused: bool
+    reason: str = Field(min_length=1, max_length=300, pattern=r"\S")
+
+
+class TradeReconciliationOption(ApiValue):
+    action: Literal["REGISTER", "REVERSE"]
+    cause_id: str
+    cause_revision: Qty
+    inventory_revision: Qty
+    quantity: PositiveWholeQty
+    side: Literal["BUY", "SELL"]
+    execution_date: date
+    simulation_id: str | None
+    price_fen: int | None
+    rule_id: str
+    blocker: str | None
+
+
+class TradeReconciliationCommand(ApiValue):
+    plan_version_id: UUID = Field(strict=False)
+    cause_id: str = Field(min_length=1, max_length=128)
+    expected_cause_revision: Qty
+    expected_inventory_revision: Qty
+    quantity: PositiveWholeQty
+    action: Literal["REGISTER", "REVERSE"]
+    simulation_id: str | None = Field(default=None, min_length=1, max_length=128)
+    actual_price_fen: int | None = Field(default=None, gt=0, le=9_007_199_254_740_991)
+    executed_at: ShanghaiDatetime | None = Field(default=None, strict=False)
+    reason: str = Field(min_length=1, max_length=300)
+
+    @model_validator(mode="after")
+    def exact_intent(self):
+        if not self.reason.strip():
+            raise ValueError("a reconciliation reason is required")
+        if self.action == "REGISTER":
+            if self.simulation_id or self.actual_price_fen is None or self.executed_at is None:
+                raise ValueError("a late fill requires the execution price and time")
+        elif not self.simulation_id or self.actual_price_fen is not None or self.executed_at:
+            raise ValueError("reverse the exact stored receipt without changing its terms")
+        return self
+
+
+class TradeReconciliationReceipt(ApiValue):
+    action: Literal["REGISTER", "REVERSE"]
+    simulation_id: str
+    side: Literal["BUY", "SELL"]
+    quantity: PositiveWholeQty
+    price_fen: int
+    executed_at: ShanghaiDatetime
+    recorded_at: ShanghaiDatetime
+    inventory: DailyInventoryApiView
+
+
 class DailySignalApiView(DailySignalState, ApiValue):
     pass
 
@@ -467,6 +553,19 @@ async def facts(
     return result
 
 
+@router.post("/plan-calendar-preparations", response_model=PlanCalendarReceipt)
+async def prepare_plan_calendar(
+    command: PlanCalendarCommand,
+    service: PlanServiceDependency,
+    context: MutationContextDependency,
+    request: Request,
+):
+    runtime = getattr(request.app.state, "runtime_lifecycle", None)
+    return await service.prepare_plan_calendar(
+        command=command, context=context, load=getattr(runtime, "load_plan_calendar", None),
+    )
+
+
 @router.post("/simulation-position-confirmations", response_model=DailyMutationReceipt)
 async def positions(
     command: DailyPositionCommand,
@@ -476,6 +575,49 @@ async def positions(
 ):
     result = await service.mutate_daily(operation="POSITION", command=command, context=context)
     await _reevaluate_symbol(request, service, command.symbol)
+    return result
+
+
+@router.get("/inventory-reviews/{plan_version_id}", response_model=InventoryReviewView)
+async def inventory_review(plan_version_id: UUID, service: PlanServiceDependency):
+    return await service.inventory_review(version_id=str(plan_version_id))
+
+
+@router.post("/inventory-reviews", response_model=InventoryReviewView)
+async def set_inventory_review(
+    command: InventoryReviewCommand,
+    service: PlanServiceDependency,
+    context: MutationContextDependency,
+    request: Request,
+):
+    result = await service.mutate_daily(
+        operation="INVENTORY_REVIEW", command=command, context=context,
+    )
+    runtime = getattr(request.app.state, "runtime_lifecycle", None)
+    if runtime is not None and hasattr(runtime, "reevaluate_daily"):
+        await runtime.reevaluate_daily(command.plan_version_id)
+    return result
+
+
+@router.get("/trade-reconciliations/{plan_version_id}",
+            response_model=tuple[TradeReconciliationOption, ...])
+async def reconciliation_choices(plan_version_id: UUID, service: PlanServiceDependency):
+    return await service.reconciliation_choices(version_id=str(plan_version_id))
+
+
+@router.post("/trade-reconciliations", response_model=TradeReconciliationReceipt)
+async def reconcile_trade(
+    command: TradeReconciliationCommand,
+    service: PlanServiceDependency,
+    context: MutationContextDependency,
+    request: Request,
+):
+    result = await service.mutate_daily(
+        operation="RECONCILIATION", command=command, context=context,
+    )
+    runtime = getattr(request.app.state, "runtime_lifecycle", None)
+    if runtime is not None and hasattr(runtime, "reevaluate_daily"):
+        await runtime.reevaluate_daily(command.plan_version_id)
     return result
 
 

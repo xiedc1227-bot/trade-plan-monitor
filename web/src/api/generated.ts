@@ -2218,6 +2218,7 @@ export type DailyRiskApiView = {
   consumedEvidenceIds?: Array<string>;
   earliestExecutionDate: (string) | (null);
   evidenceIds: Array<string>;
+  executionWindow?: ("NEXT_EXCHANGE_SESSION_ONLY") | (null);
   fulfilledAt?: (string) | (null);
   holdingScope?: (components["schemas"]["RiskHoldingScope"]) | (null);
   involvesCore: boolean;
@@ -2284,6 +2285,7 @@ export type DailyRiskState = {
   consumed_evidence_ids?: Array<string>;
   earliest_execution_date: (string) | (null);
   evidence_ids: Array<string>;
+  execution_window?: ("NEXT_EXCHANGE_SESSION_ONLY") | (null);
   fulfilled_at?: (string) | (null);
   holding_scope?: (components["schemas"]["RiskHoldingScope"]) | (null);
   involves_core: boolean;
@@ -3466,6 +3468,21 @@ export type InventoryRequirements = {
   simulationBook?: boolean;
 };
 
+export type InventoryReviewCommand = {
+  expectedInventoryRevision: number;
+  expectedRevision: number;
+  paused: boolean;
+  planVersionId: string;
+  reason: string;
+};
+
+export type InventoryReviewView = {
+  inventoryRevision: number;
+  paused: boolean;
+  reason: (string) | (null);
+  revision: number;
+};
+
 export type InventorySourceTreatmentView = {
   contractId: "independent-inventory-v1";
   kind: "INVENTORY_ASSERTION";
@@ -3521,6 +3538,7 @@ export type LevelEvidence = {
 export type LinkedDraftRisk = {
   condition: ((components["schemas"]["UnifiedPriceCompare"] & { type: "DAILY_PRICE_COMPARE" }) | (components["schemas"]["DailyPriceInRange"] & { type: "DAILY_PRICE_IN_RANGE" }) | (components["schemas"]["DailyVolumeRatio"] & { type: "DAILY_VOLUME_RATIO" }) | (components["schemas"]["DailyCandleRatio"] & { type: "DAILY_CANDLE_RATIO" }) | (components["schemas"]["DailyIndicatorCompare"] & { type: "DAILY_INDICATOR_COMPARE" }) | (components["schemas"]["DailyCloseSequence"] & { type: "DAILY_CLOSE_SEQUENCE" }) | (components["schemas"]["DailyPriorClose"] & { type: "DAILY_PRIOR_CLOSE" }) | (components["schemas"]["DailyPullbackRoute"] & { type: "DAILY_PULLBACK_ROUTE" }) | (components["schemas"]["DailyBreakoutRetestRoute"] & { type: "DAILY_BREAKOUT_RETEST_ROUTE" }) | (components["schemas"]["ReviewedDailyFact"] & { type: "REVIEWED_FACT" }) | (components["schemas"]["MinuteCloseInRange"] & { type: "MINUTE_CLOSE_IN_RANGE" }) | (components["schemas"]["MinuteCloseBelow"] & { type: "MINUTE_CLOSE_BELOW" }) | (components["schemas"]["MinuteVolumeToMeanGte"] & { type: "MINUTE_VOLUME_TO_MEAN_GTE" }) | (components["schemas"]["UnifiedAll"] & { type: "ALL" }) | (components["schemas"]["UnifiedAny"] & { type: "ANY" })) | (null);
   evidence_mode: ("TWO_OFFICIAL_CLOSES" | "STRUCTURE_AND_DETERIORATION") | (null);
+  execution_window?: ("NEXT_EXCHANGE_SESSION_ONLY") | (null);
   holding_scope?: (components["schemas"]["RiskHoldingScope"]) | (null);
   involves_core: (boolean) | (null);
   kind: "ORDINARY_TECHNICAL" | "SEVERE_TECHNICAL";
@@ -3537,6 +3555,7 @@ export type LinkedDraftRisk = {
 export type LinkedDraftRiskInput = {
   condition: ((components["schemas"]["UnifiedPriceCompareInput"] & { type: "DAILY_PRICE_COMPARE" }) | (components["schemas"]["DailyPriceInRange"] & { type: "DAILY_PRICE_IN_RANGE" }) | (components["schemas"]["DailyVolumeRatioInput"] & { type: "DAILY_VOLUME_RATIO" }) | (components["schemas"]["DailyCandleRatioInput"] & { type: "DAILY_CANDLE_RATIO" }) | (components["schemas"]["DailyIndicatorCompareInput"] & { type: "DAILY_INDICATOR_COMPARE" }) | (components["schemas"]["DailyCloseSequenceInput"] & { type: "DAILY_CLOSE_SEQUENCE" }) | (components["schemas"]["DailyPriorClose"] & { type: "DAILY_PRIOR_CLOSE" }) | (components["schemas"]["DailyPullbackRouteInput"] & { type: "DAILY_PULLBACK_ROUTE" }) | (components["schemas"]["DailyBreakoutRetestRouteInput"] & { type: "DAILY_BREAKOUT_RETEST_ROUTE" }) | (components["schemas"]["ReviewedDailyFact"] & { type: "REVIEWED_FACT" }) | (components["schemas"]["MinuteCloseInRange"] & { type: "MINUTE_CLOSE_IN_RANGE" }) | (components["schemas"]["MinuteCloseBelow"] & { type: "MINUTE_CLOSE_BELOW" }) | (components["schemas"]["MinuteVolumeToMeanGteInput"] & { type: "MINUTE_VOLUME_TO_MEAN_GTE" }) | (components["schemas"]["UnifiedAllInput"] & { type: "ALL" }) | (components["schemas"]["UnifiedAnyInput"] & { type: "ANY" })) | (null);
   evidence_mode: ("TWO_OFFICIAL_CLOSES" | "STRUCTURE_AND_DETERIORATION") | (null);
+  execution_window?: ("NEXT_EXCHANGE_SESSION_ONLY") | (null);
   holding_scope?: (components["schemas"]["RiskHoldingScope"]) | (null);
   involves_core: (boolean) | (null);
   kind: "ORDINARY_TECHNICAL" | "SEVERE_TECHNICAL";
@@ -3937,7 +3956,7 @@ export type MarketExceptionDraftRuleInput = {
 };
 
 export type MarketExceptionPlanDraft = {
-  activation: ((components["schemas"]["DailyManualActivation"] & { mode: "MANUAL" }) | (components["schemas"]["DailyDayActivation"] & { mode: "TRADING_DAY" }) | (components["schemas"]["DailyRangeActivation"] & { mode: "DATE_RANGE" })) | (null);
+  activation: ((components["schemas"]["DailyManualActivation"] & { mode: "MANUAL" }) | (components["schemas"]["DailyDayActivation"] & { mode: "TRADING_DAY" }) | (components["schemas"]["DailyRangeActivation"] & { mode: "DATE_RANGE" }) | (components["schemas"]["UnifiedFromDayActivation"] & { mode: "FROM_TRADING_DAY" })) | (null);
   alert_rules?: Array<components["schemas"]["UnifiedDraftAlertRule"]>;
   buy_lifecycle?: (components["schemas"]["DailyBuyLifecycle"]) | (null);
   execution_mode?: "CONDITION_PLAN";
@@ -3960,7 +3979,7 @@ export type MarketExceptionPlanDraft = {
 };
 
 export type MarketExceptionPlanDraftInput = {
-  activation: ((components["schemas"]["DailyManualActivation"] & { mode: "MANUAL" }) | (components["schemas"]["DailyDayActivation"] & { mode: "TRADING_DAY" }) | (components["schemas"]["DailyRangeActivation"] & { mode: "DATE_RANGE" })) | (null);
+  activation: ((components["schemas"]["DailyManualActivation"] & { mode: "MANUAL" }) | (components["schemas"]["DailyDayActivation"] & { mode: "TRADING_DAY" }) | (components["schemas"]["DailyRangeActivation"] & { mode: "DATE_RANGE" }) | (components["schemas"]["UnifiedFromDayActivation"] & { mode: "FROM_TRADING_DAY" })) | (null);
   alert_rules?: Array<components["schemas"]["UnifiedDraftAlertRuleInput"]>;
   buy_lifecycle?: (components["schemas"]["DailyBuyLifecycle"]) | (null);
   execution_mode?: "CONDITION_PLAN";
@@ -4006,7 +4025,7 @@ export type MarketExceptionRule = {
 };
 
 export type MarketExceptionTradePlan = {
-  activation: (components["schemas"]["DailyManualActivation"] & { mode: "MANUAL" }) | (components["schemas"]["DailyDayActivation"] & { mode: "TRADING_DAY" }) | (components["schemas"]["DailyRangeActivation"] & { mode: "DATE_RANGE" });
+  activation: (components["schemas"]["DailyManualActivation"] & { mode: "MANUAL" }) | (components["schemas"]["DailyDayActivation"] & { mode: "TRADING_DAY" }) | (components["schemas"]["DailyRangeActivation"] & { mode: "DATE_RANGE" }) | (components["schemas"]["UnifiedFromDayActivation"] & { mode: "FROM_TRADING_DAY" });
   alert_rules?: Array<components["schemas"]["UnifiedAlertRule"]>;
   buy_lifecycle?: (components["schemas"]["DailyBuyLifecycle"]) | (null);
   execution_mode?: "CONDITION_PLAN";
@@ -4222,7 +4241,7 @@ export type MarketLinkedDraftRuleInput = {
 };
 
 export type MarketLinkedPlanDraft = {
-  activation: ((components["schemas"]["DailyManualActivation"] & { mode: "MANUAL" }) | (components["schemas"]["DailyDayActivation"] & { mode: "TRADING_DAY" }) | (components["schemas"]["DailyRangeActivation"] & { mode: "DATE_RANGE" })) | (null);
+  activation: ((components["schemas"]["DailyManualActivation"] & { mode: "MANUAL" }) | (components["schemas"]["DailyDayActivation"] & { mode: "TRADING_DAY" }) | (components["schemas"]["DailyRangeActivation"] & { mode: "DATE_RANGE" }) | (components["schemas"]["UnifiedFromDayActivation"] & { mode: "FROM_TRADING_DAY" })) | (null);
   alert_rules?: Array<components["schemas"]["UnifiedDraftAlertRule"]>;
   buy_lifecycle?: (components["schemas"]["DailyBuyLifecycle"]) | (null);
   execution_mode?: "CONDITION_PLAN";
@@ -4245,7 +4264,7 @@ export type MarketLinkedPlanDraft = {
 };
 
 export type MarketLinkedPlanDraftInput = {
-  activation: ((components["schemas"]["DailyManualActivation"] & { mode: "MANUAL" }) | (components["schemas"]["DailyDayActivation"] & { mode: "TRADING_DAY" }) | (components["schemas"]["DailyRangeActivation"] & { mode: "DATE_RANGE" })) | (null);
+  activation: ((components["schemas"]["DailyManualActivation"] & { mode: "MANUAL" }) | (components["schemas"]["DailyDayActivation"] & { mode: "TRADING_DAY" }) | (components["schemas"]["DailyRangeActivation"] & { mode: "DATE_RANGE" }) | (components["schemas"]["UnifiedFromDayActivation"] & { mode: "FROM_TRADING_DAY" })) | (null);
   alert_rules?: Array<components["schemas"]["UnifiedDraftAlertRuleInput"]>;
   buy_lifecycle?: (components["schemas"]["DailyBuyLifecycle"]) | (null);
   execution_mode?: "CONDITION_PLAN";
@@ -4284,7 +4303,7 @@ export type MarketLinkedRule = {
 };
 
 export type MarketLinkedTradePlan = {
-  activation: (components["schemas"]["DailyManualActivation"] & { mode: "MANUAL" }) | (components["schemas"]["DailyDayActivation"] & { mode: "TRADING_DAY" }) | (components["schemas"]["DailyRangeActivation"] & { mode: "DATE_RANGE" });
+  activation: (components["schemas"]["DailyManualActivation"] & { mode: "MANUAL" }) | (components["schemas"]["DailyDayActivation"] & { mode: "TRADING_DAY" }) | (components["schemas"]["DailyRangeActivation"] & { mode: "DATE_RANGE" }) | (components["schemas"]["UnifiedFromDayActivation"] & { mode: "FROM_TRADING_DAY" });
   alert_rules?: Array<components["schemas"]["UnifiedAlertRule"]>;
   buy_lifecycle?: (components["schemas"]["DailyBuyLifecycle"]) | (null);
   execution_mode?: "CONDITION_PLAN";
@@ -4402,6 +4421,14 @@ export type MinuteCloseInRange = {
   type: "MINUTE_CLOSE_IN_RANGE";
 };
 
+export type MinutePriceThreshold = {
+  field: "CLOSE" | "HIGH" | "LOW";
+  operator: "GTE" | "LTE";
+  price_fen: number;
+  timeframe_minutes: 1;
+  type: "MINUTE_PRICE_THRESHOLD";
+};
+
 export type MinuteVolumeToMeanGte = {
   history_scope: "CONTIGUOUS_TRADING_BARS";
   minimum_ratio: string;
@@ -4499,6 +4526,11 @@ export type OfficialDailyConfirmation = {
 
 export type OncePerRule = {
   mode: "ONCE_PER_RULE";
+};
+
+export type OneMinuteConfirmation = {
+  kind: "COMPLETED_BAR_CLOSE";
+  timeframe_minutes: 1;
 };
 
 export type OpenCostCap = {
@@ -4654,7 +4686,7 @@ export type P2EconomicsContext = {
 };
 
 export type P2PlanDraft = {
-  activation: ((components["schemas"]["DailyManualActivation"] & { mode: "MANUAL" }) | (components["schemas"]["DailyDayActivation"] & { mode: "TRADING_DAY" }) | (components["schemas"]["DailyRangeActivation"] & { mode: "DATE_RANGE" })) | (null);
+  activation: ((components["schemas"]["DailyManualActivation"] & { mode: "MANUAL" }) | (components["schemas"]["DailyDayActivation"] & { mode: "TRADING_DAY" }) | (components["schemas"]["DailyRangeActivation"] & { mode: "DATE_RANGE" }) | (components["schemas"]["UnifiedFromDayActivation"] & { mode: "FROM_TRADING_DAY" })) | (null);
   alert_rules?: Array<components["schemas"]["UnifiedDraftAlertRule"]>;
   buy_lifecycle?: (components["schemas"]["DailyBuyLifecycle"]) | (null);
   execution_mode?: "CONDITION_PLAN";
@@ -4677,7 +4709,7 @@ export type P2PlanDraft = {
 };
 
 export type P2PlanDraftInput = {
-  activation: ((components["schemas"]["DailyManualActivation"] & { mode: "MANUAL" }) | (components["schemas"]["DailyDayActivation"] & { mode: "TRADING_DAY" }) | (components["schemas"]["DailyRangeActivation"] & { mode: "DATE_RANGE" })) | (null);
+  activation: ((components["schemas"]["DailyManualActivation"] & { mode: "MANUAL" }) | (components["schemas"]["DailyDayActivation"] & { mode: "TRADING_DAY" }) | (components["schemas"]["DailyRangeActivation"] & { mode: "DATE_RANGE" }) | (components["schemas"]["UnifiedFromDayActivation"] & { mode: "FROM_TRADING_DAY" })) | (null);
   alert_rules?: Array<components["schemas"]["UnifiedDraftAlertRuleInput"]>;
   buy_lifecycle?: (components["schemas"]["DailyBuyLifecycle"]) | (null);
   execution_mode?: "CONDITION_PLAN";
@@ -4734,7 +4766,7 @@ export type P2Rule = {
 };
 
 export type P2TradePlan = {
-  activation: (components["schemas"]["DailyManualActivation"] & { mode: "MANUAL" }) | (components["schemas"]["DailyDayActivation"] & { mode: "TRADING_DAY" }) | (components["schemas"]["DailyRangeActivation"] & { mode: "DATE_RANGE" });
+  activation: (components["schemas"]["DailyManualActivation"] & { mode: "MANUAL" }) | (components["schemas"]["DailyDayActivation"] & { mode: "TRADING_DAY" }) | (components["schemas"]["DailyRangeActivation"] & { mode: "DATE_RANGE" }) | (components["schemas"]["UnifiedFromDayActivation"] & { mode: "FROM_TRADING_DAY" });
   alert_rules?: Array<components["schemas"]["UnifiedAlertRule"]>;
   buy_lifecycle?: (components["schemas"]["DailyBuyLifecycle"]) | (null);
   execution_mode?: "CONDITION_PLAN";
@@ -4757,7 +4789,7 @@ export type P2TradePlan = {
 };
 
 export type P3PlanDraft = {
-  activation: ((components["schemas"]["DailyManualActivation"] & { mode: "MANUAL" }) | (components["schemas"]["DailyDayActivation"] & { mode: "TRADING_DAY" }) | (components["schemas"]["DailyRangeActivation"] & { mode: "DATE_RANGE" })) | (null);
+  activation: ((components["schemas"]["DailyManualActivation"] & { mode: "MANUAL" }) | (components["schemas"]["DailyDayActivation"] & { mode: "TRADING_DAY" }) | (components["schemas"]["DailyRangeActivation"] & { mode: "DATE_RANGE" }) | (components["schemas"]["UnifiedFromDayActivation"] & { mode: "FROM_TRADING_DAY" })) | (null);
   alert_rules?: Array<components["schemas"]["UnifiedDraftAlertRule"]>;
   buy_lifecycle?: (components["schemas"]["DailyBuyLifecycle"]) | (null);
   execution_mode?: "CONDITION_PLAN";
@@ -4780,7 +4812,7 @@ export type P3PlanDraft = {
 };
 
 export type P3PlanDraftInput = {
-  activation: ((components["schemas"]["DailyManualActivation"] & { mode: "MANUAL" }) | (components["schemas"]["DailyDayActivation"] & { mode: "TRADING_DAY" }) | (components["schemas"]["DailyRangeActivation"] & { mode: "DATE_RANGE" })) | (null);
+  activation: ((components["schemas"]["DailyManualActivation"] & { mode: "MANUAL" }) | (components["schemas"]["DailyDayActivation"] & { mode: "TRADING_DAY" }) | (components["schemas"]["DailyRangeActivation"] & { mode: "DATE_RANGE" }) | (components["schemas"]["UnifiedFromDayActivation"] & { mode: "FROM_TRADING_DAY" })) | (null);
   alert_rules?: Array<components["schemas"]["UnifiedDraftAlertRuleInput"]>;
   buy_lifecycle?: (components["schemas"]["DailyBuyLifecycle"]) | (null);
   execution_mode?: "CONDITION_PLAN";
@@ -4811,7 +4843,7 @@ export type P3Position = {
 };
 
 export type P3TradePlan = {
-  activation: (components["schemas"]["DailyManualActivation"] & { mode: "MANUAL" }) | (components["schemas"]["DailyDayActivation"] & { mode: "TRADING_DAY" }) | (components["schemas"]["DailyRangeActivation"] & { mode: "DATE_RANGE" });
+  activation: (components["schemas"]["DailyManualActivation"] & { mode: "MANUAL" }) | (components["schemas"]["DailyDayActivation"] & { mode: "TRADING_DAY" }) | (components["schemas"]["DailyRangeActivation"] & { mode: "DATE_RANGE" }) | (components["schemas"]["UnifiedFromDayActivation"] & { mode: "FROM_TRADING_DAY" });
   alert_rules?: Array<components["schemas"]["UnifiedAlertRule"]>;
   buy_lifecycle?: (components["schemas"]["DailyBuyLifecycle"]) | (null);
   execution_mode?: "CONDITION_PLAN";
@@ -4845,6 +4877,22 @@ export type PlanActivationCommand = {
 
 export type PlanActiveValidity = {
   mode: "PLAN_ACTIVE";
+};
+
+export type PlanCalendarCommand = {
+  contentHash: string;
+  planVersionId: string;
+};
+
+export type PlanCalendarReceipt = {
+  asOf: string;
+  exchange: "SSE" | "SZSE" | "BSE";
+  firstOpen: string;
+  nextOpen: string;
+  planVersionId: string;
+  previousOpen: string;
+  source: "CACHE" | "PROVIDER";
+  symbol: string;
 };
 
 export type PlanCandidateReview = {
@@ -6297,6 +6345,44 @@ export type TierSizingInput = {
   tiers: Array<components["schemas"]["VolatilityTierInput"]>;
 };
 
+export type TradeReconciliationCommand = {
+  action: "REGISTER" | "REVERSE";
+  actualPriceFen?: (number) | (null);
+  causeId: string;
+  executedAt?: (string) | (null);
+  expectedCauseRevision: number;
+  expectedInventoryRevision: number;
+  planVersionId: string;
+  quantity: number;
+  reason: string;
+  simulationId?: (string) | (null);
+};
+
+export type TradeReconciliationOption = {
+  action: "REGISTER" | "REVERSE";
+  blocker: (string) | (null);
+  causeId: string;
+  causeRevision: number;
+  executionDate: string;
+  inventoryRevision: number;
+  priceFen: (number) | (null);
+  quantity: number;
+  ruleId: string;
+  side: "BUY" | "SELL";
+  simulationId: (string) | (null);
+};
+
+export type TradeReconciliationReceipt = {
+  action: "REGISTER" | "REVERSE";
+  executedAt: string;
+  inventory: components["schemas"]["DailyInventoryApiView"];
+  priceFen: number;
+  quantity: number;
+  recordedAt: string;
+  side: "BUY" | "SELL";
+  simulationId: string;
+};
+
 export type TradingDay = {
   cal_date: string;
   exchange: "SSE" | "SZSE" | "BSE";
@@ -6311,8 +6397,8 @@ export type UnboundedCapacity = {
 export type UnfilledReason = "NON_EXECUTABLE_SIGNAL" | "SUSPENDED" | "MISSING_NEXT_MINUTE" | "NO_NEXT_MINUTE" | "LIMIT_UP_LOCKED" | "LIMIT_DOWN_LOCKED" | "INSUFFICIENT_CASH" | "MAX_POSITION_REACHED" | "TARGET_POSITION_REACHED" | "TARGET_LOT_NOT_FOUND" | "T_PLUS_ONE";
 
 export type UnifiedAlertRule = {
-  condition: (components["schemas"]["UnifiedPriceCompare"] & { type: "DAILY_PRICE_COMPARE" }) | (components["schemas"]["DailyPriceInRange"] & { type: "DAILY_PRICE_IN_RANGE" }) | (components["schemas"]["DailyVolumeRatio"] & { type: "DAILY_VOLUME_RATIO" }) | (components["schemas"]["DailyCandleRatio"] & { type: "DAILY_CANDLE_RATIO" }) | (components["schemas"]["DailyIndicatorCompare"] & { type: "DAILY_INDICATOR_COMPARE" }) | (components["schemas"]["DailyCloseSequence"] & { type: "DAILY_CLOSE_SEQUENCE" }) | (components["schemas"]["DailyPriorClose"] & { type: "DAILY_PRIOR_CLOSE" }) | (components["schemas"]["DailyPullbackRoute"] & { type: "DAILY_PULLBACK_ROUTE" }) | (components["schemas"]["DailyBreakoutRetestRoute"] & { type: "DAILY_BREAKOUT_RETEST_ROUTE" }) | (components["schemas"]["ReviewedDailyFact"] & { type: "REVIEWED_FACT" }) | (components["schemas"]["MinuteCloseInRange"] & { type: "MINUTE_CLOSE_IN_RANGE" }) | (components["schemas"]["MinuteCloseBelow"] & { type: "MINUTE_CLOSE_BELOW" }) | (components["schemas"]["MinuteVolumeToMeanGte"] & { type: "MINUTE_VOLUME_TO_MEAN_GTE" }) | (components["schemas"]["UnifiedAll"] & { type: "ALL" }) | (components["schemas"]["UnifiedAny"] & { type: "ANY" });
-  confirmation: (components["schemas"]["OfficialDailyConfirmation"] & { kind: "OFFICIAL_DAILY_CLOSE" }) | (components["schemas"]["CompletedMinuteConfirmation"] & { kind: "COMPLETED_BAR_CLOSE" });
+  condition: ((components["schemas"]["UnifiedPriceCompare"] & { type: "DAILY_PRICE_COMPARE" }) | (components["schemas"]["DailyPriceInRange"] & { type: "DAILY_PRICE_IN_RANGE" }) | (components["schemas"]["DailyVolumeRatio"] & { type: "DAILY_VOLUME_RATIO" }) | (components["schemas"]["DailyCandleRatio"] & { type: "DAILY_CANDLE_RATIO" }) | (components["schemas"]["DailyIndicatorCompare"] & { type: "DAILY_INDICATOR_COMPARE" }) | (components["schemas"]["DailyCloseSequence"] & { type: "DAILY_CLOSE_SEQUENCE" }) | (components["schemas"]["DailyPriorClose"] & { type: "DAILY_PRIOR_CLOSE" }) | (components["schemas"]["DailyPullbackRoute"] & { type: "DAILY_PULLBACK_ROUTE" }) | (components["schemas"]["DailyBreakoutRetestRoute"] & { type: "DAILY_BREAKOUT_RETEST_ROUTE" }) | (components["schemas"]["ReviewedDailyFact"] & { type: "REVIEWED_FACT" }) | (components["schemas"]["MinuteCloseInRange"] & { type: "MINUTE_CLOSE_IN_RANGE" }) | (components["schemas"]["MinuteCloseBelow"] & { type: "MINUTE_CLOSE_BELOW" }) | (components["schemas"]["MinuteVolumeToMeanGte"] & { type: "MINUTE_VOLUME_TO_MEAN_GTE" }) | (components["schemas"]["UnifiedAll"] & { type: "ALL" }) | (components["schemas"]["UnifiedAny"] & { type: "ANY" })) | (components["schemas"]["MinutePriceThreshold"]);
+  confirmation: ((components["schemas"]["OfficialDailyConfirmation"] & { kind: "OFFICIAL_DAILY_CLOSE" }) | (components["schemas"]["CompletedMinuteConfirmation"] & { kind: "COMPLETED_BAR_CLOSE" })) | (components["schemas"]["OneMinuteConfirmation"]);
   kind: "RISK_ALERT";
   rule_id: string;
 };
@@ -6364,15 +6450,15 @@ export type UnifiedConditionEvidenceInput = {
 };
 
 export type UnifiedDraftAlertRule = {
-  condition: ((components["schemas"]["UnifiedPriceCompare"] & { type: "DAILY_PRICE_COMPARE" }) | (components["schemas"]["DailyPriceInRange"] & { type: "DAILY_PRICE_IN_RANGE" }) | (components["schemas"]["DailyVolumeRatio"] & { type: "DAILY_VOLUME_RATIO" }) | (components["schemas"]["DailyCandleRatio"] & { type: "DAILY_CANDLE_RATIO" }) | (components["schemas"]["DailyIndicatorCompare"] & { type: "DAILY_INDICATOR_COMPARE" }) | (components["schemas"]["DailyCloseSequence"] & { type: "DAILY_CLOSE_SEQUENCE" }) | (components["schemas"]["DailyPriorClose"] & { type: "DAILY_PRIOR_CLOSE" }) | (components["schemas"]["DailyPullbackRoute"] & { type: "DAILY_PULLBACK_ROUTE" }) | (components["schemas"]["DailyBreakoutRetestRoute"] & { type: "DAILY_BREAKOUT_RETEST_ROUTE" }) | (components["schemas"]["ReviewedDailyFact"] & { type: "REVIEWED_FACT" }) | (components["schemas"]["MinuteCloseInRange"] & { type: "MINUTE_CLOSE_IN_RANGE" }) | (components["schemas"]["MinuteCloseBelow"] & { type: "MINUTE_CLOSE_BELOW" }) | (components["schemas"]["MinuteVolumeToMeanGte"] & { type: "MINUTE_VOLUME_TO_MEAN_GTE" }) | (components["schemas"]["UnifiedAll"] & { type: "ALL" }) | (components["schemas"]["UnifiedAny"] & { type: "ANY" })) | (null);
-  confirmation: ((components["schemas"]["OfficialDailyConfirmation"] & { kind: "OFFICIAL_DAILY_CLOSE" }) | (components["schemas"]["CompletedMinuteConfirmation"] & { kind: "COMPLETED_BAR_CLOSE" })) | (null);
+  condition: ((components["schemas"]["UnifiedPriceCompare"] & { type: "DAILY_PRICE_COMPARE" }) | (components["schemas"]["DailyPriceInRange"] & { type: "DAILY_PRICE_IN_RANGE" }) | (components["schemas"]["DailyVolumeRatio"] & { type: "DAILY_VOLUME_RATIO" }) | (components["schemas"]["DailyCandleRatio"] & { type: "DAILY_CANDLE_RATIO" }) | (components["schemas"]["DailyIndicatorCompare"] & { type: "DAILY_INDICATOR_COMPARE" }) | (components["schemas"]["DailyCloseSequence"] & { type: "DAILY_CLOSE_SEQUENCE" }) | (components["schemas"]["DailyPriorClose"] & { type: "DAILY_PRIOR_CLOSE" }) | (components["schemas"]["DailyPullbackRoute"] & { type: "DAILY_PULLBACK_ROUTE" }) | (components["schemas"]["DailyBreakoutRetestRoute"] & { type: "DAILY_BREAKOUT_RETEST_ROUTE" }) | (components["schemas"]["ReviewedDailyFact"] & { type: "REVIEWED_FACT" }) | (components["schemas"]["MinuteCloseInRange"] & { type: "MINUTE_CLOSE_IN_RANGE" }) | (components["schemas"]["MinuteCloseBelow"] & { type: "MINUTE_CLOSE_BELOW" }) | (components["schemas"]["MinuteVolumeToMeanGte"] & { type: "MINUTE_VOLUME_TO_MEAN_GTE" }) | (components["schemas"]["UnifiedAll"] & { type: "ALL" }) | (components["schemas"]["UnifiedAny"] & { type: "ANY" })) | (components["schemas"]["MinutePriceThreshold"]) | (null);
+  confirmation: ((components["schemas"]["OfficialDailyConfirmation"] & { kind: "OFFICIAL_DAILY_CLOSE" }) | (components["schemas"]["CompletedMinuteConfirmation"] & { kind: "COMPLETED_BAR_CLOSE" })) | (components["schemas"]["OneMinuteConfirmation"]) | (null);
   kind: ("RISK_ALERT") | (null);
   rule_id: (string) | (null);
 };
 
 export type UnifiedDraftAlertRuleInput = {
-  condition: ((components["schemas"]["UnifiedPriceCompareInput"] & { type: "DAILY_PRICE_COMPARE" }) | (components["schemas"]["DailyPriceInRange"] & { type: "DAILY_PRICE_IN_RANGE" }) | (components["schemas"]["DailyVolumeRatioInput"] & { type: "DAILY_VOLUME_RATIO" }) | (components["schemas"]["DailyCandleRatioInput"] & { type: "DAILY_CANDLE_RATIO" }) | (components["schemas"]["DailyIndicatorCompareInput"] & { type: "DAILY_INDICATOR_COMPARE" }) | (components["schemas"]["DailyCloseSequenceInput"] & { type: "DAILY_CLOSE_SEQUENCE" }) | (components["schemas"]["DailyPriorClose"] & { type: "DAILY_PRIOR_CLOSE" }) | (components["schemas"]["DailyPullbackRouteInput"] & { type: "DAILY_PULLBACK_ROUTE" }) | (components["schemas"]["DailyBreakoutRetestRouteInput"] & { type: "DAILY_BREAKOUT_RETEST_ROUTE" }) | (components["schemas"]["ReviewedDailyFact"] & { type: "REVIEWED_FACT" }) | (components["schemas"]["MinuteCloseInRange"] & { type: "MINUTE_CLOSE_IN_RANGE" }) | (components["schemas"]["MinuteCloseBelow"] & { type: "MINUTE_CLOSE_BELOW" }) | (components["schemas"]["MinuteVolumeToMeanGteInput"] & { type: "MINUTE_VOLUME_TO_MEAN_GTE" }) | (components["schemas"]["UnifiedAllInput"] & { type: "ALL" }) | (components["schemas"]["UnifiedAnyInput"] & { type: "ANY" })) | (null);
-  confirmation: ((components["schemas"]["OfficialDailyConfirmation"] & { kind: "OFFICIAL_DAILY_CLOSE" }) | (components["schemas"]["CompletedMinuteConfirmation"] & { kind: "COMPLETED_BAR_CLOSE" })) | (null);
+  condition: ((components["schemas"]["UnifiedPriceCompareInput"] & { type: "DAILY_PRICE_COMPARE" }) | (components["schemas"]["DailyPriceInRange"] & { type: "DAILY_PRICE_IN_RANGE" }) | (components["schemas"]["DailyVolumeRatioInput"] & { type: "DAILY_VOLUME_RATIO" }) | (components["schemas"]["DailyCandleRatioInput"] & { type: "DAILY_CANDLE_RATIO" }) | (components["schemas"]["DailyIndicatorCompareInput"] & { type: "DAILY_INDICATOR_COMPARE" }) | (components["schemas"]["DailyCloseSequenceInput"] & { type: "DAILY_CLOSE_SEQUENCE" }) | (components["schemas"]["DailyPriorClose"] & { type: "DAILY_PRIOR_CLOSE" }) | (components["schemas"]["DailyPullbackRouteInput"] & { type: "DAILY_PULLBACK_ROUTE" }) | (components["schemas"]["DailyBreakoutRetestRouteInput"] & { type: "DAILY_BREAKOUT_RETEST_ROUTE" }) | (components["schemas"]["ReviewedDailyFact"] & { type: "REVIEWED_FACT" }) | (components["schemas"]["MinuteCloseInRange"] & { type: "MINUTE_CLOSE_IN_RANGE" }) | (components["schemas"]["MinuteCloseBelow"] & { type: "MINUTE_CLOSE_BELOW" }) | (components["schemas"]["MinuteVolumeToMeanGteInput"] & { type: "MINUTE_VOLUME_TO_MEAN_GTE" }) | (components["schemas"]["UnifiedAllInput"] & { type: "ALL" }) | (components["schemas"]["UnifiedAnyInput"] & { type: "ANY" })) | (components["schemas"]["MinutePriceThreshold"]) | (null);
+  confirmation: ((components["schemas"]["OfficialDailyConfirmation"] & { kind: "OFFICIAL_DAILY_CLOSE" }) | (components["schemas"]["CompletedMinuteConfirmation"] & { kind: "COMPLETED_BAR_CLOSE" })) | (components["schemas"]["OneMinuteConfirmation"]) | (null);
   kind: ("RISK_ALERT") | (null);
   rule_id: (string) | (null);
 };
@@ -6395,6 +6481,7 @@ export type UnifiedDraftPosition = {
 export type UnifiedDraftRisk = {
   condition: ((components["schemas"]["UnifiedPriceCompare"] & { type: "DAILY_PRICE_COMPARE" }) | (components["schemas"]["DailyPriceInRange"] & { type: "DAILY_PRICE_IN_RANGE" }) | (components["schemas"]["DailyVolumeRatio"] & { type: "DAILY_VOLUME_RATIO" }) | (components["schemas"]["DailyCandleRatio"] & { type: "DAILY_CANDLE_RATIO" }) | (components["schemas"]["DailyIndicatorCompare"] & { type: "DAILY_INDICATOR_COMPARE" }) | (components["schemas"]["DailyCloseSequence"] & { type: "DAILY_CLOSE_SEQUENCE" }) | (components["schemas"]["DailyPriorClose"] & { type: "DAILY_PRIOR_CLOSE" }) | (components["schemas"]["DailyPullbackRoute"] & { type: "DAILY_PULLBACK_ROUTE" }) | (components["schemas"]["DailyBreakoutRetestRoute"] & { type: "DAILY_BREAKOUT_RETEST_ROUTE" }) | (components["schemas"]["ReviewedDailyFact"] & { type: "REVIEWED_FACT" }) | (components["schemas"]["MinuteCloseInRange"] & { type: "MINUTE_CLOSE_IN_RANGE" }) | (components["schemas"]["MinuteCloseBelow"] & { type: "MINUTE_CLOSE_BELOW" }) | (components["schemas"]["MinuteVolumeToMeanGte"] & { type: "MINUTE_VOLUME_TO_MEAN_GTE" }) | (components["schemas"]["UnifiedAll"] & { type: "ALL" }) | (components["schemas"]["UnifiedAny"] & { type: "ANY" })) | (null);
   evidence_mode: ("TWO_OFFICIAL_CLOSES" | "STRUCTURE_AND_DETERIORATION") | (null);
+  execution_window?: ("NEXT_EXCHANGE_SESSION_ONLY") | (null);
   holding_scope?: (components["schemas"]["RiskHoldingScope"]) | (null);
   involves_core: (boolean) | (null);
   kind: "ORDINARY_TECHNICAL" | "SEVERE_TECHNICAL";
@@ -6411,6 +6498,7 @@ export type UnifiedDraftRisk = {
 export type UnifiedDraftRiskInput = {
   condition: ((components["schemas"]["UnifiedPriceCompareInput"] & { type: "DAILY_PRICE_COMPARE" }) | (components["schemas"]["DailyPriceInRange"] & { type: "DAILY_PRICE_IN_RANGE" }) | (components["schemas"]["DailyVolumeRatioInput"] & { type: "DAILY_VOLUME_RATIO" }) | (components["schemas"]["DailyCandleRatioInput"] & { type: "DAILY_CANDLE_RATIO" }) | (components["schemas"]["DailyIndicatorCompareInput"] & { type: "DAILY_INDICATOR_COMPARE" }) | (components["schemas"]["DailyCloseSequenceInput"] & { type: "DAILY_CLOSE_SEQUENCE" }) | (components["schemas"]["DailyPriorClose"] & { type: "DAILY_PRIOR_CLOSE" }) | (components["schemas"]["DailyPullbackRouteInput"] & { type: "DAILY_PULLBACK_ROUTE" }) | (components["schemas"]["DailyBreakoutRetestRouteInput"] & { type: "DAILY_BREAKOUT_RETEST_ROUTE" }) | (components["schemas"]["ReviewedDailyFact"] & { type: "REVIEWED_FACT" }) | (components["schemas"]["MinuteCloseInRange"] & { type: "MINUTE_CLOSE_IN_RANGE" }) | (components["schemas"]["MinuteCloseBelow"] & { type: "MINUTE_CLOSE_BELOW" }) | (components["schemas"]["MinuteVolumeToMeanGteInput"] & { type: "MINUTE_VOLUME_TO_MEAN_GTE" }) | (components["schemas"]["UnifiedAllInput"] & { type: "ALL" }) | (components["schemas"]["UnifiedAnyInput"] & { type: "ANY" })) | (null);
   evidence_mode: ("TWO_OFFICIAL_CLOSES" | "STRUCTURE_AND_DETERIORATION") | (null);
+  execution_window?: ("NEXT_EXCHANGE_SESSION_ONLY") | (null);
   holding_scope?: (components["schemas"]["RiskHoldingScope"]) | (null);
   involves_core: (boolean) | (null);
   kind: "ORDINARY_TECHNICAL" | "SEVERE_TECHNICAL";
@@ -6480,6 +6568,11 @@ export type UnifiedFixedReferenceInput = {
   value: (number) | (string);
 };
 
+export type UnifiedFromDayActivation = {
+  mode: "FROM_TRADING_DAY";
+  trading_day: string;
+};
+
 export type UnifiedLevels = {
   low_buy: (components["schemas"]["DailyZone"]) | (null);
   pressure: (components["schemas"]["DailyZone"]) | (null);
@@ -6496,7 +6589,7 @@ export type UnifiedMonitoring = {
 };
 
 export type UnifiedPlanDraft = {
-  activation: ((components["schemas"]["DailyManualActivation"] & { mode: "MANUAL" }) | (components["schemas"]["DailyDayActivation"] & { mode: "TRADING_DAY" }) | (components["schemas"]["DailyRangeActivation"] & { mode: "DATE_RANGE" })) | (null);
+  activation: ((components["schemas"]["DailyManualActivation"] & { mode: "MANUAL" }) | (components["schemas"]["DailyDayActivation"] & { mode: "TRADING_DAY" }) | (components["schemas"]["DailyRangeActivation"] & { mode: "DATE_RANGE" }) | (components["schemas"]["UnifiedFromDayActivation"] & { mode: "FROM_TRADING_DAY" })) | (null);
   alert_rules?: Array<components["schemas"]["UnifiedDraftAlertRule"]>;
   buy_lifecycle?: (components["schemas"]["DailyBuyLifecycle"]) | (null);
   execution_mode?: "CONDITION_PLAN";
@@ -6518,7 +6611,7 @@ export type UnifiedPlanDraft = {
 };
 
 export type UnifiedPlanDraftInput = {
-  activation: ((components["schemas"]["DailyManualActivation"] & { mode: "MANUAL" }) | (components["schemas"]["DailyDayActivation"] & { mode: "TRADING_DAY" }) | (components["schemas"]["DailyRangeActivation"] & { mode: "DATE_RANGE" })) | (null);
+  activation: ((components["schemas"]["DailyManualActivation"] & { mode: "MANUAL" }) | (components["schemas"]["DailyDayActivation"] & { mode: "TRADING_DAY" }) | (components["schemas"]["DailyRangeActivation"] & { mode: "DATE_RANGE" }) | (components["schemas"]["UnifiedFromDayActivation"] & { mode: "FROM_TRADING_DAY" })) | (null);
   alert_rules?: Array<components["schemas"]["UnifiedDraftAlertRuleInput"]>;
   buy_lifecycle?: (components["schemas"]["DailyBuyLifecycle"]) | (null);
   execution_mode?: "CONDITION_PLAN";
@@ -6586,6 +6679,7 @@ export type UnifiedResetPolicyInput = {
 export type UnifiedRiskBranch = {
   condition: ((components["schemas"]["UnifiedPriceCompare"] & { type: "DAILY_PRICE_COMPARE" }) | (components["schemas"]["DailyPriceInRange"] & { type: "DAILY_PRICE_IN_RANGE" }) | (components["schemas"]["DailyVolumeRatio"] & { type: "DAILY_VOLUME_RATIO" }) | (components["schemas"]["DailyCandleRatio"] & { type: "DAILY_CANDLE_RATIO" }) | (components["schemas"]["DailyIndicatorCompare"] & { type: "DAILY_INDICATOR_COMPARE" }) | (components["schemas"]["DailyCloseSequence"] & { type: "DAILY_CLOSE_SEQUENCE" }) | (components["schemas"]["DailyPriorClose"] & { type: "DAILY_PRIOR_CLOSE" }) | (components["schemas"]["DailyPullbackRoute"] & { type: "DAILY_PULLBACK_ROUTE" }) | (components["schemas"]["DailyBreakoutRetestRoute"] & { type: "DAILY_BREAKOUT_RETEST_ROUTE" }) | (components["schemas"]["ReviewedDailyFact"] & { type: "REVIEWED_FACT" }) | (components["schemas"]["MinuteCloseInRange"] & { type: "MINUTE_CLOSE_IN_RANGE" }) | (components["schemas"]["MinuteCloseBelow"] & { type: "MINUTE_CLOSE_BELOW" }) | (components["schemas"]["MinuteVolumeToMeanGte"] & { type: "MINUTE_VOLUME_TO_MEAN_GTE" }) | (components["schemas"]["UnifiedAll"] & { type: "ALL" }) | (components["schemas"]["UnifiedAny"] & { type: "ANY" })) | (null);
   evidence_mode: "TWO_OFFICIAL_CLOSES" | "STRUCTURE_AND_DETERIORATION";
+  execution_window?: ("NEXT_EXCHANGE_SESSION_ONLY") | (null);
   holding_scope?: (components["schemas"]["RiskHoldingScope"]) | (null);
   involves_core: boolean;
   kind: "ORDINARY_TECHNICAL" | "SEVERE_TECHNICAL";
@@ -6617,7 +6711,7 @@ export type UnifiedRule = {
 };
 
 export type UnifiedTradePlan = {
-  activation: (components["schemas"]["DailyManualActivation"] & { mode: "MANUAL" }) | (components["schemas"]["DailyDayActivation"] & { mode: "TRADING_DAY" }) | (components["schemas"]["DailyRangeActivation"] & { mode: "DATE_RANGE" });
+  activation: (components["schemas"]["DailyManualActivation"] & { mode: "MANUAL" }) | (components["schemas"]["DailyDayActivation"] & { mode: "TRADING_DAY" }) | (components["schemas"]["DailyRangeActivation"] & { mode: "DATE_RANGE" }) | (components["schemas"]["UnifiedFromDayActivation"] & { mode: "FROM_TRADING_DAY" });
   alert_rules?: Array<components["schemas"]["UnifiedAlertRule"]>;
   buy_lifecycle?: (components["schemas"]["DailyBuyLifecycle"]) | (null);
   execution_mode?: "CONDITION_PLAN";
@@ -7175,6 +7269,8 @@ export interface components {
     IntradayDiagnosticIdentityView: IntradayDiagnosticIdentityView;
     IntradayEvaluationTarget: IntradayEvaluationTarget;
     InventoryRequirements: InventoryRequirements;
+    InventoryReviewCommand: InventoryReviewCommand;
+    InventoryReviewView: InventoryReviewView;
     InventorySourceTreatmentView: InventorySourceTreatmentView;
     JsonValue: JsonValue;
     KnownLoopCash: KnownLoopCash;
@@ -7262,6 +7358,7 @@ export interface components {
     MinuteBar: MinuteBar;
     MinuteCloseBelow: MinuteCloseBelow;
     MinuteCloseInRange: MinuteCloseInRange;
+    MinutePriceThreshold: MinutePriceThreshold;
     MinuteVolumeToMeanGte: MinuteVolumeToMeanGte;
     MinuteVolumeToMeanGteInput: MinuteVolumeToMeanGteInput;
     MissingInputCode: MissingInputCode;
@@ -7274,6 +7371,7 @@ export interface components {
     OfficialCloseEvaluationTarget: OfficialCloseEvaluationTarget;
     OfficialDailyConfirmation: OfficialDailyConfirmation;
     OncePerRule: OncePerRule;
+    OneMinuteConfirmation: OneMinuteConfirmation;
     OpenCostCap: OpenCostCap;
     OpeningAccountFacts: OpeningAccountFacts;
     OpeningFact_Annotated_Decimal__BeforeValidator__FieldInfo_annotation_NoneType__required_True__metadata__Ge_ge_0___Le_le_9007199254740991____PydanticGeneralMetadata_allow_inf_nan_False_____: OpeningFact_Annotated_Decimal__BeforeValidator__FieldInfo_annotation_NoneType__required_True__metadata__Ge_ge_0___Le_le_9007199254740991____PydanticGeneralMetadata_allow_inf_nan_False_____;
@@ -7303,6 +7401,8 @@ export interface components {
     P3TradePlan: P3TradePlan;
     PlanActivationCommand: PlanActivationCommand;
     PlanActiveValidity: PlanActiveValidity;
+    PlanCalendarCommand: PlanCalendarCommand;
+    PlanCalendarReceipt: PlanCalendarReceipt;
     PlanCandidateReview: PlanCandidateReview;
     PlanChange: PlanChange;
     PlanDeactivationCommand: PlanDeactivationCommand;
@@ -7457,6 +7557,9 @@ export interface components {
     SymbolSummaryView: SymbolSummaryView;
     TierSizing: TierSizing;
     TierSizingInput: TierSizingInput;
+    TradeReconciliationCommand: TradeReconciliationCommand;
+    TradeReconciliationOption: TradeReconciliationOption;
+    TradeReconciliationReceipt: TradeReconciliationReceipt;
     TradingDay: TradingDay;
     UnboundedCapacity: UnboundedCapacity;
     UnfilledReason: UnfilledReason;
@@ -7478,6 +7581,7 @@ export interface components {
     UnifiedExecutionPolicy: UnifiedExecutionPolicy;
     UnifiedFixedReference: UnifiedFixedReference;
     UnifiedFixedReferenceInput: UnifiedFixedReferenceInput;
+    UnifiedFromDayActivation: UnifiedFromDayActivation;
     UnifiedLevels: UnifiedLevels;
     UnifiedMonitoring: UnifiedMonitoring;
     UnifiedPlanDraft: UnifiedPlanDraft;
@@ -10959,6 +11063,160 @@ export interface paths {
       };
     };
   };
+  "/api/v1/inventory-reviews": {
+    post: {
+      parameters: {
+        query?: never;
+        header: {
+          "Idempotency-Key": string;
+        };
+        path?: never;
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["InventoryReviewCommand"];
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["InventoryReviewView"];
+          };
+        };
+        "400": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "401": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "403": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "404": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "405": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "409": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "413": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "429": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "500": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "503": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/v1/inventory-reviews/{plan_version_id}": {
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          plan_version_id: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["InventoryReviewView"];
+          };
+        };
+        "400": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "401": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "403": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "404": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "405": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "409": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "413": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "429": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "500": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "503": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
   "/api/v1/manual-event-risk": {
     get: {
       parameters: {
@@ -11282,6 +11540,85 @@ export interface paths {
         "200": {
           content: {
             "application/json": components["schemas"]["ActivePlanView"];
+          };
+        };
+        "400": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "401": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "403": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "404": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "405": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "409": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "413": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "429": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "500": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "503": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/v1/plan-calendar-preparations": {
+    post: {
+      parameters: {
+        query?: never;
+        header: {
+          "Idempotency-Key": string;
+        };
+        path?: never;
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["PlanCalendarCommand"];
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["PlanCalendarReceipt"];
           };
         };
         "400": {
@@ -13914,6 +14251,160 @@ export interface paths {
         "200": {
           content: {
             "application/json": components["schemas"]["LegacyPlanInvalidateResult"];
+          };
+        };
+        "400": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "401": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "403": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "404": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "405": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "409": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "413": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "429": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "500": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "503": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/v1/trade-reconciliations": {
+    post: {
+      parameters: {
+        query?: never;
+        header: {
+          "Idempotency-Key": string;
+        };
+        path?: never;
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["TradeReconciliationCommand"];
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["TradeReconciliationReceipt"];
+          };
+        };
+        "400": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "401": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "403": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "404": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "405": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "409": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "413": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "429": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "500": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "503": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/v1/trade-reconciliations/{plan_version_id}": {
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          plan_version_id: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        "200": {
+          content: {
+            "application/json": Array<components["schemas"]["TradeReconciliationOption"]>;
           };
         };
         "400": {

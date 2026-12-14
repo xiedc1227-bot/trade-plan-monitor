@@ -38,6 +38,7 @@ from trade_plan_monitor.decision.unified_lifecycle import (
     check_execution,
     confirm_signal,
     current_session_open,
+    entry_quantity_matches,
     supports_ordinary_condition_facts,
 )
 from trade_plan_monitor.domain.daily_plan_models import (
@@ -48,12 +49,15 @@ from trade_plan_monitor.domain.daily_plan_models import (
 )
 from trade_plan_monitor.domain.market_linkage_models import MarketLinkedRule, MarketLinkedTradePlan
 from trade_plan_monitor.domain.plan_hash import daily_plan_content_sha256, plan_sha256
+from trade_plan_monitor.domain.plan_models import activation_is_eligible_on
 from trade_plan_monitor.domain.reviewed_fact_targets import (
     filter_unbound_facts,
     resolve_reviewed_fact_target,
 )
 from trade_plan_monitor.domain.risk_scope import blocks_new_entry, risk_fulfilled, risk_identity
 from trade_plan_monitor.domain.unified_plan_models import (
+    AfterRuleCompleted,
+    MinutePriceThreshold,
     UnifiedResetPolicy,
     UnifiedRule,
     UnifiedTradePlan,
@@ -70,6 +74,14 @@ from trade_plan_monitor.market_data.opening import OfficialSessionOpen
 from trade_plan_monitor.market_data.qfq_factors import QFQ_FACTOR_CONTRACT
 from trade_plan_monitor.market_index.models import MarketIndexSnapshot
 from trade_plan_monitor.notifications.daily_models import DailyAlertPayload, daily_alert_key
+from trade_plan_monitor.runtime.minute_observations import (
+    minute_evidence,
+    minute_only,
+    minute_reminder_current,
+    minute_rules,
+    observation_cause,
+    persisted_minute,
+)
 from trade_plan_monitor.state.daily_accounting import DailyAccounting
 from trade_plan_monitor.state.daily_repository import daily_hash
 from trade_plan_monitor.state.daily_state_models import (
@@ -148,6 +160,68 @@ def _buy_suspension_status(work, plan, now, current, *, expected_revision=None):
         facts["buy_suspension_skipped_rules"] = [
             rule.rule_id for rule in plan.ordinary_rules if rule.side == "BUY"]
     return allowed, latched, facts
+
+
+def _facts_at_cutoff(rows, *, plan_version_id, content_hash, cutoff):
+    """Read the bound plan's facts as of this evaluation's inclusive cutoff."""
+    return tuple(
+        {**row["payload"], "id": row["id"]}
+        for row in rows
+        if row["payload"]["plan_version_id"] == plan_version_id
+        and row["payload"]["content_hash"] == content_hash
+        and datetime.fromisoformat(row["payload"]["verified_at"]) <= cutoff
+        and datetime.fromisoformat(row["payload"]["available_at"]) <= cutoff
+    )
+
+
+def _same_day_completion(repo, plan, version_id, review_id, rows, target):
+    """Bind the one prior tranche to its receipt, without changing stored SIGNAL bytes."""
+    if target is None or not isinstance(plan, UnifiedTradePlan):
+        return {}
+    prior_id = next((
+        rule.independent_signal.prior_rule_id for rule in plan.ordinary_rules
+        if isinstance(rule.independent_signal, AfterRuleCompleted)
+        and rule.confirmation.kind == "COMPLETED_BAR_CLOSE"
+    ), None)
+    if prior_id is None:
+        return {}
+    prior = next(rule for rule in plan.ordinary_rules if rule.rule_id == prior_id)
+    # Reversal preserves the original receipt but invalidates its signal.
+    candidates = [row for row in rows if row["payload"]["rule_id"] == prior_id
+                  and row["payload"]["plan_version_id"] == version_id
+                  and row["payload"]["state"] == "SIMULATED"]
+    if len(candidates) != 1:
+        return {}
+    row, = candidates
+    signal = row["payload"]
+    if (signal["execution_date"] != str(target.date()) or signal["review_id"] != review_id
+            or row["id"] != signal["signal_id"] or row["lineage"] != plan.plan_id
+            or signal["lineage"] != plan.plan_id or signal["side"] != prior.side
+            or signal.get("occurrence_mode") != "ONCE_PER_RULE"
+            or not signal["simulated_qty"] == signal["planned_qty"] > 0
+            or not entry_quantity_matches(plan, prior, signal)):
+        return {}
+
+    from sqlalchemy import func, select
+
+    from trade_plan_monitor.state.daily_models import DailyRecord
+
+    ids = repo.session.scalars(select(DailyRecord.id).where(
+        DailyRecord.kind == "SIMULATION", DailyRecord.symbol == plan.symbol,
+        DailyRecord.lineage == plan.plan_id,
+        func.json_extract(DailyRecord.payload_json, "$.plan_version_id") == version_id,
+        func.json_extract(DailyRecord.payload_json, "$.signal_id") == row["id"],
+    ).limit(2)).all()
+    if len(ids) != 1:
+        return {}
+    receipt = repo.get(ids[0])
+    fill = receipt["payload"]
+    if (receipt["revision"] != 1 or fill["simulation_id"] != receipt["id"]
+            or fill["cause_id"] != row["id"] or fill["cause_revision"] >= row["revision"]
+            or fill["side"] != prior.side or fill["quantity"] != signal["planned_qty"]
+            or datetime.fromisoformat(fill["simulated_at"]).date() != target.date()):
+        return {}
+    return {row["id"]: fill["simulated_at"]}
 
 
 def _minute_condition_facts(plan, rule, version_id, inputs, facts):
@@ -288,12 +362,7 @@ class DailyRuntimeCycleResult(DailyValue):
 
 
 def _eligible(plan, day):
-    activation = plan.activation
-    if activation.mode == "MANUAL":
-        return True
-    if activation.mode == "TRADING_DAY":
-        return activation.trading_day == day
-    return activation.start_date <= day <= activation.end_date
+    return activation_is_eligible_on(plan.activation, day)
 
 
 def _alert_only(plan):
@@ -502,6 +571,57 @@ class DailyRuntimeEvaluationService:
             raise ValueError("daily content is not currently reviewed")
         return active, binding, version
 
+    async def run_minute_observations(
+        self, *, plan, context, evaluated_at, expected_activation_revision,
+    ):
+        """Enqueue the first verified threshold hit per rule/day without advancing trade state."""
+        rules = minute_rules(plan)
+        if (not rules or self._source_authority_reader is not None
+                or context.symbol != plan.symbol or not context.health.actionable
+                or context.health.observed_at != evaluated_at
+                or context.health.data_health.latest_bar_end != context.bar_end):
+            return ()
+        target = context.bar_end
+        observed = next((m for m in context.minutes if m.bar_end == target), None)
+        if observed is None:
+            return ()
+        hits = [(r, evidence) for r in rules
+                if (evidence := minute_evidence(r.condition, observed)) is not None]
+        if not hits:
+            return ()
+        event_ids = []
+        with self._work() as work:
+            work.daily.lock_symbol(plan.symbol)
+            active = work.plans.get_active(plan.symbol)
+            if active is None or active.revision != expected_activation_revision:
+                return ()
+            try:
+                active, binding = self._binding(work, plan)
+            except ValueError:
+                return ()
+            if persisted_minute(work.daily.session, plan, active, target, evaluated_at) != observed:
+                return ()
+            basis, _ = _action_source(
+                work, active.plan_version_id, activation_revision=active.revision
+            )
+            if basis is None or basis.basis != "CURRENT":
+                return ()
+            for rule, evidence in hits:
+                event_id = self._enqueue(
+                    work, plan, active, binding, evaluated_at,
+                    cause_id=observation_cause(active.plan_version_id, rule.rule_id, target.date()),
+                    side="REMINDER", quantity=None, simulated=0, confirmed=target.date(),
+                    execution=None, scope=None, evidence=[evidence],
+                    rule_id=rule.rule_id, alert_kind=rule.kind,
+                )
+                if event_id is not None:
+                    event_ids.append(event_id)
+            if self._admission is not None and not self._admission():
+                raise RuntimeError("daily runtime commit admission changed")
+            work.commit()
+        await self._publish_events(event_ids)
+        return tuple(event_ids)
+
     async def run_target(
         self,
         *,
@@ -511,6 +631,8 @@ class DailyRuntimeEvaluationService:
         minutes=(),
         expected_activation_revision=None,
     ):
+        if minute_only(plan):
+            return None
         if self._prepare is None:
             raise RuntimeError("daily provider adapter is not composed")
         with self._work() as work:
@@ -550,18 +672,7 @@ class DailyRuntimeEvaluationService:
                 expected_activation_revision=revision)
         except DailyActivationChangedError:
             return None
-        if self._publish is not None:
-            for event_id in result.event_ids:
-                with self._work() as work:
-                    from uuid import UUID
-
-                    event = work.events.get(UUID(event_id))
-                if event is not None:
-                    value = self._publish(event)
-                    from inspect import isawaitable
-
-                    if isawaitable(value):
-                        await value
+        await self._publish_events(result.event_ids)
         return result
 
     async def reevaluate_version(self, version_id):
@@ -579,10 +690,15 @@ class DailyRuntimeEvaluationService:
             if active is None or active.plan_version_id != details.id:
                 return None
             plan = load_plan_json(details.payload_json)
-            if not isinstance(plan, DailyTradePlan):
+            if not isinstance(plan, DailyTradePlan) or minute_only(plan):
                 return None
             now = self._clock()
             if not _alert_only(plan) and DailyAccounting(work.daily).legacy_reason(plan.symbol):
+                return None
+            if (plan.activation.mode == "FROM_TRADING_DAY" and not _eligible(plan, now.date())
+                    and (_alert_only(plan)
+                         or not DailyAccounting(work.daily).has_latched_risk(plan.symbol))):
+                # Recording opening holdings may precede this plan's effective date.
                 return None
             head = work.daily.get("evaluation-head-" + plan.symbol)
             data = {} if head is None else head["payload"]
@@ -667,18 +783,20 @@ class DailyRuntimeEvaluationService:
             # The command already committed. Stale local inputs grant no new
             # action; the next owned acquisition captures a new revision.
             return None
-        if self._publish is not None:
-            for identity in result.event_ids:
-                from inspect import isawaitable
-                from uuid import UUID
+        await self._publish_events(result.event_ids)
+        return result
 
+    async def _publish_events(self, event_ids):
+        from inspect import isawaitable
+
+        if self._publish is not None:
+            for identity in event_ids:
                 with self._work() as work:
                     event = work.events.get(UUID(identity))
                 if event is not None:
                     sent = self._publish(event)
                     if isawaitable(sent):
                         await sent
-        return result
 
     def run_inputs(
         self, *, plan: DailyTradePlan | UnifiedTradePlan, inputs: DailyRuntimeInputs,
@@ -811,13 +929,9 @@ class DailyRuntimeEvaluationService:
                 capital_inputs = current_capital_inputs(accounting, plan.symbol, now)
             lots = accounting.lots(plan.symbol, now.date())
             fact_rows = work.daily.list(symbol=plan.symbol, kind="FACT")
-            facts = tuple(
-                {**row["payload"], "id": row["id"]}
-                for row in fact_rows
-                if row["payload"]["plan_version_id"] == active.plan_version_id
-                and row["payload"]["content_hash"] == binding["content_hash"]
-                and datetime.fromisoformat(row["payload"]["verified_at"]) <= now
-                and datetime.fromisoformat(row["payload"]["available_at"]) <= now
+            facts = _facts_at_cutoff(
+                fact_rows, plan_version_id=active.plan_version_id,
+                content_hash=binding["content_hash"], cutoff=now,
             )
             eligible_ids = {f["id"] for f in facts}
             condition_facts = (facts if self._source_authority_reader is None
@@ -933,6 +1047,11 @@ class DailyRuntimeEvaluationService:
                 target["exception_revisions"] = [
                     (row["id"], row["revision"]) for row in work.daily.list(
                         symbol=plan.symbol, kind="EXCEPTION_CANDIDATE")]
+            from trade_plan_monitor.state.inventory_review import block_ordinary, latest_review
+
+            review_event = latest_review(work.daily, plan.symbol) if plan.ordinary_rules else None
+            if review_event is not None:
+                target["inventory_review"] = review_event.id
             identity = daily_hash("daily-decision-result-v1", target)
             existing = work.daily.get(identity)
             if existing is not None:
@@ -955,6 +1074,8 @@ class DailyRuntimeEvaluationService:
                 )
             previous_risks = tuple(r["payload"] for r in risk_rows)
             effective_start = active.activated_at.date()
+            if plan.activation.mode == "FROM_TRADING_DAY":
+                effective_start = max(effective_start, plan.activation.trading_day)
             completed_series = (
                 tuple(
                     series.model_copy(update={"bars": series.bars[: index + 1]})
@@ -983,6 +1104,14 @@ class DailyRuntimeEvaluationService:
                 work.daily, plan, active.plan_version_id, route_stop, lots,
                 observed_date=now.date()))
             entry_history_blockers = set()
+            session_predecessors = None
+            if inputs.trading_calendar and any(
+                getattr(branch, "execution_window", None) for branch in plan.risk_branches
+            ):
+                session_predecessors = {
+                    day.cal_date: day.previous_trade_date for day in inputs.trading_calendar
+                    if day.exchange == plan.market and day.is_open
+                }
             for completed in completed_series or (None,):
                 close_observations, new_births = [], []
                 severe_branches = [b for b in plan.risk_branches if b.kind == "SEVERE_TECHNICAL"]
@@ -1010,6 +1139,8 @@ class DailyRuntimeEvaluationService:
                 risks = advance_daily_risks(
                     plan,
                     previous=risks,
+                    evaluated_at=now,
+                    session_predecessors=session_predecessors,
                     close_date=None if completed is None else completed.bars[-1].trade_date,
                     close_fen=None if completed is None else completed.bars[-1].close,
                     basis_id=None if completed is None else completed.basis_id,
@@ -1196,6 +1327,18 @@ class DailyRuntimeEvaluationService:
             previous = tuple(r["payload"] for r in signal_rows)
             entry_rule = entry_lifecycle_rule(plan)
             entry_attempts = read_entry_route_attempts(work.daily, plan, active.plan_version_id)
+            completions = _same_day_completion(
+                work.daily, plan, active.plan_version_id, binding["review_id"], signal_rows,
+                inputs.minute_target,
+            )
+            if completions:
+                def with_completion(signal):
+                    when = completions.get(signal["signal_id"])
+                    return signal if when is None else {**signal, "simulated_at": when}
+
+                previous = tuple(map(with_completion, previous))
+                if entry_attempts:
+                    entry_attempts = tuple(map(with_completion, entry_attempts))
             linkage_by_rule = {}
             pretrade_by_rule = {}
             from trade_plan_monitor.decision.market_exception_decision import (
@@ -1307,8 +1450,8 @@ class DailyRuntimeEvaluationService:
                                 "bars": inputs.five_minute_bars,
                                 "target": inputs.minute_target,
                                 "trading_calendar": inputs.trading_calendar,
-                                **({"evaluated_at": now, "entry_attempts": entry_attempts}
-                                   if entry_rule is not None else {}),
+                                "evaluated_at": now,
+                                "entry_attempts": entry_attempts,
                             }
                         )
                         candidate_only = (
@@ -1320,7 +1463,6 @@ class DailyRuntimeEvaluationService:
                         index_blockers = []
                         if getattr(rule, "confirmation_index_gate", None) is not None:
                             extra.update(
-                                evaluated_at=now,
                                 confirmation_index=confirmation_index,
                                 _index_blocker_observer=index_blockers.append,
                             )
@@ -1515,6 +1657,8 @@ class DailyRuntimeEvaluationService:
                         expected_revision=row["revision"],
                     )
                 signals.append({**checked, "revision": row["revision"]})
+            if review_event is not None and review_event.action != "RESUME":
+                signals = block_ordinary(signals)
             ready = [s for s in signals if s["executable_qty"] > 0]
             if len({s["side"] for s in ready}) > 1:
                 for s in signals:
@@ -1537,6 +1681,8 @@ class DailyRuntimeEvaluationService:
                 latest_official = next((day for day in reversed(inputs.session_dates)
                     if datetime.combine(day, time(15), now.tzinfo) <= now), None)
                 for rule in plan.alert_rules:
+                    if isinstance(rule.condition, MinutePriceThreshold):
+                        continue
                     daily = rule.confirmation.kind == "OFFICIAL_DAILY_CLOSE"
                     alert_series = completed_series[-1] if completed_series else None
                     minute_target = inputs.minute_target
@@ -1824,11 +1970,13 @@ def _daily_delivery_allowed(session, event, now, source, *, buy_suspension_curre
         if event.alert_kind == "EXCEPTION_REVIEW":
             from trade_plan_monitor.runtime.market_exceptions import exception_reminder_current
             return exception_reminder_current(repo, event, now)
-        head = repo.get("evaluation-head-" + event.symbol)
-        if head is None or head["payload"].get("plan_version_id") != event.plan_version_id:
-            return False
         rule = next((item for item in plan.alert_rules if item.rule_id == event.rule_id), None)
         if rule is None:
+            return False
+        if isinstance(rule.condition, MinutePriceThreshold):
+            return minute_reminder_current(session, source, rule, event, now)
+        head = repo.get("evaluation-head-" + event.symbol)
+        if head is None or head["payload"].get("plan_version_id") != event.plan_version_id:
             return False
         daily_required = requires_daily(rule.condition)
         if daily_required:
@@ -1935,6 +2083,10 @@ def _daily_delivery_allowed(session, event, now, source, *, buy_suspension_curre
             and (event.quantity is None or event.quantity > 0)
             and (event.evaluated_at <= now < event.evaluated_at + timedelta(minutes=5))
         )
+    from trade_plan_monitor.state.inventory_review import inventory_paused
+
+    if inventory_paused(repo, event.symbol):
+        return False
     signal = repo.get(event.cause_id)
     if signal is None or signal["payload"]["state"] not in {"READY"}:
         return False

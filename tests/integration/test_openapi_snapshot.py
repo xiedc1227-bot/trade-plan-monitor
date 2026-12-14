@@ -10,11 +10,13 @@ from pathlib import Path
 from types import ModuleType
 
 import pytest
+from tests.contract.test_plan_calendar_projection import CALENDAR_PATH
 from tests.contract.test_plan_readiness_api_projection import READINESS_PATH
 from tests.contract.test_source_coverage_api_projection import (
     COVERAGE_PATH,
     source_coverage_projection,
 )
+from tests.contract.test_trade_monitoring_projection import MTS_PATHS
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 GENERATOR_PATH = PROJECT_ROOT / "scripts" / "generate_frontend_types.py"
@@ -205,7 +207,9 @@ def test_openapi_change_requires_bilingual_spec_approval() -> None:
 def test_openapi_contains_only_approved_paths_and_public_error_schemas() -> None:
     generator = _load_generator()
     current = generator.build_openapi_document()
-    assert set(current["paths"]) == APPROVED_PATHS | {COVERAGE_PATH, READINESS_PATH}
+    assert set(current["paths"]) == APPROVED_PATHS | MTS_PATHS | {
+        CALENDAR_PATH, COVERAGE_PATH, READINESS_PATH,
+    }
     document = source_coverage_projection(current)
 
     assert set(document["paths"]) == APPROVED_PATHS

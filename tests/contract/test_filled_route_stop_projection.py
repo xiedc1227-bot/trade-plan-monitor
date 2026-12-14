@@ -7,6 +7,7 @@ from hashlib import sha256
 import pytest
 from scripts.generate_frontend_types import build_openapi_document
 from tests.contract.test_a1_daily_route_projection import daily_entry_route_projection
+from tests.contract.test_trade_monitoring_projection import trade_monitoring_projection
 
 
 def filled_route_stop_projection(document):
@@ -42,7 +43,7 @@ def filled_route_stop_projection(document):
 
 @pytest.mark.parametrize("profile", [1, 2])
 def test_only_exact_route_stop_additions_can_be_projected_for_older_plans(profile):
-    document = build_openapi_document(monitor_contract_version=profile)
+    document = trade_monitoring_projection(build_openapi_document(monitor_contract_version=profile))
     prior = filled_route_stop_projection(document)
     assert prior["paths"] == document["paths"]
     assert "FilledRouteStop" in document["components"]["schemas"]

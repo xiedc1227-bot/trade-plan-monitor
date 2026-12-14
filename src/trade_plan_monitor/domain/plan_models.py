@@ -168,7 +168,10 @@ def activation_is_eligible_on(activation: ActivationPolicy, market_date: date) -
         DailyManualActivation,
         DailyRangeActivation,
     )
+    from trade_plan_monitor.domain.unified_plan_models import UnifiedFromDayActivation
 
+    if isinstance(activation, UnifiedFromDayActivation):
+        return activation.trading_day <= market_date
     if isinstance(activation, DailyManualActivation | DailyDayActivation | DailyRangeActivation):
         if activation.mode == "MANUAL":
             return True

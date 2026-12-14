@@ -442,7 +442,7 @@ def test_queued_risk_quantity_is_rechecked_after_actual_inventory_changes(chain)
 
 def test_real_sdk_normalizer_production_adapter_and_official_scheduler(chain):
     import asyncio
-    from types import MethodType, SimpleNamespace
+    from types import SimpleNamespace
 
     import pandas as pd
 
@@ -479,29 +479,21 @@ def test_real_sdk_normalizer_production_adapter_and_official_scheduler(chain):
         async def execute(self, operation, operation_call, **kwargs):
             return operation_call()
 
-    state = SimpleNamespace(
-        _work=chain.plans._unit_of_work,
-        _clock=SimpleNamespace(now=lambda: chain.now),
-        _controller=Controller(),
-        _daily_basis_cache={},
-        _runtime_generation=uuid4(),
-        _runtime_status_enabled=False,
-        is_open_on=lambda day: True,
-    )
     # This independent adapter has no lifecycle owner and creates no current admission.
-    state._daily_source_begin = MethodType(ProductionMonitorPipeline._daily_source_begin, state)
-    state._daily_source_finish = MethodType(ProductionMonitorPipeline._daily_source_finish, state)
+    state = object.__new__(ProductionMonitorPipeline)
+    state._work = chain.plans._unit_of_work
+    state._clock = SimpleNamespace(now=lambda: chain.now)
+    state._controller = Controller()
+    state._daily_basis_cache = {}
+    state._runtime_generation = uuid4()
+    state._runtime_status_enabled = False
+    state.is_open_on = lambda day: True
     state.provider = TushareMarketDataProvider(
-        SDK(), now=lambda: chain.now, is_open_on=lambda day: True
+        SDK(), now=state._clock.now, is_open_on=state.is_open_on
     )
-
-    async def prepare(plan, evaluated_at, official_trade_date, minutes):
-        return await ProductionMonitorPipeline.prepare_daily_inputs(
-            state, plan, evaluated_at, official_trade_date, minutes
-        )
 
     daily = DailyRuntimeEvaluationService(
-        chain.plans._unit_of_work, prepare_inputs=prepare, clock=lambda: chain.now
+        chain.plans._unit_of_work, prepare_inputs=state.prepare_daily_inputs, clock=state._clock.now
     )
 
     class EmptyLegacy:
@@ -635,38 +627,46 @@ def test_actual_price_outside_plausible_band_is_rejected(chain):
         assert work.daily.list(symbol=SYMBOL, kind="SIMULATION") == ()
 
 
-def test_partial_quantity_bounds(chain):
+@pytest.mark.parametrize("side", ["BUY", "SELL"])
+def test_only_the_authorized_whole_quantity_can_change_inventory(chain, tmp_path, side):
     from tests.integration.test_daily_simulation import reviewed_ready
+    from tests.integration.test_unified_simulation_transactions import ledger_dump
 
-    _, ready = reviewed_ready(chain, planned=300, core=0)
+    _, ready = reviewed_ready(
+        chain, planned=500, max_qty=900, tactical=500 if side == "SELL" else 0, side=side
+    )
     signal = ready.snapshot["signals"][0]
-    assert signal["executable_qty"] == 300
-    for quantity in (150, 400):
+    assert (signal["side"], signal["executable_qty"]) == (side, 500)
+    before = ledger_dump(tmp_path / "daily.sqlite")
+    for quantity in (150, 300, 600):
         chain.simulate(signal, quantity, status=422)
-    receipt = chain.simulate(signal, 200)
-    assert receipt["quantity"] == 200
-    assert receipt["inventory"]["totalQty"] == 200
+        assert ledger_dump(tmp_path / "daily.sqlite") == before
+    receipt = chain.simulate(signal, 500, actual_price_fen=3965)
+    assert (receipt["side"], receipt["quantity"], receipt["priceFen"]) == (side, 500, 3965)
+    assert receipt["inventory"]["coreQty"] == 100
+    assert receipt["inventory"]["totalQty"] == (600 if side == "BUY" else 100)
+    chain.simulate(signal, 500, status=409)
     with chain.plans._unit_of_work() as work:
         after = work.daily.get(signal["signal_id"])["payload"]
         assert (after["state"], after["simulated_qty"], after["executable_qty"]) == (
-            "SIMULATED", 200, 0
+            "SIMULATED", 500, 0
         )
         assert len(work.daily.list(symbol=SYMBOL, kind="SIMULATION")) == 1
 
 
-def test_partial_registration_is_idempotent(chain):
+def test_whole_registration_is_idempotent(chain):
     from tests.integration.test_daily_simulation import command, inventory, reviewed_ready
 
     _, ready = reviewed_ready(chain, planned=300, core=0)
     signal = ready.snapshot["signals"][0]
-    payload = {**command(chain, signal, 200), "actualPriceFen": 3965}
-    receipt = chain.post("simulated-trades", payload, key="partial-once")
-    assert receipt["quantity"] == 200
-    assert chain.post("simulated-trades", payload, key="partial-once") == receipt
+    payload = {**command(chain, signal, 300), "actualPriceFen": 3965}
+    receipt = chain.post("simulated-trades", payload, key="whole-once")
+    assert receipt["quantity"] == 300
+    assert chain.post("simulated-trades", payload, key="whole-once") == receipt
     chain.post("simulated-trades", {**payload, "actualPriceFen": 3966},
-               key="partial-once", status=409)
-    assert chain.post("simulated-trades", payload, key="partial-once") == receipt
-    assert inventory(chain)["totalQty"] == 200
+               key="whole-once", status=409)
+    assert chain.post("simulated-trades", payload, key="whole-once") == receipt
+    assert inventory(chain)["totalQty"] == 300
     with chain.plans._unit_of_work() as work:
         assert len(work.daily.list(symbol=SYMBOL, kind="SIMULATION")) == 1
 

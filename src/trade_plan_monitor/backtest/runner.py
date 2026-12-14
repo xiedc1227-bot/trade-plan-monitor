@@ -1048,7 +1048,7 @@ def _activation_at(
     if activation.mode == "MANUAL":
         return True, activation_origin
     active = activation_is_eligible_on(activation, trade_date)
-    if activation.mode == "TRADING_DAY":
+    if activation.mode in {"TRADING_DAY", "FROM_TRADING_DAY"}:
         activated_at = datetime.combine(activation.trading_day, time(9, 0), SHANGHAI)
         return active, activated_at if active else None
     activated_at = datetime.combine(activation.start_date, time(9, 0), SHANGHAI)

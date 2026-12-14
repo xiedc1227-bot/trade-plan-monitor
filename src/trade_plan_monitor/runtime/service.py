@@ -97,6 +97,7 @@ from trade_plan_monitor.runtime.market_indexes import (
     RuntimeMarketIndexBatch,
     RuntimeMarketIndexService,
 )
+from trade_plan_monitor.runtime.minute_observations import minute_rules
 from trade_plan_monitor.runtime.progress import ProgressSnapshot, RuntimeProgress
 from trade_plan_monitor.runtime.request_control import (
     RequestControlError,
@@ -2850,6 +2851,15 @@ class RuntimeDeadlineCoordinator:
         )
         observed_at = batch.observed_at
         daily_results = []
+        for plan in daily_plans:
+            if not minute_rules(plan):
+                continue
+            context = next((c for c in batch.contexts if c.symbol == plan.symbol), None)
+            if context is not None and context.bar_end == bar_end:
+                await self._daily_evaluation_service.run_minute_observations(
+                    plan=plan, context=context, evaluated_at=observed_at,
+                    expected_activation_revision=activation_revisions[plan.symbol],
+                )
         if five_minute_bucket_end(bar_end) == bar_end:
             for plan in daily_plans:
                 context = next((c for c in batch.contexts if c.symbol == plan.symbol), None)

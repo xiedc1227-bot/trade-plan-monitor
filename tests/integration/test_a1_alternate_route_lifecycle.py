@@ -125,9 +125,9 @@ def test_expired_entry_restores_only_the_other_branch_without_backdating(tmp_pat
         assert risk["status"] == "CLEAR"
 
 
-@pytest.mark.parametrize("lifecycle,quantity,fill_qty", [(True, 200, 100), (False, 100, None)])
-def test_partial_actual_fill_retires_other_route_and_legacy_never_restores(
-    tmp_path, lifecycle, quantity, fill_qty,
+@pytest.mark.parametrize("lifecycle,quantity", [(True, 200), (False, 100)])
+def test_only_a_whole_fill_retires_other_route_and_legacy_never_restores(
+    tmp_path, lifecycle, quantity,
 ):
     chain = Chain(tmp_path)
     with chain.client:
@@ -135,12 +135,17 @@ def test_partial_actual_fill_retires_other_route_and_legacy_never_restores(
         chain.now = datetime.combine(DAY_3, time(10), SH)
         signal, = _evaluate(chain, calendar, through=DAY_2, overrides=BREAKOUT_CONFIRM,
                             official=False, price=2000)["signals"]
-        if fill_qty is not None:
-            assert chain.simulate(signal, quantity=fill_qty)["inventory"]["tacticalQty"] == fill_qty
+        if lifecycle:
+            chain.simulate(signal, quantity=100, status=422)
+            receipt = chain.simulate(signal, quantity=quantity)
+            assert receipt["inventory"]["tacticalQty"] == quantity
         chain.now = datetime.combine(DAY_3, time(16), SH)
         snapshot = _evaluate(chain, calendar, through=DAY_3, overrides=RECOVERY_CLOSE)
         assert len(_a1_records(chain)) == 1
-        assert [row["rule_id"] for row in snapshot["signals"]] == ["A1"]
+        # The entire A1 quantity unlocks A2, never the alternate A1 path.
+        assert [row["rule_id"] for row in snapshot["signals"]] == (
+            ["A1", "A2"] if lifecycle else ["A1"]
+        )
         assert snapshot["signals"][0]["state"] == ("SIMULATED" if lifecycle else "EXPIRED")
 
 

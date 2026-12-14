@@ -65,6 +65,8 @@ def _risk_policy_values_match(plan, branch, payload):
     """Compare only the native identity, quantities, scope and confirmation policy."""
     if risk_identity(branch) != risk_identity(payload):
         return False
+    if payload.get("execution_window") != getattr(branch, "execution_window", None):
+        return False
     for key in ("kind", "priority", "target_core_qty", "target_tactical_qty", "involves_core",
                 "scope_evidence"):
         if key not in payload or canonical(payload[key]) != canonical(getattr(branch, key)):

@@ -7,6 +7,7 @@ from hashlib import sha256
 import pytest
 from scripts.generate_frontend_types import build_openapi_document
 from tests.contract.test_a1_execution_open_projection import FIELD, execution_open_projection
+from tests.contract.test_trade_monitoring_projection import trade_monitoring_projection
 
 ROUTE_NAMES = {
     "DAILY_BREAKOUT_RETEST_ROUTE": "DailyBreakoutRetestRoute",
@@ -34,6 +35,8 @@ CONDITION_SCHEMAS = (
 
 
 def daily_entry_route_projection(document):
+    if "MinutePriceThreshold" in document["components"]["schemas"]:
+        document = trade_monitoring_projection(document)
     props = document["components"]["schemas"]["UnifiedRule"]["properties"]
     result = execution_open_projection(document) if FIELD in props else deepcopy(document)
     schemas = result["components"]["schemas"]
@@ -68,7 +71,7 @@ def daily_entry_route_projection(document):
 
 @pytest.mark.parametrize("profile", [1, 2])
 def test_a1_projection_checks_only_the_reviewed_union_additions(profile):
-    document = build_openapi_document(monitor_contract_version=profile)
+    document = trade_monitoring_projection(build_openapi_document(monitor_contract_version=profile))
     prior = daily_entry_route_projection(document)
     assert prior["paths"] == document["paths"]
     assert not SCHEMA_DIGESTS.keys() & prior["components"]["schemas"].keys()

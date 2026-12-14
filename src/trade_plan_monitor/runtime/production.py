@@ -43,6 +43,7 @@ from trade_plan_monitor.domain.plan_models import (
     activation_is_eligible_on,
 )
 from trade_plan_monitor.domain.unified_plan_models import (
+    MinutePriceThreshold,
     UnifiedTradePlan,
     condition_leaves,
     daily_history_limit,
@@ -130,6 +131,7 @@ from trade_plan_monitor.runtime.market_indexes import (
     RuntimeMarketIndexBatch,
     RuntimeMarketIndexService,
 )
+from trade_plan_monitor.runtime.minute_observations import minute_rules
 from trade_plan_monitor.runtime.production_context import ProductionContextBuilder
 from trade_plan_monitor.runtime.provider_contract import (
     ProviderSemanticContract,
@@ -633,6 +635,7 @@ class ProductionMonitorPipeline:
         else:
             stock_label = SourceTimeLabel(self._stock_semantics.source_time_label)
         self._calendar: dict[date, bool] = {}
+        self._calendar_write_lock = Lock()
         self._calendar_epoch_lock = Lock()
         self._calendar_epoch = 0
         self._calendar_revoked = Event()
@@ -3568,6 +3571,23 @@ class ProductionMonitorPipeline:
                 index_codes=affected,
             )
 
+    async def load_plan_calendar(self, exchange: str, start: date, end: date):
+        """Load only trade_cal on explicit request, without subscribing the draft."""
+        from trade_plan_monitor.runtime.plan_calendar import CalendarBatch
+
+        if not self._decision_commit_current():
+            return None
+        rows = await self._controller.execute(
+            TushareOperation.TRADING_CALENDAR,
+            lambda: self.provider.historical_trading_calendar_for_exchange(exchange, start, end),
+            work_key=f"plan-calendar:{exchange}:{start}:{end}",
+            priority=RequestPriority.RECOVERY,
+        )
+        return CalendarBatch(
+            tuple(rows), self._decision_commit_current,
+            lambda window: self._publish_calendar(window, extend=True),
+        )
+
     async def refresh_references(self, trade_date: date) -> None:
         plans = self.active_plans(trade_date)
         captured_key = self._reference_dependency_key(trade_date, plans)
@@ -3654,26 +3674,42 @@ class ProductionMonitorPipeline:
             raise ReferenceDependenciesChangedError
         self._reference_key = captured_key
 
+    @contextmanager
+    def _publish_calendar(self, days: Sequence[TradingDay], *, extend: bool):
+        """Fence SSE readers before commit and only publish committed sessions."""
+        from trade_plan_monitor.runtime.plan_calendar import CalendarBusy
+
+        sse_days = tuple(day for day in days if day.exchange == "SSE")
+        if not sse_days:
+            yield
+            return
+        # Draft preparation already owns an SQLite transaction. It must never wait
+        # on the periodic refresh, which acquires this lock before opening its UOW.
+        if not self._calendar_write_lock.acquire(blocking=not extend):
+            raise CalendarBusy
+        try:
+            with self._calendar_epoch_lock:
+                self._calendar_epoch += 1
+                self._calendar_revoked.set()
+            yield
+            published = {day.cal_date: day.is_open for day in sse_days}
+            with self._calendar_epoch_lock:
+                self._calendar = self._calendar | published if extend else published
+                self._calendar_revoked = Event()
+        finally:
+            self._calendar_write_lock.release()
+
     def _commit_trading_days(
         self, days: Sequence[TradingDay], *, trade_date: date,
         captured_key: ReferenceDependencyKey,
     ) -> None:
-        """Revoke current SSE proof before the sole supported calendar write path."""
+        """The regular reference refresh owns the complete Shanghai window."""
 
-        sse_days = tuple(day for day in days if day.exchange == "SSE")
-        if sse_days:
-            with self._calendar_epoch_lock:
-                self._calendar_epoch += 1
-                self._calendar_revoked.set()
-        with self._work() as work:
+        with self._publish_calendar(days, extend=False), self._work() as work:
             for offset in range(0, len(days), 1000):
                 work.references.upsert_trading_days(days[offset:offset + 1000])
             self._assert_reference_generation(trade_date, captured_key)
             work.commit()
-        if sse_days:
-            self._calendar = {day.cal_date: day.is_open for day in sse_days}
-            with self._calendar_epoch_lock:
-                self._calendar_revoked = Event()
 
     def _assert_reference_generation(
         self, trade_date: date, captured_key: ReferenceDependencyKey,
@@ -4946,7 +4982,7 @@ class ProductionMonitorPipeline:
                 observed.date() + timedelta(days=32),
             )
             session_dates = tuple(d.cal_date for d in days if d.is_open)
-            minute_needed = _unified_minute_required(plan)
+            minute_needed = _unified_five_minute_required(plan)
             minute_target = (minutes[-1].bar_end if minutes and minute_needed else (
                 self._deadline_minute_target
                 if minute_needed and self._running_deadline
@@ -4966,7 +5002,8 @@ class ProductionMonitorPipeline:
                         prefix, bucket_end=minute_target, is_open=True)
                     minute_roots = (
                         *(rule.condition for rule in plan.ordinary_rules),
-                        *(rule.condition for rule in plan.alert_rules),
+                        *(rule.condition for rule in plan.alert_rules
+                            if not isinstance(rule.condition, MinutePriceThreshold)),
                         *(branch.condition for branch in plan.risk_branches
                             if branch.condition is not None),
                     )
@@ -5323,7 +5360,8 @@ class ProductionMonitorPipeline:
 
         if not plans or not all(isinstance(plan, UnifiedTradePlan) for plan in plans):
             return None
-        if any(getattr(plan, "buy_suspension", None) is not None for plan in plans):
+        if any(getattr(plan, "buy_suspension", None) is not None or minute_rules(plan)
+               for plan in plans):
             return None
         if not self._decision_commit_current():
             return None
@@ -5583,10 +5621,16 @@ def _unified_daily_required(plan):
         or hasattr(r.independent_signal, "reset_condition")
         and requires_daily(r.independent_signal.reset_condition) for r in plan.ordinary_rules)
         or any(r.confirmation.kind == "OFFICIAL_DAILY_CLOSE"
-            or requires_daily(r.condition) for r in plan.alert_rules))
+            or requires_daily(r.condition) for r in plan.alert_rules
+            if not isinstance(r.condition, MinutePriceThreshold)))
 
 
 def _unified_minute_required(plan):
+    """Both direct observations and aggregated rules consume the same stock feed."""
+    return bool(minute_rules(plan)) or _unified_five_minute_required(plan)
+
+
+def _unified_five_minute_required(plan):
     return isinstance(plan, UnifiedTradePlan) and (
         getattr(plan, "buy_suspension", None) is not None or
         any(r.confirmation.kind == "COMPLETED_BAR_CLOSE"
@@ -5595,6 +5639,7 @@ def _unified_minute_required(plan):
             and requires_minutes(r.independent_signal.reset_condition)
             for r in plan.ordinary_rules)
         or any(r.confirmation.kind == "COMPLETED_BAR_CLOSE"
-            or requires_minutes(r.condition) for r in plan.alert_rules)
+            or requires_minutes(r.condition) for r in plan.alert_rules
+            if not isinstance(r.condition, MinutePriceThreshold))
         or any(b.condition is not None and requires_minutes(b.condition)
             for b in plan.risk_branches))

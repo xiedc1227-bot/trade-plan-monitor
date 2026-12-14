@@ -15028,6 +15028,18 @@
             "title": "Evidenceids",
             "type": "array"
           },
+          "executionWindow": {
+            "anyOf": [
+              {
+                "const": "NEXT_EXCHANGE_SESSION_ONLY",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Executionwindow"
+          },
           "fulfilledAt": {
             "anyOf": [
               {
@@ -15574,6 +15586,18 @@
             },
             "title": "Evidence Ids",
             "type": "array"
+          },
+          "execution_window": {
+            "anyOf": [
+              {
+                "const": "NEXT_EXCHANGE_SESSION_ONLY",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Execution Window"
           },
           "fulfilled_at": {
             "anyOf": [
@@ -24163,6 +24187,88 @@
         "title": "InventoryRequirements",
         "type": "object"
       },
+      "InventoryReviewCommand": {
+        "additionalProperties": false,
+        "properties": {
+          "expectedInventoryRevision": {
+            "maximum": 9007199254740991.0,
+            "minimum": 0.0,
+            "title": "Expectedinventoryrevision",
+            "type": "integer"
+          },
+          "expectedRevision": {
+            "maximum": 9007199254740991.0,
+            "minimum": 0.0,
+            "title": "Expectedrevision",
+            "type": "integer"
+          },
+          "paused": {
+            "title": "Paused",
+            "type": "boolean"
+          },
+          "planVersionId": {
+            "format": "uuid",
+            "title": "Planversionid",
+            "type": "string"
+          },
+          "reason": {
+            "maxLength": 300,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "planVersionId",
+          "expectedRevision",
+          "expectedInventoryRevision",
+          "paused",
+          "reason"
+        ],
+        "title": "InventoryReviewCommand",
+        "type": "object"
+      },
+      "InventoryReviewView": {
+        "additionalProperties": false,
+        "properties": {
+          "inventoryRevision": {
+            "maximum": 9007199254740991.0,
+            "minimum": 0.0,
+            "title": "Inventoryrevision",
+            "type": "integer"
+          },
+          "paused": {
+            "title": "Paused",
+            "type": "boolean"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "revision": {
+            "maximum": 9007199254740991.0,
+            "minimum": 0.0,
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "paused",
+          "revision",
+          "inventoryRevision",
+          "reason"
+        ],
+        "title": "InventoryReviewView",
+        "type": "object"
+      },
       "InventorySourceTreatmentView": {
         "additionalProperties": false,
         "properties": {
@@ -24537,6 +24643,18 @@
             ],
             "title": "Evidence Mode"
           },
+          "execution_window": {
+            "anyOf": [
+              {
+                "const": "NEXT_EXCHANGE_SESSION_ONLY",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Execution Window"
+          },
           "holding_scope": {
             "anyOf": [
               {
@@ -24784,6 +24902,18 @@
               }
             ],
             "title": "Evidence Mode"
+          },
+          "execution_window": {
+            "anyOf": [
+              {
+                "const": "NEXT_EXCHANGE_SESSION_ONLY",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Execution Window"
           },
           "holding_scope": {
             "anyOf": [
@@ -28009,6 +28139,7 @@
                 "discriminator": {
                   "mapping": {
                     "DATE_RANGE": "#/components/schemas/DailyRangeActivation",
+                    "FROM_TRADING_DAY": "#/components/schemas/UnifiedFromDayActivation",
                     "MANUAL": "#/components/schemas/DailyManualActivation",
                     "TRADING_DAY": "#/components/schemas/DailyDayActivation"
                   },
@@ -28023,6 +28154,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/DailyRangeActivation"
+                  },
+                  {
+                    "$ref": "#/components/schemas/UnifiedFromDayActivation"
                   }
                 ]
               },
@@ -28209,6 +28343,7 @@
                 "discriminator": {
                   "mapping": {
                     "DATE_RANGE": "#/components/schemas/DailyRangeActivation",
+                    "FROM_TRADING_DAY": "#/components/schemas/UnifiedFromDayActivation",
                     "MANUAL": "#/components/schemas/DailyManualActivation",
                     "TRADING_DAY": "#/components/schemas/DailyDayActivation"
                   },
@@ -28223,6 +28358,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/DailyRangeActivation"
+                  },
+                  {
+                    "$ref": "#/components/schemas/UnifiedFromDayActivation"
                   }
                 ]
               },
@@ -28613,6 +28751,7 @@
             "discriminator": {
               "mapping": {
                 "DATE_RANGE": "#/components/schemas/DailyRangeActivation",
+                "FROM_TRADING_DAY": "#/components/schemas/UnifiedFromDayActivation",
                 "MANUAL": "#/components/schemas/DailyManualActivation",
                 "TRADING_DAY": "#/components/schemas/DailyDayActivation"
               },
@@ -28627,6 +28766,9 @@
               },
               {
                 "$ref": "#/components/schemas/DailyRangeActivation"
+              },
+              {
+                "$ref": "#/components/schemas/UnifiedFromDayActivation"
               }
             ],
             "title": "Activation"
@@ -30431,6 +30573,7 @@
                 "discriminator": {
                   "mapping": {
                     "DATE_RANGE": "#/components/schemas/DailyRangeActivation",
+                    "FROM_TRADING_DAY": "#/components/schemas/UnifiedFromDayActivation",
                     "MANUAL": "#/components/schemas/DailyManualActivation",
                     "TRADING_DAY": "#/components/schemas/DailyDayActivation"
                   },
@@ -30445,6 +30588,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/DailyRangeActivation"
+                  },
+                  {
+                    "$ref": "#/components/schemas/UnifiedFromDayActivation"
                   }
                 ]
               },
@@ -30631,6 +30777,7 @@
                 "discriminator": {
                   "mapping": {
                     "DATE_RANGE": "#/components/schemas/DailyRangeActivation",
+                    "FROM_TRADING_DAY": "#/components/schemas/UnifiedFromDayActivation",
                     "MANUAL": "#/components/schemas/DailyManualActivation",
                     "TRADING_DAY": "#/components/schemas/DailyDayActivation"
                   },
@@ -30645,6 +30792,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/DailyRangeActivation"
+                  },
+                  {
+                    "$ref": "#/components/schemas/UnifiedFromDayActivation"
                   }
                 ]
               },
@@ -31006,6 +31156,7 @@
             "discriminator": {
               "mapping": {
                 "DATE_RANGE": "#/components/schemas/DailyRangeActivation",
+                "FROM_TRADING_DAY": "#/components/schemas/UnifiedFromDayActivation",
                 "MANUAL": "#/components/schemas/DailyManualActivation",
                 "TRADING_DAY": "#/components/schemas/DailyDayActivation"
               },
@@ -31020,6 +31171,9 @@
               },
               {
                 "$ref": "#/components/schemas/DailyRangeActivation"
+              },
+              {
+                "$ref": "#/components/schemas/UnifiedFromDayActivation"
               }
             ],
             "title": "Activation"
@@ -31742,6 +31896,53 @@
         "title": "MinuteCloseInRange",
         "type": "object"
       },
+      "MinutePriceThreshold": {
+        "additionalProperties": false,
+        "description": "A single completed source minute. This type is deliberately alert-only.",
+        "properties": {
+          "field": {
+            "enum": [
+              "CLOSE",
+              "HIGH",
+              "LOW"
+            ],
+            "title": "Field",
+            "type": "string"
+          },
+          "operator": {
+            "enum": [
+              "GTE",
+              "LTE"
+            ],
+            "title": "Operator",
+            "type": "string"
+          },
+          "price_fen": {
+            "exclusiveMinimum": 0.0,
+            "title": "Price Fen",
+            "type": "integer"
+          },
+          "timeframe_minutes": {
+            "const": 1,
+            "title": "Timeframe Minutes",
+            "type": "integer"
+          },
+          "type": {
+            "const": "MINUTE_PRICE_THRESHOLD",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "timeframe_minutes",
+          "field",
+          "operator",
+          "price_fen"
+        ],
+        "title": "MinutePriceThreshold",
+        "type": "object"
+      },
       "MinuteVolumeToMeanGte": {
         "additionalProperties": false,
         "properties": {
@@ -32332,6 +32533,27 @@
           "mode"
         ],
         "title": "OncePerRule",
+        "type": "object"
+      },
+      "OneMinuteConfirmation": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "COMPLETED_BAR_CLOSE",
+            "title": "Kind",
+            "type": "string"
+          },
+          "timeframe_minutes": {
+            "const": 1,
+            "title": "Timeframe Minutes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "timeframe_minutes"
+        ],
+        "title": "OneMinuteConfirmation",
         "type": "object"
       },
       "OpenCostCap": {
@@ -33654,6 +33876,7 @@
                 "discriminator": {
                   "mapping": {
                     "DATE_RANGE": "#/components/schemas/DailyRangeActivation",
+                    "FROM_TRADING_DAY": "#/components/schemas/UnifiedFromDayActivation",
                     "MANUAL": "#/components/schemas/DailyManualActivation",
                     "TRADING_DAY": "#/components/schemas/DailyDayActivation"
                   },
@@ -33668,6 +33891,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/DailyRangeActivation"
+                  },
+                  {
+                    "$ref": "#/components/schemas/UnifiedFromDayActivation"
                   }
                 ]
               },
@@ -33854,6 +34080,7 @@
                 "discriminator": {
                   "mapping": {
                     "DATE_RANGE": "#/components/schemas/DailyRangeActivation",
+                    "FROM_TRADING_DAY": "#/components/schemas/UnifiedFromDayActivation",
                     "MANUAL": "#/components/schemas/DailyManualActivation",
                     "TRADING_DAY": "#/components/schemas/DailyDayActivation"
                   },
@@ -33868,6 +34095,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/DailyRangeActivation"
+                  },
+                  {
+                    "$ref": "#/components/schemas/UnifiedFromDayActivation"
                   }
                 ]
               },
@@ -34344,6 +34574,7 @@
             "discriminator": {
               "mapping": {
                 "DATE_RANGE": "#/components/schemas/DailyRangeActivation",
+                "FROM_TRADING_DAY": "#/components/schemas/UnifiedFromDayActivation",
                 "MANUAL": "#/components/schemas/DailyManualActivation",
                 "TRADING_DAY": "#/components/schemas/DailyDayActivation"
               },
@@ -34358,6 +34589,9 @@
               },
               {
                 "$ref": "#/components/schemas/DailyRangeActivation"
+              },
+              {
+                "$ref": "#/components/schemas/UnifiedFromDayActivation"
               }
             ],
             "title": "Activation"
@@ -34526,6 +34760,7 @@
                 "discriminator": {
                   "mapping": {
                     "DATE_RANGE": "#/components/schemas/DailyRangeActivation",
+                    "FROM_TRADING_DAY": "#/components/schemas/UnifiedFromDayActivation",
                     "MANUAL": "#/components/schemas/DailyManualActivation",
                     "TRADING_DAY": "#/components/schemas/DailyDayActivation"
                   },
@@ -34540,6 +34775,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/DailyRangeActivation"
+                  },
+                  {
+                    "$ref": "#/components/schemas/UnifiedFromDayActivation"
                   }
                 ]
               },
@@ -34726,6 +34964,7 @@
                 "discriminator": {
                   "mapping": {
                     "DATE_RANGE": "#/components/schemas/DailyRangeActivation",
+                    "FROM_TRADING_DAY": "#/components/schemas/UnifiedFromDayActivation",
                     "MANUAL": "#/components/schemas/DailyManualActivation",
                     "TRADING_DAY": "#/components/schemas/DailyDayActivation"
                   },
@@ -34740,6 +34979,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/DailyRangeActivation"
+                  },
+                  {
+                    "$ref": "#/components/schemas/UnifiedFromDayActivation"
                   }
                 ]
               },
@@ -35008,6 +35250,7 @@
             "discriminator": {
               "mapping": {
                 "DATE_RANGE": "#/components/schemas/DailyRangeActivation",
+                "FROM_TRADING_DAY": "#/components/schemas/UnifiedFromDayActivation",
                 "MANUAL": "#/components/schemas/DailyManualActivation",
                 "TRADING_DAY": "#/components/schemas/DailyDayActivation"
               },
@@ -35022,6 +35265,9 @@
               },
               {
                 "$ref": "#/components/schemas/DailyRangeActivation"
+              },
+              {
+                "$ref": "#/components/schemas/UnifiedFromDayActivation"
               }
             ],
             "title": "Activation"
@@ -35284,6 +35530,92 @@
           "mode"
         ],
         "title": "PlanActiveValidity",
+        "type": "object"
+      },
+      "PlanCalendarCommand": {
+        "additionalProperties": false,
+        "properties": {
+          "contentHash": {
+            "maxLength": 64,
+            "minLength": 64,
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Contenthash",
+            "type": "string"
+          },
+          "planVersionId": {
+            "format": "uuid",
+            "title": "Planversionid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "planVersionId",
+          "contentHash"
+        ],
+        "title": "PlanCalendarCommand",
+        "type": "object"
+      },
+      "PlanCalendarReceipt": {
+        "additionalProperties": false,
+        "properties": {
+          "asOf": {
+            "format": "date",
+            "title": "Asof",
+            "type": "string"
+          },
+          "exchange": {
+            "enum": [
+              "SSE",
+              "SZSE",
+              "BSE"
+            ],
+            "title": "Exchange",
+            "type": "string"
+          },
+          "firstOpen": {
+            "format": "date",
+            "title": "Firstopen",
+            "type": "string"
+          },
+          "nextOpen": {
+            "format": "date",
+            "title": "Nextopen",
+            "type": "string"
+          },
+          "planVersionId": {
+            "format": "uuid",
+            "title": "Planversionid",
+            "type": "string"
+          },
+          "previousOpen": {
+            "format": "date",
+            "title": "Previousopen",
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "CACHE",
+              "PROVIDER"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "planVersionId",
+          "symbol",
+          "exchange",
+          "asOf",
+          "previousOpen",
+          "firstOpen",
+          "nextOpen",
+          "source"
+        ],
+        "title": "PlanCalendarReceipt",
         "type": "object"
       },
       "PlanCandidateReview": {
@@ -45791,6 +46123,266 @@
         "title": "TierSizing",
         "type": "object"
       },
+      "TradeReconciliationCommand": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "REGISTER",
+              "REVERSE"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "actualPriceFen": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 9007199254740991.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actualpricefen"
+          },
+          "causeId": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Causeid",
+            "type": "string"
+          },
+          "executedAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Executedat"
+          },
+          "expectedCauseRevision": {
+            "maximum": 9007199254740991.0,
+            "minimum": 0.0,
+            "title": "Expectedcauserevision",
+            "type": "integer"
+          },
+          "expectedInventoryRevision": {
+            "maximum": 9007199254740991.0,
+            "minimum": 0.0,
+            "title": "Expectedinventoryrevision",
+            "type": "integer"
+          },
+          "planVersionId": {
+            "format": "uuid",
+            "title": "Planversionid",
+            "type": "string"
+          },
+          "quantity": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 9007199254740991.0,
+            "multipleOf": 100.0,
+            "title": "Quantity",
+            "type": "integer"
+          },
+          "reason": {
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          },
+          "simulationId": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Simulationid"
+          }
+        },
+        "required": [
+          "planVersionId",
+          "causeId",
+          "expectedCauseRevision",
+          "expectedInventoryRevision",
+          "quantity",
+          "action",
+          "reason"
+        ],
+        "title": "TradeReconciliationCommand",
+        "type": "object"
+      },
+      "TradeReconciliationOption": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "REGISTER",
+              "REVERSE"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "blocker": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Blocker"
+          },
+          "causeId": {
+            "title": "Causeid",
+            "type": "string"
+          },
+          "causeRevision": {
+            "maximum": 9007199254740991.0,
+            "minimum": 0.0,
+            "title": "Causerevision",
+            "type": "integer"
+          },
+          "executionDate": {
+            "format": "date",
+            "title": "Executiondate",
+            "type": "string"
+          },
+          "inventoryRevision": {
+            "maximum": 9007199254740991.0,
+            "minimum": 0.0,
+            "title": "Inventoryrevision",
+            "type": "integer"
+          },
+          "priceFen": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pricefen"
+          },
+          "quantity": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 9007199254740991.0,
+            "multipleOf": 100.0,
+            "title": "Quantity",
+            "type": "integer"
+          },
+          "ruleId": {
+            "title": "Ruleid",
+            "type": "string"
+          },
+          "side": {
+            "enum": [
+              "BUY",
+              "SELL"
+            ],
+            "title": "Side",
+            "type": "string"
+          },
+          "simulationId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Simulationid"
+          }
+        },
+        "required": [
+          "action",
+          "causeId",
+          "causeRevision",
+          "inventoryRevision",
+          "quantity",
+          "side",
+          "executionDate",
+          "simulationId",
+          "priceFen",
+          "ruleId",
+          "blocker"
+        ],
+        "title": "TradeReconciliationOption",
+        "type": "object"
+      },
+      "TradeReconciliationReceipt": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "REGISTER",
+              "REVERSE"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "executedAt": {
+            "format": "date-time",
+            "title": "Executedat",
+            "type": "string"
+          },
+          "inventory": {
+            "$ref": "#/components/schemas/DailyInventoryApiView"
+          },
+          "priceFen": {
+            "title": "Pricefen",
+            "type": "integer"
+          },
+          "quantity": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 9007199254740991.0,
+            "multipleOf": 100.0,
+            "title": "Quantity",
+            "type": "integer"
+          },
+          "recordedAt": {
+            "format": "date-time",
+            "title": "Recordedat",
+            "type": "string"
+          },
+          "side": {
+            "enum": [
+              "BUY",
+              "SELL"
+            ],
+            "title": "Side",
+            "type": "string"
+          },
+          "simulationId": {
+            "title": "Simulationid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action",
+          "simulationId",
+          "side",
+          "quantity",
+          "priceFen",
+          "executedAt",
+          "recordedAt",
+          "inventory"
+        ],
+        "title": "TradeReconciliationReceipt",
+        "type": "object"
+      },
       "TradingDay": {
         "additionalProperties": false,
         "description": "One normalized A-share exchange-calendar row.",
@@ -45864,89 +46456,103 @@
         "description": "Source-defined reminder authority, without simulated liquidation authority.",
         "properties": {
           "condition": {
-            "discriminator": {
-              "mapping": {
-                "ALL": "#/components/schemas/UnifiedAll",
-                "ANY": "#/components/schemas/UnifiedAny",
-                "DAILY_BREAKOUT_RETEST_ROUTE": "#/components/schemas/DailyBreakoutRetestRoute",
-                "DAILY_CANDLE_RATIO": "#/components/schemas/DailyCandleRatio",
-                "DAILY_CLOSE_SEQUENCE": "#/components/schemas/DailyCloseSequence",
-                "DAILY_INDICATOR_COMPARE": "#/components/schemas/DailyIndicatorCompare",
-                "DAILY_PRICE_COMPARE": "#/components/schemas/UnifiedPriceCompare",
-                "DAILY_PRICE_IN_RANGE": "#/components/schemas/DailyPriceInRange",
-                "DAILY_PRIOR_CLOSE": "#/components/schemas/DailyPriorClose",
-                "DAILY_PULLBACK_ROUTE": "#/components/schemas/DailyPullbackRoute",
-                "DAILY_VOLUME_RATIO": "#/components/schemas/DailyVolumeRatio",
-                "MINUTE_CLOSE_BELOW": "#/components/schemas/MinuteCloseBelow",
-                "MINUTE_CLOSE_IN_RANGE": "#/components/schemas/MinuteCloseInRange",
-                "MINUTE_VOLUME_TO_MEAN_GTE": "#/components/schemas/MinuteVolumeToMeanGte",
-                "REVIEWED_FACT": "#/components/schemas/ReviewedDailyFact"
-              },
-              "propertyName": "type"
-            },
-            "oneOf": [
+            "anyOf": [
               {
-                "$ref": "#/components/schemas/UnifiedPriceCompare"
+                "discriminator": {
+                  "mapping": {
+                    "ALL": "#/components/schemas/UnifiedAll",
+                    "ANY": "#/components/schemas/UnifiedAny",
+                    "DAILY_BREAKOUT_RETEST_ROUTE": "#/components/schemas/DailyBreakoutRetestRoute",
+                    "DAILY_CANDLE_RATIO": "#/components/schemas/DailyCandleRatio",
+                    "DAILY_CLOSE_SEQUENCE": "#/components/schemas/DailyCloseSequence",
+                    "DAILY_INDICATOR_COMPARE": "#/components/schemas/DailyIndicatorCompare",
+                    "DAILY_PRICE_COMPARE": "#/components/schemas/UnifiedPriceCompare",
+                    "DAILY_PRICE_IN_RANGE": "#/components/schemas/DailyPriceInRange",
+                    "DAILY_PRIOR_CLOSE": "#/components/schemas/DailyPriorClose",
+                    "DAILY_PULLBACK_ROUTE": "#/components/schemas/DailyPullbackRoute",
+                    "DAILY_VOLUME_RATIO": "#/components/schemas/DailyVolumeRatio",
+                    "MINUTE_CLOSE_BELOW": "#/components/schemas/MinuteCloseBelow",
+                    "MINUTE_CLOSE_IN_RANGE": "#/components/schemas/MinuteCloseInRange",
+                    "MINUTE_VOLUME_TO_MEAN_GTE": "#/components/schemas/MinuteVolumeToMeanGte",
+                    "REVIEWED_FACT": "#/components/schemas/ReviewedDailyFact"
+                  },
+                  "propertyName": "type"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/UnifiedPriceCompare"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DailyPriceInRange"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DailyVolumeRatio"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DailyCandleRatio"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DailyIndicatorCompare"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DailyCloseSequence"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DailyPriorClose"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DailyPullbackRoute"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DailyBreakoutRetestRoute"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ReviewedDailyFact"
+                  },
+                  {
+                    "$ref": "#/components/schemas/MinuteCloseInRange"
+                  },
+                  {
+                    "$ref": "#/components/schemas/MinuteCloseBelow"
+                  },
+                  {
+                    "$ref": "#/components/schemas/MinuteVolumeToMeanGte"
+                  },
+                  {
+                    "$ref": "#/components/schemas/UnifiedAll"
+                  },
+                  {
+                    "$ref": "#/components/schemas/UnifiedAny"
+                  }
+                ]
               },
               {
-                "$ref": "#/components/schemas/DailyPriceInRange"
-              },
-              {
-                "$ref": "#/components/schemas/DailyVolumeRatio"
-              },
-              {
-                "$ref": "#/components/schemas/DailyCandleRatio"
-              },
-              {
-                "$ref": "#/components/schemas/DailyIndicatorCompare"
-              },
-              {
-                "$ref": "#/components/schemas/DailyCloseSequence"
-              },
-              {
-                "$ref": "#/components/schemas/DailyPriorClose"
-              },
-              {
-                "$ref": "#/components/schemas/DailyPullbackRoute"
-              },
-              {
-                "$ref": "#/components/schemas/DailyBreakoutRetestRoute"
-              },
-              {
-                "$ref": "#/components/schemas/ReviewedDailyFact"
-              },
-              {
-                "$ref": "#/components/schemas/MinuteCloseInRange"
-              },
-              {
-                "$ref": "#/components/schemas/MinuteCloseBelow"
-              },
-              {
-                "$ref": "#/components/schemas/MinuteVolumeToMeanGte"
-              },
-              {
-                "$ref": "#/components/schemas/UnifiedAll"
-              },
-              {
-                "$ref": "#/components/schemas/UnifiedAny"
+                "$ref": "#/components/schemas/MinutePriceThreshold"
               }
             ],
             "title": "Condition"
           },
           "confirmation": {
-            "discriminator": {
-              "mapping": {
-                "COMPLETED_BAR_CLOSE": "#/components/schemas/CompletedMinuteConfirmation",
-                "OFFICIAL_DAILY_CLOSE": "#/components/schemas/OfficialDailyConfirmation"
-              },
-              "propertyName": "kind"
-            },
-            "oneOf": [
+            "anyOf": [
               {
-                "$ref": "#/components/schemas/OfficialDailyConfirmation"
+                "discriminator": {
+                  "mapping": {
+                    "COMPLETED_BAR_CLOSE": "#/components/schemas/CompletedMinuteConfirmation",
+                    "OFFICIAL_DAILY_CLOSE": "#/components/schemas/OfficialDailyConfirmation"
+                  },
+                  "propertyName": "kind"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/OfficialDailyConfirmation"
+                  },
+                  {
+                    "$ref": "#/components/schemas/CompletedMinuteConfirmation"
+                  }
+                ]
               },
               {
-                "$ref": "#/components/schemas/CompletedMinuteConfirmation"
+                "$ref": "#/components/schemas/OneMinuteConfirmation"
               }
             ],
             "title": "Confirmation"
@@ -46736,6 +47342,9 @@
                 ]
               },
               {
+                "$ref": "#/components/schemas/MinutePriceThreshold"
+              },
+              {
                 "type": "null"
               }
             ],
@@ -46759,6 +47368,9 @@
                     "$ref": "#/components/schemas/CompletedMinuteConfirmation"
                   }
                 ]
+              },
+              {
+                "$ref": "#/components/schemas/OneMinuteConfirmation"
               },
               {
                 "type": "null"
@@ -46877,6 +47489,9 @@
                 ]
               },
               {
+                "$ref": "#/components/schemas/MinutePriceThreshold"
+              },
+              {
                 "type": "null"
               }
             ],
@@ -46900,6 +47515,9 @@
                     "$ref": "#/components/schemas/CompletedMinuteConfirmation"
                   }
                 ]
+              },
+              {
+                "$ref": "#/components/schemas/OneMinuteConfirmation"
               },
               {
                 "type": "null"
@@ -47178,6 +47796,18 @@
             ],
             "title": "Evidence Mode"
           },
+          "execution_window": {
+            "anyOf": [
+              {
+                "const": "NEXT_EXCHANGE_SESSION_ONLY",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Execution Window"
+          },
           "holding_scope": {
             "anyOf": [
               {
@@ -47426,6 +48056,18 @@
               }
             ],
             "title": "Evidence Mode"
+          },
+          "execution_window": {
+            "anyOf": [
+              {
+                "const": "NEXT_EXCHANGE_SESSION_ONLY",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Execution Window"
           },
           "holding_scope": {
             "anyOf": [
@@ -48303,6 +48945,28 @@
         "title": "UnifiedFixedReference",
         "type": "object"
       },
+      "UnifiedFromDayActivation": {
+        "additionalProperties": false,
+        "description": "An inclusive start date with no automatic end to monitoring.",
+        "properties": {
+          "mode": {
+            "const": "FROM_TRADING_DAY",
+            "title": "Mode",
+            "type": "string"
+          },
+          "trading_day": {
+            "format": "date",
+            "title": "Trading Day",
+            "type": "string"
+          }
+        },
+        "required": [
+          "mode",
+          "trading_day"
+        ],
+        "title": "UnifiedFromDayActivation",
+        "type": "object"
+      },
       "UnifiedLevels": {
         "additionalProperties": false,
         "description": "Observation zones and a liquidation line are independently optional.",
@@ -48413,6 +49077,7 @@
                 "discriminator": {
                   "mapping": {
                     "DATE_RANGE": "#/components/schemas/DailyRangeActivation",
+                    "FROM_TRADING_DAY": "#/components/schemas/UnifiedFromDayActivation",
                     "MANUAL": "#/components/schemas/DailyManualActivation",
                     "TRADING_DAY": "#/components/schemas/DailyDayActivation"
                   },
@@ -48427,6 +49092,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/DailyRangeActivation"
+                  },
+                  {
+                    "$ref": "#/components/schemas/UnifiedFromDayActivation"
                   }
                 ]
               },
@@ -48595,6 +49263,7 @@
                 "discriminator": {
                   "mapping": {
                     "DATE_RANGE": "#/components/schemas/DailyRangeActivation",
+                    "FROM_TRADING_DAY": "#/components/schemas/UnifiedFromDayActivation",
                     "MANUAL": "#/components/schemas/DailyManualActivation",
                     "TRADING_DAY": "#/components/schemas/DailyDayActivation"
                   },
@@ -48609,6 +49278,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/DailyRangeActivation"
+                  },
+                  {
+                    "$ref": "#/components/schemas/UnifiedFromDayActivation"
                   }
                 ]
               },
@@ -49313,6 +49985,18 @@
             "title": "Evidence Mode",
             "type": "string"
           },
+          "execution_window": {
+            "anyOf": [
+              {
+                "const": "NEXT_EXCHANGE_SESSION_ONLY",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Execution Window"
+          },
           "holding_scope": {
             "anyOf": [
               {
@@ -49666,6 +50350,7 @@
             "discriminator": {
               "mapping": {
                 "DATE_RANGE": "#/components/schemas/DailyRangeActivation",
+                "FROM_TRADING_DAY": "#/components/schemas/UnifiedFromDayActivation",
                 "MANUAL": "#/components/schemas/DailyManualActivation",
                 "TRADING_DAY": "#/components/schemas/DailyDayActivation"
               },
@@ -49680,6 +50365,9 @@
               },
               {
                 "$ref": "#/components/schemas/DailyRangeActivation"
+              },
+              {
+                "$ref": "#/components/schemas/UnifiedFromDayActivation"
               }
             ],
             "title": "Activation"
@@ -58880,6 +59568,304 @@
         ]
       }
     },
+    "/api/v1/inventory-reviews": {
+      "post": {
+        "operationId": "set_inventory_review_api_v1_inventory_reviews_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InventoryReviewCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InventoryReviewView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Method Not Allowed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Set Inventory Review",
+        "tags": [
+          "plans"
+        ]
+      }
+    },
+    "/api/v1/inventory-reviews/{plan_version_id}": {
+      "get": {
+        "operationId": "inventory_review_api_v1_inventory_reviews__plan_version_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "plan_version_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Plan Version Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InventoryReviewView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Method Not Allowed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Inventory Review",
+        "tags": [
+          "plans"
+        ]
+      }
+    },
     "/api/v1/manual-event-risk": {
       "get": {
         "operationId": "get_manual_event_risk_api_v1_manual_event_risk_get",
@@ -59646,6 +60632,161 @@
           }
         },
         "summary": "Activate Plan",
+        "tags": [
+          "plans"
+        ]
+      }
+    },
+    "/api/v1/plan-calendar-preparations": {
+      "post": {
+        "operationId": "prepare_plan_calendar_api_v1_plan_calendar_preparations_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlanCalendarCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanCalendarReceipt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Method Not Allowed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Prepare Plan Calendar",
         "tags": [
           "plans"
         ]
@@ -64943,6 +66084,308 @@
         "summary": "Confirm Legacy Plan Invalidation",
         "tags": [
           "system"
+        ]
+      }
+    },
+    "/api/v1/trade-reconciliations": {
+      "post": {
+        "operationId": "reconcile_trade_api_v1_trade_reconciliations_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TradeReconciliationCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TradeReconciliationReceipt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Method Not Allowed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Reconcile Trade",
+        "tags": [
+          "plans"
+        ]
+      }
+    },
+    "/api/v1/trade-reconciliations/{plan_version_id}": {
+      "get": {
+        "operationId": "reconciliation_choices_api_v1_trade_reconciliations__plan_version_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "plan_version_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Plan Version Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/TradeReconciliationOption"
+                  },
+                  "title": "Response Reconciliation Choices Api V1 Trade Reconciliations  Plan Version Id  Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Method Not Allowed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Reconciliation Choices",
+        "tags": [
+          "plans"
         ]
       }
     }

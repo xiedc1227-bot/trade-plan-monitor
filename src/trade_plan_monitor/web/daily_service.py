@@ -25,6 +25,11 @@ from trade_plan_monitor.state.daily_state_models import (
     ReviewedFactObservation,
     reviewed_fact_observation_source_hash,
 )
+from trade_plan_monitor.state.inventory_review import (
+    block_ordinary,
+    change_review,
+    inventory_paused,
+)
 from trade_plan_monitor.state.repositories import (
     PlanSaveBlockedError,
     PlanVersionNotFoundError,
@@ -37,6 +42,7 @@ from trade_plan_monitor.state.simulation import (
 )
 from trade_plan_monitor.state.source_action_reads import ActionOwnerReader
 from trade_plan_monitor.state.source_coverage_authority import require_current_coverage
+from trade_plan_monitor.state.trade_reconciliation import reconcile
 from trade_plan_monitor.web.idempotency import claim_replay, complete_replay
 from trade_plan_monitor.web.routers.daily_plans import (
     DailyEvaluationApiView,
@@ -46,6 +52,8 @@ from trade_plan_monitor.web.routers.daily_plans import (
     DailyObsoleteRiskApiView,
     DailySimulationReceipt,
     DailyStateView,
+    InventoryReviewView,
+    TradeReconciliationReceipt,
 )
 
 
@@ -88,12 +96,14 @@ def mutate_daily(lifecycle, *, operation_name, command, context, request_hash):
                 work,
                 context=context,
                 request_hash=request_hash,
-                model_type=DailySimulationReceipt
-                if operation == "SIMULATION"
-                else DailyMutationReceipt,
+                model_type={
+                    "SIMULATION": DailySimulationReceipt,
+                    "INVENTORY_REVIEW": InventoryReviewView,
+                    "RECONCILIATION": TradeReconciliationReceipt,
+                }.get(operation, DailyMutationReceipt),
             )
         except IdempotencyKeyReuseError:
-            if operation in {"SIMULATION", "POSITION"}:
+            if operation in {"SIMULATION", "POSITION", "RECONCILIATION", "INVENTORY_REVIEW"}:
                 _conflict("DAILY_SIMULATION_IDEMPOTENCY_CONFLICT")
             raise
         if replay is not None:
@@ -159,6 +169,21 @@ def mutate_daily(lifecycle, *, operation_name, command, context, request_hash):
                     expected_revision=command.expected_revision,
                     now=now,
                 )
+            elif operation == "INVENTORY_REVIEW":
+                result = InventoryReviewView.model_validate(change_review(work, command, now))
+                complete_replay(work, context=context, request_hash=request_hash, response=result)
+                work.commit()
+                return result
+            elif operation == "RECONCILIATION":
+                try:
+                    result = TradeReconciliationReceipt.model_validate(
+                        reconcile(work, command, now)
+                    )
+                except SimulationAuthorityError as error:
+                    _conflict(error.reason)
+                complete_replay(work, context=context, request_hash=request_hash, response=result)
+                work.commit()
+                return result
             elif operation == "SIMULATION":
                 try:
                     receipt = simulate_inventory(
@@ -166,7 +191,6 @@ def mutate_daily(lifecycle, *, operation_name, command, context, request_hash):
                         SimulationCommand.model_validate(command.model_dump(mode="python")),
                         now,
                         buy_suspension_current=lifecycle._buy_suspension_current,
-                        allow_partial_signal_fill=True,
                     )
                 except SimulationAuthorityError as error:
                     _conflict(error.reason)
@@ -288,6 +312,10 @@ def mutate_daily(lifecycle, *, operation_name, command, context, request_hash):
                 else:
                     raise ValueError("unsupported daily operation")
         except ValueError as error:
+            if operation == "POSITION" and str(error) == "TRADING_CALENDAR_MISSING":
+                from trade_plan_monitor.web.plan_calendar import calendar_error
+
+                raise calendar_error("TRADING_CALENDAR_MISSING", field="symbol") from None
             raise PlanSaveBlockedError("Daily evidence or quantity is invalid") from error
         result = DailyMutationReceipt(id=row["id"], revision=row["revision"], recorded_at=now)
         complete_replay(work, context=context, request_hash=request_hash, response=result)
@@ -359,6 +387,10 @@ def read_daily(lifecycle, *, symbol, trade_date):
             and head["payload"].get("plan_version_id") == active.plan_version_id
         )
         snapshot = None if head is None else head["payload"]
+        if snapshot is not None and inventory_paused(work.daily, symbol):
+            snapshot = {**snapshot, "signals": block_ordinary(snapshot["signals"])}
+            if snapshot.get("next_action") == "CONFIRM_SIMULATED_TRADE":
+                snapshot["next_action"] = "WAIT_FOR_VERIFIED_INPUT_OR_NEXT_SESSION"
         if snapshot is not None and "exception_candidates" in snapshot:
             from trade_plan_monitor.runtime.market_exceptions import (
                 current_exception_authority,
@@ -493,7 +525,8 @@ def _private_fact_target(work, details, command, now, selection):
     ref = resolve_reviewed_fact_target(plan, target, plan_version_id=actual.id)
     rule = next(r for r in plan.ordinary_rules if r.rule_id == ref.owner_id)
     if command.condition_selection is not None and (
-            not supports_ordinary_condition_facts(plan, rule) or ref.validity_scope != "TRADE_DATE"):
+        not supports_ordinary_condition_facts(plan, rule) or ref.validity_scope != "TRADE_DATE"
+    ):
         raise ValueError("public selection requires a supported ordinary TRADE_DATE confirmation")
     if (ref.fact_kind != command.kind
             or json.loads(ref.observation_context)["purpose"] != "ORDINARY_CONFIRMATION"):

@@ -48,6 +48,7 @@ from trade_plan_monitor.backtest.research_input import ResearchValue
 from trade_plan_monitor.domain.daily_hash import daily_hash
 from trade_plan_monitor.domain.daily_plan_validation import daily_draft_content_sha256
 from trade_plan_monitor.domain.plan_hash import daily_plan_content_sha256, plan_sha256
+from trade_plan_monitor.domain.plan_models import activation_is_eligible_on
 from trade_plan_monitor.domain.unified_plan_models import BuySuspensionTradePlan
 from trade_plan_monitor.domain.unified_plan_validation import BuySuspensionPlanDraft
 from trade_plan_monitor.market_data.models import AShareSymbol
@@ -621,14 +622,7 @@ class Schema10PreparationManifest(_Content):
                 raise ValueError("schedule identity differs")
             if source.effective_trade_date is None or source.execution_available_at is None:
                 raise ValueError("source timeline missing")
-            activation = version.snapshot.activation
-            if (
-                activation.mode == "TRADING_DAY"
-                and activation.trading_day != row.effective_trade_date
-            ) or (
-                activation.mode == "DATE_RANGE"
-                and not activation.start_date <= row.effective_trade_date <= activation.end_date
-            ):
+            if not activation_is_eligible_on(version.snapshot.activation, row.effective_trade_date):
                 raise ValueError("schedule outside activation")
             if version.review.reviewed_at > self.reviewed_at:
                 raise ValueError("version review is in future")

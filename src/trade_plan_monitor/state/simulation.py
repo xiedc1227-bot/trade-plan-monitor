@@ -13,11 +13,7 @@ from trade_plan_monitor.domain.risk_scope import blocks_new_entry, risk_fulfille
 from trade_plan_monitor.domain.unified_plan_models import UnifiedTradePlan
 from trade_plan_monitor.market_data.models import ShanghaiDatetime
 from trade_plan_monitor.state.daily_accounting import DailyAccounting
-from trade_plan_monitor.state.daily_state_models import (
-    DailyInventoryView,
-    RiskLotAllocation,
-    permits_partial_signal_fill,
-)
+from trade_plan_monitor.state.daily_state_models import DailyInventoryView, RiskLotAllocation
 from trade_plan_monitor.state.entry_route_attempts import read_entry_route_attempts
 from trade_plan_monitor.state.plan_buy_lifecycle import (
     BUY_LOCKED_AFTER_RISK_EXIT,
@@ -90,7 +86,6 @@ def simulate_inventory(
     identity_factory=None,
     _source_authority_reader=None,
     buy_suspension_current=None,
-    allow_partial_signal_fill: bool = False,
 ) -> SimulationReceipt:
     """Recheck and write effects in the caller-owned UOW, without committing it."""
     from datetime import time
@@ -173,6 +168,11 @@ def simulate_inventory(
         if error.reason == "SOURCE_COVERAGE_INTEGRITY":
             raise SourceCoverageIntegrityError() from None
         _reject(error.reason)
+    if cause["kind"] == "SIGNAL":
+        from trade_plan_monitor.state.inventory_review import REVIEW_PENDING, inventory_paused
+
+        if inventory_paused(work.daily, symbol):
+            _reject(REVIEW_PENDING)
     if cause["kind"] == "SIGNAL" and cause["payload"]["side"] == "BUY":
         from trade_plan_monitor.state.official_close_revocation import rule_revocation_blockers
 
@@ -282,9 +282,6 @@ def simulate_inventory(
         ):
             _reject("DAILY_SIMULATION_SIGNAL_NOT_EXECUTABLE")
         quantity, side = checked["executable_qty"], checked["side"]
-        if (allow_partial_signal_fill and command.quantity < quantity
-                and permits_partial_signal_fill(plan.schema_version, signal)):
-            quantity = command.quantity
         quantities = {"TACTICAL": quantity}
         signal_id = cause["id"]
     else:
@@ -329,6 +326,13 @@ def simulate_inventory(
         # Keep the final check beside effects: source, target or revision changes
         # inside the caller's writer cannot reuse the earlier admission.
         _require_buy_suspension(work, plan, state, now, buy_suspension_current)
+    # Only real ledger writes need a reversal journal. Snapshot after the authority
+    # and legacy checks, while the original lots are still locked and intact.
+    before = None
+    if signal_id is not None and _source_authority_reader is None:
+        from trade_plan_monitor.state.trade_reconciliation import journal_before, journal_fill
+
+        before = journal_before(work, cause["id"])
     position = accounting.simulate(
         symbol=symbol,
         identity=identity,
@@ -435,4 +439,6 @@ def simulate_inventory(
             **({"lot_allocations": recorded_allocations} if recorded_allocations else {}),
         },
     )
+    if before is not None:
+        journal_fill(work, identity, before, now)
     return result

@@ -52,10 +52,47 @@ def _canonical(value):
                       allow_nan=False)
 
 
+def post_pbs_projection(document):
+    """Verify each later extension before comparing with the original PBS digest."""
+    result = filled_route_stop_projection(document)
+    schemas = result["components"]["schemas"]
+    budget = schemas["AIProviderConfiguration"]["properties"]["maxInputChars"]
+    assert _canonical(budget["default"]) == "100000"
+    budget["default"] = 50000
+    bars = schemas["DailySeries"]["properties"]["bars"]
+    assert _canonical(bars["maxItems"]) == "501"
+    bars["maxItems"] = 500
+    assert schemas["DailyFieldBinding"]["properties"]["origin"]["enum"].pop() == "AI_PROPOSED"
+    for model in ("SourceCoverageSummaryView", "SourceObligationView"):
+        rules = schemas[model]["properties"]["rulesVersion"]
+        if model == "SourceCoverageSummaryView":
+            rules = rules["anyOf"][0]
+        assert rules.pop("enum") == ["source-coverage-rules-v1", "source-coverage-rules-v2"]
+        assert "const" not in rules
+        rules["const"] = "source-coverage-rules-v1"
+    for model in ("CapitalSignalReference", "DailySignalApiView", "DailySignalState",
+                  "ResearchConditionEvidence", "ResearchSignalReference",
+                  "UnifiedConditionEvidence", "UnifiedConditionEvidenceInput"):
+        api = model == "DailySignalApiView"
+        key = "executionExpiresAt" if api else "execution_expires_at"
+        assert key not in schemas[model].get("required", ())
+        assert schemas[model]["properties"].pop(key) == {
+            "anyOf": [{"format": "date-time", "type": "string"}, {"type": "null"}],
+            "title": "Executionexpiresat" if api else "Execution Expires At",
+        }
+    command = schemas["DailySimulationCommand"]
+    assert "actualPriceFen" not in command.get("required", ())
+    assert _canonical(command["properties"].pop("actualPriceFen")) == _canonical({
+        "anyOf": [{"exclusiveMinimum": 0.0, "type": "integer"}, {"type": "null"}],
+        "title": "Actualpricefen",
+    })
+    return result
+
+
 def buy_suspension_projection(document):
     """Validate every PBS shape, then remove only its exact reviewed changes."""
     if "FilledRouteStop" in document["components"]["schemas"]:
-        document = filled_route_stop_projection(document)
+        document = post_pbs_projection(document)
     schemas = document["components"]["schemas"]
     for name, digest in (ADDED_SHA256 | CHANGED_SHA256).items():
         assert name in schemas, name
@@ -103,7 +140,7 @@ def assert_pre_pbs_hashes(document, version):
 
 @pytest.fixture(scope="module", params=[1, 2], ids=["compatibility-v1", "canonical-v2"])
 def contract(request):
-    return request.param, filled_route_stop_projection(
+    return request.param, post_pbs_projection(
         generator.build_openapi_document(monitor_contract_version=request.param))
 
 
@@ -182,7 +219,8 @@ def test_pbs_projection_never_erases_unknown_schemas_fields_or_routes(contract):
 def test_both_generated_types_preserve_native_guard_receipts_and_fixed_authority(
     contract, tmp_path,
 ):
-    version, document = contract
+    version, _ = contract
+    document = generator.build_openapi_document(monitor_contract_version=version)
     root = Path(__file__).resolve().parents[2]
     node = shutil.which("node")
     compiler = root / "web/node_modules/typescript/bin/tsc"

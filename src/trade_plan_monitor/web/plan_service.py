@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import sqlite3
 from collections.abc import Callable
 from contextlib import closing, contextmanager
@@ -181,6 +182,7 @@ class PersistentPlanWebLifecycle:
         self._engine: Engine | None = None
         self._session_factory: sessionmaker[Session] | None = None
         self._source_coverage_cursor = SourceCoverageCursorCodec()
+        self._calendar_lock = asyncio.Lock()
         self._buy_suspension_current = None
 
     def bind_buy_suspension_current(self, current):
@@ -330,6 +332,12 @@ class PersistentPlanWebLifecycle:
     async def get_plan_activation_state(self, *, symbol: str) -> ActivePlanView | None:
         return await self._run(self._get_plan_activation_state_sync, symbol=symbol)
 
+    async def prepare_plan_calendar(self, *, command, context, load):
+        from trade_plan_monitor.web.plan_calendar import prepare_calendar
+
+        async with self._calendar_lock:
+            return await prepare_calendar(self, command=command, context=context, load=load)
+
     async def mutate_daily(self, *, operation, command, context):
         from trade_plan_monitor.web.daily_service import mutate_daily
 
@@ -340,6 +348,27 @@ class PersistentPlanWebLifecycle:
             context=context,
             operation_name=operation,
         )
+
+    async def inventory_review(self, *, version_id):
+        from trade_plan_monitor.state.inventory_review import read_review
+        from trade_plan_monitor.web.routers.daily_plans import InventoryReviewView
+
+        def read():
+            with self._unit_of_work() as work:
+                return InventoryReviewView.model_validate(read_review(work, version_id))
+
+        return await self._run(read)
+
+    async def reconciliation_choices(self, *, version_id):
+        from trade_plan_monitor.state.trade_reconciliation import reconciliation_choices
+        from trade_plan_monitor.web.routers.daily_plans import TradeReconciliationOption
+
+        def read():
+            with self._unit_of_work() as work:
+                return tuple(TradeReconciliationOption.model_validate(item)
+                             for item in reconciliation_choices(work, version_id))
+
+        return await self._run(read)
 
     async def read_daily(self, *, symbol, trade_date):
         from trade_plan_monitor.web.daily_service import read_daily

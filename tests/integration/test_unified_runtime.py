@@ -202,6 +202,21 @@ def test_mixed_condition_rejects_stale_official_daily_series(current_chain):
     assert result.snapshot["signals"] == []
 
 
+def _minute_only_pipeline(chain):
+    class NoProvider:
+        def __getattr__(self, name):
+            raise AssertionError("minute-only plan made unexpected provider call " + name)
+
+    pipeline = object.__new__(ProductionMonitorPipeline)
+    pipeline._work = chain.plans._unit_of_work
+    pipeline._clock = SimpleNamespace(now=lambda: chain.now)
+    pipeline.provider = NoProvider()
+    pipeline._daily_basis_cache = {}
+    pipeline._runtime_generation = uuid4()
+    pipeline.is_open_on = lambda day: True
+    return pipeline
+
+
 def test_production_preparer_reuses_exact_persisted_prefix_without_extra_quote(current_chain):
     import asyncio
     chain = current_chain
@@ -211,14 +226,10 @@ def test_production_preparer_reuses_exact_persisted_prefix_without_extra_quote(c
         work.history.upsert_minutes(inputs.minute_prefix)
         work.history.upsert_five_minute(**inputs.five_minute_bars[0].model_dump())
         work.commit()
-    class NoProvider:
-        def __getattr__(self, name):
-            raise AssertionError("minute-only plan made unexpected provider call " + name)
-    pipeline = SimpleNamespace(_work=chain.plans._unit_of_work,
-        _clock=SimpleNamespace(now=lambda: chain.now), provider=NoProvider(),
-        _daily_basis_cache={}, _runtime_generation=uuid4(), is_open_on=lambda day: True)
-    prepared = asyncio.run(ProductionMonitorPipeline.prepare_daily_inputs(
-        pipeline, chain.plan, chain.now, None, inputs.minute_prefix))
+    pipeline = _minute_only_pipeline(chain)
+    prepared = asyncio.run(
+        pipeline.prepare_daily_inputs(chain.plan, chain.now, None, inputs.minute_prefix)
+    )
     assert prepared.minute_prefix == inputs.minute_prefix
     assert prepared.five_minute_bars == inputs.five_minute_bars
     assert prepared.series is None
@@ -232,14 +243,10 @@ def test_close_only_preparer_needs_no_derived_history(current_chain):
     with chain.plans._unit_of_work() as work:
         work.history.upsert_minutes(inputs.minute_prefix)
         work.commit()
-    class NoProvider:
-        def __getattr__(self, name):
-            raise AssertionError("minute-only plan made unexpected provider call " + name)
-    pipeline = SimpleNamespace(_work=chain.plans._unit_of_work,
-        _clock=SimpleNamespace(now=lambda: chain.now), provider=NoProvider(),
-        _daily_basis_cache={}, _runtime_generation=uuid4(), is_open_on=lambda day: True)
-    prepared = asyncio.run(ProductionMonitorPipeline.prepare_daily_inputs(
-        pipeline, chain.plan, chain.now, None, inputs.minute_prefix))
+    pipeline = _minute_only_pipeline(chain)
+    prepared = asyncio.run(
+        pipeline.prepare_daily_inputs(chain.plan, chain.now, None, inputs.minute_prefix)
+    )
     assert prepared.minute_prefix == inputs.minute_prefix
     assert prepared.five_minute_bars == inputs.five_minute_bars
     assert prepared.series is None

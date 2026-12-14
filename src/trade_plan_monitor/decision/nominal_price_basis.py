@@ -110,7 +110,7 @@ def _header_end(source_text, plan_start, plan_end):
 def _activation_date_spans(source_text, activation, header_start, header_end):
     if getattr(activation, "mode", None) == "DATE_RANGE":
         field = "start_date"
-    elif getattr(activation, "mode", None) == "TRADING_DAY":
+    elif getattr(activation, "mode", None) in {"TRADING_DAY", "FROM_TRADING_DAY"}:
         field = "trading_day"
     else:
         return {}

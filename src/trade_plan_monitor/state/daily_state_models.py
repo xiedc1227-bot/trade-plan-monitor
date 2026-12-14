@@ -454,6 +454,8 @@ class DailyRiskState(DailyValue):
     scope_evidence: str
     evidence_ids: tuple[str, ...]
     earliest_execution_date: date | None
+    execution_window: Literal["NEXT_EXCHANGE_SESSION_ONLY"] | None = Field(
+        default=None, exclude_if=lambda v: v is None)
     blockers: tuple[str, ...]
     risk_id: str | None = None
     revision: Qty | None = None
@@ -482,6 +484,8 @@ class DailyRiskState(DailyValue):
 
     @model_validator(mode="after")
     def branch(self):
+        if self.execution_window is not None and self.kind != "SEVERE_TECHNICAL":
+            raise ValueError("only severe technical risk accepts an explicit execution window")
         priorities = {"SEVERE_TECHNICAL": 2, "ORDINARY_TECHNICAL": 3}
         if self.priority != priorities[self.kind]:
             raise ValueError("risk priority differs from its branch")

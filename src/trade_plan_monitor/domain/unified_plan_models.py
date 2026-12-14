@@ -6,17 +6,21 @@ from decimal import Decimal
 from typing import Annotated, Literal, Self
 
 from pydantic import BeforeValidator, Field, Tag, field_serializer, field_validator, model_validator
+from pydantic.json_schema import SkipJsonSchema
 
 from trade_plan_monitor.domain.daily_plan_models import (
     Comparator,
     DailyActivation,
     DailyCandleRatio,
     DailyCloseSequence,
+    DailyDayActivation,
     DailyIndependentEvent,
     DailyIndicatorCompare,
+    DailyManualActivation,
     DailyMetadata,
     DailyPriceCompare,
     DailyPriceInRange,
+    DailyRangeActivation,
     DailyRiskBranch,
     DailyTradePlan,
     DailyTradingRules,
@@ -351,13 +355,51 @@ class UnifiedRule(DailyValue):
         return self
 
 
+def _one_minute(value):
+    if type(value) is not int or value != 1:
+        raise ValueError("one completed minute required")
+    return value
+
+
+OneMinute = Annotated[Literal[1], BeforeValidator(_one_minute)]
+
+
+class MinutePriceThreshold(DailyValue):
+    """A single completed source minute. This type is deliberately alert-only."""
+
+    type: Literal["MINUTE_PRICE_THRESHOLD"]
+    timeframe_minutes: OneMinute
+    field: Literal["CLOSE", "HIGH", "LOW"]
+    operator: Literal["GTE", "LTE"]
+    price_fen: Fen
+
+
+class OneMinuteConfirmation(DailyValue):
+    kind: Literal["COMPLETED_BAR_CLOSE"]
+    timeframe_minutes: OneMinute
+
+
+AlertCondition = UnifiedCondition | Annotated[MinutePriceThreshold, Tag("minute-observation")]
+AlertConfirmation = UnifiedConfirmation | Annotated[
+    OneMinuteConfirmation, Tag("minute-observation")
+]
+
+
 class UnifiedAlertRule(DailyValue):
     """Source-defined reminder authority, without simulated liquidation authority."""
 
     kind: Literal["RISK_ALERT"]
     rule_id: Identifier
-    condition: UnifiedCondition
-    confirmation: UnifiedConfirmation
+    condition: AlertCondition
+    confirmation: AlertConfirmation
+
+    @model_validator(mode="after")
+    def alert_period(self) -> Self:
+        if isinstance(self.condition, MinutePriceThreshold) != isinstance(
+            self.confirmation, OneMinuteConfirmation
+        ):
+            raise ValueError("a minute price observation requires the exact one-minute close")
+        return self
 
 
 class UnifiedExecutionPolicy(DailyValue):
@@ -385,6 +427,8 @@ class UnifiedPositionPolicy(DailyValue):
 
 class UnifiedRiskBranch(DailyRiskBranch):
     condition: UnifiedCondition | None
+    execution_window: Literal["NEXT_EXCHANGE_SESSION_ONLY"] | None = Field(
+        default=None, exclude_if=lambda v: v is None)
     rule_id: Identifier | None = Field(default=None, exclude_if=lambda v: v is None)
     holding_scope: RiskHoldingScope | None = Field(default=None, exclude_if=lambda v: v is None)
     risk_line_fen: Fen | None = Field(default=None, exclude_if=lambda v: v is None)
@@ -393,6 +437,8 @@ class UnifiedRiskBranch(DailyRiskBranch):
 
     @model_validator(mode="after")
     def explicit_severe_condition(self) -> Self:
+        if self.execution_window is not None and self.kind != "SEVERE_TECHNICAL":
+            raise ValueError("only severe technical risk accepts an explicit execution window")
         if (self.kind == "SEVERE_TECHNICAL") != (self.condition is not None):
             raise ValueError("severe risk requires its explicit reviewed condition")
         if (self.risk_line_fen is None) != (self.risk_comparison is None):
@@ -424,6 +470,7 @@ class FilledRouteRiskBranch(UnifiedRiskBranch):
     kind: Literal["ORDINARY_TECHNICAL"]
     evidence_mode: Literal["ONE_OFFICIAL_CLOSE"]
     condition: None
+    execution_window: SkipJsonSchema[None] = Field(default=None, exclude=True)
     suspension_confirmation_policy: None = None
     holding_scope: None = Field(default=None, exclude_if=lambda v: v is None)
     risk_line_fen: None = Field(default=None, exclude_if=lambda v: v is None)
@@ -515,6 +562,19 @@ def check_buy_lifecycle(plan):
     raise ValueError("BUY lifecycle needs the entry rule's filled-route stop")
 
 
+class UnifiedFromDayActivation(DailyValue):
+    """An inclusive start date with no automatic end to monitoring."""
+
+    mode: Literal["FROM_TRADING_DAY"]
+    trading_day: date
+
+
+UnifiedActivation = Annotated[
+    DailyManualActivation | DailyDayActivation | DailyRangeActivation | UnifiedFromDayActivation,
+    Field(discriminator="mode"),
+]
+
+
 class UnifiedTradePlan(DailyTradePlan):
     schema_version: Literal[5] = 5
     execution_mode: Literal["CONDITION_PLAN"] = "CONDITION_PLAN"
@@ -525,7 +585,7 @@ class UnifiedTradePlan(DailyTradePlan):
     name: str = Field(min_length=1, max_length=100)
     market: Literal["SSE", "SZSE", "BSE"]
     metadata: DailyMetadata
-    activation: DailyActivation
+    activation: UnifiedActivation
     levels: UnifiedLevels | None
     position: UnifiedPositionPolicy
     trading_rules: DailyTradingRules

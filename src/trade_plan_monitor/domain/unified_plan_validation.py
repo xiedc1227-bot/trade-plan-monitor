@@ -22,6 +22,8 @@ from trade_plan_monitor.domain.daily_plan_validation import (
 )
 from trade_plan_monitor.domain.risk_scope import RiskHoldingScope
 from trade_plan_monitor.domain.unified_plan_models import (
+    AlertCondition,
+    AlertConfirmation,
     BuySuspensionDefinition,
     BuySuspensionTradePlan,
     DailyBuyLifecycle,
@@ -33,6 +35,7 @@ from trade_plan_monitor.domain.unified_plan_models import (
     Schema11Condition,
     Schema11PlanVersion,
     Schema11TradePlan,
+    UnifiedActivation,
     UnifiedCondition,
     UnifiedConfirmation,
     UnifiedExecutionPolicy,
@@ -70,6 +73,8 @@ class UnifiedDraftRule(DailyValue):
 
 class UnifiedDraftRisk(DailyDraftRisk):
     condition: UnifiedCondition | None
+    execution_window: Literal["NEXT_EXCHANGE_SESSION_ONLY"] | None = Field(
+        default=None, exclude_if=lambda v: v is None)
     rule_id: Identifier | None = Field(default=None, exclude_if=lambda v: v is None)
     holding_scope: RiskHoldingScope | None = Field(default=None, exclude_if=lambda v: v is None)
     risk_line_fen: int | None = Field(default=None, strict=True, gt=0,
@@ -77,12 +82,18 @@ class UnifiedDraftRisk(DailyDraftRisk):
     risk_comparison: Literal["LT", "LTE"] | None = Field(
         default=None, exclude_if=lambda v: v is None)
 
+    @model_validator(mode="after")
+    def severe_window(self):
+        if self.execution_window is not None and self.kind != "SEVERE_TECHNICAL":
+            raise ValueError("only severe technical risk accepts an explicit execution window")
+        return self
+
 
 class UnifiedDraftAlertRule(DailyValue):
     kind: Literal["RISK_ALERT"] | None
     rule_id: Identifier | None
-    condition: UnifiedCondition | None
-    confirmation: UnifiedConfirmation | None
+    condition: AlertCondition | None
+    confirmation: AlertConfirmation | None
 
 
 class UnifiedDraftPosition(UnifiedPositionPolicy):
@@ -103,7 +114,7 @@ class UnifiedPlanDraft(DailyPlanDraft):
     schema_version: Literal[5] = 5
     execution_mode: Literal["CONDITION_PLAN"] = "CONDITION_PLAN"
     execution_version: Literal["condition-plan-v1"] = "condition-plan-v1"
-    activation: DailyActivation | None
+    activation: UnifiedActivation | None
     levels: UnifiedDraftLevels | None
     position: UnifiedDraftPosition
     monitoring: UnifiedMonitoring | None

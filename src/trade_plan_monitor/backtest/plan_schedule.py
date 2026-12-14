@@ -20,6 +20,7 @@ from trade_plan_monitor.domain.market_linkage_models import MarketLinkedTradePla
 from trade_plan_monitor.domain.p2_policy_models import P2TradePlan
 from trade_plan_monitor.domain.p3_policy_models import P3TradePlan
 from trade_plan_monitor.domain.plan_hash import daily_plan_content_sha256, plan_sha256
+from trade_plan_monitor.domain.plan_models import activation_is_eligible_on
 from trade_plan_monitor.domain.unified_plan_models import UnifiedTradePlan
 from trade_plan_monitor.market_data.models import TradingDay
 
@@ -148,12 +149,7 @@ class LoopPlanVersion(ResearchValue):
 
     def permits_date(self, day: date) -> bool:
         """Scheduling cannot widen the plan's activation envelope or rule validity."""
-        activation = self.snapshot.activation
-        if activation.mode == "TRADING_DAY":
-            return day == activation.trading_day
-        if activation.mode == "DATE_RANGE":
-            return activation.start_date <= day <= activation.end_date
-        return True
+        return activation_is_eligible_on(self.snapshot.activation, day)
 
 
 class LoopScheduleEntry(ResearchValue):

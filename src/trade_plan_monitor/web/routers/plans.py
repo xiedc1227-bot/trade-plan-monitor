@@ -844,6 +844,8 @@ PlanReadinessDependency = Annotated[PlanReadinessService, Depends(get_plan_readi
 class PlanOperationService(PlanExtractionService, Protocol):
     """Application-service contract for atomic idempotency, revision, and audit work."""
 
+    async def prepare_plan_calendar(self, *, command, context, load): ...
+
     async def list_plan_versions(
         self,
         *,
