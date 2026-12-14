@@ -16,6 +16,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ValidationError
 
+from trade_plan_monitor.ai.ai_treatment_guards import trade_touch_required
 from trade_plan_monitor.ai.models import (
     DIAGNOSTIC_SCHEMA_FIELDS,
     AIProviderConfig,
@@ -24,6 +25,7 @@ from trade_plan_monitor.ai.models import (
     PlanExtractionResult,
     PlanExtractionStatus,
 )
+from trade_plan_monitor.ai.official_close_wire import FullExitTargetMismatch
 from trade_plan_monitor.ai.plan_extraction import (
     BuySuspensionPlanExtractionOutput,
     BuySuspensionPlanExtractionResult,
@@ -41,7 +43,7 @@ from trade_plan_monitor.ai.provider import (
     PlanExtractionRequest,
     RawAIResponse,
 )
-from trade_plan_monitor.ai.review import MappingValidationError
+from trade_plan_monitor.ai.review import MappingValidationError, server_source_clauses
 from trade_plan_monitor.domain.plan_validation import (
     ValidationIssue,
     ValidationSeverity,
@@ -49,6 +51,7 @@ from trade_plan_monitor.domain.plan_validation import (
 from trade_plan_monitor.domain.unified_plan_models import DailyBuyLifecycle
 
 if TYPE_CHECKING:
+    from trade_plan_monitor.ai.source_close_plan import DeclaredPosition
     from trade_plan_monitor.backtest.preparation_models import PreparationSource
     from trade_plan_monitor.state.source_coverage_values import CoverageInputs
 
@@ -63,6 +66,54 @@ class _UntrustedOutputError(ValueError):
     def __init__(self, category: str) -> None:
         self.category = category
         super().__init__(category)
+
+
+class _ShareMismatch(ValueError):
+    """User-visible comparisons; the diagnostic log only gets a fixed category."""
+
+    def __init__(self, issues: tuple[ValidationIssue, ...]):
+        self.issues = issues
+        super().__init__("Share counts differ from source")
+
+
+_POSITION_LABELS = {
+    "max_qty": "持仓上限", "current_qty": "当前持仓",
+    "core_qty": "核心仓", "tactical_qty": "机动仓",
+}
+
+
+def _check_source_shares(
+    parsed: object, stated: DeclaredPosition, *, compact: bool,
+) -> None:
+    """Report all differences before lot-size and allocation constraints hide them."""
+    if not isinstance(parsed, dict):
+        return
+    if compact:
+        if parsed.get("format") != "official-close-v1":
+            return
+        reported = parsed
+    else:
+        draft = parsed.get("draft")
+        if not isinstance(draft, dict) or not isinstance(position := draft.get("position"), dict):
+            return
+        limit = position.get("limit") if draft.get("schema_version") == 9 else position
+        # The general wire has no separate current total. Never label a sum as model output.
+        reported = {
+            "max_qty": limit.get("max_qty") if isinstance(limit, dict) else None,
+            "core_qty": position.get("core_target_qty"),
+            "tactical_qty": position.get("tactical_target_qty"),
+        }
+    issues = []
+    for field, expected in stated.quantities().items():
+        actual = reported.get(field)
+        # Malformed fields are handled by the existing strict schema. Never echo arbitrary text.
+        if type(actual) is int and 0 <= actual <= 9_007_199_254_740_991 and actual != expected:
+            issues.append(_blocking_error(
+                "AI_POSITION_QTY_MISMATCH", "position." + field,
+                f"{_POSITION_LABELS[field]}不一致。原文 {expected} 股，AI 提取 {actual} 股。",
+            ))
+    if issues:
+        raise _ShareMismatch(tuple(issues))
 
 
 async def extract_plan(
@@ -81,6 +132,20 @@ async def extract_plan(
         source_text,
         prompt_version=config.prompt_version,
     )
+    if config.prompt_version == PLAN_EXTRACTION_PROMPT_V14:
+        clauses = server_source_clauses(source_text)
+        for index, clause in enumerate(clauses):
+            following = clauses[index + 1].excerpt if index + 1 < len(clauses) else ""
+            if trade_touch_required(clause.excerpt, following):
+                return _failure_result(
+                    request_id=request_id, config=config,
+                    source_text_sha256=sha256(source_text.encode("utf-8")).hexdigest(),
+                    status=PlanExtractionStatus.INVALID_OUTPUT,
+                    issue_code="AI_TRADE_TOUCH_UNAVAILABLE",
+                    issue_path=f"source.{clause.clause_id}[{clause.start}-{clause.end}]",
+                    issue_message="Trade-level price data is unavailable for this condition.",
+                    stage="request", reason="MAPPING", diagnostic_path="source_text",
+                )
     result = await _extract_output(
         request_id=request_id,
         source_text=source_text,
@@ -282,11 +347,28 @@ async def _extract_output[OutputT: BaseModel](
             raise _UntrustedOutputError("SCHEMA")
         output = _parse_untrusted_output(
             raw.content, prompt_version=config.prompt_version, output_model=output_model,
+            source_text=source_text,
             route_stop=route_stop,
             daily_entry=daily_entry,
             execution_open_max_fen=None if open_ceiling is None else open_ceiling.value,
             confirmation_index_gates=index_gates,
             buy_lifecycle=buy_lifecycle,
+        )
+    except _ShareMismatch as error:
+        first = error.issues[0]
+        return _failure_result(
+            request_id=request_id, config=config, source_text_sha256=source_text_sha256,
+            status=PlanExtractionStatus.INVALID_OUTPUT, issue_path=first.path,
+            issue_code=first.code, issue_message=first.message, additional_issues=error.issues[1:],
+            raw=raw, stage="mapping", reason="MAPPING", diagnostic_path="draft",
+        )
+    except FullExitTargetMismatch as error:
+        return _failure_result(
+            request_id=request_id, config=config, source_text_sha256=source_text_sha256,
+            status=PlanExtractionStatus.INVALID_OUTPUT, issue_path=error.path,
+            issue_code="AI_FULL_EXIT_TARGET_MISMATCH",
+            issue_message="Selling all holdings requires both retained targets to be zero.",
+            raw=raw, stage="mapping", reason="MAPPING", diagnostic_path="draft",
         )
     except _UntrustedOutputError as error:
         return _failure_result(
@@ -447,6 +529,7 @@ def _parse_untrusted_output[OutputT: BaseModel](
     content: str,
     *,
     prompt_version: str,
+    source_text: str | None = None,
     output_model: type[OutputT] = CurrentPlanExtractionOutput,
     route_stop: bool = False,
     daily_entry: bool = False,
@@ -474,6 +557,25 @@ def _parse_untrusted_output[OutputT: BaseModel](
         parse_constant=reject_non_finite,
     )
     _enforce_json_budget(parsed)
+    close_proof = None
+    if (source_text is not None and prompt_version == PLAN_EXTRACTION_PROMPT_V14
+            and output_model is CurrentPlanExtractionOutput):
+        from trade_plan_monitor.ai.source_close_plan import close_plan_proof, declared_position
+
+        close_proof = close_plan_proof(source_text)
+        stated = close_proof.position if close_proof else declared_position(source_text)
+        if stated is not None:
+            _check_source_shares(parsed, stated, compact=close_proof is not None)
+        if close_proof is not None:
+            from trade_plan_monitor.ai.official_close_wire import expand_close_answer
+
+            try:
+                parsed = expand_close_answer(content, source_text, close_proof)
+            except (ValidationError, FullExitTargetMismatch):
+                raise
+            except ValueError:
+                raise _UntrustedOutputError("SCHEMA") from None
+            _enforce_json_budget(parsed)
     normalized = json.dumps(
         parsed,
         ensure_ascii=False,
@@ -483,6 +585,12 @@ def _parse_untrusted_output[OutputT: BaseModel](
     output = output_model.model_validate_json(normalized)
     target = getattr(output, "root", output)
     draft = getattr(target, "draft", None)
+    if close_proof is None and (
+        getattr(getattr(draft, "activation", None), "mode", None) == "FROM_TRADING_DAY"
+        or any(getattr(branch, "execution_window", None) is not None
+               for branch in getattr(draft, "risk_branches", ()))
+    ):
+        raise _UntrustedOutputError("SCHEMA")
     if (not route_stop or prompt_version != PLAN_EXTRACTION_PROMPT_V14) and any(
         getattr(branch, "route_stop", None) is not None
         for branch in getattr(draft, "risk_branches", ())
@@ -579,6 +687,7 @@ def _failure_result(
     issue_code: str,
     issue_path: str,
     issue_message: str,
+    additional_issues: tuple[ValidationIssue, ...] = (),
     raw: RawAIResponse | None = None,
     stage: str,
     reason: str,
@@ -597,7 +706,9 @@ def _failure_result(
         prompt_version=config.prompt_version,
         source_text_sha256=source_text_sha256,
         draft=None,
-        validation_issues=(_blocking_error(issue_code, issue_path, issue_message),),
+        validation_issues=(
+            _blocking_error(issue_code, issue_path, issue_message), *additional_issues,
+        ),
         usage=_usage_snapshot(raw) if raw is not None else None,
         diagnostic=_diagnostic(
             stage=stage,

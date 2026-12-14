@@ -7,6 +7,7 @@ from typing import Literal
 
 from trade_plan_monitor.ai.ai_treatment_guards import binding_supported, trading_directive
 from trade_plan_monitor.ai.daily_review import DailyMapping, semantic_values
+from trade_plan_monitor.ai.minute_observation import explicit_observation
 from trade_plan_monitor.ai.source_boundaries import (
     close_statement_requires_proof,
     natural_background_treatments,
@@ -447,7 +448,16 @@ def analyze_source(draft, mapping, source, *, normalization=None, controls=None,
             kind, scope = ("CONTEXT", "PLAN") if treatment else ("UNKNOWN", "UNKNOWN")
             state = "CONTEXT_VERIFIED" if treatment else "UNRESOLVED"
             meaning = None if treatment is None else canonical(dict(treatment=treatment))
-            if (not treatment and mapped is not None and mapped.disposition == "CONTEXT"
+            if (not treatment and mapped is not None and mapped.excerpt == clause.excerpt
+                    and partition_at(partitions, clause.start) != "B"
+                    and explicit_observation(draft, mapped, bindings)):
+                path = mapped.paths
+                kind, scope, state = "PREDICATE", "ALERT", "MAPPED"
+                meaning = canonical(dict(treatment="EXPLICIT_MINUTE_OBSERVATION",
+                                         expected={p: values[p] for p in path}))
+                for proven in path:
+                    proven_paths.setdefault(proven, set()).add(clause.clause_id)
+            elif (not treatment and mapped is not None and mapped.disposition == "CONTEXT"
                     and mapped.semantic_role in {"HISTORICAL", "ACCOUNT", "COMMENTARY"}
                     and not mapped.paths and mapped.reason and mapped.reason.strip()
                     and not trading_directive(mapped.excerpt)

@@ -41,6 +41,31 @@ _NUMBER = re.compile(r"(?<![\d.\-])\d+(?:\.\d+)?(?![\d.])")
 _ROUTE_LINE = re.compile(r"\.route_stop\.lines_fen\[[01]\]\Z")
 
 
+_TRADE_TOUCH = re.compile(
+    r"逐笔(?:成交|监测|监控|价格|行情|触[及达])|(?:每一?笔成交价|实时触[及达])|"
+    r"(?:(?:一旦?|盘中)(?:价格|股价|成交价)?|价格|股价|成交价)触[及达碰][^。；]{0,48}?"
+    r"(?:立刻|立即|马上|即刻|即提醒|就提醒)|"
+    r"\b(?:tick[- ]by[- ]tick|every tick|each trade price)\b",
+    re.IGNORECASE,
+)
+
+
+def trade_touch_required(excerpt: str, following: str = "") -> bool:
+    """Identify explicit tick requirements without inferring them from a price alone."""
+    context = excerpt + (following[:64] if excerpt.endswith(("，", ",")) else "")
+    for match in _TRADE_TOUCH.finditer(context):
+        if match.start() >= len(excerpt):
+            break
+        before = excerpt[:match.start()].rstrip()
+        if re.search(r"(?:不要求|不需要|无需|不用|不按|忽略|不使用|不依赖|非|"
+                     r"without|ignore|do not use|no)\s*$", before, re.IGNORECASE):
+            continue
+        if re.search(r"提醒|通知|预警|买入|卖出|监测|监控|必须|要求|\b(?:alert|notify|monitor)\b",
+                     context, re.IGNORECASE):
+            return True
+    return False
+
+
 def trading_directive(excerpt: str) -> bool:
     return bool(_DIRECTIVE.search(excerpt) or _BUY_PROHIBITION.search(excerpt))
 

@@ -4,8 +4,11 @@ import re
 from dataclasses import dataclass, replace
 from decimal import Decimal
 
+from trade_plan_monitor.ai.review import server_source_clauses
 from trade_plan_monitor.ai.source_boundaries import source_partitions
+from trade_plan_monitor.ai.source_close_plan import close_plan_proof
 from trade_plan_monitor.ai.source_context import historical_purchase_quantity
+from trade_plan_monitor.ai.source_exit_review import position_evidence
 from trade_plan_monitor.domain.daily_hash import canonical, daily_hash
 from trade_plan_monitor.domain.daily_scope import scope_hash
 
@@ -474,10 +477,42 @@ def simulated_plan_preamble(source: str) -> tuple[LiteralSentence, ...]:
     return (*preamble, *trading_rules)
 
 
+def _close_plan_sentences(source, digest, proof):
+    """Retain exact clause ownership and the cardinality of the closed policy graph."""
+    sizes = (
+        ("ordinary_rules", 0),
+        ("risk_branches", sum(k.endswith(".kind") and k.startswith("risk_branches[")
+                              for k in proof.values)),
+        ("alert_rules", sum(k.endswith(".rule_id") and k.startswith("alert_rules[")
+                            for k in proof.values)),
+        *((path + ".conditions", 2) for path, value in proof.values.items()
+          if path.endswith(".condition") and value == "ALL"),
+    )
+    group = daily_hash("official-close-source-v1", dict(
+        source_hash=digest, values=proof.values, collection_sizes=sizes,
+    ))
+    for clause in server_source_clauses(source):
+        paths = tuple(p for p, ids in proof.citations.items() if clause.clause_id in ids)
+        scope = ("RISK" if any(p.startswith("risk_branches[") for p in paths) else
+                 "ALERT" if any(p.startswith("alert_rules[") for p in paths) else "PLAN")
+        # A logical parent is bound as ALL, but the executable payload is a tree.
+        # Its separate .type and collection size prove that representation.
+        expected = tuple((p, proof.values[p]) for p in paths if not p.endswith(".condition"))
+        yield LiteralSentence(
+            clause.start, clause.end, group, scope, expected,
+            tuple((p, clause.start, clause.end) for p in paths),
+            context=None if paths else "OFFICIAL_CLOSE_PLAN_HEADING", collection_sizes=sizes,
+        )
+
+
 def literal_sentences(source, *, draft=None, include_report_forms=True):
     """Unrecognized sentences and every unknown suffix remain outside this registry."""
     result, ordinary_index, alert_index = [], 0, 0
     digest = scope_hash(source)
+    if draft is not None and draft.schema_version == 5:
+        proof = close_plan_proof(source)
+        if proof is not None:
+            return tuple(_close_plan_sentences(source, digest, proof))
     for sentence in re.finditer(r"[^。；]*(?:[。；]|\Z)", source):
         text = sentence.group().lstrip()
         start = sentence.start() + len(sentence.group()) - len(text)
@@ -556,6 +591,15 @@ def literal_sentences(source, *, draft=None, include_report_forms=True):
                               collection_sizes=(*row.collection_sizes, *sizes))),
                           collection_sizes=(*row.collection_sizes, *sizes))
                   if row.context is None else row for row in result]
+    if draft is not None:
+        for clause, fields in position_evidence(source, draft.schema_version):
+            group = daily_hash("source-position-v1", dict(
+                source_hash=digest, clause_id=clause.clause_id, fields=fields,
+            ))
+            result.append(LiteralSentence(
+                clause.start, clause.end, group, "PLAN", tuple(fields.items()),
+                tuple((p, clause.start, clause.end) for p in fields),
+            ))
     result.extend(_historical_buy_exclusion(source, digest))
     if not include_report_forms:
         return tuple(result)

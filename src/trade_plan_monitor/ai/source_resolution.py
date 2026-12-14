@@ -6,6 +6,7 @@ normal explicit review; it never verifies a future market condition.
 """
 
 import re
+from datetime import date
 from decimal import Decimal
 
 _DEFERRED_BUY_REASSESSMENT = re.compile(
@@ -36,8 +37,17 @@ def requires_buy_reassessment(text):
     return bool(_reassessment_amounts(text))
 
 
+def explicit_sale_of_all(text):
+    """Require a complete sell instruction, never a negated, conditional or quoted fragment."""
+    return bool(re.fullmatch(
+        r"(?:下一(?:个)?交易日)?(?:卖出全部(?:持仓|仓位)|全部卖出|清仓)[；;。]?", text.strip()
+    ))
+
+
 def _full_exit(text):
     """A literal liquidation statement, excluding questions and negation."""
+    if explicit_sale_of_all(text):
+        return True
     return bool(re.search(r"确认全部退出|退出全部(?:持仓|仓位|\d+股)", text)) and not re.search(
         r"不确认|不退出|不应|不得|不能|并非|不是|是否|取消|撤销|\?|？", text
     )
@@ -325,28 +335,32 @@ def normalize_source_conditions(data, text):
             rule["condition"] = rewrite(condition, prices(condition)) or condition
 
 
-def normalize_prior_recovery(data, source):
-    """Expose a source's explicit recovery-before-retest stage; never quantify the retest.
-
-    Only start a new recovery window when this source explicitly states that the
-    price has not yet recovered. Its confirmed effective date is preparation
-    metadata, not an invented historical observation or lookback parameter.
-    """
-    text = plain(source.text)
+def prior_recovery_condition(text: str, effective_trade_date: date | None) -> dict | None:
+    """Derive a new recovery window from explicit source conditions and its confirmed date."""
+    text = plain(text)
     matches = re.findall(
         r"如果完整日K(?:首次)?重新(?:收盘站上|收回)(\d+(?:\.\d+)?)(以上)?", text
     )
-    if not source.effective_trade_date or len(set(matches)) != 1:
-        return
+    if not effective_trade_date or len(set(matches)) != 1:
+        return None
     price, above = matches[0]
     unrecovered = rf"仍未重新收复{re.escape(price)}|收盘\d+(?:\.\d+)?仍低于{re.escape(price)}"
     if not re.search(unrecovered, text):
-        return
+        return None
     if not any(match["price"] is None or Decimal(match["price"]) == Decimal(price)
                for match in _PREVIOUS_CLOSE_RETEST.finditer(text)):
-        return
+        return None
     threshold = Decimal(price) * 100
     if threshold != int(threshold):
+        return None
+    return dict(type='DAILY_PRIOR_CLOSE', since_date=str(effective_trade_date),
+                price_fen=int(threshold), comparator='GTE' if above else 'GT')
+
+
+def normalize_prior_recovery(data, source):
+    """Expose the explicit recovery-before-retest stage while retaining the retest wording."""
+    prior = prior_recovery_condition(source.text, source.effective_trade_date)
+    if prior is None:
         return
     for rule in data['ordinary_rules']:
         root = rule.get('condition')
@@ -367,10 +381,8 @@ def normalize_prior_recovery(data, source):
             and c.get('reference', {}).get('mode') == 'FIXED'
             and re.search(r'完整日K(?:首次)?重新(?:收盘站上|收回)',
                           c['reference'].get('source', ''))
-            and Decimal(str(c['reference']['value'])) == threshold)]
-        root['conditions'] = [dict(type='DAILY_PRIOR_CLOSE',
-            since_date=str(source.effective_trade_date), price_fen=int(threshold),
-            comparator='GTE' if above else 'GT'), *retained]
+            and Decimal(str(c['reference']['value'])) == prior['price_fen'])]
+        root['conditions'] = [prior.copy(), *retained]
 
 
 def interpretation_matches(path, value, excerpt, draft):

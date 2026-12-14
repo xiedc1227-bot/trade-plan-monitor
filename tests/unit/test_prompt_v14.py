@@ -138,6 +138,42 @@ def test_v14_yuegui_confirmed_source_keeps_twenty_percent_headroom():
     PlanExtractionRequest(request_id=uuid4(), config=config, prompt=prompt)
 
 
+@pytest.mark.parametrize("instruction", [
+    "必须逐笔监测成交价，进入区间立即提醒。",
+    "股价一触及 19.50 元就立即买入 500 股。",
+    "盘中实时触达压力区时通知我。",
+    "股价触及 19.50 元立即提醒。",
+    "股价一旦触达 19.50 元，立即提醒。",
+    "Alert on every tick when price enters the band.",
+])
+def test_v14_explains_unavailable_trade_data_before_model_call(instruction):
+    prefix = "观察记录📎。\n"
+    result = asyncio.run(extract_plan(
+        request_id=uuid4(), source_text=prefix + instruction, provider=object(),
+        config=_config().model_copy(update={"prompt_version": "plan-extract-v14"}),
+    ))
+    assert result.status is PlanExtractionStatus.INVALID_OUTPUT
+    issue, = result.validation_issues
+    assert issue.code == "AI_TRADE_TOUCH_UNAVAILABLE"
+    # The canonical splitter includes punctuation and breaks on a Chinese comma.
+    end = instruction.find("，") + 1 or len(instruction)
+    assert issue.path.endswith(f"[{len(prefix)}-{len(prefix) + end}]")
+    assert instruction not in result.model_dump_json()
+    assert result.draft is None and result.usage is None
+
+
+@pytest.mark.parametrize("source", [
+    "不要求逐笔触达，使用5分钟收盘确认。",
+    "股价在5分钟收盘时触及阈值，再提醒我。",
+    "昨天盘中一度触及过低点。",
+    "买入 500 股，正式收盘确认。",
+])
+def test_close_based_and_historical_text_do_not_require_tick_data(source):
+    from trade_plan_monitor.ai.ai_treatment_guards import trade_touch_required
+
+    assert not trade_touch_required(source)
+
+
 def test_extract_plan_keeps_v14_prompt_version():
     calls = []
 

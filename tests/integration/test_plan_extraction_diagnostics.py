@@ -8,6 +8,7 @@ from datetime import datetime
 from hashlib import sha256
 from importlib import resources
 from pathlib import Path
+from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -201,7 +202,11 @@ def test_simulated_production_composition_selects_the_database_sidecar(
         '{"monitorContractVersion":1}',
         encoding="utf-8",
     )
-    monkeypatch.setattr(resources, "files", lambda _package: tmp_path)
+    # Redirect only the Web assets so other packages still load their real resources.
+    monkeypatch.setattr(
+        "trade_plan_monitor.web.app.resources",
+        SimpleNamespace(files=lambda _package: tmp_path, as_file=resources.as_file),
+    )
     config = tmp_path / "config.yaml"
     config.write_text(
         "ai:\n"

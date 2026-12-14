@@ -15,6 +15,9 @@ def semantic_interpretation_matches(path, value, excerpt, draft):
     from trade_plan_monitor.ai.source_resolution import interpretation_matches, plain
 
     text = plain(excerpt)
+    if (path.startswith("alert_rules[") and path.endswith(".timeframe_minutes")
+            and value == 1 and re.search(r"(?<![\d.])(?:1|一)\s*分钟", text)):
+        return True
     if draft.schema_version == 9 and path.startswith("position.limit."):
         from trade_plan_monitor.ai.p3_review import capital_source_matches
         return capital_source_matches(path, value, excerpt)
@@ -64,6 +67,13 @@ def semantic_interpretation_matches(path, value, excerpt, draft):
     if path in {"symbol", "market"}:
         return interpretation_matches(path, value, excerpt, draft)
     if path.endswith((".ratio", ".minimum_ratio")):
+        if any(
+            Decimal(n) == Decimal(str(value))
+            for n in re.findall(
+                r"前[1-9][0-9]{0,2}日均量[×*]([0-9]+(?:\.[0-9]+)?)(?=[，,；;。]|$)", excerpt
+            )
+        ):
+            return True
         if any(
             Decimal(n) == Decimal(str(value))
             for n in re.findall(r"(\d+(?:\.\d+)?)\s*(?:倍|times|x\b)", text, re.I)

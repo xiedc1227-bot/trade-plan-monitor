@@ -14,15 +14,28 @@ class NoDailyEntryProviderSchema(GenerateJsonSchema):
 
     def __init__(
         self, *, include_open_ceiling=False, include_confirmation_index_gate=False,
-        include_buy_lifecycle=False, **kwargs,
+        include_buy_lifecycle=False, include_minute_observation=False, **kwargs,
     ):
         super().__init__(**kwargs)
         self.include_open_ceiling = include_open_ceiling
         self.include_confirmation_index_gate = include_confirmation_index_gate
         self.include_buy_lifecycle = include_buy_lifecycle
+        self.include_minute_observation = include_minute_observation
+
+    def union_schema(self, schema):
+        choices = schema["choices"]
+        if (not self.include_minute_observation and len(choices) == 2
+                and isinstance(choices[1], tuple) and choices[1][1] == "minute-observation"):
+            return self.generate_inner(choices[0])
+        return super().union_schema(schema)
 
     def model_fields_schema(self, schema):
         fields = schema["fields"]
+        # The close-only wire carries this field separately. Preserve the
+        # provider schemas for historical prompts and ordinary rule windows.
+        if "evidence_mode" in fields and "execution_window" in fields:
+            fields = {k: v for k, v in fields.items() if k != "execution_window"}
+            schema = {**schema, "fields": fields}
         excluded = {
             field for field, included in (
                 ("execution_open_max_fen", self.include_open_ceiling),
@@ -37,6 +50,10 @@ class NoDailyEntryProviderSchema(GenerateJsonSchema):
 
     def tagged_union_schema(self, schema):
         choices = schema["choices"]
+        if schema["discriminator"] == "mode" and "FROM_TRADING_DAY" in choices:
+            schema = {**schema, "choices": {
+                tag: choice for tag, choice in choices.items() if tag != "FROM_TRADING_DAY"
+            }}
         if (not self.include_daily_entry and schema["discriminator"] == "type"
                 and DAILY_ENTRY_ROUTE_TYPES.intersection(choices)):
             schema = {**schema, "choices": {

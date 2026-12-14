@@ -799,6 +799,14 @@ def build_daily_review(draft, mapping, source_text):
     if used != set(supplements):
         raise ValueError("orphan human supplement")
     issues = list(daily_draft_issues(draft))
+    from trade_plan_monitor.ai.source_exit_review import exit_review_issues
+
+    issues.extend(exit_review_issues(draft, mapping, source_text, values, _contract_values(draft)))
+    if any(getattr(rule.condition, "type", None) == "MINUTE_PRICE_THRESHOLD"
+           for rule in getattr(draft, "alert_rules", ())):
+        from trade_plan_monitor.ai.minute_observation import observation_issues
+
+        issues.extend(observation_issues(draft, mapping))
     if draft.schema_version in {8, 9}:
         from trade_plan_monitor.ai.p2_review import p2_review_issues
         issues.extend(p2_review_issues(draft))
