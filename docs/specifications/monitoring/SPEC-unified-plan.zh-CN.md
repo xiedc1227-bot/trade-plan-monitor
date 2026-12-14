@@ -489,11 +489,28 @@ AI 判断经确定性规则把关后作为覆盖依据；价格和数量只能�
 
 `POST /api/v1/simulated-trades` 按绑定的触发原因版本和持仓版本登记成交。可选 `actualPriceFen` 为正整数分。填写时允许的含边界区间为 `0.7 * quote.price_fen <= actual_price_fen <= 1.3 * quote.price_fen`。超出区间以 `DAILY_SIMULATION_ACTUAL_PRICE_IMPLAUSIBLE` 拒绝。省略时使用当前行情价，并保留历史请求哈希。实际填写的价格参与请求哈希。同一幂等键、相同请求重放时返回原回执。
 
-普通计划的普通信号允许按真实成交量登记，数量为 100 股的正整数倍，且不得超过可执行量。计划不得含大盘联动、市场例外、P2 盘前或 P3 资金政策，信号本身也不得带联动、例外或资金授权绑定。在同一事务中更新持仓、写回执，并写入 `state="SIMULATED"`、实际 `simulated_qty` 与 `executable_qty = 0`，余量作废。联动、例外、P2 和 P3 信号锁定完整可执行数量，仍可填写实际成交价。风险减仓须按完整授权数量登记。T+1、整手、CORE 保护、最大持仓、幂等、版本绑定和交易时段过期门禁继续生效。
+**M01 · 2026-12-13 整笔登记规则。** 新登记须使用本次信号的全部授权数量。提示买入 500 股只能登记 500 股，后续分次建仓需要独立满足条件的信号。普通与联动交易取当前为正的 `executableQty`，包含已批准的数量调整。风险退出取本次授权的 `coreQty + tacticalQty`，保留不可卖部分的后续义务。继续校验 T+1、CORE 保护、整手、上限、来源绑定和交易时段。
+
+提醒、已读和过期不改变持仓。用户明确确认后才登记交易软件中的成交。核验准确的交易原因和持仓修订，数量不符时拒绝且不写入。持仓变更、回执及普通信号的 `state="SIMULATED"`、`simulated_qty = quantity`、`executable_qty = 0` 在同一事务中提交。保留历史部分成交回执，同键同请求仍返回原回执，不恢复余量或信号。同键异体拒绝。
+
+### M07–M08 持仓核对
+
+`GET /api/v1/trade-reconciliations/{plan_version_id}` 列出当前普通信号及阻断原因。`POST /api/v1/trade-reconciliations` 要求提交 `planVersionId`、`causeId`、`expectedCauseRevision`、`expectedInventoryRevision`、整笔 `quantity`、`reason` 和 `action`。以下两种写入均支持幂等重试，在 SQLite 写事务内重新核验权限。
+
+- `REGISTER` 要求提交 `Asia/Shanghai` 时区的 `executedAt` 和 `actualPriceFen`。核验成交当时或之前最近一次留存评估、当前版本、审核、未变化的持仓、原 READY 股数、执行窗口、报价和含边界的 30% 价格限制。T+1 按实际交易日计算，单独记录登记时间。不产生新的交易权限。
+- `REVERSE` 要求准确的 `simulationId`。以新的持仓修订号恢复原始批次，使原信号失效。保留原回执，在 `WHOLE_TRADE` 中留存冲正时间和原因。无法恢复的策略状态、独立资金账本、证据缺失、后续信号依赖或后续成交均阻止自动冲正。本流程不处理风险退出和计划外交易。
+
+`GET /api/v1/inventory-reviews/{plan_version_id}` 返回核对状态。`POST /api/v1/inventory-reviews` 要求 `planVersionId`、`expectedRevision`、`expectedInventoryRevision`、`paused` 和 `reason`。用户标记账实不符后，按证券以 `INVENTORY_REVIEW_PENDING` 暂停普通可操作提醒、投递和成交确认，保留观察与风险保护。核对持仓后明确恢复。拒绝写入不会改变持仓或自动切换暂停状态。
+
+### M11–M13 观察与通知范围
+
+仅 `alert_rules` 支持 `MINUTE_PRICE_THRESHOLD`，要求 `timeframe_minutes=1`、`field=CLOSE|HIGH|LOW`、`operator=GTE|LTE`、明确的 `price_fen` 和相同周期的 `COMPLETED_BAR_CLOSE`。按版本、规则和交易日首次满足条件的已核实分钟提醒。5 分钟内投递时重新核验原始分钟记录和有效绑定。`delay_seconds` 为 `received_at` 减 `bar_end`。分钟缺失不触发。`REMINDER` 不授予交易权限。5 分钟和日线保持原周期。明确逐笔需求需要独立行情证据。
+
+可选桌面通知按标签页默认关闭，点击只进入提醒中心。换版预览对比规则、持仓与风险义务，仍需明确批准和启用。
 
 ### 范围排除项
 
-收盘后补登记（信号最晚于 15:00 过期）、计划外交易登记、Schema10 停止买入、PMA 语料验收、原始 03 紧凑 v3、长篇原文输出截断均需另行决策。真实 AI、行情和 Webhook 的验收属于 Task 7，需单独授权。[最小闭环操作手册](../../operations/minimal-closed-loop.zh-CN.md)
+计划外交易登记、Schema10 停止买入、PMA 语料验收、原始 03 紧凑 v3、长篇原文输出截断均需另行决策。真实 AI、行情和 Webhook 的验收属于 Task 7，需单独授权。[最小闭环操作手册](../../operations/minimal-closed-loop.zh-CN.md)
 
 OpenAPI 快照 SHA-256：`f14c421052c0c0fc1531987eb5917ce5662812f30abc5a3c66cc3e4001ce0916`
 
@@ -606,3 +623,39 @@ MA20 仍使用 `daily-ta-v2` 公式。指数门禁继续独立核验各自的证
 安装式监控 v2 OpenAPI 快照 SHA-256：`2396dfc98abecc2985649663ce31c1ed99a1f8a2bd101ac6120bdb87e7222d1f`
 
 输入预算生成 TypeScript SHA-256 为兼容版 `6dc60494762f1d886ecef384ace265fea9142f2c50e1147f7af2dc668b09e966`，安装式 `0f1476d901e949d9dac2b357f6fceba3036cbf312fd7b9628dc72db6463da2eb`。
+
+### MTS 契约快照 · 2026-12-13
+
+OpenAPI 快照 SHA-256：`3dd66a74901d29d3d8415b5eaa95b42002306e28e3047c80ba02bce50cc01771`
+
+安装式监控 v2 OpenAPI 快照 SHA-256：`6bb4225b3730bb43c0eac9f7c31485be557cde0f411da69913c38e91e4559fe8`
+
+生成 TypeScript SHA-256 为兼容版 `12b44f24bf7d84a1ef3bed67c18fabe6795c40e30ad9c22462bd01ab45d4b6a1`，安装式 `d9edc32cbfe65e7fdb8391177fab6aef9d2b11b33de33a91b63fd0dcbb73eebe`。
+
+### M10 · 计划起始日与严重风险执行窗口 · 2026-12-14
+
+`FROM_TRADING_DAY` 表示计划自 `trading_day` 当日（含）起持续有效，仍需明确审核并启用。`TRADING_DAY` 沿用仅当日有效的含义。
+
+原文明示仅下一交易日可执行时，`SEVERE_TECHNICAL` 分支可将 `execution_window` 设为 `NEXT_EXCHANGE_SESSION_ONLY`。省略此字段或设为 `null` 时沿用原有行为。该窗口仅限制单次确认的有效期，计划期限和 `holding_scope` 指定的持仓批次保持不变。
+
+正式收盘确认后，依据交易所日历确定下一交易日。若未执行，已确认的操作权限在该交易日收盘时到期，持仓不变。后续收盘再次满足条件时可产生新的确认。窗口随 `DailyRiskState.execution_window` 持久化，并通过 `DailyRiskApiView.executionWindow` 展示。仅移除新增的计划生效选项和上述风险可选字段，必须能逐字节还原 2026-12-13 的两套 MTS 契约。
+
+OpenAPI 快照 SHA-256：`893c50002e7ca821f6374a59cf26e256c44cd08390cc6e7d5d45746f4a7b00b0`
+
+安装式监控 v2 OpenAPI 快照 SHA-256：`b85f0eebae53fd1420701780bb0c58596e3be72f00a9c33bf39c03e3677111a1`
+
+生成 TypeScript SHA-256 为兼容版 `23a4936180acd5c33a2a5df1caa64dab4970f484eb58682cef5c64d2dfd0bc59`，安装式 `e989d80860c21cfa2ddab84605a8e3bb8d812f1121bbdc436faaec9d2e7f588a`。
+
+### P0-1 · 为已保存的草稿准备交易所日历 · 2026-12-14
+
+用户主动点击准备日历时，调用 `POST /api/v1/plan-calendar-preparations`，必须携带 `Idempotency-Key`。`PlanCalendarCommand` 仅接受已保存且处于 `DRAFT` 状态的版本对应的 `planVersionId` 和 `contentHash`。服务端从草稿确定标的和交易所，以当前登记日期为 `asOf`。准备日历不会批准或启用计划，也不会改变持仓。
+
+优先复用已核验的本地日历（`CACHE`）。只有本地覆盖不足时，本次请求才可获取交易所日历（`PROVIDER`）。补录缺失日期前重新核对草稿和日期。草稿或日期不匹配时返回 `PLAN_CALENDAR_STALE`，日历记录冲突时返回 `PLAN_CALENDAR_CONFLICT`，无法核验交易日时返回 `PLAN_CALENDAR_UNAVAILABLE`。登记持仓缺少必要日历时返回 `TRADING_CALENDAR_MISSING`。
+
+成功时，`PlanCalendarReceipt` 返回 `planVersionId`、`symbol`、`exchange`、`asOf`、`previousOpen`、`firstOpen`、`nextOpen` 和 `source`。三个连续交易日满足 `previousOpen < asOf ≤ firstOpen < nextOpen`。仅移除此接口和两个新增类型，必须能逐字节还原 M10 的两套 OpenAPI 和 TypeScript 快照。
+
+OpenAPI 快照 SHA-256：`661aa765207a8a9efd25d6b8d3ab99ec00c4372e10c976a992a306a0d60edc29`
+
+安装式监控 v2 OpenAPI 快照 SHA-256：`f28cc176ae44d790abe9af551e8088672c80978550fba4dddf46c4a7bb5159f7`
+
+生成 TypeScript SHA-256 为兼容版 `bdee9198aa7589086eec5c17b37308d3e13715935631d5e668d1805407ebd6a4`，安装式 `f2a02b13ede9d01540765735f64c5dbab130707da86012307998a4adcc52b6d6`。

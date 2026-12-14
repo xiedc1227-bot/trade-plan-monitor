@@ -1,3 +1,193 @@
+# Trade monitoring and whole-fill confirmation checklist
+
+2026-12-13 · Approved for implementation · [Plan and acceptance example](plan.md) · [简体中文](todo.zh-CN.md) · [Verification record](../docs/verification/2026-12-13-trade-monitoring.md)
+
+**Progress.** M01–M09 and M11–M13 passed offline checks. [M10 on 2026-12-14](../docs/verification/2026-12-minimal-closed-loop.md) used 4 separately authorized live AI calls. The first response was truncated. The second overstated 3 share counts by a factor of 100. The third and fourth matched all 4 counts and 3 rules. The fourth saved the workbench draft. The SZSE calendar passed verification. Holdings remain uninitialized and the plan is inactive. C4 remains open. M14 local capability was checked. Trade-level evidence remains unavailable.
+
+Follow dependencies. M01 and M02 can run in parallel. M03 and M04 can proceed independently once ready. While M10 awaits actual events, eligible P1 work can proceed. If trade-level touch is essential, move M14 data validation to P0 and track integration and acceptance for those plans separately.
+
+S indicates a narrow change and M a multi-file one. Main Python modules are relative to `src/trade_plan_monitor/`. Other paths start at the project root. Update both languages for documents. For new contracts, split out models and validation before API and UI integration, updating OpenAPI and generated types together. Record tests, outstanding issues and change review at each checkpoint.
+
+## P0 · Extraction and test baseline
+
+### M01 Align the whole-fill contract
+
+M · No dependencies · `docs/specifications/monitoring/SPEC-unified-plan.md` · `docs/operations/minimal-closed-loop.md`
+
+- [x] Replace reduced registration and lapse with whole-fill confirmation. Define staged entries, risk exits, old receipts and optional pricing. Label target behavior until release and publish operating instructions with it.
+- [x] **Verification**  Check both languages against the 500-share example, actual API fields and historical compatibility. Only fill confirmation changes holdings among alerting, reading and confirming.
+
+### M02 Restore market preparation tests
+
+S · No dependencies · `tests/integration/test_daily_plan_chain.py` · `tests/integration/test_unified_runtime.py`
+
+- [x] Support `_prepare_revocation_closes` in test doubles. Keep the assertions for official close, minute history reuse and no derived history. Do not skip failures.
+- [x] **Verification**  Run V1. All 3 previously failing cases pass. Verify no extra provider request without a revocation rule.
+
+### M03 Make extracted conditions and timing reviewable
+
+M · Depends on M01 · `ai/extraction.py` · `ai/plan_extraction.py` · `web/src/components/plans/AiReviewSummary.vue` · `tests/unit/test_prompt_v14.py` · `web/tests/unit/aiReviewSummary.spec.ts`
+
+- [x] Use fixed responses for buy, sell, observation and ambiguous sources. Show the source, side, shares, price, confirmation period, execution window and blockers. Forbid invented prices or quantities. Identify missing trade-level data when required.
+- [x] **Verification**  Run V2 and V3. Supported plans save and activate on explicit approval. Unsupported requirements point to source text. An edit invalidates prior review. Record first-pass successes, total and failure reasons.
+
+- [x] **Checkpoint C1**  The three market tests pass and both supported and unsupported inputs have explainable outcomes.
+
+## P0 · Whole fills and alert actions
+
+### M04 Enforce the authorized whole amount on the server
+
+M · Depends on M01, M02 · `web/daily_service.py` · `state/simulation.py` · `tests/integration/test_daily_plan_chain.py` · `tests/integration/test_daily_simulation.py` · `tests/integration/test_unified_simulation_transactions.py`
+
+- [x] Replay historical idempotent receipts first. Disable `allow_partial_signal_fill` for new requests and recheck cause and holdings revisions. Reject smaller, larger or stale requests without writes. Retain T+1, CORE, risk, limits and frozen sizing.
+- [x] **Verification**  Run V1 and V4. Replace partial-success expectations and retain a separate historical fixture. Only 500 shares satisfies a 500-share signal. Same key and body returns the original receipt. Changed body conflicts. Double clicks, races and rollback cannot duplicate a fill.
+
+### M05 Confirm fixed quantities on the plan page
+
+M · Depends on M04 · `web/src/components/plans/PlanSimulationPanel.vue` · `web/tests/unit/dailySimulation.spec.ts` · `web/tests/e2e/condition-plan.spec.ts`
+
+- [x] Remove editable quantities. Display authorized shares, side and optional price source. Enable ordinary actions only for current `READY` signals with positive quantity. Show authorized sellable shares for each risk exit. Show receipt and before/after holdings.
+- [x] **Verification**  Run V3 and V4. Exercise omitted and supplied prices, deviation beyond 30%, linked reductions, risk exits and expiry. A consumed signal stays unavailable after refresh.
+
+### M06 Confirm directly in the alert center
+
+M · Depends on M05 · `web/src/views/AlertsView.vue` · `web/src/components/alerts/AlertTable.vue` · `web/src/components/plans/PlanSimulationPanel.vue` · `web/tests/unit/AlertsView.spec.ts`
+
+- [x] Reuse the plan confirmation action. Read current state by `planVersionId`, `causeId` and revisions. Show “已买入 500 股” or the corresponding sale for actionable trades. Keep plan details. Exclude reminder-only, obsolete, expired and review-pending events from ordinary confirmation.
+- [x] **Verification**  Run V3. Two pages acting concurrently create one receipt. A changed quantity requests a refresh. Simulate a lost response and reconcile receipt, holdings and alert state after recovery. Acknowledgement cannot register a trade.
+
+- [x] **Checkpoint C2**  The same signal changes holdings once across the plan and alert views. Observations have no trade button.
+
+## P0 · Reconciliation, corrections and isolated regression
+
+### M07 Reconcile a missed whole fill
+
+M · Depends on M04 · `web/routers/daily_plans.py` · `web/daily_service.py` · `state/daily_accounting.py` · `tests/integration/test_daily_simulation.py`
+
+- [x] Define a separate reconciliation contract before implementing bounded writes. Bind the original signal and quantity, actual price and time, and reason. Admit only unrecorded fills executed within the original window. Expired signals stay expired. Leave uncertain cases for review.
+- [x] **Verification**  Use a temporary ledger for a 14:59 fill registered after 15:00. Compute sellability from the actual trade date. Reject duplicate, oversized, time-conflicting or unreconstructable dependent writes. Normal confirmation still checks current quotes.
+
+### M08 Compare holdings and correct whole records
+
+M · Depends on M06, M07 · `web/src/components/plans/PlanSimulationPanel.vue` · `state/daily_accounting.py` · `web/daily_service.py` · `web/tests/unit/dailySimulation.spec.ts` · `tests/integration/test_daily_simulation.py`
+
+- [x] Place reconciliation and correction in a secondary action. Show the instrument, original record, before/after holdings and impact. Use linked reversals with original evidence, reason and action time. Disallow repeated initialization, balance overwrites, splitting or topping up.
+- [x] **Verification**  Test omissions, mistaken clicks, repeated reversal and a dependent sale. Refresh holdings, sellability and dependent rules after safe recomputation. Otherwise avoid the write and flag affected signals to prevent misleading alerts.
+
+### M09 Complete isolated end-to-end regression
+
+M · Depends on M03, M06, M08 · `web/tests/e2e/condition-plan.spec.ts` · `tests/integration/test_daily_plan_chain.py` · `tests/integration/test_unified_runtime.py` · `tests/integration/test_plan_risk_exit_buy_lock.py`
+
+- [x] Start from source text and run MTS-05 with fixed AI responses, controlled market data and temporary SQLite. Include risk sales, missing quotes, restart, expiry, acknowledgement only and duplicate controls.
+- [x] **Verification**  Run V1–V5. Check 100 → 600 → 900 → 700 shares, sellability, receipt counts and subsequent rule states. Obsolete versions cannot register again. Retain failures and repair evidence.
+
+- [x] **Checkpoint C3**  Both paths prevent duplicate entries. Old receipts remain readable and holdings survive activation changes and restart.
+
+## P0 · Operational acceptance
+
+### M10 Verify live operation separately
+
+S · Depends on M09 · `docs/verification/2026-12-minimal-closed-loop.md`
+
+- [ ] Within authorized live access, record one current source through extraction and activation, market timestamps and the alert the user sees. Check receipts, holdings and the next decision only for trades the user independently chooses and completes. Never require a live order for testing.
+- [ ] **Verification**  Separate actual calls, raw response replay, historical market data and synthetic scenarios. Record times and outcomes by step. Keep absent triggers or fills open. Close each live acceptance item only with a positive live observation.
+
+- [ ] **Checkpoint C4**  Distinguish verified scope from missing live evidence. Keep unobserved positive cases open.
+
+#### M10 · P0 follow-up · 2026-12-14
+
+The following checks use isolated data. C4 still needs new live evidence.
+
+- [x] P0-1 Use the compact `official-close-v1` response for fully recognized v14 close plans. Continue rejecting truncated responses.
+- [x] P0-2 Separate current holdings from retained amounts. A full exit includes CORE and TACTICAL with both targets at 0.
+- [x] P0-3 Evaluate the price condition on one official close. Reminders carry no trade quantity.
+- [x] P0-4 Separate `FROM_TRADING_DAY` from `NEXT_EXCHANGE_SESSION_ONLY`. Expire the latter at 15:00 and reject stale confirmations.
+- [x] P0-5 Reject contradictory quantities, changed operators, mismatched clauses and omitted deadlines during extraction or review.
+- [x] P0-6 Replay the truncated response offline. Exercise successful extraction, review, expiry and whole-fill confirmation with synthetic data.
+
+#### M10 · Share units after the live retest · 2026-12-14
+
+- [x] P0-7 Clarify the internal v14 prompt. Convert yuan prices to fen and copy share counts unchanged from the recognized header.
+- [x] P0-8 Compare each reported count with its source clause. Block mismatches without rescaling or generating a draft.
+- [x] P0-9 Display the source and extracted counts for each `AI_POSITION_QTY_MISMATCH` on the extraction screen.
+- [x] P0-10 Replay the complete live response offline. Check the success path separately with simulated quantities.
+- [x] P0-11 Verify the share unit fix with 1 authorized live extraction. Compare the unmodified response, draft and source. Leave activation and subsequent live steps open under C4.
+
+#### M10 · Preparation for live use · 2026-12-14
+
+- [x] P0-1 Prepare the exchange calendar for a saved draft without activating it or registering a position.
+- [x] P0-2 Rehearse T01–T10 with the original response in an isolated database and T11 with a synthetic buy plan.
+- [x] P0-3 Check rollback, duplicate requests, calendar publication, the existing HTTP 422 response and recovery after restart.
+- [x] P0-4 Create and verify a separate online SQLite backup. Check the default database and local provider contracts offline.
+- [ ] P0-5 Follow the [live procedure](../docs/operations/m10-live-acceptance.md) within the authorized scope.
+  - [x] P0-5a Save and reopen the live AI draft. Check all 4 counts, 3 rules and 17 clauses against section A.
+  - [x] P0-5b Verify the 5 stored SZSE calendar rows and the uninitialized inventory. Retain the existing history.
+  - [ ] P0-5c Check monitoring readiness. Reconcile actual holdings and sellable shares with the trading application. Register and read back the settled opening position only after confirmation.
+- [ ] P0-6 With explicit activation approval, observe live evaluations, visible alerts and independent fills. Keep missing evidence open under C4.
+
+## P1 · Daily usability
+
+### M11 Support explicit minute-based observations
+
+M · Depends on M02, M03 · `domain/unified_plan_models.py` · `runtime/service.py` · `runtime/daily_service.py` · `ai/plan_extraction.py` · `tests/integration/test_unified_runtime.py`
+
+- [x] Support explicit 1-minute close, high or low threshold observations with data time and delay. Use a distinct notification identity and specify deduplication and rearming. Preserve existing 5-minute and daily behavior.
+- [x] **Verification**  Test a threshold reached at 10:02 and left by 10:05, plus a feed gap. Minute observations grant no trading authority, leave holdings unchanged and cannot substitute for trade-level band touches.
+
+### M12 Offer optional attention cues
+
+S · Depends on M06 · `web/src/views/AlertsView.vue` · `web/src/components/alerts/AlertRail.vue` · `web/tests/unit/AlertsView.spec.ts`
+
+- [x] Start with one optional channel, sound or desktop notifications. Support disabling it. Retain in-app alerts on permission failure. External notifications only link back to the alert.
+- [x] **Verification**  Test permission denial, reconnection and duplicates. Notify once per event without acknowledgement or fill side effects.
+
+### M13 Preview holdings and rules before version changes
+
+M · Depends on M05, M09 · `web/src/components/plans/PlanWorkbench.vue` · `web/src/composables/usePlanWorkspace.ts` · `web/tests/unit/PlanWorkbench.spec.ts`
+
+- [x] Compare trading rules, invalidated signals, preserved holdings and risk obligations in the daily workbench. Require independent review. The backtest library cannot auto-activate a daily plan.
+- [x] **Verification**  Repeat the version change from MTS-05. Check 900 shares on both sides of activation with obsolete actions disabled. Selling 200 leaves 700.
+
+- [x] **Checkpoint C5**  Observation timing matches the source, notifications are controllable and the user sees what carries over.
+
+## P2 · Demand-led investigation
+
+### M14 Qualify data for trade-level touches
+
+S · Depends on M02, M03 · `market_data/tushare.py` · `market_data/sessions.py` · `docs/specifications/monitoring/SPEC-pressure-no-chase.md`
+
+- [ ] Assess authorized trade-level data, timestamps, boundary inclusion, gaps and delay. Bring this assessment forward when explicitly required. Schedule integration, rules, alerts and regression separately after qualification. Preserve existing semantics.
+- [ ] **Verification**  Compare an actual trade inside a band, a gap across it and missing records. Confirm only evidenced hits and explain unavailability on missing evidence.
+
+- [x] **Checkpoint C6**  Record data suitability and limitations and decide on subsequent integration separately.
+
+## MTS-V Focused verification commands
+
+Run from `trade-plan-monitor/`. V1 repeats the backend baseline, V2 checks extraction, V3 covers the UI, V4 checks atomicity and constrained quantities, and V5 checks types, build and browser behavior. Add focused tests for each new capability. The commands cover existing entry points. Record live calls separately from offline tests.
+
+```powershell
+# V1
+.\.venv\Scripts\python.exe -B -m pytest -q -p no:cacheprovider -m "not live" tests/integration/test_daily_plan_chain.py tests/integration/test_daily_simulation.py tests/integration/test_unified_runtime.py tests/integration/test_plan_risk_exit_buy_lock.py tests/integration/test_filled_route_stop.py tests/unit/test_ai_treatment_acceptance.py
+
+# V2
+.\.venv\Scripts\python.exe -B -m pytest -q -p no:cacheprovider -m "not live" tests/unit/test_prompt_v14.py tests/unit/test_v14_risk_scope_mapping.py tests/integration/test_source_coverage_extraction_api.py tests/unit/test_minute_observation_contract.py
+
+# V3
+npm --prefix web run test -- --run tests/unit/AlertsView.spec.ts tests/unit/dailySimulation.spec.ts tests/unit/aiReviewSummary.spec.ts tests/unit/PlanWorkbench.spec.ts tests/unit/tradeReconciliation.spec.ts tests/unit/AlertsRoute.spec.ts tests/unit/usePlanWorkspaceConcurrency.spec.ts
+
+# V4
+.\.venv\Scripts\python.exe -B -m pytest -q -p no:cacheprovider -m "not live" tests/integration/test_unified_simulation_transactions.py tests/integration/test_market_exception_simulation.py tests/integration/test_p2_simulation.py tests/integration/test_p3_simulation.py tests/integration/test_trade_reconciliation.py tests/integration/test_p0_trade_monitoring.py tests/integration/test_minute_observations.py tests/integration/test_plan_readiness_staged_waits.py
+
+# V5
+npm --prefix web run type-check
+npm --prefix web run build
+npm --prefix web run test:e2e -- tests/e2e/condition-plan.spec.ts
+```
+
+The existing backtesting record below retains its own completion and cancellation status independently of M01–M14.
+
+---
+
 # Repair Tasks: Daily Plan Continuity
 
 Current status — 2026-10-18, Asia/Shanghai: **functional acceptance complete within the agreed scope**, baseline `7046d2e` merged into `main`. [Repair plan](plan.md); [Chinese copy](todo.zh-CN.md). Scope and retained limits: [BA-01–BA-06](../docs/verification/2026-10-18-backtest-functional-acceptance.md). RP IDs remain separate from historical ML completion/cancellation records; concrete API review remains RP-T14/U11. Dated progress below is preserved as history.

@@ -1,5 +1,114 @@
 # Yuegui live acceptance, December 2026
 
+## M10 · 2026-12-14 · P0-5 live workbench check
+
+**The saved draft and SZSE calendar passed. The opening position remains unverified.** The workbench used the existing database. The user authorized 1 live AI extraction of section A and a calendar lookup. Section B stayed local. No position registration, review confirmation, activation, quote request, external alert or broker operation took place. C4 remains open.
+
+| Check | Evidence in Asia/Shanghai |
+| --- | --- |
+| M10-B · Extraction | At 21:02:25, `deepseek-flash` received the same 235-character source with `plan-extract-v14`. The request used 1 attempt and 0 retries. HTTP 200, `finish_reason=stop`, `SUCCEEDED`. The model content matched the previous successful response exactly. Only this process disabled retries. |
+| M10-B · Saved version | At 21:02:27 the workbench saved the draft. The private `offline-audit.json` identifies the draft in its `version` field. The reopened version matched the saved response. The stored plan matched the extraction. The source hash and extraction ID matched across records. The version remains `DRAFT` and `UNCONFIRMED`. |
+| M10-B · Content | The 2026-12-11 start date and all 4 share counts matched. Under `source-coverage-rules-v2`, 17 clauses and 17 obligations passed with 0 issues and 0 normalization changes. Automated checks granted no authority. |
+| M10-B · Rules | All 3 prices, strict comparisons and official close confirmations matched. Rule 1 uses `LT` and `SELL_ALL` for `NEXT_EXCHANGE_SESSION_ONLY`. Both target balances are 0. Rule 2 uses `LT`. Rule 3 requires both price `GT` and volume `GTE` 1.5 times the preceding 5-session mean. Rules 2 and 3 use `REMIND_ONLY`. The plan has no buy instruction. |
+| M10-C · Calendar | At 21:03:22, 1 Tushare `trade_cal` request for `SZSE` returned 65 rows for 2026-11-12 through 2027-01-15. The workbench reported `PROVIDER`. All 5 stored rows matched the response. The exchange opened on 12-11, 12-14 and 12-15 and closed on 12-12 and 12-13. |
+| M10-C · Opening position | The workbench showed an uninitialized position. The snapshot contained `known=false`, `revision=0` and null total, bucket and sellable quantities. Registration treats both buckets as settled. Verify actual holdings and sellable shares in the trading application before registering. |
+
+**Boundaries.** The monitoring scheduler stayed off to restrict market access to the calendar. `GET /api/v1/dashboard` returned HTTP 503. M10-A readiness and M10-D through M10-G remain unverified. An initial HTTP 403 on the local review preview came from the temporary route restrictions. Allowing the preview and reopening the same version succeeded without another extraction.
+
+**Database check.** A table comparison against the 20:27:05 backup found only additions for extraction, draft review, audit, request tracking and the calendar. All previous records including the 2026-12-07 draft were unchanged. No plan was active. `PRAGMA quick_check` returned `ok`. Private screenshots, responses and `offline-audit.json` are under `2026-12-14-p0-5-workbench/`. Resume the [live procedure](../operations/m10-live-acceptance.md) with the saved version.
+
+## M10 · 2026-12-14 · Calendar and isolated workflow rehearsal
+
+**T01–T11 passed offline. C4 remains open.** T01–T10 passed with the unchanged section A and provider content from the successful third extraction. A local HTTP transport replayed the response through the Web service. All dates, market inputs, alerts, activations and trade records in this rehearsal belonged to temporary databases. T11 used a separate synthetic buy plan. No new live calls were made.
+
+| Case | Evidence |
+| --- | --- |
+| T01 | The saved draft passed v2 source review. Calendar preparation verified the previous session, the first eligible session and its successor without activating the plan or registering holdings. The separate opening registration matched all declared shares in CORE with 0 in TACTICAL. |
+| T02–T04 | The neutral close created no event. The lower close generated only rule 2. The higher close with volume exactly 1.5 times the previous 5-session mean generated only rule 3. Acknowledgment left holdings unchanged. |
+| T05–T06 | One severe close confirmed rule 1 and independently raised the rule 2 reminder. The next session offered the entire position as `RISK_EXIT`. The close itself caused no sale. |
+| T07–T08 | The simulated whole sale reduced both buckets to 0. Retrying the same intent returned the same receipt. A second intent for the consumed signal returned HTTP 409. |
+| T09–T10 | In a separate unfilled branch the action expired at 15:00 without carryover or holdings changes. Reopening the filled database retained exactly 1 receipt, a zero position and no duplicate event on the next evaluation. |
+| T11 | The simulated 500-share buy rejected 300 and 600. Holdings increased from 200 to 700. Sellable TACTICAL stayed at 100 that day and reached 600 the next session. A restart preserved a single receipt. |
+
+**Interface checks.** The production pipeline used a simulated SDK to verify a Shenzhen request before any Shenzhen activation. The browser used a real local endpoint with synthetic calendar data and observed `PROVIDER` followed by `CACHE`. Calendar errors, conflicting dates, stale drafts and revoked requests cannot publish partial updates. Missing calendar data at registration preserves HTTP 422 with `TRADING_CALENDAR_MISSING`.
+
+**Regression results.** The first 683 backend checks exposed 1 incompatible HTTP status. After the correction, all 45 focused checks passed, including that failure and 3 additional cases. The latest result for each of 686 distinct backend cases was a pass. The 109 offline contract tests, 1,949 frontend tests, 2 browser tests, type checking and production build also passed. Both generated API profiles matched the code.
+
+**Live store preflight.** At 20:27:05 Asia/Shanghai the online SQLite backup passed `PRAGMA integrity_check` with `ok` and 146 schema objects. The original database checksum was unchanged. It had 3 drafts, 1 superseded version, 0 active plans and 0 Shenzhen calendar rows. The local market data contracts loaded successfully. Live access, calendar acquisition and monitoring remain unverified.
+
+See the [live procedure](../operations/m10-live-acceptance.md). Run the public rehearsals with `python -m pytest -q tests/integration/test_plan_calendar_preparation.py tests/integration/test_m10_official_close.py tests/integration/test_m10_buy_rehearsal.py`. The private test and its inputs stay in the ignored `2026-12-14-m10-share-units/` directory.
+
+## M10 · 2026-12-14 · Live extraction after the share unit fix
+
+**Live extraction passed for this plan. C4 remains open.** The user authorized 1 additional extraction. The application used 1/1 call with 0 retries. All 3 runs used identical section A text. Section B stayed local. The draft exists only in the private acceptance files. No plan was registered, approved or activated. No live market data, notification, broker or holdings operation was requested.
+
+| Check | Observed result |
+| --- | --- |
+| Request | 17:35:32–17:35:34 Asia/Shanghai, `deepseek-flash`, `plan-extract-v14`, `official-close-v1`. HTTP 200, `finish_reason=stop`, 2.024 seconds, 1,152 input and 280 output tokens. |
+| Source and holdings | The name, symbol, market and 2026-12-11 start matched. The application used `FROM_TRADING_DAY`. The raw `max_qty`, `current_qty`, `core_qty` and `tactical_qty` matched all 4 source quantities exactly. No rescaling or manual correction occurred. |
+| Rule 1 | The exact price and strict `LT` comparison matched. A single `OFFICIAL_DAILY_CLOSE` confirms `SELL_ALL` for `NEXT_EXCHANGE_SESSION_ONLY`. Both retained quantities are 0. No buy rule was added. |
+| Rules 2 and 3 | Both matched their original prices and `OFFICIAL_DAILY_CLOSE` timing. Rule 2 used `LT`. Rule 3 used `ALL` with `GT` and volume `GTE` 1.5 times the mean of the preceding 5 sessions, excluding the current session. Both were `REMIND_ONLY` with no trade quantity. |
+| Application | `SUCCEEDED`, 0 validation issues and 0 warnings. Reprocessing the original response reproduced the draft and mapping. The v2 `AI_NEW` check returned `COMPLETE` with 17 clauses, 74 bindings, 17 obligations, 0 issues and `authority_granted=false`. |
+
+**Offline simulation using the unchanged result.** All 8 price and volume cases passed. Price equality failed each strict comparison. Volume equality passed at 1.5 times the baseline. Insufficient history returned `MISSING_INPUT`. Unofficial data and a 14:59:59 bar were rejected. With the declared holdings fully sellable, the simulation offered a whole exit on the next session only. At 15:00 the action expired even without another close. It did not carry over.
+
+The local evidence and read-only `audit_offline.py` are in `2026-12-14-m10-share-units/` (ignored by Git). Live activation, market evaluation, visible alerts and any subsequent manual fill confirmation remain unverified.
+
+## M10 · 2026-12-14 · Offline verification of share units
+
+**The offline checks passed. C4 remains open.** These checks made 0 new live calls. The separate live test of the revised internal v14 prompt is recorded above. The user’s general prompt and configuration are unchanged. No plan was activated and no holdings changed.
+
+| Check | Observed result |
+| --- | --- |
+| Unmodified live response replay | The response from the retest below produced 3 blocking `AI_POSITION_QTY_MISMATCH` issues for `position.max_qty`, `position.current_qty` and `position.core_qty`. All 3 counts were 100 times their source values. The matching `position.tactical_qty` of 0 produced no issue. The result was `INVALID_OUTPUT` with no draft or mapping. |
+| Separate simulated response | Changing only the 3 incorrect fields in an in-memory copy produced 74 bindings, 17 source obligations and 0 v2 coverage issues under `AI_NEW`. The full exit retained 0 shares in each bucket. Both reminders remained alerts only. The application never rescales a response. |
+| Isolated API and UI | A simulated provider returned the same type of error in 1 request. No plan or review was saved. The diagnostic file contained neither source text nor quantities. The UI showed each mismatched field with its source and extracted share counts. |
+| Regression | 264 focused backend tests passed, including 2 local replays. 1 older private draft test was skipped because its archive was unavailable. All 1,938 frontend tests passed, as did type checking and the production build. |
+
+The local replay is `test_qty_replay.py` in the ignored retest directory below. The repository includes synthetic cases in `tests/unit/test_position_share_counts.py`, `tests/unit/test_declared_position_review.py` and `tests/integration/test_share_quantity_diagnostics.py`.
+
+## M10 · 2026-12-14 · Live retest after the P0 changes
+
+**Extraction failed. C4 remains open.** The user authorized one additional call, used 1/1 with 0 retries. Both calls used the same section A hash. Section B remained local. No plan was saved, approved or activated. No market, notification, broker or inventory operations occurred.
+
+| Evidence | Result |
+| --- | --- |
+| Live provider | 17:17:17–17:17:18 Asia/Shanghai, `deepseek-flash`, `plan-extract-v14`, `official-close-v1`. HTTP 200, `finish_reason=stop`, 1.121 seconds, 1,041 input and 282 output tokens. |
+| Share counts | `max_qty`, `current_qty` and `core_qty` were each 100 times the source amounts. `tactical_qty` was correctly 0. The source comparison rejected the complete answer with `AI_OUTPUT_INVALID` / `SCHEMA`. The application returned `INVALID_OUTPUT` with null draft and mapping. |
+| Rule 1 | Strict close comparison, one official close, `SELL_ALL`, 0 retained shares in each bucket and `NEXT_EXCHANGE_SESSION_ONLY` matched. No executable quantity was authorized. |
+| Rules 2 and 3 | Both returned `REMIND_ONLY` at the official close. The price operators matched. Rule 3 retained `ALL`, the preceding 5-session mean and the inclusive 1.5 multiplier. |
+| Offline comparison only | In memory, restoring only the 3 counts from the source gave 74 bindings and 17 obligations with 0 v2 issues under `HUMAN`. All 8 synthetic price/volume checks passed. The synthetic full exit was available only on the next session and expired at 15:00. This comparison grants no approval or authority. |
+
+The provider response and application result are unchanged. Local evidence and `audit_offline.py` are in `2026-12-14-m10-retest/` (ignored by Git). Only yuan prices need conversion to fen. Share counts already expressed in shares should be copied directly. At the time of the retest, the error did not identify individual fields.
+
+## M10 · 2026-12-14 · First attempt before the P0 changes
+
+**C4 remains open.** [Authorization recorded on 2026-12-13](2026-12-13-trade-monitoring.md) covered one live extraction. **1/1 used**, 0 retries. The user deferred activation. Only section A went to the provider. Section B stayed outside the extraction.
+
+| Evidence | Result |
+| --- | --- |
+| Live call | 16:44:23–16:44:38 Asia/Shanghai, `plan-extract-v14`, `deepseek-flash`, HTTP 200. Input 12,955 tokens, output 8,192 tokens. |
+| Application result | `finish_reason=length` in `bindings` after 66 complete entries. `INVALID_OUTPUT` / `AI_OUTPUT_TRUNCATED`. Both `draft` and `mapping` in the application result are null. |
+| Initial inspection | The fragment contains 17 matching source excerpts. The symbol, date, allocation and cap match. The returned `TRADING_DAY` would restrict the plan to that day. No buy rule was added. |
+| Rule 1 | The strict close comparison matches. The branch retains the entire core position and uses the wrong confirmation mode and priority. It omits `suspension_confirmation_policy`, supplies ordinary-risk line fields, and uses an invalid same-date holding cohort for an execution deadline. |
+| Rules 2 and 3 | Both use official daily close confirmation and reminders only. Rule 3 requires both the strict price threshold and the inclusive volume ratio against the previous 5 sessions. |
+| Before the fix | 8 price/volume cases matched. Insufficient history returned `MISSING_INPUT`. With structural defects isolated in memory, the original target yielded 0 shares to sell. A zero target yielded a full exit on the following session and again one session later if unfilled. |
+
+No production draft was saved, approved or activated. No live or historical quote checks, Webhooks, broker actions or position writes. Real alerts, manual confirmations and subsequent evaluations remain unverified. Local evidence is under `2026-12-14-m10/` (ignored by Git). Earlier records below concern separate plans.
+
+### Offline verification after P0-1 through P0-6
+
+| Input | Observed result |
+| --- | --- |
+| Original response replay | Local `test_m10_capture.py` used the captured provider envelope. `AI_OUTPUT_TRUNCATED` still blocked the response. No completion was fabricated. |
+| Same section A, simulated response | The v14 prompt shrank from 43,312 to 3,166 characters. The simulated `official-close-v1` response used 1,249 characters. Independent comparison of the answer and source yielded 74 field bindings and 17 obligations with 0 coverage issues. No new live response length or token count is available. |
+| Separate synthetic plan and isolated SQLite | One close confirmed the severe risk and a separate reminder. No same-day exit. The next session rejected a 700-share confirmation against 900 shares. One confirmation for 900 sold 700 CORE and 200 TACTICAL, leaving 0. |
+| Execution deadline | A separate synthetic case was actionable at 14:59:59 and expired at 15:00. Old delivery and confirmation were refused. A fresh qualifying close could trigger again. Gaps in calendar evidence never granted a later session. |
+
+The focused backend run passed 178 tests. One unrelated historical prompt test skipped because its private archive was unavailable. Both contract profiles passed the 107-test contract and snapshot run. Frontend unit tests passed 1,936 cases, with type checking and production build passing. The broader repository run was interrupted during the capacity replay and is not certified. Separate legacy Schema10 checks still require [missing predecessor evidence](2026-12-07-yuegui-qfq-implementation.md). The README prompt and local configuration retained their original file hashes. No new provider call or production activation occurred.
+
+The additional legacy run passed 131 of 472 tests. Missing files in `data/verification/2026-10-17-predecessor-continuity/` blocked 341 cases across `test_schema10_preparation_codec.py` and `test_schema10_preparation_proof_mapping.py`. No historical inputs were substituted. Ruff passed for the changed files. It reported 13 existing line-length and import-order issues elsewhere.
+
 ## Run status
 
 On 2026-12-06 (Asia/Shanghai), the user authorized Task 7 for Yuegui (`000833.SZ`) and asked the assistant to draft section A using the README prompt. The local database has no saved version for this symbol. The September research report and the December 1 original-03 verification record both concern earlier plans.

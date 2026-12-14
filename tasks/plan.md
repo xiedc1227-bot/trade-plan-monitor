@@ -1,3 +1,73 @@
+# Development plan for trade monitoring and whole-fill confirmation
+
+2026-12-13 · Approved for implementation · [Implementation checklist](todo.md) · [简体中文](plan.zh-CN.md)
+
+## MTS-01 Outcome and decisions
+
+The user enters a plan, checks the conditions extracted by AI, approves the plan and activates it. The system monitors market data and alerts the user. The user trades independently in the trading application, confirms each fill once in this system and continues monitoring against the updated holdings.
+
+**Confirmed rule.** Each trade signal records the entire indicated quantity in one confirmation. For a 500-share buy alert, clicking “已买入 500 股” confirms that all 500 shares filled. The same rule applies to sales. Alerts, acknowledgement, dismissal and expiry leave holdings unchanged. Partial fills, remaining order quantities, pending orders and broker order submission are out of scope. A staged plan may still use distinct signals, each recorded once.
+
+**Approved design.** Keep the optional execution price, expose confirmation in the alert center and offer a separate reconciliation path for missed entries. Match price alerts to available market evidence. See [offline verification and live scope](../docs/verification/2026-12-13-trade-monitoring.md).
+
+## MTS-02 Pre-implementation baseline
+
+| Stage | Behavior and gap before implementation |
+| --- | --- |
+| Extraction and activation | Local settings use `plan-extract-v14` and `source-coverage-rules-v2`. Successful extraction saves a draft automatically. The summary supports approval and activation. Source mapping can still fail. See the [workbench](../web/src/composables/usePlanWorkspace.ts) and [extraction checks](../src/trade_plan_monitor/ai/extraction.py). |
+| Market monitoring and alerts | The [scheduler](../src/trade_plan_monitor/runtime/service.py) evaluates current plans at completed 5-minute bars and official daily closes. The normal Web process uses in-app notifications. The [alert center](../web/src/components/alerts/AlertTable.vue) links to the plan page. Only trade signals and authorized risk exits can be recorded. |
+| Registration and reevaluation | The [trade panel](../web/src/components/plans/PlanSimulationPanel.vue) and [service](../src/trade_plan_monitor/web/daily_service.py) accept reduced quantities on some ordinary signals and discard the balance. The current [specification](../docs/specifications/monitoring/SPEC-unified-plan.md#minimal-closed-loop) and [guide](../docs/operations/minimal-closed-loop.md) allow this behavior. The new rule requires coordinated UI, server, test and documentation changes. |
+| Operational evidence | The [2026-12 verification report](../docs/verification/2026-12-minimal-closed-loop.md) records a draft saved after offline replay of a real model response following a fix. With isolated synthetic data, two buys and a sale changed holdings from 100 → 200 → 300 → 100 shares. Historical market windows produced no signals. Positive live verification remains open. |
+| Test baseline | Targeted offline runs on 2026-12-13 passed 62 frontend and 126 backend tests with 3 backend failures. The test doubles lack `_prepare_revocation_closes`. The production class has this method. Repair and rerun the tests. This baseline covers the previous partial-quantity behavior. |
+
+## MTS-03 Feature decisions
+
+| Decision | Priority | Scope |
+| --- | --- | --- |
+| Keep | P0 | Source and field evidence, ambiguity checks, review summary, explicit activation, opening CORE / TACTICAL holdings, sellable shares, T+1, position limits, risk protection, revision checks, duplicate prevention, recovery after restart and isolated replay. |
+| Simplify | P0 | Show the instrument, side, fixed quantity, trigger, expiry, optional execution price and confirmation button for ordinary trades. Reduce page changes and collapse technical details. Reuse the ledger and API. |
+| Adjust | P0 | Record the authorized quantity shown for this occurrence in full. Distinguish observations, actionable signals, risk exits and completed receipts. Separate trade eligibility from reconciliation of an existing fill. |
+| Add | P0 | Locate extraction failures, check price semantics and feed availability, confirm from alerts, reconcile missed or incorrect whole fills with an audit trail, and verify the full path through the next evaluation. |
+| Add | P1 | Explicit minute-based observations, optional desktop or sound notifications, and a holdings and rule comparison before changing plan versions. |
+| Defer | P2 | Trade-level feed integration depends on evidence. Schedule mobile push, new indicators, additional market-linked strategies and backtest expansion by actual demand. Preserve existing features and open acceptance items. |
+
+## MTS-04 Delivery order and outcomes
+
+| Order | Tasks | Verifiable outcome |
+| --- | --- | --- |
+| P0 first group | M01–M03 | Align the whole-fill contract, repair the market test baseline and verify correct extraction, review and activation. Check required price semantics in parallel. |
+| P0 second group | M04–M06 | Server and UI agree on the fixed quantity. A confirmation from alerts changes holdings once and triggers reevaluation. |
+| P0 third group | M07–M09 | Resolve missed and incorrect registrations, exercise duplicate prevention under failure and complete repeatable offline verification. |
+| P0 operational acceptance | M10 | Record real extraction, market evaluation, user-visible delivery, manual synchronization and subsequent monitoring separately. Keep unobserved positive events open. |
+| P1 parallel improvements | M11–M13 | Improve observation timing and notifications and carry holdings across versions. Plans requiring intraday touches depend on appropriate data coverage. |
+| P2 candidate | M14 | Promise trade-level touch detection only with sufficient evidence for the stated condition. Assess other extensions separately. |
+
+### Quantity and accounting
+
+- Retain `POST /api/v1/simulated-trades`. Use the full amount authorized for the occurrence on the button and in the new request's `quantity`. Ordinary signals use `executableQty`, linked and exception trades use the approved amount, and risk exits use the current authorized `coreQty + tacticalQty`. If a stale alert shows a different amount, refresh and require another check. Never silently change the quantity. Preserve risk obligations across sessions separately.
+- Record optional `actualPriceFen` in fen. Normal registration keeps the 30% quote tolerance. If omitted, use the current quote and identify its origin. Commit holdings, consumption and receipt atomically. On a lost response, retrieve the receipt or retry with the same idempotency key. Preserve historical partial fills at their original quantity without topping up or reopening the signal.
+- Retain session, revision, conflict and risk checks for normal registration. When an actual fill cannot be registered due to changed quotes, expiry or market close, offer an exception path tied to the original signal, actual time and reason. After reconciliation, record only the original whole fill or correct the erroneous record. If downstream effects are uncertain, flag holdings for review, suspend affected actionable alerts and keep observations and risk warnings visible. Exclude arbitrary balance edits.
+
+### Price semantics and notifications
+
+- Explain a 5-minute close within a band, an official daily close, a minute low reaching a threshold and any trade inside a band separately. A price entering at 10:02 and leaving before 10:05 can legitimately miss a 5-minute close condition. A minute range spanning the band cannot establish a trade inside it.
+- P0 shows trigger mode, missing evidence and execution window at review. If the source requires trade-level data that is unavailable, retain the wording and block unsafe activation. Never substitute a close rule silently. If daily use depends on this feature, bring M14 data validation forward and gate acceptance of those plans on its result. See [data constraints](../docs/specifications/monitoring/SPEC-pressure-no-chase.md).
+- Price observations only notify. Explicit buy or sell instructions still require holdings and execution checks for whole-fill confirmation. Verify in-app event creation, notification delivery, acknowledgement and fill registration separately.
+
+## MTS-05 Acceptance example
+
+| Action or event | Expected effect |
+| --- | --- |
+| Open with CORE 100 and TACTICAL 0 shares and a 900-share limit. Approve two ordered buys in version 1. | Buy 500 shares with `ONCE_PER_RULE`, then 300 with `AFTER_RULE_COMPLETED`. The [current model](../src/trade_plan_monitor/domain/unified_plan_models.py) allows at most 2 ordinary rules per version. |
+| The first alert arrives and the user only reads it | Total stays at 100. A second rule requiring the first fill remains locked. |
+| After trading externally, click “已买入 500 股” | Total becomes 600. A duplicate click, refresh or restart leaves 600. Reject new submissions for 300 or 600 shares. |
+| The second rule qualifies separately and the user confirms buying 300 shares | Total becomes 900. Block excess buys at the limit. |
+| Approve and activate version 2 with a 200-share sale. On a sellable trading day the rule qualifies and the user clicks “已卖出 200 股”. | The version change preserves 900 shares. After the sale, total becomes 700 with CORE 100 and TACTICAL 600. The next evaluation reads those holdings. |
+
+This example is for isolated verification. The daily backtesting material below retains its original scope and historical conclusions. Completion claims apply only to that earlier phase.
+
+---
+
 # Repair Plan: Restore Daily Plan Continuity
 
 Current status — 2026-10-18, Asia/Shanghai: **functional acceptance complete within the agreed scope**, implementation baseline `7046d2e` merged into `main`. The 20 original repair tasks and delivered follow-up increments are complete. See [BA-01–BA-06](../docs/verification/2026-10-18-backtest-functional-acceptance.md) for scope, evidence and retained limits, and [current task status](todo.md). Chinese review copy: [plan.zh-CN.md](plan.zh-CN.md). Concrete API review remains recorded in RP-T14/U11. Dated progress below is historical; batch preparation and earlier scoped-execution limits are superseded by the linked acceptance record.

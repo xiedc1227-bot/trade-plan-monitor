@@ -489,11 +489,28 @@ The saved v2 summary shows accepted background, `AI_PROPOSED` parameters with th
 
 `POST /api/v1/simulated-trades` records the fill for the bound cause and inventory revisions. Optional `actualPriceFen` is a positive integer in fen. For a supplied value the inclusive range is `0.7 * quote.price_fen <= actual_price_fen <= 1.3 * quote.price_fen`. An implausible price fails with `DAILY_SIMULATION_ACTUAL_PRICE_IMPLAUSIBLE`. Omission uses the current quote and preserves the historical request hash. A supplied price participates in the hash. Replaying the same key and request returns the same receipt.
 
-An ordinary signal of an ordinary plan may register a positive multiple of 100 shares up to the executable quantity. This excludes market linkage, market exceptions, P2 pretrade and P3 capital policy at plan level and linkage, exception or capital authority bound to the signal. Write `state="SIMULATED"`, the actual `simulated_qty` and `executable_qty = 0` atomically with the inventory change and receipt. The unfilled balance lapses. Linked, exception, P2 and P3 signals lock the full executable quantity while accepting an actual price. Risk exits require their complete authorized quantity. T+1, whole lots, CORE protection, maximum holdings, idempotency, version binding and session expiry still apply.
+**M01 · Whole-fill rule, 2026-12-13.** A new registration must use the entire authorized quantity for one occurrence. A 500-share BUY accepts only 500 shares. A later staged entry requires its own eligible signal. Ordinary and linked trades use the current positive `executableQty`, including any approved adjustment. Risk exits use the current authorized `coreQty + tacticalQty`, retaining obligations for shares that are unavailable. Keep T+1, CORE protection, whole lots, limits, source binding and session checks.
+
+A reminder, acknowledgement or expiry leaves holdings unchanged. Only an explicit confirmation records the external fill. Check the exact cause and inventory revisions. Reject any quantity mismatch without writes. Atomically update inventory, issue a receipt and set the consumed ordinary signal to `state="SIMULATED"`, `simulated_qty = quantity`, `executable_qty = 0`. Preserve historic partial receipts and replay them for the same key and request without restoring any balance or signal. Reject key reuse with changed content.
+
+### M07–M08 Reconciliation
+
+`GET /api/v1/trade-reconciliations/{plan_version_id}` lists current ordinary candidates and blockers. `POST /api/v1/trade-reconciliations` requires `planVersionId`, `causeId`, `expectedCauseRevision`, `expectedInventoryRevision`, the entire `quantity`, `reason` and `action`. Both writes below are idempotent and recheck authority inside the SQLite writer.
+
+- `REGISTER` requires `executedAt` in `Asia/Shanghai` and `actualPriceFen`. Validate the last stored evaluation at or before execution, active version, review, unchanged inventory, original READY quantity, execution window, quote and inclusive 30% price bound. Use the original trade date for T+1 and record entry time separately. No new execution permission arises.
+- `REVERSE` requires the exact `simulationId`. Restore the original lots at a new inventory revision, invalidate the signal and preserve both the original receipt and the dated reversal reason in `WHOLE_TRADE`. Unsupported policy state, capital books, missing evidence, dependent signals or subsequent trades prevent an automatic reversal. Risk exits and off-plan trades are outside this correction flow.
+
+`GET /api/v1/inventory-reviews/{plan_version_id}` returns the review status. `POST /api/v1/inventory-reviews` requires `planVersionId`, `expectedRevision`, `expectedInventoryRevision`, `paused` and `reason`. User-declared discrepancies pause ordinary actionable alerts, delivery and confirmations for the symbol with `INVENTORY_REVIEW_PENDING`. Observations and risk protection remain. Explicitly resume after checking holdings. Rejected writes do not change holdings or implicitly change the pause.
+
+### M11–M13 Observation and notification boundaries
+
+Only `alert_rules` accept `MINUTE_PRICE_THRESHOLD` with `timeframe_minutes=1`, `field=CLOSE|HIGH|LOW`, `operator=GTE|LTE`, an explicit `price_fen` and matching `COMPLETED_BAR_CLOSE` confirmation. Use the first verified matching minute per version, rule and exchange day. Recheck the persisted minute and active binding for delivery within 5 minutes. `delay_seconds` measures `received_at` minus `bar_end`. Missing minutes grant nothing. A `REMINDER` grants no trade permission. Existing five-minute and daily checks retain their periods. Explicit tick requirements need separate data evidence.
+
+Optional per-tab desktop notifications default to off and only open the alert center. Replacement preview compares rules, holdings and risk obligations. Approval and activation remain explicit.
 
 ### Scope exclusions
 
-Separate decisions cover after-close registration (signals expire by 15:00), off-plan transaction registration, Schema10 stop-buying, PMA corpus acceptance, original 03 compact v3, and truncated output for long source text. Live AI, market data and Webhook acceptance belongs to Task 7 after separate authorization. [Operating the minimal closed loop](../../operations/minimal-closed-loop.md)
+Separate decisions cover off-plan transaction registration, Schema10 stop-buying, PMA corpus acceptance, original 03 compact v3, and truncated output for long source text. Live AI, market data and Webhook acceptance belongs to Task 7 after separate authorization. [Operating the minimal closed loop](../../operations/minimal-closed-loop.md)
 
 OpenAPI snapshot SHA-256: `f14c421052c0c0fc1531987eb5917ce5662812f30abc5a3c66cc3e4001ce0916`
 
@@ -607,3 +624,39 @@ Input-budget OpenAPI snapshot SHA-256: `abb40e332abf21d6886d971af2322f93eeee7620
 Canonical monitor v2 OpenAPI snapshot SHA-256: `2396dfc98abecc2985649663ce31c1ed99a1f8a2bd101ac6120bdb87e7222d1f`
 
 Input-budget generated TypeScript SHA-256: compatibility `6dc60494762f1d886ecef384ace265fea9142f2c50e1147f7af2dc668b09e966`, canonical `0f1476d901e949d9dac2b357f6fceba3036cbf312fd7b9628dc72db6463da2eb`.
+
+### MTS contract snapshots · 2026-12-13
+
+OpenAPI snapshot SHA-256: `3dd66a74901d29d3d8415b5eaa95b42002306e28e3047c80ba02bce50cc01771`
+
+Canonical monitor v2 OpenAPI snapshot SHA-256: `6bb4225b3730bb43c0eac9f7c31485be557cde0f411da69913c38e91e4559fe8`
+
+Generated TypeScript SHA-256: compatibility `12b44f24bf7d84a1ef3bed67c18fabe6795c40e30ad9c22462bd01ab45d4b6a1`, canonical `d9edc32cbfe65e7fdb8391177fab6aef9d2b11b33de33a91b63fd0dcbb73eebe`.
+
+### M10 · Plan start and severe risk execution window · 2026-12-14
+
+`FROM_TRADING_DAY` starts the plan on `trading_day` (inclusive) and sets no automatic end. The plan still requires explicit review and activation. `TRADING_DAY` retains its single-day meaning.
+
+A `SEVERE_TECHNICAL` branch may set `execution_window` to `NEXT_EXCHANGE_SESSION_ONLY` when the source explicitly limits execution to the next exchange session. Omitting the field or specifying `null` preserves the existing behavior. The window limits a single confirmation. It leaves the plan duration and the lots covered by `holding_scope` unchanged.
+
+After official close confirmation, use the exchange calendar to identify the next session. A missed execution expires at that session's close without changing holdings. A later qualifying close may establish a new confirmation. Persist the window in `DailyRiskState.execution_window` and expose it as `DailyRiskApiView.executionWindow`. Removing only the new activation option and the optional risk fields must reproduce both 2026-12-13 MTS contracts byte for byte.
+
+OpenAPI snapshot SHA-256: `893c50002e7ca821f6374a59cf26e256c44cd08390cc6e7d5d45746f4a7b00b0`
+
+Canonical monitor v2 OpenAPI snapshot SHA-256: `b85f0eebae53fd1420701780bb0c58596e3be72f00a9c33bf39c03e3677111a1`
+
+Generated TypeScript SHA-256: compatibility `23a4936180acd5c33a2a5df1caa64dab4970f484eb58682cef5c64d2dfd0bc59`, canonical `e989d80860c21cfa2ddab84605a8e3bb8d812f1121bbdc436faaec9d2e7f588a`.
+
+### P0-1 · Prepare the exchange calendar for a saved draft · 2026-12-14
+
+The user explicitly requests calendar preparation with `POST /api/v1/plan-calendar-preparations` and a required `Idempotency-Key`. `PlanCalendarCommand` accepts only the saved `DRAFT` version's `planVersionId` and `contentHash`. The server derives the symbol and exchange from the draft and uses the current registration date as `asOf`. Preparation grants no approval or activation and leaves holdings unchanged.
+
+Reuse a verified local calendar (`CACHE`). Only if coverage is insufficient may this request fetch the exchange calendar (`PROVIDER`). Recheck the draft and date before saving missing dates. Reject a mismatched draft or date with `PLAN_CALENDAR_STALE`, conflicting calendar entries with `PLAN_CALENDAR_CONFLICT`, and unverifiable sessions with `PLAN_CALENDAR_UNAVAILABLE`. Registering holdings without the required calendar returns `TRADING_CALENDAR_MISSING`.
+
+On success, `PlanCalendarReceipt` returns `planVersionId`, `symbol`, `exchange`, `asOf`, `previousOpen`, `firstOpen`, `nextOpen` and `source`. The three consecutive exchange sessions satisfy `previousOpen < asOf ≤ firstOpen < nextOpen`. Removing exactly this operation and its two schemas must reproduce both M10 OpenAPI and TypeScript snapshots byte for byte.
+
+OpenAPI snapshot SHA-256: `661aa765207a8a9efd25d6b8d3ab99ec00c4372e10c976a992a306a0d60edc29`
+
+Canonical monitor v2 OpenAPI snapshot SHA-256: `f28cc176ae44d790abe9af551e8088672c80978550fba4dddf46c4a7bb5159f7`
+
+Generated TypeScript SHA-256: compatibility `bdee9198aa7589086eec5c17b37308d3e13715935631d5e668d1805407ebd6a4`, canonical `f2a02b13ede9d01540765735f64c5dbab130707da86012307998a4adcc52b6d6`.

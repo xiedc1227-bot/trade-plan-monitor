@@ -28,6 +28,8 @@ P3 已批准金额政策：[规格及六项决策](specifications/monitoring/SPE
 
 ## 监控规格
 
+- [交易计划监控与整笔同步开发计划](../tasks/plan.zh-CN.md) · [按优先级排序的实施清单](../tasks/todo.zh-CN.md) · [当前操作手册](operations/minimal-closed-loop.zh-CN.md) · [2026-12-13 验证记录](verification/2026-12-13-trade-monitoring.zh-CN.md)。整笔同步和分钟观察已通过离线验证，真实验收仍开放。
+
 - [decision-engine（确定性决策引擎）](specifications/monitoring/SPEC-decision-engine.zh-CN.md) ([English](specifications/monitoring/SPEC-decision-engine.md))
 - [index-data](specifications/monitoring/SPEC-index-data.zh-CN.md) ([English](specifications/monitoring/SPEC-index-data.md))
 - [index-identity](specifications/monitoring/SPEC-index-identity.zh-CN.md) ([English](specifications/monitoring/SPEC-index-identity.md))
@@ -57,7 +59,7 @@ P3 已批准金额政策：[规格及六项决策](specifications/monitoring/SPE
 - [回测创建交互](specifications/backtesting/SPEC-backtest-creation-ux.zh-CN.md) · [实施任务](../tasks/backtest-creation-ux.zh-CN.md)
   - [创建交互验证](verification/2026-10-20-backtest-creation-ux.zh-CN.md)
 - [监控闭环回测设计（已实施）](specifications/backtesting/PROPOSAL-monitor-loop-backtest.zh-CN.md) ([English](specifications/backtesting/PROPOSAL-monitor-loop-backtest.md))
-- 当前监控闭环实施：[方案](../tasks/plan.zh-CN.md)（[English](../tasks/plan.md)）与[任务](../tasks/todo.zh-CN.md)（[English](../tasks/todo.md)）；实施及验收完成，结果见 MV18–MV46。
+- 历史监控闭环回测的交付记录保留在[方案](../tasks/plan.zh-CN.md)（[English](../tasks/plan.md)）与[任务](../tasks/todo.zh-CN.md)（[English](../tasks/todo.md)）的 RP、ML 部分。该阶段结果见 MV18–MV46。
 - [统一计划历史回放](specifications/backtesting/SPEC-unified-replay.zh-CN.md) ([English](specifications/backtesting/SPEC-unified-replay.md))
 - [backtest-api](specifications/backtesting/SPEC-backtest-api.zh-CN.md) ([English](specifications/backtesting/SPEC-backtest-api.md))
 - [backtest-data](specifications/backtesting/SPEC-backtest-data.zh-CN.md) ([English](specifications/backtesting/SPEC-backtest-data.md))

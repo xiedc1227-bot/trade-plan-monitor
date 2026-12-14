@@ -1,3 +1,193 @@
+# 交易计划监控与整笔同步实施清单
+
+2026-12-13 · 已批准实施 · [开发计划及验收示例](plan.zh-CN.md) · [English](todo.md) · [验证记录](../docs/verification/2026-12-13-trade-monitoring.zh-CN.md)
+
+**进度**　M01–M09、M11–M13 已完成离线验证。[2026-12-14 的 M10 验收](../docs/verification/2026-12-minimal-closed-loop.zh-CN.md)共使用 4 次单独授权的真实 AI 调用。首次回包截断，第二次有 3 项股数被放大为原文的 100 倍。第三次和第四次的 4 项股数、3 条规则均与原文一致。第四次已在工作台保存草稿。深交所日历核验通过，期初持仓待初始化，计划未启用。C4 仍开放。M14 已核对本地行情能力，缺逐笔实证。
+
+按依赖推进。M01 与 M02 可并行，M03 和 M04 可在各自前置项完成后并行。M10 等待实际事件时可开展就绪的 P1 工作。若逐笔触达是原文硬要求，M14 数据验证提前到 P0，并单列该类计划接入与验收。
+
+S 表示小范围调整，M 表示跨文件改动。列出主要文件，Python 模块相对 `src/trade_plan_monitor/`，其他路径相对项目根目录。文档同步更新中英文版本。涉及新契约的任务先拆出模型与验证，再接入接口和页面，同步 OpenAPI 及生成类型。每个检查点保留测试结果、未解决问题及变更评审。
+
+## P0 · 提取与验证基础
+
+### M01 统一整笔同步规则
+
+M · 无依赖 · `docs/specifications/monitoring/SPEC-unified-plan.md` · `docs/operations/minimal-closed-loop.md`
+
+- [x] 将普通信号少填数量后作废余量的做法改为整笔确认，说明分次建仓、风险退出、旧回执和可选成交价的边界。先标记目标行为，发布时同步操作说明。
+- [x] **验收**  双语核对 500 股例子、实际接口字段和历史兼容范围。提示、已读、确认成交三者只有最后一步改仓。
+
+### M02 恢复行情准备测试
+
+S · 无依赖 · `tests/integration/test_daily_plan_chain.py` · `tests/integration/test_unified_runtime.py`
+
+- [x] 补齐测试替身对 `_prepare_revocation_closes` 的支持，保留正式收盘、分钟历史复用和无需派生历史的原断言。禁止跳过失败用例。
+- [x] **验收**  运行 V1，原 3 项测试均通过。复验无撤销规则时不会增加供应商请求。
+
+### M03 让用户看清提取结果与触发时机
+
+M · 依赖 M01 · `ai/extraction.py` · `ai/plan_extraction.py` · `web/src/components/plans/AiReviewSummary.vue` · `tests/unit/test_prompt_v14.py` · `web/tests/unit/aiReviewSummary.spec.ts`
+
+- [x] 用固定回包覆盖买入、卖出、观察和有歧义的原文。摘要列出原句、方向、股数、价格、确认周期、执行窗口和阻断原因。缺失价格或股数时禁止 AI 猜值。需要逐笔触达但数据不足时指明缺口。
+- [x] **验收**  运行 V2、V3。可支持的计划能保存并明确批准启用，无法支持的要求定位到原句，修改原文后旧审核失效。记录首次成功数、总数及失败原因。
+
+- [x] **检查点 C1**  三项行情测试恢复，支持与不支持的原文都能解释处理结果。
+
+## P0 · 整笔同步与提醒入口
+
+### M04 服务端只接受本次整笔数量
+
+M · 依赖 M01, M02 · `web/daily_service.py` · `state/simulation.py` · `tests/integration/test_daily_plan_chain.py` · `tests/integration/test_daily_simulation.py` · `tests/integration/test_unified_simulation_transactions.py`
+
+- [x] 现有幂等回执优先重放。新请求关闭 `allow_partial_signal_fill`，按交易原因和持仓版本复验。少报、超报或版本过期均不写入。保留 T+1、CORE、风险、持仓上限与冻结数量检查。
+- [x] **验收**  运行 V1、V4。更新旧的部分成交成功断言，另留历史兼容样例。500 股只接受 500 股。同键同体返回原回执，同键异体冲突，双击、并发和回滚不重复记账。
+
+### M05 计划页按整笔确认买卖
+
+M · 依赖 M04 · `web/src/components/plans/PlanSimulationPanel.vue` · `web/tests/unit/dailySimulation.spec.ts` · `web/tests/e2e/condition-plan.spec.ts`
+
+- [x] 删除可编辑数量，展示已授权股数、买卖方向及可选价格来源。普通操作仅在当前 `READY` 且数量为正时可用。风险退出显示本次实际可卖的授权量。完成后展示回执和变动前后持仓。
+- [x] **验收**  运行 V3、V4。验证空价、手填价、超出 30% 限制、联动折减、风险退出和过期。刷新后已消费信号不可再点。
+
+### M06 在提醒中心直接确认
+
+M · 依赖 M05 · `web/src/views/AlertsView.vue` · `web/src/components/alerts/AlertTable.vue` · `web/src/components/plans/PlanSimulationPanel.vue` · `web/tests/unit/AlertsView.spec.ts`
+
+- [x] 复用计划页确认操作，按 `planVersionId`、`causeId` 和当前修订号获取最新状态。可用交易显示「已买入 500 股」或对应卖出动作。保留计划详情链接。仅提醒、旧版、已过期及待复评事件不提供普通确认。
+- [x] **验收**  运行 V3。用两个页面同时操作，只产生一条回执。数量已变时提示刷新。模拟响应丢失，恢复后回执、持仓和提醒状态一致，已读操作不触发交易。
+
+- [x] **检查点 C2**  计划页和提醒中心操作同一信号只更新一次，纯提醒不出现买卖按钮。
+
+## P0 · 补录、纠错与隔离回归
+
+### M07 补记已成交的整笔信号
+
+M · 依赖 M04 · `web/routers/daily_plans.py` · `web/daily_service.py` · `state/daily_accounting.py` · `tests/integration/test_daily_simulation.py`
+
+- [x] 先定义独立补记契约，再实现受限写入。绑定原信号、原授权数量、实际成交价和时间、原因。只有原执行窗口内实际成交且尚未登记才可补记。过期信号不会重新变成可执行。无法核实的记录留待核对。
+- [x] **验收**  用临时账本验证 14:59 成交、15:00 后补记，按实际交易日核算可卖数量。重复、超量、时间冲突和后续依赖无法重建时不重复或静默写入。正常同步仍校验当前行情。
+
+### M08 提供持仓核对与整笔纠错
+
+M · 依赖 M06, M07 · `web/src/components/plans/PlanSimulationPanel.vue` · `state/daily_accounting.py` · `web/daily_service.py` · `web/tests/unit/dailySimulation.spec.ts` · `tests/integration/test_daily_simulation.py`
+
+- [x] 把补记和纠错放在次级入口，展示证券、原记录、前后持仓与影响。误记通过关联冲正记录更正，保留原凭证、原因与操作时间。禁止重复初始化、直接覆盖余额、拆分或追补余量。
+- [x] **验收**  验证漏记、误点、重复冲正和存在后续卖出的情形。可安全重算时刷新持仓、可卖量和依赖规则。无法重算时不写入并指明受影响信号，防止错误提示。
+
+### M09 完成隔离端到端回归
+
+M · 依赖 M03, M06, M08 · `web/tests/e2e/condition-plan.spec.ts` · `tests/integration/test_daily_plan_chain.py` · `tests/integration/test_unified_runtime.py` · `tests/integration/test_plan_risk_exit_buy_lock.py`
+
+- [x] 从原文开始，用固定 AI 回包、可控行情和临时 SQLite 跑通 MTS-05。增加风险卖出、行情缺失、重启、过期、仅查看和重复提交对照组。
+- [x] **验收**  运行 V1–V5。核对 100 → 600 → 900 → 700 股、可卖量、回执数和后续规则状态，旧版不能再次触发登记。保留失败样例和修复记录。
+
+- [x] **检查点 C3**  正常与例外路径均无重复入账。旧回执可读，版本切换、重启后持仓正确。
+
+## P0 · 真实运行验收
+
+### M10 单独验收真实运行
+
+S · 依赖 M09 · `docs/verification/2026-12-minimal-closed-loop.md`
+
+- [ ] 在真实服务授权范围内记录一份当前原文从提取到启用的结果、行情时点和用户看到的提醒。只对用户自行决定并实际完成的交易核对回执、持仓及下一次判断。不得为验收要求真实下单。
+- [ ] **验收**  分列实际调用、原始回包重放、历史行情和合成场景。记录各步时间与结果，未触发或未成交标记待验证。只有真实正例才关闭对应验收项。
+
+- [ ] **检查点 C4**  标明已验证范围与仍缺的真实证据。没有真实正例时保留开放状态。
+
+#### M10 · P0 修复 · 2026-12-14
+
+以下检查均使用隔离数据，C4 仍需新的真实运行证据。
+
+- [x] P0-1 对完整匹配的 v14 收盘计划使用精简回包 `official-close-v1`。继续拒绝截断回包。
+- [x] P0-2 区分当前持仓和退出后的保留量。全部清仓覆盖 CORE 和 TACTICAL，两项目标均为 0。
+- [x] P0-3 一次正式收盘即判断价格条件。仅提醒规则不附带交易股数。
+- [x] P0-4 区分 `FROM_TRADING_DAY` 和 `NEXT_EXCHANGE_SESSION_ONLY`。后者在执行日 15:00 失效，过期确认被拒绝。
+- [x] P0-5 提取或审核时拦截数量冲突、比较符改动、条款错绑和执行期限遗漏。
+- [x] P0-6 离线重放截断回包。用合成数据验证成功提取、审核、过期与整笔成交确认。
+
+#### M10 · 真实复验后的股数单位修复 · 2026-12-14
+
+- [x] P0-7 明确 v14 内部提示词。以元表示的价格换算为分，识别到标准头部后按原文照录股数。
+- [x] P0-8 逐项对照回包股数与原文条款。发现差异即拦截，不缩放股数，不生成草稿。
+- [x] P0-9 提取页对每项 `AI_POSITION_QTY_MISMATCH` 显示原文股数和提取股数。
+- [x] P0-10 离线重放完整真实回包，另用模拟股数验证成功路径。
+- [x] P0-11 使用 1 次获授权的真实提取验证股数单位修复。对照未经修改的回包、草稿与原文。C4 下的启用及后续真实环节仍待验证。
+
+#### M10 · 正式验收准备 · 2026-12-14
+
+- [x] P0-1 为已保存草稿准备对应交易所日历，不启用计划，不登记持仓。
+- [x] P0-2 用原始回包在隔离库演练 T01–T10，使用合成买入计划演练 T11。
+- [x] P0-3 核对回滚、重复请求、日历缓存更新、原有 HTTP 422 响应和重启恢复。
+- [x] P0-4 单独创建并校验 SQLite 在线备份。离线核对默认数据库和本地数据服务配置的兼容性。
+- [ ] P0-5 在授权范围内按[实际验收流程](../docs/operations/m10-live-acceptance.zh-CN.md)逐项核对。
+  - [x] P0-5a 保存并重开真实 AI 草稿，对照 A 段核验 4 项股数、3 条规则和 17 个子句。
+  - [x] P0-5b 核实已入库的 5 行深交所日历和持仓待初始化状态，保留历史记录。
+  - [ ] P0-5c 检查监控服务就绪状态，对照交易软件核实持仓与可卖数量，确认后登记并回读已结算的期初持仓。
+- [ ] P0-6 经明确批准启用后，观察真实判断、可见提醒和自主成交。缺少实证的环节在 C4 下保持开放。
+
+## P1 · 日常使用增强
+
+### M11 支持明示的分钟级观察
+
+M · 依赖 M02, M03 · `domain/unified_plan_models.py` · `runtime/service.py` · `runtime/daily_service.py` · `ai/plan_extraction.py` · `tests/integration/test_unified_runtime.py`
+
+- [x] 按明确原文增加 1 分钟收盘或最高价、最低价阈值观察，展示数据时间与延迟。使用独立通知身份，定义去重和再触发条件，保持原 5 分钟与日线逻辑。
+- [x] **验收**  用 10:02 达阈值、10:05 已离开及行情断档样例验证。分钟观察不产生买卖授权，不修改持仓，不替代逐笔区间触达。
+
+### M12 增加可选的醒目提醒
+
+S · 依赖 M06 · `web/src/views/AlertsView.vue` · `web/src/components/alerts/AlertRail.vue` · `web/tests/unit/AlertsView.spec.ts`
+
+- [x] 先选择声音或桌面通知中的一个通道。用户可关闭，授权失败时保留应用内提醒。外部通知只引导回到当前提醒。
+- [x] **验收**  测试拒绝权限、重连和重复事件。每个事件只提示一次，不代替已读或成交确认。
+
+### M13 换版前展示持仓与规则变化
+
+M · 依赖 M05, M09 · `web/src/components/plans/PlanWorkbench.vue` · `web/src/composables/usePlanWorkspace.ts` · `web/tests/unit/PlanWorkbench.spec.ts`
+
+- [x] 在日常工作台展示前后版本的买卖规则、失效信号、保留持仓与风险义务。继续独立审核，回测计划库不得自动启用日常计划。
+- [x] **验收**  重复 MTS-05 的换版步骤。核对换版前后均为 900 股，已失效操作不可用，随后卖出 200 股后为 700 股。
+
+- [x] **检查点 C5**  提醒方式符合原文，通知可控，换版时用户能看清哪些状态延续。
+
+## P2 · 按需调研
+
+### M14 核实逐笔触达所需行情
+
+S · 依赖 M02, M03 · `market_data/tushare.py` · `market_data/sessions.py` · `docs/specifications/monitoring/SPEC-pressure-no-chase.md`
+
+- [ ] 评估可获授权的逐笔成交数据、时间戳、区间边界、断档和延迟。有明确逐笔需求时提前做此项。验证通过后另排接入、规则、提醒和回归，不自动改变旧规则含义。
+- [ ] **验收**  对照真实区间内成交、跳价跨越区间、缺失记录。只有证据支持的情况才判定命中，缺失证据保持不可用并说明原因。
+
+- [x] **检查点 C6**  记录行情是否满足需求和受限场景，单独决策后续接入。
+
+## MTS-V 定向验证命令
+
+在 `trade-plan-monitor/` 运行。V1 重跑后端基线，V2 检查提取，V3 覆盖前端，V4 验证交易原子性和受限数量，V5 验证类型、构建和浏览器操作。新功能须补充对应的测试，已有命令仅覆盖现有入口。真实调用与离线测试分别记录。
+
+```powershell
+# V1
+.\.venv\Scripts\python.exe -B -m pytest -q -p no:cacheprovider -m "not live" tests/integration/test_daily_plan_chain.py tests/integration/test_daily_simulation.py tests/integration/test_unified_runtime.py tests/integration/test_plan_risk_exit_buy_lock.py tests/integration/test_filled_route_stop.py tests/unit/test_ai_treatment_acceptance.py
+
+# V2
+.\.venv\Scripts\python.exe -B -m pytest -q -p no:cacheprovider -m "not live" tests/unit/test_prompt_v14.py tests/unit/test_v14_risk_scope_mapping.py tests/integration/test_source_coverage_extraction_api.py tests/unit/test_minute_observation_contract.py
+
+# V3
+npm --prefix web run test -- --run tests/unit/AlertsView.spec.ts tests/unit/dailySimulation.spec.ts tests/unit/aiReviewSummary.spec.ts tests/unit/PlanWorkbench.spec.ts tests/unit/tradeReconciliation.spec.ts tests/unit/AlertsRoute.spec.ts tests/unit/usePlanWorkspaceConcurrency.spec.ts
+
+# V4
+.\.venv\Scripts\python.exe -B -m pytest -q -p no:cacheprovider -m "not live" tests/integration/test_unified_simulation_transactions.py tests/integration/test_market_exception_simulation.py tests/integration/test_p2_simulation.py tests/integration/test_p3_simulation.py tests/integration/test_trade_reconciliation.py tests/integration/test_p0_trade_monitoring.py tests/integration/test_minute_observations.py tests/integration/test_plan_readiness_staged_waits.py
+
+# V5
+npm --prefix web run type-check
+npm --prefix web run build
+npm --prefix web run test:e2e -- tests/e2e/condition-plan.spec.ts
+```
+
+下方为既有回测任务的历史记录。原完成和取消状态不影响 M01–M14。
+
+---
+
 # 修复任务：按日计划连续回测
 
 当前状态 — 2026-10-18，Asia/Shanghai：**约定范围内功能验收完成**，基线 `7046d2e` 已合入 `main`。[修复方案](plan.zh-CN.md)；[英文权威版](todo.md)。范围和保留限制见 [BA-01–BA-06](../docs/verification/2026-10-18-backtest-functional-acceptance.zh-CN.md)。RP 编号仍独立于历史 ML 完成／取消记录，具体 API 审查仍为 RP-T14/U11。保留下文带日期的历史进度。

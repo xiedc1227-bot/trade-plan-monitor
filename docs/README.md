@@ -28,6 +28,8 @@ Machine API truth is in [`openapi.json`](../openapi.json) and [`openapi.runtime-
 
 ## Monitoring specifications
 
+- [Trade monitoring and whole-fill confirmation plan](../tasks/plan.md) · [prioritized implementation checklist](../tasks/todo.md) · [current operating guide](operations/minimal-closed-loop.md) · [2026-12-13 verification](verification/2026-12-13-trade-monitoring.md). Whole-fill registration and minute observations passed offline checks. Live acceptance remains open.
+
 - [decision-engine (Deterministic Decision Engine)](specifications/monitoring/SPEC-decision-engine.md) ([中文](specifications/monitoring/SPEC-decision-engine.zh-CN.md))
 - [index-data](specifications/monitoring/SPEC-index-data.md) ([中文](specifications/monitoring/SPEC-index-data.zh-CN.md))
 - [index-identity](specifications/monitoring/SPEC-index-identity.md) ([中文](specifications/monitoring/SPEC-index-identity.zh-CN.md))
@@ -57,7 +59,7 @@ Machine API truth is in [`openapi.json`](../openapi.json) and [`openapi.runtime-
 - [Backtest creation interaction](specifications/backtesting/SPEC-backtest-creation-ux.md) · [Implementation tasks](../tasks/backtest-creation-ux.md)
   - [Creation interaction verification](verification/2026-10-20-backtest-creation-ux.md)
 - [Monitoring-loop backtest design (implemented)](specifications/backtesting/PROPOSAL-monitor-loop-backtest.md) ([中文](specifications/backtesting/PROPOSAL-monitor-loop-backtest.zh-CN.md))
-- Active monitoring-loop implementation: [plan](../tasks/plan.md) ([中文](../tasks/plan.zh-CN.md)) and [tasks](../tasks/todo.md) ([中文](../tasks/todo.zh-CN.md)); implementation and acceptance are complete, with results in MV18–MV46.
+- Historical monitoring-loop backtest delivery is recorded under RP and ML in the [plan](../tasks/plan.md) ([中文](../tasks/plan.zh-CN.md)) and [tasks](../tasks/todo.md) ([中文](../tasks/todo.zh-CN.md)). See MV18–MV46 for that phase’s results.
 - [Unified Plan Historical Replay](specifications/backtesting/SPEC-unified-replay.md) ([中文](specifications/backtesting/SPEC-unified-replay.zh-CN.md))
 - [backtest-api](specifications/backtesting/SPEC-backtest-api.md) ([中文](specifications/backtesting/SPEC-backtest-api.zh-CN.md))
 - [backtest-data](specifications/backtesting/SPEC-backtest-data.md) ([中文](specifications/backtesting/SPEC-backtest-data.zh-CN.md))
