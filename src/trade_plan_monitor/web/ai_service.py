@@ -9,12 +9,13 @@ from collections.abc import Callable
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
-from threading import BoundedSemaphore
+from threading import BoundedSemaphore, Lock
 from typing import Final, Protocol
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
 import httpx
+from yaml import YAMLError
 
 from trade_plan_monitor.ai.composition import (
     ConfiguredAIProviderBinding,
@@ -102,6 +103,8 @@ class ConfiguredAIWebLifecycle:
         self._receipts: dict[str, tuple[str, OperationReceipt]] = {}
         self._tasks: set[asyncio.Task[None]] = set()
         self._extraction_slots = BoundedSemaphore(_MAX_CONCURRENT_EXTRACTIONS)
+        self._priority_lock = Lock()
+        self._owned_waiters = 0
 
     @property
     def ai_operation_service(self) -> ConfiguredAIWebLifecycle:
@@ -116,7 +119,9 @@ class ConfiguredAIWebLifecycle:
 
         if self._client is not None:
             raise RuntimeError("configured AI Web lifecycle is already started")
-        settings = load_application_config(self._config_path).ai
+        application = load_application_config(self._config_path)
+        settings = application.ai
+        self._research_settings = application.research
         if self._diagnostic_path is not None:
             try:
                 await asyncio.to_thread(ensure_diagnostic_sink, self._diagnostic_path)
@@ -263,9 +268,15 @@ class ConfiguredAIWebLifecycle:
             identity, source, token, *, context: PlanUpdateContext | None = None,
             feedback=(), repair_context=None,
         ):
-            while not slots.acquire(timeout=0.05):
-                if token.cancelled:
-                    return None
+            with self._priority_lock:
+                self._owned_waiters += 1
+            try:
+                while not slots.acquire(timeout=0.05):
+                    if token.cancelled:
+                        return None
+            finally:
+                with self._priority_lock:
+                    self._owned_waiters -= 1
             try:
                 if token.cancelled:
                     return None
@@ -299,6 +310,35 @@ class ConfiguredAIWebLifecycle:
                 slots.release()
 
         return PreparationExtractor(call, max_retries=binding.config.max_retries, max_repairs=2)
+
+    def research_bindings(self) -> tuple[ConfiguredAIProviderBinding, ...]:
+        """Reject dispatch on configuration drift until the owning app restarts."""
+        if self._client is None or not self._bindings:
+            return ()
+        try:
+            current = load_application_config(self._config_path)
+        except (OSError, ValueError, YAMLError):
+            return ()
+        if current.ai != self._settings or current.research != self._research_settings:
+            return ()
+        return tuple(self._bindings.values())
+
+    @asynccontextmanager
+    async def research_slot(self):
+        """Share the single transport slot. Existing interactive and owned work goes first."""
+        while True:
+            queued = any(
+                item.status == PlanExtractionOperationStatus.QUEUED
+                for item in self._operations.values()
+            )
+            with self._priority_lock:
+                if not queued and not self._owned_waiters and self._extraction_slots.acquire(False):
+                    break
+            await asyncio.sleep(0.01)
+        try:
+            yield
+        finally:
+            self._extraction_slots.release()
 
     @asynccontextmanager
     async def _extraction_slot(self):

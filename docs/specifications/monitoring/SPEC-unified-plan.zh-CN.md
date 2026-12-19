@@ -705,3 +705,16 @@ OpenAPI 快照 SHA-256：`cec49b90cfd87f8c1df3e334b8c3be0236d2b37a0726417e3ecc03
 - 兼容监控 v1 生成 TypeScript SHA-256：`e04a4ffb50fe17a6aa8cb30d4b7c585d2ba3aac072526cf15a5de3269b8f1aeb`
 - 安装式监控 v2 OpenAPI 快照 SHA-256：`b6761043f1582ab1be92fb6e265df71475178c783d387ebce921350ca1f6e9f4`
 - 安装式监控 v2 生成 TypeScript SHA-256：`1033bf9a01a03429725629811f1d3f125cd8de9b6cfd85d3b3078610ec8a994c`
+
+### M2-04 · 只读个股投研报告
+
+`GET /api/v1/research/capabilities` 只读本机配置，按 `operation`、`providerId` 提供 `model`、`modelBindingHash`、`available`、`maxInputChars`、`canImport` 和 `reasonCodes`。`RESEARCH_REPORT`、`PLAN_PROPOSAL`、`EXTRACT_PLAN` 分别绑定。`GET /api/v1/ai-runtime` 与原提取契约不变。本阶段只提供报告生成，不提供建议生成或带入命令。
+
+`POST /api/v1/research/report-previews` 接受 `snapshotId`、`snapshotHash`、`providerId` 和 `modelBindingHash`，返回 200、`previewId`、`previewHash`、完整 `requestBody` 和 `omissions`，不发模型请求。用户确认后，`POST /api/v1/research/reports` 按 `previewId`、`previewHash`、`providerId` 和 `modelBindingHash` 返回 202 及 `jobId`。两个写接口要求 `Idempotency-Key`。同键同请求重放回执，冲突或过期返回 409，非法输入返回 422。关闭研究时写入返回 503。
+
+`GET /api/v1/research/jobs/{jobId}` 增加阶段 `MODEL` 和状态 `RECONFIRM_REQUIRED`。发送前重验冻结输入，发送后结果不明标记 `UNKNOWN`，禁止自动重发。完成后 `resultId` 指向 `reportId`。`GET /api/v1/research/reports` 按 `symbol`、`limit`（默认 20，范围 1–100）及可选 `cursor` 翻页，返回 `items` 和 `nextCursor`。`GET /api/v1/research/reports/{reportId}` 返回 `reportHash`、原始和核验后的倾向、风险、引用及冻结快照。停用研究或图表后仍可读取历史报告。
+
+- 兼容监控 v1 OpenAPI 快照 SHA-256：`522c007d352b1ae7bf6ba57233c1bafcdd78bbeb62bfd48573ea920e898959e6`
+- 兼容监控 v1 生成 TypeScript SHA-256：`653bfc70b4c715f2b0321eeff9f2dd9cb4594ad118d9a580ab339e548c5f2ae7`
+- 安装式监控 v2 OpenAPI 快照 SHA-256：`9163dafa243c6fdb32a8dcb8235145346af99527acde8e1fb55a7a0e84fa4094`
+- 安装式监控 v2 生成 TypeScript SHA-256：`2c449d66e278cfc68d8753c9114e7c118278aa7bb0e8de0417eb82371d64b3f9`

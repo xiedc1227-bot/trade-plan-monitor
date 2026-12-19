@@ -614,14 +614,16 @@ officialTest("native official-close waiting preserves prior proof and rejects mi
     await expect(rendered).toContainText("实际已评估目标：官方收盘 · 交易日期 2026-09-07");
     await expect(rendered).toContainText("2026-09-08 15:00:00+08:00");
     expect(await refresh()).toEqual(initial);
-    expect(await fixture.inspect()).toEqual(fixture.initial);
+    // The initial inspection precedes navigation. The page owns one monitor socket.
+    expect(fixture.initial.browserSockets).toBe(0);
+    expect(await fixture.inspect()).toEqual({ ...fixture.initial, browserSockets: 1 });
     await screenshot("waiting");
     calendarTransition.open = true;
     const loss = await command(request, fixture, prefix + "/official-history-loss", {});
     expect(loss.status(), await loss.text()).toBe(200);
     const missing = await loss.json(); snapshots.loss = missing;
     expect(missing).toMatchObject({ removedTradeDate: "2026-09-07", preparedOfficialTradeDate: "2026-09-07",
-      preparedSeriesLastDate: "2026-09-04", nativeDailyAdmissionPresent: false, blockers: [],
+      preparedSeriesLastDate: null, nativeDailyAdmissionPresent: false, blockers: ["DAILY_TARGET_BAR_MISSING"],
       providerRows: { request: { ts_code: "003043.SZ", end_date: "20260907" } } });
     expect(missing.providerRows.before - missing.providerRows.after).toBe(1);
     const lost = await refresh(); snapshots.lost = lost;

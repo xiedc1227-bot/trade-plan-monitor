@@ -3,15 +3,20 @@
 from typing import Annotated, Literal, Self
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Path, Request, Response
+from anyio import to_thread
+from fastapi import APIRouter, Depends, Path, Query, Request, Response
 from pydantic import ConfigDict, Field, JsonValue, model_validator
 from sqlalchemy.exc import SQLAlchemyError
 
+from trade_plan_monitor.cache import StaleReadError
 from trade_plan_monitor.market_data.verified_history import ResearchMarketError
 from trade_plan_monitor.research.job_store import RequestConflict
 from trade_plan_monitor.research.jobs import ResearchService
+from trade_plan_monitor.research.report import ReportError
+from trade_plan_monitor.research.report_store import ConfirmationRequired
 from trade_plan_monitor.research.supplements import SupplementIn
 from trade_plan_monitor.web.errors import ApiError
+from trade_plan_monitor.web.research_lifecycle import ReportLifecycle
 from trade_plan_monitor.web.schemas import (
     ApiErrorCode,
     ApiValue,
@@ -45,8 +50,8 @@ class ResearchReceipt(ApiValue):
 
 class ResearchJobView(ApiValue):
     job_id: str
-    status: Literal["QUEUED", "RUNNING", "SUCCEEDED", "FAILED", "UNKNOWN"]
-    stage: Literal["QUEUED", "LOCAL", "FETCH", "EVIDENCE", "COMPLETE"]
+    status: Literal["QUEUED", "RUNNING", "SUCCEEDED", "FAILED", "UNKNOWN", "RECONFIRM_REQUIRED"]
+    stage: Literal["QUEUED", "LOCAL", "FETCH", "EVIDENCE", "COMPLETE", "MODEL"]
     result_id: str | None
     error_code: str | None
     warnings: list[str]
@@ -158,3 +163,215 @@ async def get_research_snapshot(
     if data is None:
         raise ApiError(ApiErrorCode.NOT_FOUND)
     return ResearchSnapshotView.model_validate(data)
+
+
+_Identifier = Annotated[str, Field(pattern=r"^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$")]
+
+
+class ResearchModelCapability(ApiValue):
+    operation: Literal["RESEARCH_REPORT", "PLAN_PROPOSAL", "EXTRACT_PLAN"]
+    provider_id: _Identifier
+    model: str
+    available: bool
+    model_binding_hash: _Digest
+    max_input_chars: int
+    can_import: bool
+    reason_codes: list[str]
+
+
+class ResearchCapabilities(ApiValue):
+    enabled: bool
+    operations: list[ResearchModelCapability]
+
+
+class _BoundCommand(ApiValue):
+    model_config = ConfigDict(validate_by_name=False, validate_by_alias=True)
+    provider_id: _Identifier
+    model_binding_hash: _Digest
+
+
+class ResearchPreviewCommand(_BoundCommand):
+    snapshot_id: _Identifier
+    snapshot_hash: _Digest
+
+
+class ResearchReportCommand(_BoundCommand):
+    preview_id: _Identifier
+    preview_hash: _Digest
+
+
+class ResearchReportPreview(ResearchPreviewCommand):
+    preview_id: _Identifier
+    preview_hash: _Digest
+    symbol: _Symbol
+    request_body: dict[str, JsonValue]
+    omissions: list[str]
+
+
+class ResearchReportSummary(ApiValue):
+    report_id: _Identifier
+    report_hash: _Digest
+    symbol: _Symbol
+    snapshot_id: _Identifier
+    series_hash: _Digest
+    trade_date: str
+    created_at: str
+    provider_id: _Identifier
+    model: str
+    decision: Literal["BUY", "HOLD", "SELL"]
+    status: Literal["SUCCEEDED"]
+
+
+class ResearchReportPage(ApiValue):
+    items: list[ResearchReportSummary]
+    next_cursor: _Identifier | None
+
+
+class ResearchAnalysis(ApiValue):
+    technical: str
+    fundamental: str
+    sentiment: str
+
+
+class ResearchClaim(ApiValue):
+    kind: str
+    text: str
+    evidence_refs: list[str]
+
+
+class ResearchReport(ResearchReportSummary):
+    preview_id: _Identifier
+    preview_hash: _Digest
+    model_binding_hash: _Digest
+    as_of: str
+    snapshot: ResearchSnapshotView
+    raw_decision: Literal["BUY", "HOLD", "SELL"]
+    raw_confidence: float
+    confidence: float
+    gate_reasons: list[str]
+    warnings: list[str]
+    summary: str
+    analysis: ResearchAnalysis
+    risks: list[str]
+    evidence_claims: list[ResearchClaim]
+    directional_allowed: bool
+
+
+def _reports(request: Request) -> ReportLifecycle:
+    service = getattr(request.app.state, "report_service", None)
+    if service is None:
+        raise ApiError(ApiErrorCode.SERVICE_UNAVAILABLE)
+    return service
+
+
+Reports = Annotated[ReportLifecycle, Depends(_reports)]
+
+
+def _report_error(code: str, category: ApiErrorCode = ApiErrorCode.CONFLICT) -> ApiError:
+    return ApiError(
+        category,
+        details=(
+            ErrorDetail(
+                location=("research",),
+                code=code,
+                message="The report request could not be completed.",
+            ),
+        ),
+    )
+
+
+@router.get("/capabilities")
+async def get_research_capabilities(request: Request) -> ResearchCapabilities:
+    service = getattr(request.app.state, "report_service", None)
+    if service is None:
+        return ResearchCapabilities(enabled=False, operations=[])
+    return ResearchCapabilities.model_validate(await to_thread.run_sync(service.capabilities))
+
+
+@router.post("/report-previews")
+async def preview_research_report(
+    command: ResearchPreviewCommand,
+    context: MutationContextDependency,
+    reports: Reports,
+    service: Service,
+) -> ResearchReportPreview:
+    try:
+        body = await reports.preview(
+            context.idempotency_key, context.request_id, command.model_dump(by_alias=True)
+        )
+        return ResearchReportPreview.model_validate(
+            {
+                name: body[name]
+                for name in (
+                    "previewId",
+                    "previewHash",
+                    "providerId",
+                    "modelBindingHash",
+                    "snapshotId",
+                    "snapshotHash",
+                    "symbol",
+                    "requestBody",
+                    "omissions",
+                )
+            }
+        )
+    except ReportError as error:
+        raise _report_error(error.code, ApiErrorCode.VALIDATION_ERROR) from None
+    except RequestConflict:
+        raise _report_error("RESEARCH_REQUEST_CONFLICT") from None
+    except ConfirmationRequired, StaleReadError, ResearchMarketError:
+        raise _report_error("RESEARCH_INPUT_CHANGED") from None
+    except SQLAlchemyError, ValueError, KeyError, TypeError:
+        raise ApiError(ApiErrorCode.SERVICE_UNAVAILABLE) from None
+
+
+@router.post("/reports", status_code=202)
+async def submit_research_report(
+    command: ResearchReportCommand,
+    context: MutationContextDependency,
+    reports: Reports,
+    service: Service,
+    response: Response,
+) -> ResearchReceipt:
+    try:
+        identifier = await reports.enqueue(
+            context.idempotency_key, context.request_id, command.model_dump(by_alias=True)
+        )
+    except RequestConflict:
+        raise _report_error("RESEARCH_REQUEST_CONFLICT") from None
+    except ConfirmationRequired, StaleReadError, ResearchMarketError:
+        raise _report_error("RESEARCH_INPUT_CHANGED") from None
+    except SQLAlchemyError, ValueError, KeyError, TypeError:
+        raise ApiError(ApiErrorCode.SERVICE_UNAVAILABLE) from None
+    service.wake()
+    response.headers["Location"] = f"/api/v1/research/jobs/{identifier}"
+    return ResearchReceipt(job_id=identifier)
+
+
+@router.get("/reports")
+async def list_research_reports(
+    reports: Reports,
+    symbol: Annotated[_Symbol, Query()],
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+    cursor: Annotated[_Identifier | None, Query()] = None,
+) -> ResearchReportPage:
+    try:
+        return ResearchReportPage.model_validate(await reports.history(symbol, limit, cursor))
+    except ValueError:
+        raise _report_error("RESEARCH_HISTORY_INVALID", ApiErrorCode.VALIDATION_ERROR) from None
+    except SQLAlchemyError, KeyError, TypeError:
+        raise ApiError(ApiErrorCode.SERVICE_UNAVAILABLE) from None
+
+
+@router.get("/reports/{reportId}")
+async def get_research_report(
+    report_id: Annotated[UUID, Path(alias="reportId")],
+    reports: Reports,
+) -> ResearchReport:
+    try:
+        data = await reports.report(str(report_id))
+        if data is None:
+            raise ApiError(ApiErrorCode.NOT_FOUND)
+        return ResearchReport.model_validate(data)
+    except SQLAlchemyError, ValueError, KeyError, TypeError, StaleReadError:
+        raise ApiError(ApiErrorCode.SERVICE_UNAVAILABLE) from None

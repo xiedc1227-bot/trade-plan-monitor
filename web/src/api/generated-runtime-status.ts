@@ -5824,6 +5824,23 @@ export type ResearchAdjustmentProof = {
   symbol: string;
 };
 
+export type ResearchAnalysis = {
+  fundamental: string;
+  sentiment: string;
+  technical: string;
+};
+
+export type ResearchCapabilities = {
+  enabled: boolean;
+  operations: Array<components["schemas"]["ResearchModelCapability"]>;
+};
+
+export type ResearchClaim = {
+  evidenceRefs: Array<string>;
+  kind: string;
+  text: string;
+};
+
 export type ResearchConditionEvidence = {
   bar_ids?: Array<string>;
   basis_id?: (string) | (null);
@@ -5915,8 +5932,8 @@ export type ResearchJobView = {
   errorCode: (string) | (null);
   jobId: string;
   resultId: (string) | (null);
-  stage: "QUEUED" | "LOCAL" | "FETCH" | "EVIDENCE" | "COMPLETE";
-  status: "QUEUED" | "RUNNING" | "SUCCEEDED" | "FAILED" | "UNKNOWN";
+  stage: "QUEUED" | "LOCAL" | "FETCH" | "EVIDENCE" | "COMPLETE" | "MODEL";
+  status: "QUEUED" | "RUNNING" | "SUCCEEDED" | "FAILED" | "UNKNOWN" | "RECONFIRM_REQUIRED";
   warnings: Array<string>;
 };
 
@@ -5931,6 +5948,17 @@ export type ResearchMetricsView = {
   totalReturn: (string) | (null);
   tradeCount: number;
   valuationValid: boolean;
+};
+
+export type ResearchModelCapability = {
+  available: boolean;
+  canImport: boolean;
+  maxInputChars: number;
+  model: string;
+  modelBindingHash: string;
+  operation: "RESEARCH_REPORT" | "PLAN_PROPOSAL" | "EXTRACT_PLAN";
+  providerId: string;
+  reasonCodes: Array<string>;
 };
 
 export type ResearchOperationOutcome = {
@@ -5969,6 +5997,13 @@ export type ResearchOperationView = {
   runId: string;
 };
 
+export type ResearchPreviewCommand = {
+  modelBindingHash: string;
+  providerId: string;
+  snapshotHash: string;
+  snapshotId: string;
+};
+
 export type ResearchReassessment = {
   at: string;
   kind: "REASSESS";
@@ -6002,6 +6037,75 @@ export type ResearchReplace = {
   replacement_plan_hash: string;
   replacement_review: components["schemas"]["ResearchReview"];
   replacement_version_id: string;
+};
+
+export type ResearchReport = {
+  analysis: components["schemas"]["ResearchAnalysis"];
+  asOf: string;
+  confidence: number;
+  createdAt: string;
+  decision: "BUY" | "HOLD" | "SELL";
+  directionalAllowed: boolean;
+  evidenceClaims: Array<components["schemas"]["ResearchClaim"]>;
+  gateReasons: Array<string>;
+  model: string;
+  modelBindingHash: string;
+  previewHash: string;
+  previewId: string;
+  providerId: string;
+  rawConfidence: number;
+  rawDecision: "BUY" | "HOLD" | "SELL";
+  reportHash: string;
+  reportId: string;
+  risks: Array<string>;
+  seriesHash: string;
+  snapshot: components["schemas"]["ResearchSnapshotView"];
+  snapshotId: string;
+  status: "SUCCEEDED";
+  summary: string;
+  symbol: string;
+  tradeDate: string;
+  warnings: Array<string>;
+};
+
+export type ResearchReportCommand = {
+  modelBindingHash: string;
+  previewHash: string;
+  previewId: string;
+  providerId: string;
+};
+
+export type ResearchReportPage = {
+  items: Array<components["schemas"]["ResearchReportSummary"]>;
+  nextCursor: (string) | (null);
+};
+
+export type ResearchReportPreview = {
+  modelBindingHash: string;
+  omissions: Array<string>;
+  previewHash: string;
+  previewId: string;
+  providerId: string;
+  requestBody: {
+    [key: string]: components["schemas"]["JsonValue"];
+  };
+  snapshotHash: string;
+  snapshotId: string;
+  symbol: string;
+};
+
+export type ResearchReportSummary = {
+  createdAt: string;
+  decision: "BUY" | "HOLD" | "SELL";
+  model: string;
+  providerId: string;
+  reportHash: string;
+  reportId: string;
+  seriesHash: string;
+  snapshotId: string;
+  status: "SUCCEEDED";
+  symbol: string;
+  tradeDate: string;
 };
 
 export type ResearchReview = {
@@ -7818,6 +7922,9 @@ export interface components {
     RequiredEconomicsInput: RequiredEconomicsInput;
     RequiredReviewIssueView: RequiredReviewIssueView;
     ResearchAdjustmentProof: ResearchAdjustmentProof;
+    ResearchAnalysis: ResearchAnalysis;
+    ResearchCapabilities: ResearchCapabilities;
+    ResearchClaim: ResearchClaim;
     ResearchConditionEvidence: ResearchConditionEvidence;
     ResearchDeactivate: ResearchDeactivate;
     ResearchDecisionEvent: ResearchDecisionEvent;
@@ -7827,13 +7934,20 @@ export interface components {
     ResearchFactor: ResearchFactor;
     ResearchJobView: ResearchJobView;
     ResearchMetricsView: ResearchMetricsView;
+    ResearchModelCapability: ResearchModelCapability;
     ResearchOperationOutcome: ResearchOperationOutcome;
     ResearchOperationValuation: ResearchOperationValuation;
     ResearchOperationView: ResearchOperationView;
+    ResearchPreviewCommand: ResearchPreviewCommand;
     ResearchReassessment: ResearchReassessment;
     ResearchReceipt: ResearchReceipt;
     ResearchReminder: ResearchReminder;
     ResearchReplace: ResearchReplace;
+    ResearchReport: ResearchReport;
+    ResearchReportCommand: ResearchReportCommand;
+    ResearchReportPage: ResearchReportPage;
+    ResearchReportPreview: ResearchReportPreview;
+    ResearchReportSummary: ResearchReportSummary;
     ResearchReview: ResearchReview;
     ResearchRuleEvidence: ResearchRuleEvidence;
     ResearchSignalReference: ResearchSignalReference;
@@ -13897,6 +14011,79 @@ export interface paths {
       };
     };
   };
+  "/api/v1/research/capabilities": {
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["ResearchCapabilities"];
+          };
+        };
+        "400": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "401": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "403": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "404": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "405": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "409": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "413": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "429": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "500": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "503": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
   "/api/v1/research/jobs/{jobId}": {
     get: {
       parameters: {
@@ -13912,6 +14099,314 @@ export interface paths {
         "200": {
           content: {
             "application/json": components["schemas"]["ResearchJobView"];
+          };
+        };
+        "400": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "401": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "403": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "404": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "405": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "409": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "413": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "429": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "500": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "503": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/v1/research/report-previews": {
+    post: {
+      parameters: {
+        query?: never;
+        header: {
+          "Idempotency-Key": string;
+        };
+        path?: never;
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["ResearchPreviewCommand"];
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["ResearchReportPreview"];
+          };
+        };
+        "400": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "401": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "403": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "404": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "405": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "409": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "413": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "429": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "500": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "503": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/v1/research/reports": {
+    get: {
+      parameters: {
+        query: {
+          cursor?: (string) | (null);
+          limit?: number;
+          symbol: string;
+        };
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["ResearchReportPage"];
+          };
+        };
+        "400": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "401": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "403": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "404": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "405": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "409": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "413": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "429": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "500": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "503": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+    post: {
+      parameters: {
+        query?: never;
+        header: {
+          "Idempotency-Key": string;
+        };
+        path?: never;
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["ResearchReportCommand"];
+        };
+      };
+      responses: {
+        "202": {
+          content: {
+            "application/json": components["schemas"]["ResearchReceipt"];
+          };
+        };
+        "400": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "401": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "403": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "404": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "405": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "409": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "413": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "429": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "500": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "503": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/v1/research/reports/{reportId}": {
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          reportId: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["ResearchReport"];
           };
         };
         "400": {

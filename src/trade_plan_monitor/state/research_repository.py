@@ -139,6 +139,26 @@ class ResearchRepository:
         self.session.add(document)
         self.session.flush()
 
+    def report_page(
+        self, symbol: str, limit: int, cursor: str | None
+    ) -> list[ResearchDocument]:
+        """Use a stable keyset so an intervening insertion cannot shift the next page."""
+        row = ResearchDocument
+        query = select(row).where(row.kind == "REPORT", row.symbol == symbol)
+        if cursor is not None:
+            pivot = self.session.get(row, cursor)
+            if not pivot or pivot.kind != "REPORT" or pivot.symbol != symbol:
+                raise ValueError("invalid report cursor")
+            query = query.where(
+                (row.created_at < pivot.created_at)
+                | ((row.created_at == pivot.created_at) & (row.document_id < cursor))
+            )
+        query = query.order_by(row.created_at.desc(), row.document_id.desc()).limit(limit + 1)
+        page = list(self.session.scalars(query))
+        for document in page:
+            self._validate(document)
+        return page
+
     def get_document(self, document_id: str) -> ResearchDocument | None:
         document = self.session.get(ResearchDocument, document_id)
         if document is not None:

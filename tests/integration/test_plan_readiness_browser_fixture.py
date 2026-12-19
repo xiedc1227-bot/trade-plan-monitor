@@ -953,10 +953,10 @@ def test_missing_required_prior_official_input_never_becomes_future_wait(tmp_pat
             assert missing["providerRows"]["request"]["end_date"] == "20260907"
             assert missing["providerRows"]["request"]["ts_code"] == state.case.plan.symbol
             assert missing["providerRows"]["before"] - missing["providerRows"]["after"] == 1
-            assert missing["preparedSeriesLastDate"] == "2026-09-04"
+            assert missing["preparedSeriesLastDate"] is None
             assert missing["nativeDailyAdmissionPresent"] is False
-            # Native denial is a target/last-row mismatch, not an invented error code.
-            assert missing["blockers"] == []
+            # verify_daily_window rejects the entire window when its target bar is absent.
+            assert missing["blockers"] == ["DAILY_TARGET_BAR_MISSING"]
             after_loss = state.inspect()
             with observation_only(guard, monkeypatch):
                 response = await request(transport, state.readiness_path)

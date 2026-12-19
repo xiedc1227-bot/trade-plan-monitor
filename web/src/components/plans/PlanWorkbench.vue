@@ -6,6 +6,7 @@ import { closedPlanSession } from "../../runtime-status/closedRisk";
 import { usePlanWorkspace } from "../../composables/usePlanWorkspace";
 import type { ReadinessContext } from "../../api/planReadiness";
 import PlanVersionList from "./PlanVersionList.vue";
+import ResearchPanel from "./ResearchPanel.vue";
 import PlanSourceExtraction from "./PlanSourceExtraction.vue";
 import PlanFieldEditor from "./PlanFieldEditor.vue";
 import PlanSourceReview from "./PlanSourceReview.vue";
@@ -132,6 +133,7 @@ watch(work.ownerGeneration, () => { coverageNotice.value = ""; }, { flush: "sync
   <article class="plan-workbench" :aria-busy="busy">
     <header><h1>计划工作台</h1><p>买卖规则按日线或5分钟确认，条件组可混合两种周期。1 分钟价格观察只提醒。提醒不改变持仓，请在交易软件整笔成交后同步。</p></header>
     <p v-if="error" role="alert">{{ error }}</p><button v-if="error && extraction && ['QUEUED', 'RUNNING'].includes(extraction.status)" type="button" :disabled="busy" @click="work.retryExtraction">重新查询提取状态</button><p v-if="notice" role="status">{{ notice }}</p>
+    <ResearchPanel :providers="providers" :versions="versions" :current-symbol="saved?.symbol" />
     <PlanVersionList :versions="versions" :current-id="saved?.id ?? null" :busy="busy"
       :load-error="!!error" @open="work.openVersion" />
     <section v-if="historyOnly" aria-label="历史计划"><h2>历史版本仅供查看</h2><p>此版本不属于当前条件计划，请从原文重新提取、审核并明确启用。</p><pre>{{ JSON.stringify(candidate, null, 2) }}</pre></section>

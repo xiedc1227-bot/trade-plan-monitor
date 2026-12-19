@@ -22,6 +22,7 @@ from trade_plan_monitor.web.origin_guard import (
     LOOPBACK_HOST,
     local_http_origin,
 )
+from trade_plan_monitor.web.research_lifecycle import ReportLifecycle
 
 
 class RuntimeLifecycle(Protocol):
@@ -214,24 +215,38 @@ def create_runtime_lifespan(
 async def _research_lifespan(app: FastAPI, runtime: RuntimeLifecycle) -> AsyncIterator[None]:
     config = getattr(runtime, "research_configuration", None)
     sessions = getattr(runtime, "research_sessions", None)
-    if config is None or not config.enabled or sessions is None:
+    if config is None or sessions is None:
         yield
         return
-    service = ResearchService(
-        sessions, config, app.state.cache_manager, lambda: runtime.research_market_access
+    def access():
+        return runtime.research_market_access
+
+    reports = ReportLifecycle(
+        sessions, config, app.state.cache_manager, access,
+        getattr(app.state, "ai_operation_service", None),
     )
+    app.state.report_service = reports
     try:
-        await service.start()
-    except SQLAlchemyError:
-        logging.getLogger(__name__).warning("Research queue recovery unavailable")
-        yield
-        return
-    app.state.research_service = service
-    try:
-        yield
+        if not config.enabled:
+            yield
+            return
+        service = ResearchService(sessions, config, app.state.cache_manager, access, reports)
+        try:
+            await service.start()
+        except SQLAlchemyError:
+            logging.getLogger(__name__).warning("Research queue recovery unavailable")
+            yield
+            return
+        reports.enabled = True
+        app.state.research_service = service
+        try:
+            yield
+        finally:
+            reports.enabled = False
+            del app.state.research_service
+            await service.stop()
     finally:
-        del app.state.research_service
-        await service.stop()
+        del app.state.report_service
 
 
 async def _close_cache(app: FastAPI) -> None:

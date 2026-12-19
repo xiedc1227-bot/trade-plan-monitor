@@ -2,7 +2,10 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
+
+from pydantic.alias_generators import to_snake
 
 from .cn_prompt import build_cn_prompt
 from .qd.professional_report.contracts import DataQualitySummary, EvidenceSnapshotV1
@@ -12,24 +15,22 @@ from .qd.professional_report.snapshot import TechnicalObservation, build_evidenc
 from .qd.research.intelligence import build_research_intelligence
 
 __all__ = [
+    "FrozenResearch",
     "PreparedResearch",
     "TechnicalObservation",
     "build_cn_prompt",
     "prepare_research",
+    "restore_research",
     "validate_research_analysis",
 ]
 
 
 @dataclass(frozen=True, slots=True)
-class PreparedResearch:
+class FrozenResearch:
     """Keep one evidence/quality pair and expose defensive copies of nested values."""
 
     _snapshot: EvidenceSnapshotV1
     _quality: DataQualitySummary
-    workflow_id: str
-    readiness_posture: str
-    missing_required_capabilities: tuple[str, ...]
-    missing_optional_capabilities: tuple[str, ...]
 
     @property
     def snapshot(self) -> EvidenceSnapshotV1:
@@ -46,6 +47,48 @@ class PreparedResearch:
             for item in self._snapshot.observations
             if item.evidence_id not in self._quality.invalid_evidence_ids
         )
+
+
+@dataclass(frozen=True, slots=True)
+class PreparedResearch(FrozenResearch):
+    workflow_id: str
+    readiness_posture: str
+    missing_required_capabilities: tuple[str, ...]
+    missing_optional_capabilities: tuple[str, ...]
+
+
+def _snake(value: Any) -> Any:
+    """Reverse the M1 document's camel-case projection, including nested observations."""
+    if isinstance(value, dict):
+        return {to_snake(k): _snake(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_snake(item) for item in value]
+    return value
+
+
+def restore_research(document: Mapping[str, Any]) -> FrozenResearch:
+    """Read the persisted M1 pair without collecting, re-scoring or allocating new IDs."""
+    data = _snake(document["evidence"])
+    # M1 stores the authoritative ID only in the outer document.
+    snapshot = EvidenceSnapshotV1.model_validate({**data, "snapshot_id": document["snapshotId"]})
+    quality = DataQualitySummary.model_validate(_snake(document["quality"]))
+    if (
+        document["schemaVersion"] != "research-snapshot-v1"
+        or "snapshot_id" in data
+        or snapshot.instrument.symbol != document["symbol"]
+        or snapshot.instrument.canonical_symbol != document["symbol"]
+        or snapshot.timeframe != "1D"
+        or snapshot.collection["basis_id"] != document["basisId"]
+        or snapshot.collection["formula_version"] != document["formulaVersion"]
+        or snapshot.as_of != datetime.fromisoformat(document["asOf"])
+        or snapshot.as_of.date().isoformat() != document["tradeDate"]
+        or snapshot.retrieved_at != datetime.fromisoformat(document["retrievedAt"])
+        or quality.evaluated_at != snapshot.retrieved_at
+        or quality.required_metrics != snapshot.required_metrics
+        or any(item.as_of > snapshot.as_of for item in snapshot.observations)
+    ):
+        raise ValueError("inconsistent research snapshot")
+    return FrozenResearch(snapshot, quality)
 
 
 def prepare_research(
@@ -90,9 +133,15 @@ def prepare_research(
 
 
 def validate_research_analysis(
-    research: PreparedResearch, response: Mapping[str, Any]
+    research: FrozenResearch,
+    response: Mapping[str, Any],
+    *,
+    evidence_ids: frozenset[str] | None = None,
 ) -> dict[str, Any]:
     """Return both the model's original view and the deterministic evidence-gated view."""
+    allowed = research.evidence_ids
+    if evidence_ids is not None:
+        allowed = allowed.intersection(evidence_ids)
     result = validate_llm_analysis(
         response,
         fallback={
@@ -103,7 +152,7 @@ def validate_research_analysis(
             "confidence": 0,
             "evidence_claims": [],
         },
-        known_evidence_ids=research.evidence_ids,
+        known_evidence_ids=allowed,
     )
     decision, confidence, reasons = apply_quality_gate(
         result["decision"], result["confidence"], research.quality

@@ -107,7 +107,11 @@ export async function requestJson(
 
   const body = await readJson(
     response, response.ok ? maxResponseBytes : Math.min(maxResponseBytes, MAX_RESPONSE_BYTES),
-    input === "/api/v1/plan-editor-schema", chart && response.ok ? 300_000 : MAX_JSON_NODES,
+    {
+      editorContract: input === "/api/v1/plan-editor-schema",
+      reportPreview: input === "/api/v1/research/report-previews" && init?.method === "POST" && response.status === 200,
+      maxNodes: chart && response.ok ? 300_000 : MAX_JSON_NODES,
+    },
   );
   if (!response.ok) {
     throw parseErrorResponse(body, response.status);
@@ -131,7 +135,13 @@ function networkError(): ApiClientError {
   });
 }
 
-async function readJson(response: Response, maxResponseBytes: number, editorContract: boolean, maxNodes: number): Promise<unknown> {
+interface JsonPolicy {
+  editorContract: boolean;
+  reportPreview: boolean;
+  maxNodes: number;
+}
+
+async function readJson(response: Response, maxResponseBytes: number, policy: JsonPolicy): Promise<unknown> {
   const contentLength = response.headers.get("Content-Length");
   if (
     contentLength !== null &&
@@ -175,7 +185,7 @@ async function readJson(response: Response, maxResponseBytes: number, editorCont
   }
 
   try {
-    return validateAndFreezeJson(JSON.parse(chunks.join("")) as unknown, response.status, editorContract, maxNodes);
+    return validateAndFreezeJson(JSON.parse(chunks.join("")) as unknown, response.status, policy);
   } catch (error) {
     if (error instanceof ApiClientError) {
       throw error;
@@ -184,7 +194,8 @@ async function readJson(response: Response, maxResponseBytes: number, editorCont
   }
 }
 
-function validateAndFreezeJson(value: unknown, status: number, editorContract: boolean, maxNodes: number): unknown {
+function validateAndFreezeJson(value: unknown, status: number, { editorContract, reportPreview, maxNodes }: JsonPolicy): unknown {
+  const outbound = reportPreview && isRecord(value) ? value.requestBody : null;
   const pending: Array<{ depth: number; value: unknown; path: string }> = [{ depth: 0, value, path: "" }];
   const containers: object[] = [];
   let scheduledNodes = 1;
@@ -221,7 +232,11 @@ function validateAndFreezeJson(value: unknown, status: number, editorContract: b
       // Endpoint and exact parent path keep all other authorization fields forbidden.
       const publicPolicy = editorContract && current.path === ".exceptionPolicyDefinitions"
         && key === "authorization" && typeof current.value[key] === "string";
-      if (isSensitiveKey(key) && !publicPolicy) {
+      // These provider-specific integers are the exact generation budget shown for approval.
+      const limit = current.value[key];
+      const generationLimit = current.value === outbound && (key === "max_tokens" || key === "max_completion_tokens")
+        && typeof limit === "number" && Number.isSafeInteger(limit) && limit >= 1 && limit <= 16_384;
+      if (isSensitiveKey(key) && !publicPolicy && !generationLimit) {
         throw invalidResponse(status);
       }
       scheduledNodes += 1;

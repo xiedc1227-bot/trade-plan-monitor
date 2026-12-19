@@ -40,6 +40,11 @@ class MarketAccess(Protocol):
     async def fetch(self, symbol: str) -> dict: ...
 
 
+class ReportQueue(Protocol):
+    async def recover(self) -> None: ...
+    async def execute(self, job: ResearchJob) -> None: ...
+
+
 class ResearchService:
     """Single-process durable queue, sharing the active monitor's supervised market access."""
 
@@ -49,11 +54,13 @@ class ResearchService:
         config: ResearchConfiguration,
         cache: CacheManager,
         access: Callable[[], MarketAccess | None],
+        reports: ReportQueue | None = None,
     ) -> None:
         self._sessions = sessions
         self._config = config
         self._cache = cache
         self._access = access
+        self._reports = reports
         self._store = SeriesStore(sessions, cache)
         self._jobs = SnapshotJobs(sessions)
         self._changed = asyncio.Event()
@@ -65,8 +72,10 @@ class ResearchService:
         if not self._config.enabled:
             return
         await to_thread.run_sync(self._jobs.recover)
+        if self._reports:
+            await self._reports.recover()
         self._changed.set()
-        self._supervisor = asyncio.create_task(self._schedule(), name="research-snapshots")
+        self._supervisor = asyncio.create_task(self._schedule(), name="research-queue")
 
     async def stop(self) -> None:
         self._stopping = True
@@ -87,6 +96,9 @@ class ResearchService:
         self._changed.set()
         return job_id
 
+    def wake(self) -> None:
+        self._changed.set()
+
     async def job(self, identifier: str) -> dict | None:
         return await to_thread.run_sync(self._jobs.job, identifier)
 
@@ -100,7 +112,9 @@ class ResearchService:
             self._changed.clear()
             while len(self._running) < self._config.max_concurrent_jobs:
                 try:
-                    job = await to_thread.run_sync(self._jobs.claim)
+                    job = await to_thread.run_sync(
+                        partial(self._jobs.claim, with_reports=self._reports is not None)
+                    )
                 except SQLAlchemyError:
                     _LOG.warning("Research queue unavailable")
                     await asyncio.sleep(1)
@@ -118,6 +132,9 @@ class ResearchService:
         self._changed.set()
 
     async def _execute(self, job: ResearchJob) -> None:
+        if job.kind == "REPORT" and self._reports:
+            await self._reports.execute(job)
+            return
         try:
             await self._prepare(job)
             return

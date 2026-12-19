@@ -706,3 +706,16 @@ Daily charts reuse the full adjusted `daily-ta-v2` series. `FIVE_MINUTES` filter
 - Compatibility monitor v1 generated TypeScript SHA-256: `e04a4ffb50fe17a6aa8cb30d4b7c585d2ba3aac072526cf15a5de3269b8f1aeb`
 - Canonical monitor v2 OpenAPI snapshot SHA-256: `b6761043f1582ab1be92fb6e265df71475178c783d387ebce921350ca1f6e9f4`
 - Canonical monitor v2 generated TypeScript SHA-256: `1033bf9a01a03429725629811f1d3f125cd8de9b6cfd85d3b3078610ec8a994c`
+
+### M2-04 · Read-only stock research reports
+
+`GET /api/v1/research/capabilities` reads local configuration and exposes `model`, `modelBindingHash`, `available`, `maxInputChars`, `canImport` and `reasonCodes` per `operation` and `providerId`. Bind `RESEARCH_REPORT`, `PLAN_PROPOSAL` and `EXTRACT_PLAN` separately. `GET /api/v1/ai-runtime` and the existing extraction contract are unchanged. This stage exposes report generation only. Proposal generation and transfer commands are deferred.
+
+`POST /api/v1/research/report-previews` accepts `snapshotId`, `snapshotHash`, `providerId` and `modelBindingHash`. It returns 200 with `previewId`, `previewHash`, the full `requestBody` and `omissions` without inference. After confirmation, `POST /api/v1/research/reports` accepts `previewId`, `previewHash`, `providerId` and `modelBindingHash` and returns 202 with `jobId`. Both commands require `Idempotency-Key`. Identical commands replay the receipt. Conflicts or stale input return 409, invalid input 422 and disabled writes 503.
+
+`GET /api/v1/research/jobs/{jobId}` adds stage `MODEL` and status `RECONFIRM_REQUIRED`. Recheck frozen inputs before dispatch. Mark ambiguous dispatches `UNKNOWN` without automatic retries. On success `resultId` identifies `reportId`. `GET /api/v1/research/reports` accepts `symbol`, `limit` (default 20, range 1–100) and optional `cursor` and returns `items` and `nextCursor`. `GET /api/v1/research/reports/{reportId}` returns `reportHash`, raw and verified views, risks, references and the frozen snapshot. History remains readable with research or charts disabled.
+
+- Compatibility monitor v1 OpenAPI snapshot SHA-256: `522c007d352b1ae7bf6ba57233c1bafcdd78bbeb62bfd48573ea920e898959e6`
+- Compatibility monitor v1 generated TypeScript SHA-256: `653bfc70b4c715f2b0321eeff9f2dd9cb4594ad118d9a580ab339e548c5f2ae7`
+- Canonical monitor v2 OpenAPI snapshot SHA-256: `9163dafa243c6fdb32a8dcb8235145346af99527acde8e1fb55a7a0e84fa4094`
+- Canonical monitor v2 generated TypeScript SHA-256: `2c449d66e278cfc68d8753c9114e7c118278aa7bb0e8de0417eb82371d64b3f9`

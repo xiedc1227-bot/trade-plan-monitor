@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, shallowRef, watch } from "vue";
+import { computed, shallowRef, useTemplateRef, watch } from "vue";
 import type { ChartInterval } from "../../api/symbols";
 import { useChartViewport } from "../../composables/useChartViewport";
 import { useChartHistory } from "../../composables/useChartHistory";
@@ -12,6 +12,7 @@ import PriceChart, { type ChartRange } from "./PriceChart.vue";
 import {
   formatChartValue,
   formatChartVolume,
+  indicesToRange,
   studyColumns,
   type ChartStudy,
 } from "./chartOptions";
@@ -23,6 +24,8 @@ const props = defineProps<{
   historyRange?: SymbolHistoryRange | null;
   overlays?: ChartSeries;
   snapshotId?: string;
+  frozen?: { seriesHash: string; basisId: string; formulaVersion: string };
+  locate?: { day: string } | null;
   stale?: boolean;
   notice?: string;
 }>();
@@ -49,19 +52,30 @@ watch(() => props.observedAt, next => {
 }, { flush: "sync" });
 
 function defaultStart(): string {
+  // A long suspension can put an old level outside the live view's date range.
+  if (props.snapshotId) return "1990-01-01T00:00:00.000000+08:00";
   // Subtract calendar days from the Shanghai date, independent of the browser's time zone.
   const date = new Date(latest.slice(0, 10) + "T00:00:00Z");
   if (interval.value === "DAILY") date.setUTCDate(date.getUTCDate() - 800);
   return date.toISOString().slice(0, 10) + "T00:00:00.000000+08:00";
 }
 
-const { history: source, loading, error, preparing, prepare, reload } = useChartHistory(() => ({
+const { history: result, loading, error: requestError, preparing, prepare, reload } = useChartHistory(() => ({
   symbol: props.symbol,
   interval: interval.value,
   startAt: props.historyRange?.startAt ?? defaultStart(),
   endAt: props.historyRange?.endAt ?? latest,
   ...(props.snapshotId ? { snapshotId: props.snapshotId } : {}),
 }), () => props.canPrepare);
+
+const mismatch = computed(() => {
+  const row = result.value;
+  const binding = props.frozen;
+  return !!row && !!binding && (!props.snapshotId || binding.seriesHash !== row.seriesHash
+    || binding.basisId !== row.basisId || binding.formulaVersion !== row.formulaVersion);
+});
+const source = computed(() => mismatch.value ? null : result.value);
+const error = computed(() => mismatch.value ? "图表与报告的行情版本不一致，已停止展示。" : requestError.value);
 
 const { history, activeTime, range, count, bounds, visible, focused, setRange, move } = useChartViewport(
   source, loading,
@@ -73,6 +87,24 @@ const shownStudies = computed(() => interval.value === "ONE_MINUTE"
   : studies.value);
 const columns = computed(() => studyColumns(interval.value, shownStudies.value));
 const warming = computed(() => visible.value.some(row => columns.value.some(key => row.indicators[key] == null)));
+
+const readout = useTemplateRef<HTMLElement>("readout");
+const missingDate = shallowRef(false);
+watch([history, () => props.locate], ([row, selection]) => {
+  missingDate.value = false;
+  if (!row || !props.snapshotId || !selection) return;
+  const index = row.items.findIndex(bar => bar.time.slice(0, 10) === selection.day);
+  if (index < 0) {
+    missingDate.value = true;
+    return;
+  }
+  const size = Math.min(45, row.items.length);
+  const start = Math.max(0, Math.min(row.items.length - size, index - Math.floor(size / 2)));
+  setRange(indicesToRange(start, start + size - 1, row.items.length));
+  activeTime.value = row.items[index]!.time;
+  readout.value?.focus({ preventScroll: true });
+  readout.value?.scrollIntoView?.({ block: "center" });
+}, { flush: "post" });
 
 const gaps = computed(() => history.value?.gaps ?? []);
 const reasons = computed(() => new Set(gaps.value.map(gap => gap.code)));
@@ -149,11 +181,12 @@ function toggleStudy(key: ChartStudy): void {
       <div class="chart-meta">
         <span>{{ snapshotId ? "历史快照 · " : "" }}{{ interval === "DAILY" ? "前复权" : "原价" }} · {{ count }} 根</span>
         <span v-if="interval === 'DAILY' && !historyRange && !snapshotId">默认最多 500 根，提交查询后按所选范围显示</span>
-        <span>截止 {{ formatDisplayDateTime(history.asOf) }}（上海）</span>
+        <span>{{ snapshotId ? "行情核验截止" : "截止" }} {{ formatDisplayDateTime(history.asOf) }}（上海）</span>
         <span v-if="history.formulaVersion">{{ history.formulaVersion }}</span>
         <button v-if="!error" type="button" :disabled="loading || preparing" @click="reload()">重新读取</button>
       </div>
-      <div v-if="focused" class="chart-readout" data-testid="chart-readout">
+      <p v-if="missingDate" role="status" class="chart-warning">本次快照没有该日的 K 线，未定位其他日期。</p>
+      <div v-if="focused" ref="readout" tabindex="-1" class="chart-readout" data-testid="chart-readout">
         <time :datetime="focused.time">{{ formatDisplayDateTime(focused.time) }}</time>
         <span>开 <b>{{ formatChartValue(focused.openYuan) }}</b></span>
         <span>高 <b>{{ formatChartValue(focused.highYuan) }}</b></span>
