@@ -1,0 +1,49 @@
+{
+  "synthetic": true,
+  "payload": {
+    "market": "CNStock",
+    "symbol": "001234.SZ",
+    "timeframe": "1D",
+    "collected_at": "2026-11-06T15:30:00+08:00",
+    "cutoff": "2026-11-06T15:00:00+08:00",
+    "basis_id": "synthetic-qfq-20261106",
+    "formula_version": "daily-ta-v2",
+    "price": {"price": 10, "source": "fixture", "as_of": "2026-11-06T15:00:00+08:00"},
+    "kline": [
+      {"timestamp": "2026-11-06T15:00:00+08:00", "source": "fixture", "open": 10, "high": 11, "low": 9, "close": 10, "volume": 100000}
+    ],
+    "indicators": {
+      "as_of": "2026-11-06T15:00:00+08:00",
+      "rsi": {"value": 55},
+      "moving_averages": {"trend": "sideways"}
+    },
+    "company": {"name": "示例股份", "exchange": "SZSE", "source": "fixture", "as_of": "2026-11-05T15:00:00+08:00"},
+    "fundamental": {
+      "source": "fixture",
+      "market_cap": 1000000000,
+      "revenue_growth": 12.5,
+      "profit_margin": 18,
+      "field_metadata": {
+        "market_cap": {"unit": "currency", "currency": "CNY", "as_of": "2026-11-06T15:00:00+08:00"},
+        "revenue_growth": {"unit": "percent", "period_type": "2026Q3_YTD", "period_end": "2026-09-30", "as_of": "2026-10-29T17:00:00+08:00"},
+        "profit_margin": {"unit": "percent", "period_type": "2026Q3_YTD", "period_end": "2026-09-30", "as_of": "2026-10-29T17:00:00+08:00"}
+      }
+    }
+  },
+  "analysis": {
+    "summary": "合成回归测试",
+    "analysis": {"technical": "仅引用样本中的收盘价。"},
+    "risks": ["样本不代表实际行情。"],
+    "decision": "BUY",
+    "confidence": 90,
+    "evidence_claims": [
+      {"kind": "thesis", "text": "样本收盘价为10元。", "evidence_refs": ["$quote.price"]},
+      {"kind": "risk", "text": "虚构的引用", "evidence_refs": ["ev_missing"]}
+    ]
+  },
+  "cases": [
+    {"name": "complete", "omit": [], "coverage": 1.0, "readiness": "conditional", "decision": "BUY", "confidence": 90},
+    {"name": "technical", "omit": ["company", "fundamental"], "coverage": 0.5, "readiness": "insufficient", "decision": "HOLD", "confidence": 35},
+    {"name": "prices", "omit": ["company", "fundamental", "indicators"], "coverage": 0.25, "readiness": "insufficient", "decision": "HOLD", "confidence": 35}
+  ]
+}

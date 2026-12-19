@@ -1,8 +1,10 @@
 """Typed application configuration for one local personal installation."""
 
+import re
 from collections.abc import Mapping
 from ipaddress import ip_address
 from pathlib import Path
+from types import MappingProxyType
 from typing import Annotated, Literal, Self
 from uuid import UUID, uuid5
 
@@ -14,6 +16,8 @@ from pydantic import (
     Field,
     ModelWrapValidatorHandler,
     ValidationError,
+    ValidationInfo,
+    field_serializer,
     field_validator,
     model_validator,
 )
@@ -36,6 +40,16 @@ class _ConfigurationModel(BaseModel):
         strict=True,
         str_strip_whitespace=True,
     )
+
+    @model_validator(mode="wrap")
+    @classmethod
+    def remove_validation_inputs(
+        cls,
+        value: object,
+        handler: ModelWrapValidatorHandler[Self],
+    ) -> Self:
+        # Also redact structured errors when callers validate a single section.
+        return _validate_without_inputs(value, handler)
 
     def model_copy(
         self,
@@ -78,15 +92,6 @@ class TushareConfiguration(_ConfigurationModel):
     def read_yaml_sequences(cls, value):
         # YAML has sequences but no native tuple syntax.
         return tuple(value) if isinstance(value, list) else value
-
-    @model_validator(mode="wrap")
-    @classmethod
-    def remove_validation_inputs(
-        cls,
-        value: object,
-        handler: ModelWrapValidatorHandler[Self],
-    ) -> Self:
-        return _validate_without_inputs(value, handler)
 
     @field_validator("api_url")
     @classmethod
@@ -181,15 +186,6 @@ class AIConfiguration(_ConfigurationModel):
         max_length=9,
     )
 
-    @model_validator(mode="wrap")
-    @classmethod
-    def remove_validation_inputs(
-        cls,
-        value: object,
-        handler: ModelWrapValidatorHandler[Self],
-    ) -> Self:
-        return _validate_without_inputs(value, handler)
-
     @field_validator("base_url")
     @classmethod
     def require_safe_base_url(cls, value: AnyHttpUrl) -> AnyHttpUrl:
@@ -258,21 +254,107 @@ class AIConfiguration(_ConfigurationModel):
         )
 
 
+class CacheConfiguration(_ConfigurationModel):
+    """Limits for the optional application-local cache only."""
+
+    enabled: bool = False
+    max_entries_per_namespace: int = Field(default=64, gt=0)
+    company_ttl_seconds: int = Field(default=86_400, gt=0)
+    financial_ttl_seconds: int = Field(default=86_400, gt=0)
+    news_ttl_seconds: int = Field(default=900, gt=0)
+
+
+class ResearchConfiguration(_ConfigurationModel):
+    """Expose effective research switches without modifying the local YAML."""
+
+    enabled: bool = False
+    proposal_enabled: bool = False
+    ordinary_rules_enabled: bool = False
+    allow_supplement_import: bool = True
+    auto_fetch_company_data: bool = False
+    max_concurrent_jobs: int = Field(default=1, gt=0)
+    template_version: Literal["cn-daily-plan-v1"] = "cn-daily-plan-v1"
+
+    @field_validator("proposal_enabled", "auto_fetch_company_data")
+    @classmethod
+    def require_research(cls, value: bool, info: ValidationInfo) -> bool:
+        return value and info.data.get("enabled", False)
+
+    @field_validator("ordinary_rules_enabled")
+    @classmethod
+    def require_proposals(cls, value: bool, info: ValidationInfo) -> bool:
+        return value and info.data.get("proposal_enabled", False)
+
+
+class ChartConfiguration(_ConfigurationModel):
+    """Enhanced charts can be turned on independently of research."""
+
+    enhanced_enabled: bool = False
+
+
+class NotificationDestination(_ConfigurationModel):
+    """Local recipient identity and a reference to a separate notification credential."""
+
+    destination_id: str = Field(pattern=r"^[A-Za-z0-9_-]{1,128}$")
+    destination_revision: int = Field(gt=0)
+    credential_ref: str = Field(pattern=r"^notifications/[A-Za-z0-9_-]{1,128}$", repr=False)
+
+
+class NotificationConfiguration(_ConfigurationModel):
+    """Local external-delivery references, independent of the native in-app channel."""
+
+    external_enabled: bool = False
+    destinations: Mapping[str, NotificationDestination] = Field(
+        default_factory=dict, validate_default=True, repr=False,
+    )
+
+    @field_validator("destinations", mode="before")
+    @classmethod
+    def validate_aliases(cls, value: object) -> object:
+        # Validate before parsing dictionary keys so error locations cannot echo addresses.
+        if isinstance(value, Mapping) and any(
+            not isinstance(key, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", key)
+            for key in value
+        ):
+            raise ValueError("destinations require local aliases")
+        return value
+
+    @field_validator("destinations")
+    @classmethod
+    def freeze_aliases(
+        cls, value: Mapping[str, NotificationDestination],
+    ) -> Mapping[str, NotificationDestination]:
+        return MappingProxyType(value)
+
+    @field_serializer("destinations")
+    def serialize_aliases(
+        self, value: Mapping[str, NotificationDestination],
+    ) -> dict[str, NotificationDestination]:
+        return dict(value)
+
+    def __deepcopy__(self, memo: dict[int, object] | None = None) -> Self:
+        # MappingProxyType cannot be pickled. Rebuild its immutable contents instead.
+        return type(self).model_validate(self.model_dump(round_trip=True))
+
+    def __hash__(self) -> int:
+        return hash((self.external_enabled, frozenset(self.destinations.items())))
+
+    def resolve_destination(self, alias: str) -> NotificationDestination | None:
+        """Resolve only saved local references, without reading secrets or performing I/O."""
+
+        return self.destinations.get(alias) if self.external_enabled else None
+
+
 class ApplicationConfiguration(_ConfigurationModel):
     """Top-level configuration accepted by the local application."""
 
     web: WebConfiguration = Field(default_factory=WebConfiguration)
     tushare: TushareConfiguration = Field(default_factory=TushareConfiguration)
     ai: AIConfiguration = Field(default_factory=AIConfiguration)
-
-    @model_validator(mode="wrap")
-    @classmethod
-    def remove_validation_inputs(
-        cls,
-        value: object,
-        handler: ModelWrapValidatorHandler[Self],
-    ) -> Self:
-        return _validate_without_inputs(value, handler)
+    cache: CacheConfiguration = Field(default_factory=CacheConfiguration)
+    research: ResearchConfiguration = Field(default_factory=ResearchConfiguration)
+    charts: ChartConfiguration = Field(default_factory=ChartConfiguration)
+    notifications: NotificationConfiguration = Field(default_factory=NotificationConfiguration)
 
 
 def _validate_without_inputs[Model](
@@ -323,6 +405,11 @@ __all__ = [
     "AIConfiguration",
     "AIModelConfiguration",
     "ApplicationConfiguration",
+    "CacheConfiguration",
+    "ChartConfiguration",
+    "NotificationConfiguration",
+    "NotificationDestination",
+    "ResearchConfiguration",
     "TushareConfiguration",
     "WebConfiguration",
     "load_application_config",

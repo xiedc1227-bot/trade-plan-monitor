@@ -10,6 +10,8 @@ from anyio import to_thread
 from fastapi import FastAPI, Request
 
 from trade_plan_monitor.backtest.service_lifecycle import LazyBacktestLifecycle
+from trade_plan_monitor.cache import CacheManager
+from trade_plan_monitor.config import CacheConfiguration
 from trade_plan_monitor.web.errors import ApiError, ApiErrorCode
 from trade_plan_monitor.web.origin_guard import (
     DEFAULT_WEB_PORT,
@@ -89,6 +91,7 @@ PlanWebLifecycleFactory = Callable[[], PlanWebLifecycle]
 def create_runtime_lifespan(
     runtime_factory: RuntimeLifecycleFactory | None,
     *,
+    cache_configuration: CacheConfiguration | None = None,
     ai_lifecycle_factory: AIWebLifecycleFactory | None = None,
     plan_lifecycle_factory: PlanWebLifecycleFactory | None = None,
     backtest_lifecycle_factory: BacktestLifecycleFactory | None = None,
@@ -124,6 +127,8 @@ def create_runtime_lifespan(
                 if getattr(reader, "monitor_contract_version", None) != 2:
                     raise TypeError("monitor contract 2 requires an authoritative v2 read service")
             app.state.runtime_startup = await start()
+            settings = cache_configuration or getattr(runtime, "cache_configuration", None)
+            app.state.cache_manager = CacheManager(settings or CacheConfiguration())
             monitor_service_state = _bind_monitor_service_state(app, runtime)
             if ai_lifecycle_factory is not None:
                 ai_lifecycle = await to_thread.run_sync(ai_lifecycle_factory)
@@ -161,13 +166,16 @@ def create_runtime_lifespan(
             yield
         finally:
             try:
-                if backtest_stop is not None:
-                    _clear_backtest_service_state(app)
-                    try:
-                        await backtest_stop()
-                    except Exception:
-                        # A backtest cleanup defect must not prevent monitor cleanup.
-                        app.state.backtest_cleanup_failed = True
+                try:
+                    await _close_cache(app)
+                finally:
+                    if backtest_stop is not None:
+                        _clear_backtest_service_state(app)
+                        try:
+                            await backtest_stop()
+                        except Exception:
+                            # A backtest cleanup defect must not prevent monitor cleanup.
+                            app.state.backtest_cleanup_failed = True
             finally:
                 try:
                     if plan_stop is not None:
@@ -189,6 +197,13 @@ def create_runtime_lifespan(
                             _clear_runtime_state(app)
 
     return runtime_lifespan
+
+
+async def _close_cache(app: FastAPI) -> None:
+    manager = getattr(app.state, "cache_manager", None)
+    if manager is not None:
+        del app.state.cache_manager
+        await manager.aclose()
 
 
 def get_runtime_lifecycle(request: Request) -> RuntimeLifecycle:

@@ -35,5 +35,36 @@ ai:
   accept_ai_clause_treatments: false
   temperature: 0.0
 
+# Limit only the new per-application cache. Existing monitoring caches are unchanged.
+cache:
+  enabled: false
+  max_entries_per_namespace: 64
+  company_ttl_seconds: 86400
+  financial_ttl_seconds: 86400
+  news_ttl_seconds: 900
+
+# Research must be enabled for proposals, and proposals for ordinary rules.
+research:
+  enabled: false
+  proposal_enabled: false
+  ordinary_rules_enabled: false
+  allow_supplement_import: true
+  auto_fetch_company_data: false
+  max_concurrent_jobs: 1
+  template_version: "cn-daily-plan-v1"
+
+charts:
+  enhanced_enabled: false
+
+notifications:
+  external_enabled: false
+  # Use local aliases only. Do not put URLs, email addresses or secrets here.
+  # destinations:
+  #   desk:
+  #     destination_id: group-1
+  #     destination_revision: 1
+  #     credential_ref: notifications/desk
+  destinations: {}
+
 # Database, backup, and webhook settings are runtime-composition inputs and are not
 # accepted by the current strict ApplicationConfiguration schema.

@@ -14,6 +14,7 @@ from fastapi.exceptions import RequestValidationError
 from pydantic import ValidationError
 
 from trade_plan_monitor.backtest.service_lifecycle import BacktestServiceUnavailable
+from trade_plan_monitor.config import CacheConfiguration
 from trade_plan_monitor.diagnostics.read_tracing import configured_trace_window
 from trade_plan_monitor.web.blocked_mutations import enforce_blocked_read_only
 from trade_plan_monitor.web.errors import ApiError, ApiErrorCode, install_error_boundary
@@ -301,6 +302,7 @@ def create_production_app(
 def create_app(
     *,
     runtime_factory: RuntimeLifecycleFactory | None = None,
+    cache_configuration: CacheConfiguration | None = None,
     read_service: MonitorReadService | None = None,
     plan_service: PlanOperationService | None = None,
     plan_lifecycle_factory: PlanWebLifecycleFactory | None = None,
@@ -349,6 +351,7 @@ def create_app(
         responses=_PUBLIC_ERROR_RESPONSES,
         lifespan=create_runtime_lifespan(
             runtime_factory,
+            cache_configuration=cache_configuration,
             ai_lifecycle_factory=ai_lifecycle_factory,
             plan_lifecycle_factory=plan_lifecycle_factory,
             backtest_lifecycle_factory=backtest_lifecycle_factory,

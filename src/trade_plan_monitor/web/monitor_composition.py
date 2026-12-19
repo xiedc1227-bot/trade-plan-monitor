@@ -22,7 +22,11 @@ from sqlalchemy import Engine, and_, func, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
-from trade_plan_monitor.config import ApplicationConfiguration, load_application_config
+from trade_plan_monitor.config import (
+    ApplicationConfiguration,
+    CacheConfiguration,
+    load_application_config,
+)
 from trade_plan_monitor.diagnostics.read_tracing import read_span, read_timed
 from trade_plan_monitor.live_profiles import load_stock_certification
 from trade_plan_monitor.market_data.models import (
@@ -192,7 +196,9 @@ class MonitorWebComposition:
         daily_reevaluate=None,
         calendar_loader=None,
         buy_suspension_current=None,
+        process_baseline: _ProcessRuntimeBaseline | None = None,
     ) -> None:
+        self._process_baseline = process_baseline
         self._validate_runtime(runtime)
         if runtime_factory is not None and not callable(runtime_factory):
             raise TypeError("runtime_factory must be callable")
@@ -243,6 +249,13 @@ class MonitorWebComposition:
             return False
         return self._buy_suspension_current(work, plan,
             expected_revision=expected_revision) is True
+
+    @property
+    def cache_configuration(self) -> CacheConfiguration | None:
+        """Reuse the validated startup snapshot without rereading the configuration file."""
+        if self._process_baseline is None or self._process_baseline.configuration is None:
+            return None
+        return self._process_baseline.configuration.cache
 
     @property
     def read_service(self) -> object:
@@ -1805,6 +1818,7 @@ def create_monitor_composition(
         daily_reevaluate=daily_reevaluate,
         calendar_loader=load_plan_calendar,
         buy_suspension_current=current_buy_suspension,
+        process_baseline=process_baseline,
     )
     health_binding.bind(composition.health)
     return composition
