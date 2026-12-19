@@ -1,0 +1,193 @@
+"""Independent per-target delivery with durable send boundaries and bounded fan-out."""
+
+import asyncio
+import logging
+from uuid import UUID
+
+from trade_plan_monitor.notifications.external_admission import (
+    AdmissionBlocked,
+    ExternalAdmission,
+    matches,
+)
+from trade_plan_monitor.notifications.external_models import Delivery, Target
+from trade_plan_monitor.notifications.external_render import render_external
+from trade_plan_monitor.notifications.target_secrets import ResolvedDestination, resolve_destination
+from trade_plan_monitor.notifications.transports import registry
+from trade_plan_monitor.state.external_delivery_repository import ExternalConflict, ExternalNotFound
+
+_LOG = logging.getLogger(__name__)
+
+
+class ExternalWorker:
+    """One owner per monitor. A slow network call only occupies its own target."""
+
+    def __init__(self, gate: ExternalAdmission, *, transport=None, timeout: float = 15):
+        self.gate = gate
+        self.store = gate.store
+        self._send = transport or registry.send
+        self._timeout = timeout
+        self._runner: asyncio.Task | None = None
+        self._active: dict[str, asyncio.Task] = {}
+        # SQLite has one writer. A guard also needs a separate native reader.
+        # Queue only local transitions here, never the independent network calls.
+        self._writes = asyncio.Lock()
+        self._recovered = False
+        self._wake = asyncio.Event()
+
+    def wake(self) -> None:
+        self._wake.set()
+
+    async def transmit(
+        self, destination: ResolvedDestination, message: str
+    ) -> registry.TransportResult:
+        try:
+            async with asyncio.timeout(self._timeout):
+                return await self._send(destination, message)
+        except TimeoutError:
+            return registry.TransportResult("UNKNOWN", "TIMEOUT")
+        except Exception:
+            # Exception text can contain addresses, credentials or provider bodies.
+            return registry.TransportResult("UNKNOWN", "TRANSPORT_ERROR")
+
+    def _sync(self, target: Target, config, now) -> None:
+        destination = resolve_destination(config, target.alias) if config.external_enabled else None
+        if (
+            not config.external_enabled
+            or not target.enabled
+            or (destination and target.channel != destination.channel)
+        ):
+            if target.active:
+                self.store.reconcile(target, now, active=False)
+            return
+        if destination is None:
+            # No identity proof. Leave the cursor and pending attempts intact.
+            return
+        if (
+            not target.active
+            or not matches(target, destination)
+            or (target.credential_ref != destination.credential_ref)
+        ):
+            target = self.store.reconcile(
+                target,
+                now,
+                active=True,
+                destination_id=destination.destination_id,
+                destination_revision=destination.destination_revision,
+                credential_ref=destination.credential_ref,
+            )
+        self.store.scan(target, now)
+
+    def prepare(self) -> list[Delivery]:
+        self.gate.owner()
+        config = self.gate.configuration()
+        now = self.gate.clock()
+        self.store.recover(now, startup=not self._recovered)
+        self._recovered = True
+        for target in self.store.targets():
+            try:
+                self.gate.owner()
+                self._sync(target, config, now)
+            except ExternalConflict, ExternalNotFound:
+                continue
+            except AdmissionBlocked:
+                break
+            except Exception:
+                _LOG.warning("External target scan deferred")
+        return self.store.due(now) if config.external_enabled else []
+
+    def _claim(self, delivery: Delivery, generation: UUID) -> Delivery:
+        return self.store.claim(
+            delivery, self.gate.clock(), guard=lambda: self.gate.check(delivery, generation)
+        )
+
+    def _mark(self, delivery: Delivery, generation: UUID) -> Delivery:
+        return self.store.start(
+            delivery, self.gate.clock(), guard=lambda: self.gate.check(delivery, generation)
+        )
+
+    async def dispatch(self, delivery: Delivery) -> None:
+        """Recheck after lease acquisition and again immediately before transport."""
+        marked = False
+        try:
+            try:
+                generation = self.gate.owner()
+                async with self._writes:
+                    delivery = await asyncio.to_thread(self._claim, delivery, generation)
+                    delivery = await asyncio.to_thread(self._mark, delivery, generation)
+                marked = True
+                destination, event = await asyncio.to_thread(self.gate.check, delivery, generation)
+                message = render_external(event)
+                self.gate.owner(generation)
+            except AdmissionBlocked as blocked:
+                release = self.store.abort_unsent if marked else self.store.defer
+                async with self._writes:
+                    await asyncio.to_thread(
+                        release, delivery, self.gate.clock(), blocked.status, blocked.reason
+                    )
+                return
+            result = await self.transmit(destination, message)
+            async with self._writes:
+                await asyncio.to_thread(
+                    self.store.finish,
+                    delivery,
+                    self.gate.clock(),
+                    result.status,
+                    result.reason_code,
+                )
+        except ExternalConflict, ExternalNotFound:
+            # A concurrent edit, recovery or another claimant won the revision.
+            return
+        except Exception as error:
+            # Keep the marker on persistence failure. Recovery must assume uncertainty.
+            _LOG.warning("External delivery deferred pending recovery (%s)", type(error).__name__)
+
+    async def schedule(self) -> None:
+        async with self._writes:
+            due = await asyncio.to_thread(self.prepare)
+        for delivery in due:
+            if self.gate.stopping or len(self._active) >= 16:
+                break
+            if delivery.target_id not in self._active:
+                task = asyncio.create_task(self.dispatch(delivery), name="external-delivery")
+                self._active[delivery.target_id] = task
+                task.add_done_callback(
+                    lambda _, key=delivery.target_id: self._active.pop(key, None)
+                )
+
+    async def _run(self) -> None:
+        while not self.gate.stopping:
+            self._wake.clear()
+            try:
+                await self.schedule()
+            except AdmissionBlocked:
+                pass
+            except Exception:
+                _LOG.warning("External delivery scan unavailable")
+            try:
+                await asyncio.wait_for(self._wake.wait(), timeout=2)
+            except TimeoutError:
+                pass
+
+    async def start(self) -> None:
+        # Even a disabled restart closes the previous subscription interval.
+        try:
+            if not (await asyncio.to_thread(self.gate.configuration)).external_enabled:
+                await asyncio.to_thread(self.prepare)
+                return
+        except AdmissionBlocked:
+            pass
+        except Exception:
+            _LOG.warning("External delivery startup deferred")
+        self._runner = asyncio.create_task(self._run(), name="external-notifications")
+
+    async def stop(self) -> None:
+        self.gate.stopping = True
+        self.wake()
+        if self._runner:
+            await self._runner
+        if self._active:
+            # The send boundary is durable. Interrupted calls recover as UNKNOWN.
+            tasks = tuple(self._active.values())
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)

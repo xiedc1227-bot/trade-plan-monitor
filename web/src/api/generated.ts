@@ -3263,6 +3263,34 @@ export type ExplicitPlanCapabilityView = {
   supportedSchemaVersions?: Array<number>;
 };
 
+export type ExternalAttemptView = {
+  number: number;
+  reasonCode: string;
+  startedAt: string;
+  status: string;
+};
+
+export type ExternalDeliveryPage = {
+  externalEnabled: boolean;
+  items: Array<components["schemas"]["ExternalDeliveryView"]>;
+};
+
+export type ExternalDeliveryView = {
+  alias: string;
+  attempts: Array<components["schemas"]["ExternalAttemptView"]>;
+  canRetry: boolean;
+  channel: "WEBHOOK" | "FEISHU" | "DINGTALK" | "WECOM" | "EMAIL" | "TELEGRAM" | "DISCORD";
+  deliveryId: string;
+  destinationId: string;
+  destinationRevision: number;
+  eventId: string;
+  reasonCode: string;
+  revision: number;
+  status: string;
+  targetId: string;
+  targetRevision: number;
+};
+
 export type ExtractionIssue = {
   material: boolean;
   message: string;
@@ -4545,6 +4573,65 @@ export type NextStepView = {
 
 export type NoEconomics = {
   mode: "NONE";
+};
+
+export type NotificationConfirmation = {
+  confirmed: boolean;
+  destinationId: string;
+  destinationRevision: number;
+  expectedRevision: number;
+};
+
+export type NotificationDestinationView = {
+  alias: string;
+  channel: "WEBHOOK" | "FEISHU" | "DINGTALK" | "WECOM" | "EMAIL" | "TELEGRAM" | "DISCORD";
+  destinationId: string;
+  destinationRevision: number;
+};
+
+export type NotificationTargetCreate = {
+  alias: string;
+  categories: Array<"TRADE" | "RISK" | "REMINDER">;
+  channel: "WEBHOOK" | "FEISHU" | "DINGTALK" | "WECOM" | "EMAIL" | "TELEGRAM" | "DISCORD";
+  destinationId: string;
+  destinationRevision: number;
+  enabled: boolean;
+  symbols: Array<string>;
+};
+
+export type NotificationTargetPage = {
+  destinations: Array<components["schemas"]["NotificationDestinationView"]>;
+  externalEnabled: boolean;
+  items: Array<components["schemas"]["NotificationTargetView"]>;
+};
+
+export type NotificationTargetUpdate = {
+  alias: string;
+  categories: Array<"TRADE" | "RISK" | "REMINDER">;
+  channel: "WEBHOOK" | "FEISHU" | "DINGTALK" | "WECOM" | "EMAIL" | "TELEGRAM" | "DISCORD";
+  destinationId: string;
+  destinationRevision: number;
+  enabled: boolean;
+  expectedRevision: number;
+  symbols: Array<string>;
+};
+
+export type NotificationTargetView = {
+  alias: string;
+  available: boolean;
+  categories: Array<"TRADE" | "RISK" | "REMINDER">;
+  channel: "WEBHOOK" | "FEISHU" | "DINGTALK" | "WECOM" | "EMAIL" | "TELEGRAM" | "DISCORD";
+  destinationId: string;
+  destinationRevision: number;
+  enabled: boolean;
+  revision: number;
+  symbols: Array<string>;
+  targetId: string;
+};
+
+export type NotificationTestResult = {
+  reasonCode: string;
+  status: string;
 };
 
 export type ObsoleteDailyAlertView = {
@@ -7486,6 +7573,9 @@ export interface components {
     ExplicitAlertView: ExplicitAlertView;
     ExplicitConditionEvidenceView: ExplicitConditionEvidenceView;
     ExplicitPlanCapabilityView: ExplicitPlanCapabilityView;
+    ExternalAttemptView: ExternalAttemptView;
+    ExternalDeliveryPage: ExternalDeliveryPage;
+    ExternalDeliveryView: ExternalDeliveryView;
     ExtractionIssue: ExtractionIssue;
     FeeComponent: FeeComponent;
     FeeComponentInput: FeeComponentInput;
@@ -7609,6 +7699,13 @@ export interface components {
     NextStepCode: NextStepCode;
     NextStepView: NextStepView;
     NoEconomics: NoEconomics;
+    NotificationConfirmation: NotificationConfirmation;
+    NotificationDestinationView: NotificationDestinationView;
+    NotificationTargetCreate: NotificationTargetCreate;
+    NotificationTargetPage: NotificationTargetPage;
+    NotificationTargetUpdate: NotificationTargetUpdate;
+    NotificationTargetView: NotificationTargetView;
+    NotificationTestResult: NotificationTestResult;
     ObsoleteDailyAlertView: ObsoleteDailyAlertView;
     OfficialCloseDiagnosticIdentityView: OfficialCloseDiagnosticIdentityView;
     OfficialCloseEvaluationTarget: OfficialCloseEvaluationTarget;
@@ -11717,6 +11814,474 @@ export interface paths {
         "200": {
           content: {
             "application/json": components["schemas"]["MarketIndexBarPage"];
+          };
+        };
+        "400": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "401": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "403": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "404": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "405": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "409": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "413": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "429": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "500": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "503": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/v1/notification-deliveries": {
+    get: {
+      parameters: {
+        query: {
+          eventId: string;
+        };
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["ExternalDeliveryPage"];
+          };
+        };
+        "400": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "401": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "403": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "404": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "405": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "409": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "413": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "429": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "500": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "503": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/v1/notification-deliveries/{deliveryId}/retry": {
+    post: {
+      parameters: {
+        query?: never;
+        header: {
+          "Idempotency-Key": string;
+        };
+        path: {
+          deliveryId: string;
+        };
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["NotificationConfirmation"];
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["ExternalDeliveryView"];
+          };
+        };
+        "400": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "401": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "403": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "404": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "405": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "409": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "413": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "429": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "500": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "503": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/v1/notification-targets": {
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["NotificationTargetPage"];
+          };
+        };
+        "400": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "401": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "403": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "404": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "405": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "409": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "413": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "429": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "500": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "503": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+    post: {
+      parameters: {
+        query?: never;
+        header: {
+          "Idempotency-Key": string;
+        };
+        path?: never;
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["NotificationTargetCreate"];
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["NotificationTargetView"];
+          };
+        };
+        "400": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "401": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "403": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "404": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "405": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "409": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "413": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "429": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "500": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "503": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/v1/notification-targets/{targetId}": {
+    put: {
+      parameters: {
+        query?: never;
+        header: {
+          "Idempotency-Key": string;
+        };
+        path: {
+          targetId: string;
+        };
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["NotificationTargetUpdate"];
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["NotificationTargetView"];
+          };
+        };
+        "400": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "401": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "403": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "404": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "405": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "409": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "413": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "429": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "500": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "503": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/v1/notification-targets/{targetId}/test": {
+    post: {
+      parameters: {
+        query?: never;
+        header: {
+          "Idempotency-Key": string;
+        };
+        path: {
+          targetId: string;
+        };
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["NotificationConfirmation"];
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["NotificationTestResult"];
           };
         };
         "400": {

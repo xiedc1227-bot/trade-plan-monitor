@@ -298,6 +298,22 @@ class NotificationDestination(_ConfigurationModel):
     destination_id: str = Field(pattern=r"^[A-Za-z0-9_-]{1,128}$")
     destination_revision: int = Field(gt=0)
     credential_ref: str = Field(pattern=r"^notifications/[A-Za-z0-9_-]{1,128}$", repr=False)
+    # Aliases created before channel support remain readable, but cannot send.
+    channel: Literal["WEBHOOK", "FEISHU", "DINGTALK", "WECOM", "EMAIL"] | None = None
+    allowlisted_hosts: tuple[str, ...] = Field(default=(), max_length=64, repr=False)
+
+    @field_validator("allowlisted_hosts", mode="before")
+    @classmethod
+    def read_yaml_hosts(cls, value: object) -> object:
+        return tuple(value) if isinstance(value, list) else value
+
+    @model_validator(mode="after")
+    def validate_host_scope(self) -> Self:
+        if bool(self.allowlisted_hosts) != (self.channel == "WEBHOOK"):
+            raise ValueError("exact host allowlists are required for generic webhooks only")
+        if any(not re.fullmatch(r"[A-Za-z0-9.:-]{1,253}", h) for h in self.allowlisted_hosts):
+            raise ValueError("use exact webhook hosts without paths or wildcards")
+        return self
 
 
 class NotificationConfiguration(_ConfigurationModel):

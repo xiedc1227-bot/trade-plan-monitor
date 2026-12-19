@@ -1,11 +1,11 @@
 """Pin the M2 API delta and reproduce both pre-report contracts byte for byte."""
 
 import json
-from copy import deepcopy
 from hashlib import sha256
 
 import pytest
 from scripts import generate_frontend_types as generator
+from tests.contract.test_notification_api_projection import notification_projection
 
 REPORT_PATHS = {
     "/api/v1/research/capabilities",
@@ -38,7 +38,7 @@ PREVIOUS = {
 
 
 def report_projection(document):
-    result = deepcopy(document)
+    result = notification_projection(document)
     schemas = result["components"]["schemas"]
     assert REPORT_PATHS <= result["paths"].keys() and SCHEMAS <= schemas.keys()
     delta = {

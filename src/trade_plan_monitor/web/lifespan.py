@@ -172,7 +172,7 @@ def create_runtime_lifespan(
             sessions = getattr(runtime, "research_sessions", None)
             if charts and charts.enhanced_enabled and sessions is not None:
                 app.state.chart_service = ChartService(sessions, app.state.cache_manager)
-            async with _research_lifespan(app, runtime):
+            async with _research_lifespan(app, runtime), _notification_lifespan(app, runtime):
                 yield
         finally:
             if hasattr(app.state, "chart_service"):
@@ -209,6 +209,21 @@ def create_runtime_lifespan(
                             _clear_runtime_state(app)
 
     return runtime_lifespan
+
+
+@asynccontextmanager
+async def _notification_lifespan(app: FastAPI, runtime: RuntimeLifecycle) -> AsyncIterator[None]:
+    service = getattr(runtime, "external_notifications", None)
+    if service is None:
+        yield
+        return
+    app.state.external_notifications = service
+    try:
+        await service.worker.start()
+        yield
+    finally:
+        del app.state.external_notifications
+        await service.worker.stop()
 
 
 @asynccontextmanager

@@ -45,6 +45,7 @@ from trade_plan_monitor.notifications.dispatcher import (
     NotificationConfigurationSnapshot,
     NotificationDispatcher,
 )
+from trade_plan_monitor.notifications.external_admission import ExternalAdmission
 from trade_plan_monitor.runtime.clock import Clock, SystemClock
 from trade_plan_monitor.runtime.health import (
     DatabaseHealthSnapshot,
@@ -90,6 +91,7 @@ from trade_plan_monitor.state.database import (
     create_sqlite_engine,
     upgrade_database,
 )
+from trade_plan_monitor.state.external_delivery_repository import ExternalStore
 from trade_plan_monitor.state.legacy_plan_invalidation import (
     LegacyMaintenanceUnavailable,
     LegacyPlanPreview,
@@ -104,6 +106,7 @@ from trade_plan_monitor.web.cursor_keys import load_or_create_cursor_key
 from trade_plan_monitor.web.manual_event_risk_service import (
     PersistentManualEventRiskOperationService,
 )
+from trade_plan_monitor.web.notification_service import NotificationService
 from trade_plan_monitor.web.persistent_market_index_history import (
     PersistentMarketIndexHistorySource,
 )
@@ -204,10 +207,12 @@ class MonitorWebComposition:
         process_baseline: _ProcessRuntimeBaseline | None = None,
         research_sessions: sessionmaker[Session] | None = None,
         research_access_factory: Callable[[], ResearchMarketAccess] | None = None,
+        external_notifications: NotificationService | None = None,
     ) -> None:
         self._process_baseline = process_baseline
         self._research_sessions = research_sessions
         self._research_access_factory = research_access_factory
+        self.external_notifications = external_notifications
         self._validate_runtime(runtime)
         if runtime_factory is not None and not callable(runtime_factory):
             raise TypeError("runtime_factory must be callable")
@@ -1565,6 +1570,7 @@ def create_monitor_composition(
 
     health_binding = _HealthBinding()
     runtime_states: dict[UUID, _ProductionRuntimeState] = {}
+    delivery_checks: dict[UUID, Callable] = {}
 
     def read_authority():
         from trade_plan_monitor.runtime.status_authority import RuntimeReadAuthority
@@ -1779,6 +1785,7 @@ def create_monitor_composition(
             progress_monotonic=progress_monotonic,
         )
         runtime_states[lifecycle.runtime_generation] = state
+        delivery_checks[lifecycle.runtime_generation] = delivery_admission
         return lifecycle
 
     runtime = runtime_factory()
@@ -1893,6 +1900,31 @@ def create_monitor_composition(
         return state._pipeline.buy_suspension_current(work, plan,
             expected_revision=expected_revision)
 
+    def external_owner() -> UUID | None:
+        owner = composition._runtime
+        state = runtime_states.get(owner.runtime_generation)
+        if (
+            composition._stopping or composition._stopped or not composition._started
+            or state is None or state._database_status is not RuntimeResourceStatus.READY
+            or not owner.business_commit_admission_open or state._liveness_revision is None
+            or process_baseline.revoked.is_set()
+        ):
+            return None
+        return owner.runtime_generation
+
+    def external_configuration():
+        # A local kill switch takes effect before the next send. Opting in from
+        # a disabled process needs a restart to establish a fresh scan boundary.
+        current = load_application_config(config_path).notifications
+        baseline = process_baseline.configuration
+        if baseline is None or not baseline.notifications.external_enabled:
+            return current.model_copy(update={"external_enabled": False})
+        return current
+
+    def external_check(event, now):
+        generation = external_owner()
+        return generation is not None and delivery_checks[generation](event, now)
+
     composition = MonitorWebComposition(
         runtime=runtime,
         runtime_factory=runtime_factory,
@@ -1918,6 +1950,10 @@ def create_monitor_composition(
         process_baseline=process_baseline,
         research_sessions=session_factory,
         research_access_factory=research_access,
+        external_notifications=NotificationService(ExternalAdmission(
+            ExternalStore(session_factory), configuration=external_configuration,
+            generation=external_owner, admission=external_check, clock=clock.now,
+        )),
     )
     health_binding.bind(composition.health)
     return composition

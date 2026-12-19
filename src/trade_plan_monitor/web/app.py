@@ -63,6 +63,9 @@ from trade_plan_monitor.web.routers.manual_event_risk import ManualEventRiskOper
 from trade_plan_monitor.web.routers.manual_event_risk import router as manual_event_risk_router
 from trade_plan_monitor.web.routers.market_indexes import MarketIndexReadService
 from trade_plan_monitor.web.routers.market_indexes import router as market_indexes_router
+from trade_plan_monitor.web.routers.notification_targets import (
+    router as notification_targets_router,
+)
 from trade_plan_monitor.web.routers.plan_capital import router as plan_capital_router
 from trade_plan_monitor.web.routers.plan_exceptions import router as plan_exceptions_router
 from trade_plan_monitor.web.routers.plan_library import router as plan_library_router
@@ -408,6 +411,7 @@ def create_app(
     app.include_router(system_router)
     app.include_router(ai_router)
     app.include_router(research_router)
+    app.include_router(notification_targets_router)
     app.include_router(positions_router)
     app.include_router(manual_event_risk_router)
     app.include_router(alerts_router)

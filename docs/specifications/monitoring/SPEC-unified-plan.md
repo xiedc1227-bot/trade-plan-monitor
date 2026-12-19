@@ -719,3 +719,16 @@ Daily charts reuse the full adjusted `daily-ta-v2` series. `FIVE_MINUTES` filter
 - Compatibility monitor v1 generated TypeScript SHA-256: `653bfc70b4c715f2b0321eeff9f2dd9cb4594ad118d9a580ab339e548c5f2ae7`
 - Canonical monitor v2 OpenAPI snapshot SHA-256: `9163dafa243c6fdb32a8dcb8235145346af99527acde8e1fb55a7a0e84fa4094`
 - Canonical monitor v2 generated TypeScript SHA-256: `2c449d66e278cfc68d8753c9114e7c118278aa7bb0e8de0417eb82371d64b3f9`
+
+### M2N-09 · External notification targets and delivery history
+
+`GET /api/v1/notification-targets` returns `externalEnabled`, resolvable `destinations` and saved `items`. `POST /api/v1/notification-targets` and `PUT /api/v1/notification-targets/{targetId}` accept only locally configured `alias`, `channel`, `destinationId` and `destinationRevision` plus `enabled`, `categories` and `symbols`. An empty symbol list means all symbols. Categories are `TRADE`, `RISK` and `REMINDER`. Saving sends nothing. A target can still be disabled after credential removal.
+
+`POST /api/v1/notification-targets/{targetId}/test` sends synthetic content to one enabled target. `GET /api/v1/notification-deliveries?eventId={eventId}` returns target revisions, sanitized outcomes and attempts per event. `POST /api/v1/notification-deliveries/{deliveryId}/retry` requeues an original target's `FAILED` or `UNKNOWN` delivery once after fresh admission. Each send still requires current authorization. Tests and manual retries require `confirmed=true`, `destinationId` and `destinationRevision`. Neither acknowledges alerts or trades.
+
+All writes require `Idempotency-Key`. Existing objects require `expectedRevision`, using the delivery revision on retry. Success returns 200, revision or identity conflicts 409, invalid input 422 and new tests or retries with external delivery disabled 503. Responses and logs omit addresses, raw provider text and secrets.
+
+- Compatibility monitor v1 OpenAPI snapshot SHA-256: `88d82a8d921a5d38c0656ab87e774b29e3e2a2b162e7400569e68615d0134792`
+- Compatibility monitor v1 generated TypeScript SHA-256: `f949ea15e15f8c49b07c595bd71611964aded131373208be12b498a6f2790f2c`
+- Canonical monitor v2 OpenAPI snapshot SHA-256: `b9081f1ffd4f6e80c38132c3a329f081996fa2a0a18e497b2b0b8db02d414c66`
+- Canonical monitor v2 generated TypeScript SHA-256: `6b5b4ed616d692f3d2a8c7c0bc1990cccb1d16fd56517dda2cd6d779037dd3c6`

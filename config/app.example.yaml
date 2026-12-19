@@ -58,13 +58,23 @@ charts:
 
 notifications:
   external_enabled: false
-  # Use local aliases only. Do not put URLs, email addresses or secrets here.
+  # Use local aliases. Increase destination_revision whenever the recipient changes.
+  # Store one JSON object per credential in the service process environment.
+  # notifications/desk reads TPM_NOTIFICATION_DESK (upper-case reference suffix).
+  # WEBHOOK fields: url (HTTPS, exact allowed host, no query or redirects).
+  # FEISHU and DINGTALK fields: token and optional secret for signing.
+  # WECOM field: token. Use the key from the vendor hook.
+  # EMAIL fields: host, username, password, sender, recipient, optional numeric port
+  # (465 for implicit TLS by default, 587 for mandatory STARTTLS).
+  # Do not put URLs, email addresses or secrets in this file.
   # destinations:
   #   desk:
+  #     channel: WEBHOOK
+  #     allowlisted_hosts: [alerts.example.org]
   #     destination_id: group-1
   #     destination_revision: 1
   #     credential_ref: notifications/desk
   destinations: {}
 
-# Database, backup, and webhook settings are runtime-composition inputs and are not
+# Database and backup settings are runtime-composition inputs and are not
 # accepted by the current strict ApplicationConfiguration schema.

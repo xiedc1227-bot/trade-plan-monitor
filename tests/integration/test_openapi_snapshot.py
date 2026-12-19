@@ -11,6 +11,7 @@ from types import ModuleType
 
 import pytest
 from tests.contract.test_chart_api_projection import CHART_PATHS
+from tests.contract.test_notification_api_projection import NOTIFICATION_PATHS
 from tests.contract.test_plan_calendar_projection import CALENDAR_PATH
 from tests.contract.test_plan_readiness_api_projection import READINESS_PATH
 from tests.contract.test_report_api_projection import REPORT_PATHS
@@ -212,7 +213,7 @@ def test_openapi_contains_only_approved_paths_and_public_error_schemas() -> None
     current = generator.build_openapi_document()
     assert set(current["paths"]) == (
         APPROVED_PATHS | MTS_PATHS | RESEARCH_PATHS | CHART_PATHS | REPORT_PATHS
-        | {CALENDAR_PATH, COVERAGE_PATH, READINESS_PATH}
+        | NOTIFICATION_PATHS | {CALENDAR_PATH, COVERAGE_PATH, READINESS_PATH}
     )
     document = source_coverage_projection(current)
 

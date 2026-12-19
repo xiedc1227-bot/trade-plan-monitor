@@ -718,3 +718,16 @@ OpenAPI 快照 SHA-256：`cec49b90cfd87f8c1df3e334b8c3be0236d2b37a0726417e3ecc03
 - 兼容监控 v1 生成 TypeScript SHA-256：`653bfc70b4c715f2b0321eeff9f2dd9cb4594ad118d9a580ab339e548c5f2ae7`
 - 安装式监控 v2 OpenAPI 快照 SHA-256：`9163dafa243c6fdb32a8dcb8235145346af99527acde8e1fb55a7a0e84fa4094`
 - 安装式监控 v2 生成 TypeScript SHA-256：`2c449d66e278cfc68d8753c9114e7c118278aa7bb0e8de0417eb82371d64b3f9`
+
+### M2N-09 · 外部通知目标与投递记录
+
+`GET /api/v1/notification-targets` 返回 `externalEnabled`、可解析的 `destinations` 和已保存的 `items`。`POST /api/v1/notification-targets` 与 `PUT /api/v1/notification-targets/{targetId}` 仅接受本机配置中的 `alias`、`channel`、`destinationId`、`destinationRevision` 及 `enabled`、`categories`、`symbols`。空标的数组表示全部。类别为 `TRADE`、`RISK`、`REMINDER`。保存不发送。凭据删除后仍可停用。
+
+`POST /api/v1/notification-targets/{targetId}/test` 只对一个已启用目标发送合成消息。`GET /api/v1/notification-deliveries?eventId={eventId}` 按事件返回目标修订、脱敏结果与尝试历史。`POST /api/v1/notification-deliveries/{deliveryId}/retry` 只允许原目标的 `FAILED` 或 `UNKNOWN` 任务经当前准入后重新入队一次。每次发送前仍需实时准入。测试与人工重试均要求 `confirmed=true`、`destinationId` 和 `destinationRevision`，不会确认提醒或交易。
+
+所有写入要求 `Idempotency-Key`。已有对象需 `expectedRevision`，重试使用投递修订。成功 200，版本或身份冲突 409，参数无效 422，外发关闭时新测试或重试返回 503。响应和日志不包含地址、供应商原文或密钥。
+
+- 兼容监控 v1 OpenAPI 快照 SHA-256：`88d82a8d921a5d38c0656ab87e774b29e3e2a2b162e7400569e68615d0134792`
+- 兼容监控 v1 生成 TypeScript SHA-256：`f949ea15e15f8c49b07c595bd71611964aded131373208be12b498a6f2790f2c`
+- 安装式监控 v2 OpenAPI 快照 SHA-256：`b9081f1ffd4f6e80c38132c3a329f081996fa2a0a18e497b2b0b8db02d414c66`
+- 安装式监控 v2 生成 TypeScript SHA-256：`6b5b4ed616d692f3d2a8c7c0bc1990cccb1d16fd56517dda2cd6d779037dd3c6`

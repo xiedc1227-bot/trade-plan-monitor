@@ -4,11 +4,13 @@ from alembic import context
 from sqlalchemy.engine import Connection
 
 from trade_plan_monitor.state.daily_models import DailyRecord
+from trade_plan_monitor.state.external_delivery_models import NotificationTarget
 from trade_plan_monitor.state.p3_models import CapitalBookRow
 from trade_plan_monitor.state.research_models import ResearchDocument
 from trade_plan_monitor.state.source_coverage_models import CoverageInstallationRow
 
 target_metadata = DailyRecord.metadata
+assert NotificationTarget.metadata is target_metadata
 assert CapitalBookRow.metadata is target_metadata
 assert ResearchDocument.metadata is target_metadata
 assert CoverageInstallationRow.metadata is target_metadata
