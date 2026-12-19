@@ -659,3 +659,23 @@ OpenAPI 快照 SHA-256：`661aa765207a8a9efd25d6b8d3ab99ec00c4372e10c976a992a306
 安装式监控 v2 OpenAPI 快照 SHA-256：`f28cc176ae44d790abe9af551e8088672c80978550fba4dddf46c4a7bb5159f7`
 
 生成 TypeScript SHA-256 为兼容版 `bdee9198aa7589086eec5c17b37308d3e13715935631d5e668d1805407ebd6a4`，安装式 `f2a02b13ede9d01540765735f64c5dbab130707da86012307998a4adcc52b6d6`。
+
+### M10 · 工作台区分已保存版本
+
+`GET /api/v1/plan-versions` 的 `PlanVersionSummary` 增加可选的 `activation`，取自已校验的计划。工作台分别展示 `createdAt` 对应的上海创建时间和计划有效期。`FROM_TRADING_DAY` 和 `TRADING_DAY` 分别以 `trading_day` 表示含当日的起始日期和单日有效日期。`DATE_RANGE` 显示 `start_date` 至 `end_date`。`MANUAL` 显示人工启用。缺失日期显示未提供。有效期不授予审核权限，也不改变启用状态。
+
+每行仍按不可变的版本 ID 打开。无需逐项发起详情请求或返回计划原文。仅移除此属性必须能还原此前两套 API 和 TypeScript 快照。详情响应保持不变。
+
+OpenAPI 快照 SHA-256：`cec49b90cfd87f8c1df3e334b8c3be0236d2b37a0726417e3ecc03acdc0b1cdd`
+
+安装式监控 v2 OpenAPI 快照 SHA-256：`aa1b84cbbcb89df030c1490c633dfceef0027fefb47eecdea66c34ad3b48a20b`
+
+生成 TypeScript SHA-256 为兼容版 `86b3d01b8787f4d7f226548b3a1183266e66ce34857690f6a8836a7a95371370`，安装式 `ece0e5deebe95599ca9801051019113082212cb3f0a18d0577b69adbcd8e80ba`。
+
+### M10-D · 正式收盘展示与个股历史
+
+安装式 v2 总览和个股详情可在 `ConditionPlanEntryView` 和 `UnavailablePlanEntryView` 上展示 `closeOverview`。移除该可选字段以及 `CloseOverviewView`、`OfficialCloseView`、`CloseScheduleView` 三个模型，即可复现上一组 v2 指纹。兼容版保持不变。个股历史事件改为独立于 WebSocket 回放读取后，两版 API 的结构均保持不变。
+
+安装式监控 v2 OpenAPI 快照 SHA-256：`136dbe4c0f780a58fe4c19b38aeaec159d6f9fe15df3110c8bc77f678340fca1`
+
+安装式监控 v2 生成 TypeScript SHA-256：`3f420b2fe8a192e396e57f26f59153109291bebe8d4e298588a25b7e8804fce1`

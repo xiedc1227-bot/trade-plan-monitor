@@ -2,7 +2,7 @@
 
 2026-12-13 · Approved for implementation · [Plan and acceptance example](plan.md) · [简体中文](todo.zh-CN.md) · [Verification record](../docs/verification/2026-12-13-trade-monitoring.md)
 
-**Progress.** M01–M09 and M11–M13 passed offline checks. [M10 on 2026-12-14](../docs/verification/2026-12-minimal-closed-loop.md) used 4 separately authorized live AI calls. The first response was truncated. The second overstated 3 share counts by a factor of 100. The third and fourth matched all 4 counts and 3 rules. The fourth saved the workbench draft. The SZSE calendar passed verification. Holdings remain uninitialized and the plan is inactive. C4 remains open. M14 local capability was checked. Trade-level evidence remains unavailable.
+**Progress.** M01–M09 and M11–M13 passed offline checks. M10-A–E cover the non-triggering path. C4 remains open for natural alerts and actual fill synchronization. M14 local capability was checked. Trade-level evidence remains unavailable.
 
 Follow dependencies. M01 and M02 can run in parallel. M03 and M04 can proceed independently once ready. While M10 awaits actual events, eligible P1 work can proceed. If trade-level touch is essential, move M14 data validation to P0 and track integration and acceptance for those plans separately.
 
@@ -119,13 +119,66 @@ The following checks use isolated data. C4 still needs new live evidence.
 - [x] P0-2 Rehearse T01–T10 with the original response in an isolated database and T11 with a synthetic buy plan.
 - [x] P0-3 Check rollback, duplicate requests, calendar publication, the existing HTTP 422 response and recovery after restart.
 - [x] P0-4 Create and verify a separate online SQLite backup. Check the default database and local provider contracts offline.
-- [ ] P0-5 Follow the [live procedure](../docs/operations/m10-live-acceptance.md) within the authorized scope.
+- [x] P0-5 Follow the [live procedure](../docs/operations/m10-live-acceptance.md) through M10-A–C within the authorized scope. See P0-6 for activation and later stages.
   - [x] P0-5a Save and reopen the live AI draft. Check all 4 counts, 3 rules and 17 clauses against section A.
   - [x] P0-5b Verify the 5 stored SZSE calendar rows and the uninitialized inventory. Retain the existing history.
-  - [ ] P0-5c Check monitoring readiness. Reconcile actual holdings and sellable shares with the trading application. Register and read back the settled opening position only after confirmation.
+  - [x] P0-5c Check service readiness, scheduling, input availability and the readback of reconciled opening inventory.
 - [ ] P0-6 With explicit activation approval, observe live evaluations, visible alerts and independent fills. Keep missing evidence open under C4.
+  - [x] M10-D/E Verify activation boundaries and the non-triggering official close path.
+  - [ ] M10-F Check a visible natural alert, timing, direction, quantity and expiry. Acknowledgment leaves holdings unchanged.
+  - [ ] M10-G After an independent whole fill, synchronize once and check receipt, holdings, duplicate protection and the next evaluation.
+- [x] M10-UI Exercise reminder thresholds, expiry, a full exit and a purchase with isolated test data. Keep C4 open.
+
+### M10-R · P0 recovery of completed official closes
+
+- [x] Recheck the original evaluation, activation, inventory, risk, daily bars and adjustment factors. Preserve the original judgment and deliveries across restarts and same-day retries. Keep incomplete evidence read-only.
+- [x] Use the same session, assessment status and original evaluation time on the dashboard, plan detail and system health pages. Keep notification verification independent. [Isolated regression](../docs/verification/monitoring-regression.md).
+- [x] Confirm that restarting does not create duplicate evaluations or deliveries. M10-F/G remain open.
+
+### M10-R · P0 monitoring reads
+
+- [x] P0-1 Keep concurrent index verification within 64 MiB. Check full byte and type equality, completion races, cancellation and the original wait deadline.
+- [x] P0-2 Recapture progress at a crossed deadline within two attempts. Keep stalled results read-only and recheck activation and runtime identity.
+- [x] P0-3 Classify rejected reads and log their timings without exposing plan data or changing public errors. [Isolated regression](../docs/verification/monitoring-regression.md).
+- [x] Check concurrent health and dashboard reads after restart.
+
+### M10-R · P0 heartbeat retries around coordinator updates
+
+- [x] P0-1 Keep both capture checks, bound the wait for a due scheduled step and distinguish progress changes from plan, owner or configuration changes.
+- [x] P0-2 Rescan all history on retry, reuse only the same read's exactly matching index validation and enforce the original 15-second deadline through delivery.
+- [x] P0-3 Run 515 offline tests, ten paired comparisons and three simultaneous heartbeat streams for at least 30 minutes each. [Isolated results](../docs/verification/monitoring-regression.md).
+- [x] Verify connection continuity across all three pages during the observation window.
 
 ## P1 · Daily usability
+
+### M10-R · P1 closed-session display
+
+- [x] P1-1 Distinguish a closed session, a missing calendar, unregistered holdings and a real zero. Show the previous sellable quantity only as a dated reference for matching holdings.
+- [x] P1-2 Explain verified prior closes on the dashboard, plan and system pages without granting current readiness or suppressing faults. [Isolated regression](../docs/verification/monitoring-regression.md).
+- [x] Check the closed-session status across all three pages and identify the independent risk label.
+- [x] P0 Reproduce late and immediately rescheduled steps with concurrent readers. Bound the wait before the final read and cover early HTTP 503 diagnostics.
+- [x] P1 Show the last verified negative result for an independent severe technical risk without enabling current actions. [Follow-up checks](../docs/verification/monitoring-regression.md).
+- [x] P1 Correct activation times in the three failing tactical sale and technical risk cases in `test_daily_plan_boundaries.py`. Ensure a replacement activated after the close cannot inherit that close.
+- [x] Verify the risk card and three pages for at least 30 minutes. No `AUTHORITY_CHANGED`, `WAIT_EXPIRED` or HTTP 503 occurred during the check.
+- [ ] Verify sellability and readiness after opening, then verify closing data, rules, alerts and new history. Recheck after scheduled retries if still pending.
+
+### M10-R · P1 frontend reads and verification messages
+
+- [x] P1-1 Share the initial resource read, refresh stable resources after 60 seconds, reuse the operation schema within one version load and skip only covered index observations. Preserve independent inventory, runtime and command checks.
+- [x] P1-2 Mark prior assessments, progress and reminders while awaiting the first heartbeat. Verify both a restored close and a missing daily bar across three pages. [Isolated regression](../docs/verification/monitoring-regression.md).
+- [x] Verify all three pages after the frontend release and track heartbeat stability under M10-R.
+
+### M10-UI · Findings in priority order
+
+Checked items cover implementation and [isolated regression](../docs/verification/monitoring-regression.md). Deployment and live M10-F/G remain separate.
+
+- [x] P1-1 Show a pending assessment when close evidence is missing. Reserve “not triggered” for a verified negative.
+- [x] P1-2 · UI-3 Identify an expired trigger, its confirmation and one-session deadline, no fill and no carryover.
+- [x] P1-3 · UI-2 Withdraw stale actions in other tabs after a verified fill and read back inventory. Keep preflight and server duplicate protection.
+- [x] P1-4 Distinguish missing dates, missing bars, invalid responses and adjustment-factor failures. Verify recovery on the scheduled retry without reuse of stale signals.
+- [x] P1-5 · UI-1 Count new alerts on the same query page. Rechecking a close, acknowledging and filtering do not increase the count.
+- [x] P1-6 Explain the process, completed comparisons and unverified delivery separately. Keep the server verdict and original expiry.
+- [x] Verify frontend and backend compatibility, evaluation recovery and notification status after deployment. M10-F/G require natural evidence.
 
 ### M11 Support explicit minute-based observations
 

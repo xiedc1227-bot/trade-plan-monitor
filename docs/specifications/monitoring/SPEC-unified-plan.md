@@ -660,3 +660,23 @@ OpenAPI snapshot SHA-256: `661aa765207a8a9efd25d6b8d3ab99ec00c4372e10c976a992a30
 Canonical monitor v2 OpenAPI snapshot SHA-256: `f28cc176ae44d790abe9af551e8088672c80978550fba4dddf46c4a7bb5159f7`
 
 Generated TypeScript SHA-256: compatibility `bdee9198aa7589086eec5c17b37308d3e13715935631d5e668d1805407ebd6a4`, canonical `f2a02b13ede9d01540765735f64c5dbab130707da86012307998a4adcc52b6d6`.
+
+### M10 · Identifying saved versions in the workbench
+
+`GET /api/v1/plan-versions` returns a `PlanVersionSummary` with optional `activation` from the validated plan. The workbench shows Shanghai creation time from `createdAt` separately from the effective period. For `FROM_TRADING_DAY` and `TRADING_DAY`, use `trading_day` as the inclusive start or single valid day respectively. For `DATE_RANGE`, show `start_date` through `end_date`. For `MANUAL`, show manual activation. Leave absent dates unspecified. The period never grants approval or changes the plan state.
+
+Each row still opens by immutable version ID. No per-row requests or plan text are needed. Removing only this property must reproduce both previous API and TypeScript snapshots. The detail response is unchanged.
+
+OpenAPI snapshot SHA-256: `cec49b90cfd87f8c1df3e334b8c3be0236d2b37a0726417e3ecc03acdc0b1cdd`
+
+Canonical monitor v2 OpenAPI snapshot SHA-256: `aa1b84cbbcb89df030c1490c633dfceef0027fefb47eecdea66c34ad3b48a20b`
+
+Generated TypeScript SHA-256: compatibility `86b3d01b8787f4d7f226548b3a1183266e66ce34857690f6a8836a7a95371370`, canonical `ece0e5deebe95599ca9801051019113082212cb3f0a18d0577b69adbcd8e80ba`.
+
+### M10-D · Official close display and stock history
+
+The installed v2 dashboard and stock detail can present `closeOverview` on `ConditionPlanEntryView` and `UnavailablePlanEntryView`. Removing that optional property and the three schemas `CloseOverviewView`, `OfficialCloseView` and `CloseScheduleView` reproduces the preceding v2 fingerprints. The compatibility profile is unchanged. Reading stored stock events independently of WebSocket replay changes neither API schema.
+
+Canonical monitor v2 OpenAPI snapshot SHA-256: `136dbe4c0f780a58fe4c19b38aeaec159d6f9fe15df3110c8bc77f678340fca1`
+
+Canonical monitor v2 generated TypeScript SHA-256: `3f420b2fe8a192e396e57f26f59153109291bebe8d4e298588a25b7e8804fce1`
