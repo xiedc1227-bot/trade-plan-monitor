@@ -1614,6 +1614,14 @@ export type CombinedCapitalLimit = {
   mode: "QUANTITY_AND_CAPITAL";
 };
 
+export type CompanyIn = {
+  asOf?: (string) | (null);
+  board: string;
+  exchange?: ("SSE" | "SZSE") | (null);
+  name: string;
+  source: string;
+};
+
 export type CompletedMinuteConfirmation = {
   kind: "COMPLETED_BAR_CLOSE";
   timeframe_minutes: 5;
@@ -3315,6 +3323,17 @@ export type FilledRouteStop = {
   lines_fen: Array<number>;
 };
 
+export type FinancialIn = {
+  asOf?: (string) | (null);
+  metric: "market_cap" | "profit_margin" | "revenue_growth" | "roe" | "pe_ratio" | "pb_ratio" | "debt_to_equity" | "current_ratio" | "free_cash_flow";
+  period?: (string) | (null);
+  publishedAt?: (string) | (null);
+  publishedOn?: (string) | (null);
+  source: string;
+  unit: string;
+  value?: (string) | (null);
+};
+
 export type FiveMinuteBar = {
   amount_yuan: string;
   bar_end: string;
@@ -4471,6 +4490,16 @@ export type MonitorLoopReport = {
   run_id: string;
   schema_version?: "backtest-report-v4";
   symbol: string;
+};
+
+export type NewsIn = {
+  assetRelevance?: "direct" | "material" | "general" | "unverified" | "unrelated";
+  publishedAt?: (string) | (null);
+  publishedOn?: (string) | (null);
+  source: string;
+  summary?: (string) | (null);
+  symbol: string;
+  title: string;
 };
 
 export type NextStepCode = "WAIT_FOR_COMPLETE_BAR" | "WAIT_FOR_REQUIRED_DATA" | "WATCH_LOW_ZONE" | "WATCH_PRESSURE" | "REVIEW_BLOCKER" | "WAIT_FOR_OFFICIAL_CLOSE" | "WAIT_FOR_NEXT_TRADING_DAY" | "WAIT_FOR_SETTLEMENT" | "RECORD_CONFIRMED_FILL";
@@ -5716,6 +5745,15 @@ export type ResearchFactor = {
   trade_date: string;
 };
 
+export type ResearchJobView = {
+  errorCode: (string) | (null);
+  jobId: string;
+  resultId: (string) | (null);
+  stage: "QUEUED" | "LOCAL" | "FETCH" | "EVIDENCE" | "COMPLETE";
+  status: "QUEUED" | "RUNNING" | "SUCCEEDED" | "FAILED" | "UNKNOWN";
+  warnings: Array<string>;
+};
+
 export type ResearchMetricsView = {
   blockedCount: number;
   finalCashFen: (string) | (null);
@@ -5772,6 +5810,11 @@ export type ResearchReassessment = {
   order: number;
   removal_evidence: string;
   risk_kind: "ORDINARY_TECHNICAL" | "SEVERE_TECHNICAL";
+};
+
+export type ResearchReceipt = {
+  jobId: string;
+  status?: "QUEUED";
 };
 
 export type ResearchReminder = {
@@ -5848,6 +5891,53 @@ export type ResearchSimulation = {
   quantity: number;
   risk_kind?: ("ORDINARY_TECHNICAL" | "SEVERE_TECHNICAL") | (null);
   rule_id?: (string) | (null);
+};
+
+export type ResearchSnapshotCommand = {
+  allowFetch?: boolean;
+  supplement?: (components["schemas"]["SupplementIn"]) | (null);
+  symbol: string;
+};
+
+export type ResearchSnapshotView = {
+  asOf: string;
+  basisId: string;
+  diagnostics: Array<{
+      [key: string]: string;
+    }>;
+  evidence: {
+    [key: string]: components["schemas"]["JsonValue"];
+  };
+  financials: Array<{
+      [key: string]: components["schemas"]["JsonValue"];
+    }>;
+  formulaVersion: "daily-ta-v2";
+  gaps: Array<string>;
+  identity: {
+    [key: string]: string;
+  };
+  indicators: {
+    [key: string]: (string) | (null);
+  };
+  levels: Array<{
+      [key: string]: components["schemas"]["JsonValue"];
+    }>;
+  newsStatus: string;
+  quality: {
+    [key: string]: components["schemas"]["JsonValue"];
+  };
+  ranges: Array<{
+      [key: string]: components["schemas"]["JsonValue"];
+    }>;
+  readinessPosture: string;
+  retrievedAt: string;
+  schemaVersion: "research-snapshot-v1";
+  seriesHash: string;
+  snapshotHash: string;
+  snapshotId: string;
+  sourceRevision: number;
+  symbol: string;
+  tradeDate: string;
 };
 
 export type ReturnFactRequest = {
@@ -6237,6 +6327,14 @@ export type SourceSpanView = {
   end: number;
   excerpt: string;
   start: number;
+};
+
+export type SupplementIn = {
+  company?: (components["schemas"]["CompanyIn"]) | (null);
+  financials?: Array<components["schemas"]["FinancialIn"]>;
+  news?: Array<components["schemas"]["NewsIn"]>;
+  schemaVersion: "research-supplement-v1";
+  symbol: string;
 };
 
 export type SymbolCollectionUnavailableResponse = {
@@ -7082,6 +7180,7 @@ export interface components {
     CollectionSourceCommand: CollectionSourceCommand;
     CollectionVersionView: CollectionVersionView;
     CombinedCapitalLimit: CombinedCapitalLimit;
+    CompanyIn: CompanyIn;
     CompletedMinuteConfirmation: CompletedMinuteConfirmation;
     ConditionOutcome: ConditionOutcome;
     ConditionReadiness: ConditionReadiness;
@@ -7255,6 +7354,7 @@ export interface components {
     FieldEvidence: FieldEvidence;
     FilledRouteRiskBranch: FilledRouteRiskBranch;
     FilledRouteStop: FilledRouteStop;
+    FinancialIn: FinancialIn;
     FiveMinuteBar: FiveMinuteBar;
     FixedDailyReference: FixedDailyReference;
     FixedDailyReferenceInput: FixedDailyReferenceInput;
@@ -7364,6 +7464,7 @@ export interface components {
     MinuteVolumeToMeanGteInput: MinuteVolumeToMeanGteInput;
     MissingInputCode: MissingInputCode;
     MonitorLoopReport: MonitorLoopReport;
+    NewsIn: NewsIn;
     NextStepCode: NextStepCode;
     NextStepView: NextStepView;
     NoEconomics: NoEconomics;
@@ -7485,17 +7586,21 @@ export interface components {
     ResearchEquityView: ResearchEquityView;
     ResearchFact: ResearchFact;
     ResearchFactor: ResearchFactor;
+    ResearchJobView: ResearchJobView;
     ResearchMetricsView: ResearchMetricsView;
     ResearchOperationOutcome: ResearchOperationOutcome;
     ResearchOperationValuation: ResearchOperationValuation;
     ResearchOperationView: ResearchOperationView;
     ResearchReassessment: ResearchReassessment;
+    ResearchReceipt: ResearchReceipt;
     ResearchReminder: ResearchReminder;
     ResearchReplace: ResearchReplace;
     ResearchReview: ResearchReview;
     ResearchRuleEvidence: ResearchRuleEvidence;
     ResearchSignalReference: ResearchSignalReference;
     ResearchSimulation: ResearchSimulation;
+    ResearchSnapshotCommand: ResearchSnapshotCommand;
+    ResearchSnapshotView: ResearchSnapshotView;
     ReturnFactRequest: ReturnFactRequest;
     ReturnIndicatorFactView: ReturnIndicatorFactView;
     ReturnWindow: ReturnWindow;
@@ -7545,6 +7650,7 @@ export interface components {
     SourceObligationView: SourceObligationView;
     SourceProcessingView: SourceProcessingView;
     SourceSpanView: SourceSpanView;
+    SupplementIn: SupplementIn;
     SymbolCollectionUnavailableResponse: SymbolCollectionUnavailableResponse;
     SymbolDetailResponse: SymbolDetailResponse;
     SymbolDetailUnavailableResponse: SymbolDetailUnavailableResponse;
@@ -13404,6 +13510,235 @@ export interface paths {
         "200": {
           content: {
             "application/json": components["schemas"]["PositionLotPage"];
+          };
+        };
+        "400": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "401": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "403": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "404": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "405": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "409": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "413": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "429": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "500": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "503": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/v1/research/jobs/{jobId}": {
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          jobId: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["ResearchJobView"];
+          };
+        };
+        "400": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "401": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "403": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "404": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "405": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "409": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "413": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "429": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "500": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "503": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/v1/research/snapshots": {
+    post: {
+      parameters: {
+        query?: never;
+        header: {
+          "Idempotency-Key": string;
+        };
+        path?: never;
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["ResearchSnapshotCommand"];
+        };
+      };
+      responses: {
+        "202": {
+          content: {
+            "application/json": components["schemas"]["ResearchReceipt"];
+          };
+        };
+        "400": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "401": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "403": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "404": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "405": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "409": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "413": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "429": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "500": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "503": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/v1/research/snapshots/{snapshotId}": {
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          snapshotId: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["ResearchSnapshotView"];
           };
         };
         "400": {

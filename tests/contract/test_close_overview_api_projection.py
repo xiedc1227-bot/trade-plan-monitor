@@ -1,18 +1,18 @@
 """Check the exact read-only v2 addition before replaying earlier API contracts."""
 
 import json
-from copy import deepcopy
 from hashlib import sha256
 
 import pytest
 from scripts import generate_frontend_types as generator
+from tests.contract.test_research_api_projection import research_projection
 
 VIEWS = ("CloseOverviewView", "OfficialCloseView", "CloseScheduleView")
 ENTRIES = ("UnavailablePlanEntryView", "ConditionPlanEntryView")
 
 
 def close_overview_projection(document):
-    result = deepcopy(document)
+    result = research_projection(document)
     schemas = result["components"]["schemas"]
     if "ConditionPlanEntryView" not in schemas:
         assert not set(VIEWS).intersection(schemas)

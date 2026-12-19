@@ -8,10 +8,16 @@ from .cn_prompt import build_cn_prompt
 from .qd.professional_report.contracts import DataQualitySummary, EvidenceSnapshotV1
 from .qd.professional_report.llm_contract import validate_llm_analysis
 from .qd.professional_report.quality import apply_quality_gate, assess_snapshot_quality
-from .qd.professional_report.snapshot import build_evidence_snapshot
+from .qd.professional_report.snapshot import TechnicalObservation, build_evidence_snapshot
 from .qd.research.intelligence import build_research_intelligence
 
-__all__ = ["PreparedResearch", "build_cn_prompt", "prepare_research", "validate_research_analysis"]
+__all__ = [
+    "PreparedResearch",
+    "TechnicalObservation",
+    "build_cn_prompt",
+    "prepare_research",
+    "validate_research_analysis",
+]
 
 
 @dataclass(frozen=True, slots=True)
@@ -42,9 +48,20 @@ class PreparedResearch:
         )
 
 
-def prepare_research(payload: Mapping[str, Any]) -> PreparedResearch:
+def prepare_research(
+    payload: Mapping[str, Any],
+    *,
+    technical: tuple[TechnicalObservation, ...] = (),
+    news_status: str = "not_checked",
+    conflicting_metrics: frozenset[str] = frozenset(),
+) -> PreparedResearch:
     """Share admitted observations between quality scoring and capability checks."""
-    snapshot = build_evidence_snapshot(payload)
+    snapshot = build_evidence_snapshot(
+        payload,
+        technical=technical,
+        news_status=news_status,
+        conflicting_metrics=conflicting_metrics,
+    )
     quality = assess_snapshot_quality(snapshot)
     observations = [item.model_dump(mode="json") for item in snapshot.observations]
     company = next((o.value for o in snapshot.observations if o.metric == "company.name"), None)

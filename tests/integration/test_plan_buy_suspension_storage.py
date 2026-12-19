@@ -176,7 +176,7 @@ def test_packaged_upgrade_accepts_suspension_from_fresh_and_old_schema(tmp_path,
             assert actual["state"] == state
         with engine.connect() as connection:
             assert connection.scalar(text("SELECT version_num FROM alembic_version")) == (
-                "0031_official_close_revocation")
+                "0032_research")
     finally:
         engine.dispose()
 

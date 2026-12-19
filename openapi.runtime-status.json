@@ -11013,6 +11013,63 @@
         "title": "CombinedCapitalLimit",
         "type": "object"
       },
+      "CompanyIn": {
+        "additionalProperties": false,
+        "properties": {
+          "asOf": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Asof"
+          },
+          "board": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Board",
+            "type": "string"
+          },
+          "exchange": {
+            "anyOf": [
+              {
+                "enum": [
+                  "SSE",
+                  "SZSE"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exchange"
+          },
+          "name": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "source": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "board",
+          "source"
+        ],
+        "title": "CompanyIn",
+        "type": "object"
+      },
       "CompletedMinuteConfirmation": {
         "additionalProperties": false,
         "properties": {
@@ -23793,6 +23850,106 @@
         "title": "FilledRouteStop",
         "type": "object"
       },
+      "FinancialIn": {
+        "additionalProperties": false,
+        "properties": {
+          "asOf": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Asof"
+          },
+          "metric": {
+            "enum": [
+              "market_cap",
+              "profit_margin",
+              "revenue_growth",
+              "roe",
+              "pe_ratio",
+              "pb_ratio",
+              "debt_to_equity",
+              "current_ratio",
+              "free_cash_flow"
+            ],
+            "title": "Metric",
+            "type": "string"
+          },
+          "period": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Period"
+          },
+          "publishedAt": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Publishedat"
+          },
+          "publishedOn": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Publishedon"
+          },
+          "source": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Source",
+            "type": "string"
+          },
+          "unit": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Unit",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "pattern": "^-?[0-9]{1,24}(\\.[0-9]{1,18})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "source",
+          "metric",
+          "unit"
+        ],
+        "title": "FinancialIn",
+        "type": "object"
+      },
       "FiveMinuteBar": {
         "additionalProperties": false,
         "description": "Immutable complete session-contained five-minute aggregate.",
@@ -33013,6 +33170,84 @@
           "report_hash"
         ],
         "title": "MonitorLoopReport",
+        "type": "object"
+      },
+      "NewsIn": {
+        "additionalProperties": false,
+        "properties": {
+          "assetRelevance": {
+            "default": "unverified",
+            "enum": [
+              "direct",
+              "material",
+              "general",
+              "unverified",
+              "unrelated"
+            ],
+            "title": "Assetrelevance",
+            "type": "string"
+          },
+          "publishedAt": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Publishedat"
+          },
+          "publishedOn": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Publishedon"
+          },
+          "source": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Source",
+            "type": "string"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary"
+          },
+          "symbol": {
+            "pattern": "^[0-9]{6}\\.(SH|SZ)$",
+            "title": "Symbol",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "symbol",
+          "title"
+        ],
+        "title": "NewsIn",
         "type": "object"
       },
       "NextStepCode": {
@@ -42979,6 +43214,76 @@
         "title": "ResearchFactor",
         "type": "object"
       },
+      "ResearchJobView": {
+        "additionalProperties": false,
+        "properties": {
+          "errorCode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Errorcode"
+          },
+          "jobId": {
+            "title": "Jobid",
+            "type": "string"
+          },
+          "resultId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resultid"
+          },
+          "stage": {
+            "enum": [
+              "QUEUED",
+              "LOCAL",
+              "FETCH",
+              "EVIDENCE",
+              "COMPLETE"
+            ],
+            "title": "Stage",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "QUEUED",
+              "RUNNING",
+              "SUCCEEDED",
+              "FAILED",
+              "UNKNOWN"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "jobId",
+          "status",
+          "stage",
+          "resultId",
+          "errorCode",
+          "warnings"
+        ],
+        "title": "ResearchJobView",
+        "type": "object"
+      },
       "ResearchMetricsView": {
         "additionalProperties": false,
         "properties": {
@@ -43375,6 +43680,26 @@
           "removal_evidence"
         ],
         "title": "ResearchReassessment",
+        "type": "object"
+      },
+      "ResearchReceipt": {
+        "additionalProperties": false,
+        "properties": {
+          "jobId": {
+            "title": "Jobid",
+            "type": "string"
+          },
+          "status": {
+            "const": "QUEUED",
+            "default": "QUEUED",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "jobId"
+        ],
+        "title": "ResearchReceipt",
         "type": "object"
       },
       "ResearchReminder": {
@@ -43916,6 +44241,207 @@
           "quantity"
         ],
         "title": "ResearchSimulation",
+        "type": "object"
+      },
+      "ResearchSnapshotCommand": {
+        "additionalProperties": false,
+        "properties": {
+          "allowFetch": {
+            "default": false,
+            "title": "Allowfetch",
+            "type": "boolean"
+          },
+          "supplement": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SupplementIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "symbol": {
+            "pattern": "^[0-9]{6}\\.(SH|SZ)$",
+            "title": "Symbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol"
+        ],
+        "title": "ResearchSnapshotCommand",
+        "type": "object"
+      },
+      "ResearchSnapshotView": {
+        "additionalProperties": false,
+        "properties": {
+          "asOf": {
+            "title": "Asof",
+            "type": "string"
+          },
+          "basisId": {
+            "title": "Basisid",
+            "type": "string"
+          },
+          "diagnostics": {
+            "items": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "title": "Diagnostics",
+            "type": "array"
+          },
+          "evidence": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "title": "Evidence",
+            "type": "object"
+          },
+          "financials": {
+            "items": {
+              "additionalProperties": {
+                "$ref": "#/components/schemas/JsonValue"
+              },
+              "type": "object"
+            },
+            "title": "Financials",
+            "type": "array"
+          },
+          "formulaVersion": {
+            "const": "daily-ta-v2",
+            "title": "Formulaversion",
+            "type": "string"
+          },
+          "gaps": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Gaps",
+            "type": "array"
+          },
+          "identity": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Identity",
+            "type": "object"
+          },
+          "indicators": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Indicators",
+            "type": "object"
+          },
+          "levels": {
+            "items": {
+              "additionalProperties": {
+                "$ref": "#/components/schemas/JsonValue"
+              },
+              "type": "object"
+            },
+            "title": "Levels",
+            "type": "array"
+          },
+          "newsStatus": {
+            "title": "Newsstatus",
+            "type": "string"
+          },
+          "quality": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "title": "Quality",
+            "type": "object"
+          },
+          "ranges": {
+            "items": {
+              "additionalProperties": {
+                "$ref": "#/components/schemas/JsonValue"
+              },
+              "type": "object"
+            },
+            "title": "Ranges",
+            "type": "array"
+          },
+          "readinessPosture": {
+            "title": "Readinessposture",
+            "type": "string"
+          },
+          "retrievedAt": {
+            "title": "Retrievedat",
+            "type": "string"
+          },
+          "schemaVersion": {
+            "const": "research-snapshot-v1",
+            "title": "Schemaversion",
+            "type": "string"
+          },
+          "seriesHash": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Serieshash",
+            "type": "string"
+          },
+          "snapshotHash": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Snapshothash",
+            "type": "string"
+          },
+          "snapshotId": {
+            "title": "Snapshotid",
+            "type": "string"
+          },
+          "sourceRevision": {
+            "minimum": 1.0,
+            "title": "Sourcerevision",
+            "type": "integer"
+          },
+          "symbol": {
+            "pattern": "^[0-9]{6}\\.(SH|SZ)$",
+            "title": "Symbol",
+            "type": "string"
+          },
+          "tradeDate": {
+            "title": "Tradedate",
+            "type": "string"
+          }
+        },
+        "required": [
+          "snapshotId",
+          "snapshotHash",
+          "schemaVersion",
+          "symbol",
+          "asOf",
+          "tradeDate",
+          "retrievedAt",
+          "sourceRevision",
+          "seriesHash",
+          "basisId",
+          "formulaVersion",
+          "evidence",
+          "quality",
+          "identity",
+          "gaps",
+          "levels",
+          "ranges",
+          "diagnostics",
+          "indicators",
+          "financials",
+          "newsStatus",
+          "readinessPosture"
+        ],
+        "title": "ResearchSnapshotView",
         "type": "object"
       },
       "ReturnFactRequest": {
@@ -47331,6 +47857,55 @@
           "excerpt"
         ],
         "title": "SourceSpanView",
+        "type": "object"
+      },
+      "SupplementIn": {
+        "additionalProperties": false,
+        "properties": {
+          "company": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CompanyIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "financials": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/FinancialIn"
+            },
+            "maxItems": 100,
+            "title": "Financials",
+            "type": "array"
+          },
+          "news": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/NewsIn"
+            },
+            "maxItems": 100,
+            "title": "News",
+            "type": "array"
+          },
+          "schemaVersion": {
+            "const": "research-supplement-v1",
+            "title": "Schemaversion",
+            "type": "string"
+          },
+          "symbol": {
+            "pattern": "^[0-9]{6}\\.(SH|SZ)$",
+            "title": "Symbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "schemaVersion",
+          "symbol"
+        ],
+        "title": "SupplementIn",
         "type": "object"
       },
       "SymbolEventPage": {
@@ -67225,6 +67800,447 @@
         "summary": "List Position Lots",
         "tags": [
           "positions"
+        ]
+      }
+    },
+    "/api/v1/research/jobs/{jobId}": {
+      "get": {
+        "operationId": "get_research_job_api_v1_research_jobs__jobId__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "jobId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Jobid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResearchJobView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Method Not Allowed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Get Research Job",
+        "tags": [
+          "research"
+        ]
+      }
+    },
+    "/api/v1/research/snapshots": {
+      "post": {
+        "operationId": "prepare_research_snapshot_api_v1_research_snapshots_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResearchSnapshotCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResearchReceipt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Method Not Allowed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Prepare Research Snapshot",
+        "tags": [
+          "research"
+        ]
+      }
+    },
+    "/api/v1/research/snapshots/{snapshotId}": {
+      "get": {
+        "operationId": "get_research_snapshot_api_v1_research_snapshots__snapshotId__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "snapshotId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Snapshotid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResearchSnapshotView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Method Not Allowed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Get Research Snapshot",
+        "tags": [
+          "research"
         ]
       }
     },

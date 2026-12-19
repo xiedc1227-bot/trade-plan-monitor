@@ -6,7 +6,8 @@ import json
 import re
 from collections.abc import Mapping
 from datetime import datetime
-from typing import Any
+from decimal import Decimal
+from typing import Any, Literal, NamedTuple
 from zoneinfo import ZoneInfo
 
 from ..research.fundamentals import finite_number, normalize_fundamentals
@@ -31,6 +32,15 @@ _FRESHNESS = {
     "fundamental": 15_552_000,
     "news": 1_209_600,
 }
+
+
+class TechnicalObservation(NamedTuple):
+    """Locally calculated technicals on the admitted price basis, before ID allocation."""
+
+    metric: str
+    value: Decimal
+    as_of: datetime
+    unit: Literal["price", "ratio", "shares"]
 
 
 def _text(value: Any, field: str) -> str:
@@ -127,7 +137,13 @@ class _ObservationCollector:
         )
 
 
-def build_evidence_snapshot(payload: Mapping[str, Any]) -> EvidenceSnapshotV1:
+def build_evidence_snapshot(
+    payload: Mapping[str, Any],
+    *,
+    technical: tuple[TechnicalObservation, ...] = (),
+    news_status: str = "not_checked",
+    conflicting_metrics: frozenset[str] = frozenset(),
+) -> EvidenceSnapshotV1:
     """Use the monitor's verified daily close and last actual indicator input timestamps."""
     if payload.get("market") != "CNStock" or payload.get("timeframe") != "1D":
         raise ValueError("only CNStock daily snapshots are supported")
@@ -185,6 +201,25 @@ def build_evidence_snapshot(payload: Mapping[str, Any]) -> EvidenceSnapshotV1:
             currency="CNY" if unit == "price" else None,
         )
 
+    for item in technical:
+        if (
+            not item.metric.startswith(("indicator.", "structure."))
+            or item.metric in _REQUIRED
+            or not item.value.is_finite()
+        ):
+            raise ValueError("invalid supplemental technical observation")
+        collector.add(
+            item.metric,
+            format(item.value, "f"),
+            "technical",
+            source=price.get("source")
+            if item.metric.startswith("structure.")
+            else basis["formula_version"],
+            as_of=item.as_of,
+            unit=item.unit,
+            currency="CNY" if item.unit == "price" else None,
+        )
+
     company = payload.get("company") or {}
     name = company.get("name")
     collector.add(
@@ -225,6 +260,9 @@ def build_evidence_snapshot(payload: Mapping[str, Any]) -> EvidenceSnapshotV1:
                 "title": _text(item.get("title"), "news.title"),
                 "summary": _text(summary, "news.summary") if summary is not None else None,
                 "asset_relevance": relevance,
+                "published_on": _text(item["published_on"], "news.published_on")
+                if item.get("published_on")
+                else None,
             },
             "news",
             source=item.get("source"),
@@ -242,6 +280,20 @@ def build_evidence_snapshot(payload: Mapping[str, Any]) -> EvidenceSnapshotV1:
     }
     if company.get("exchange", instrument["exchange"]) != instrument["exchange"]:
         raise ValueError("exchange differs from symbol suffix")
+    if conflicting_metrics:
+        if not conflicting_metrics.issubset(_COMMON_METRICS):
+            raise ValueError("unsupported conflicting metric")
+        basis["conflicting_metrics"] = sorted(conflicting_metrics)
+    if news_status != "not_checked":
+        if news_status not in {
+            "not_configured",
+            "no_matches",
+            "fetch_failed",
+            "available",
+            "headline_only",
+        }:
+            raise ValueError("invalid news status")
+        basis["news"] = {"status": news_status}
     snapshot_hash = _digest(
         [
             instrument,

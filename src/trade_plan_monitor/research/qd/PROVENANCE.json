@@ -42,7 +42,7 @@
       "path": "backend_api_python/app/professional_report/snapshot.py",
       "sha256": "66654a272404022b11aef50c7e97ec95c2eceb2805ccb88552cd1d204cfa2b50",
       "usage": "ported",
-      "changes": "Use a relative fundamentals import. Require dated inputs before ID generation, exclude future observations, preserve reporting basis and restrict A-share evidence to approved fields and scalar text."
+      "changes": "Use a relative fundamentals import. Require dated inputs before ID generation, exclude future observations, preserve reporting basis and restrict A-share evidence to approved fields and scalar text. Add dated technical observations, disclosure dates, news status and withheld conflict names."
     },
     {
       "path": "backend_api_python/app/professional_report/contracts.py",
@@ -54,7 +54,7 @@
       "path": "backend_api_python/app/professional_report/quality.py",
       "sha256": "9833a8b9c9873ef484c526fd0512ae31bb04ce98bdcd8d128c0902648b880f2e",
       "usage": "ported",
-      "changes": "Preserve coverage, freshness, conflict thresholds and confidence caps. Apply local formatting and typing."
+      "changes": "Preserve coverage, freshness, conflict thresholds and confidence caps. Count locally withheld conflicting metrics without publishing contested values. Apply local formatting and typing."
     },
     {
       "path": "backend_api_python/app/professional_report/prompt.py",

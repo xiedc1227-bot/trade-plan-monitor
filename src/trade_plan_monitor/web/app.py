@@ -70,6 +70,7 @@ from trade_plan_monitor.web.routers.plans import PlanOperationService
 from trade_plan_monitor.web.routers.plans import router as plans_router
 from trade_plan_monitor.web.routers.positions import PositionOperationService
 from trade_plan_monitor.web.routers.positions import router as positions_router
+from trade_plan_monitor.web.routers.research import router as research_router
 from trade_plan_monitor.web.routers.runtime_status import router as runtime_status_router
 from trade_plan_monitor.web.routers.symbols import router as symbols_router
 from trade_plan_monitor.web.routers.system import router as system_router
@@ -406,6 +407,7 @@ def create_app(
     app.include_router(plan_capital_router)
     app.include_router(system_router)
     app.include_router(ai_router)
+    app.include_router(research_router)
     app.include_router(positions_router)
     app.include_router(manual_event_risk_router)
     app.include_router(alerts_router)

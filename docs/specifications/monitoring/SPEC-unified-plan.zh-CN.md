@@ -679,3 +679,16 @@ OpenAPI 快照 SHA-256：`cec49b90cfd87f8c1df3e334b8c3be0236d2b37a0726417e3ecc03
 安装式监控 v2 OpenAPI 快照 SHA-256：`136dbe4c0f780a58fe4c19b38aeaec159d6f9fe15df3110c8bc77f678340fca1`
 
 安装式监控 v2 生成 TypeScript SHA-256：`3f420b2fe8a192e396e57f26f59153109291bebe8d4e298588a25b7e8804fce1`
+
+### M1-06 · 本地研究证据快照
+
+`research.enabled` 默认关闭。`POST /api/v1/research/snapshots` 沿用同源、`Idempotency-Key` 和请求关联约束。请求含 `symbol`、默认关闭的 `allowFetch` 和可选的 `supplement`（`research-supplement-v1`）。只有显式 `allowFetch=true` 且缺少可用本地序列时，才经当前运行代次的受控入口准备日线。省略 `news` 表示未配置，`news=[]` 表示无匹配。
+
+提交返回 202、`jobId`、`status` 和 `Location`。同键同请求重放原回执，冲突返回 409。禁止导入返回 403，字段错误返回 422，研究服务不可用返回 503。`GET /api/v1/research/jobs/{jobId}` 返回 `status`、`stage`、`resultId`、`errorCode` 和 `warnings`。取数派发后意外中断的任务恢复为 `UNKNOWN`，不自动重发。
+
+`GET /api/v1/research/snapshots/{snapshotId}` 校验摘要后返回不可变的 `research-snapshot-v1`，包括 `snapshotHash`、`sourceRevision`、`seriesHash`、`basisId`、`asOf`、`retrievedAt`、证据、质量、价位依据与缺口。两个 GET 仅读本地，未知 ID 返回 404。以上接口不派发模型、不改变计划或持仓。两版契约新增相同的 3 条路径和 8 个模式，移除本次增量可复现前版四份摘要。
+
+- 兼容监控 v1 OpenAPI 快照 SHA-256：`1184aacc25c5c8c5b1ed9a673a1ec84f8d6db390196399e3edf61e358f85caf4`
+- 兼容监控 v1 生成 TypeScript SHA-256：`5b609ff4ad25ed796ec35db4a4f988c1b6c96b1d62fda8dc08e009ffdb5e9a16`
+- 安装式监控 v2 OpenAPI 快照 SHA-256：`a6e7ce5d5457b52c027257a452832d15e823b4434616b00f8486738c547b54e7`
+- 安装式监控 v2 生成 TypeScript SHA-256：`49139d1328086511f0c5a7c2f15818a99a7d78d76419bd731c4c338e66587c0f`

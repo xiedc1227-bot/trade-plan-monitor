@@ -1,0 +1,216 @@
+"""Research documents are append-only. The service owns the enclosing transaction."""
+
+import json
+from datetime import date
+from decimal import Decimal
+from hashlib import sha256
+from uuid import UUID
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from trade_plan_monitor.state.models import ActivePlan
+from trade_plan_monitor.state.research_models import (
+    MarketSeries,
+    MarketSeriesHead,
+    ResearchDocument,
+)
+
+
+def _wire(value: object) -> str:
+    if isinstance(value, Decimal):
+        if not value.is_finite():
+            raise ValueError("non-finite decimal")
+        if not value:
+            return "0"
+        number = format(value, "f")
+        return number.rstrip("0").rstrip(".") if "." in number else number
+    if isinstance(value, date):
+        return value.isoformat()
+    if isinstance(value, UUID):
+        return str(value)
+    raise TypeError("unsupported research value")
+
+
+def canonical_json(value: object) -> str:
+    return json.dumps(
+        value,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+        allow_nan=False,
+        default=_wire,
+    )
+
+
+def content_hash(value: object) -> str:
+    return sha256(canonical_json(value).encode("utf-8")).hexdigest()
+
+
+def check_public_data(value: object) -> None:
+    """Reject credential-bearing fields even when nested in provider metadata."""
+    if isinstance(value, dict):
+        for key, nested in value.items():
+            if key.casefold().replace("_", "").replace("-", "") in {
+                "apikey",
+                "token",
+                "accesstoken",
+                "authorization",
+                "password",
+                "secret",
+                "credential",
+                "tusharetoken",
+            }:
+                raise ValueError("research data contains a credential field")
+            check_public_data(nested)
+    elif isinstance(value, (list, tuple)):
+        for nested in value:
+            check_public_data(nested)
+
+
+class ResearchRepository:
+    def __init__(self, session: Session):
+        self.session = session
+
+    def correct_inputs(
+        self,
+        symbol: str,
+        *,
+        factors: dict[date, Decimal] | None = None,
+        suspended_dates: tuple[date, ...] | None = None,
+    ) -> None:
+        """Stage a factor patch or replacement suspension set in the caller's transaction."""
+        head = self.session.get(MarketSeriesHead, (symbol, "DAILY", "Tushare"))
+        if head is None or (not factors and suspended_dates is None):
+            raise ValueError("published series and corrections required")
+        changes = json.loads(head.changes_json)
+        for day, factor in (factors or {}).items():
+            if not head.first_date <= day.isoformat() <= head.last_date:
+                raise ValueError("factor outside series")
+            if not factor.is_finite() or factor <= 0:
+                raise ValueError("invalid factor")
+            changes.setdefault("factors", {})[day.isoformat()] = _wire(factor)
+        if suspended_dates is not None:
+            if any(not head.first_date <= d.isoformat() <= head.last_date for d in suspended_dates):
+                raise ValueError("suspension outside series")
+            changes["suspendedDates"] = sorted({day.isoformat() for day in suspended_dates})
+        _mark_dirty(head, changes)
+        self.session.flush()
+
+    def _validate(self, document: ResearchDocument) -> None:
+        body = json.loads(document.payload)
+        if not isinstance(body, dict) or content_hash(body) != document.content_hash:
+            raise ValueError("research document hash mismatch")
+        check_public_data(body)
+        if body.get("symbol", document.symbol) != document.symbol:
+            raise ValueError("research document symbol mismatch")
+        if body.get("seriesHash", document.series_hash) != document.series_hash:
+            raise ValueError("research document series mismatch")
+        if document.series_hash is not None:
+            symbol = self.session.scalar(
+                select(MarketSeries.symbol).where(MarketSeries.series_hash == document.series_hash)
+            )
+            if symbol != document.symbol:
+                raise ValueError("series does not belong to document symbol")
+
+    def append_document(self, document: ResearchDocument) -> None:
+        if document.series_hash is None:
+            body = json.loads(document.payload)
+            if isinstance(body, dict):
+                document.series_hash = body.get("seriesHash")
+        self._validate(document)
+        parent = None
+        if document.parent_id is not None:
+            parent = self.get_document(document.parent_id)
+            if parent is None or parent.symbol != document.symbol:
+                raise ValueError("missing or mismatched parent")
+        if document.kind == "CONFIRMED_INPUT":
+            if parent is None or parent.kind not in {"PLAN_INPUT", "CONFIRMED_INPUT"}:
+                raise ValueError("confirmation requires a plan input")
+            # The unique partial index also fences concurrent attempts.
+            child = self.session.scalar(
+                select(ResearchDocument.document_id).where(
+                    ResearchDocument.parent_id == parent.document_id,
+                    ResearchDocument.kind == "CONFIRMED_INPUT",
+                )
+            )
+            if child is not None:
+                raise ValueError("superseded input")
+        self.session.add(document)
+        self.session.flush()
+
+    def get_document(self, document_id: str) -> ResearchDocument | None:
+        document = self.session.get(ResearchDocument, document_id)
+        if document is not None:
+            self._validate(document)
+        return document
+
+
+def _mark_dirty(head: MarketSeriesHead, changes: dict) -> None:
+    head.source_revision += 1
+    head.dirty = True
+    head.changes_json = canonical_json(changes)
+
+
+def stage_suspension_change(
+    session: Session,
+    symbol: str,
+    before: str | None,
+    payload: dict,
+) -> None:
+    """A manual fact change requires renewed full-session proof on the next preparation."""
+
+    def suspension(fact):
+        if fact.get("kind") == "FULL_SESSION_SUSPENSION" and "reviewed_fact_target" not in fact:
+            return fact["plan_version_id"], fact["trade_date"]
+        return None
+
+    old = suspension(json.loads(before)) if before else None
+    new = suspension(payload)
+    if old == new:
+        return
+    head = session.get(MarketSeriesHead, (symbol, "DAILY", "Tushare"))
+    if not head:
+        return
+    active = session.get(ActivePlan, symbol)
+    if active and any(
+        item and item[0] == active.plan_version_id and head.first_date <= item[1] <= head.last_date
+        for item in (old, new)
+    ):
+        # Never copy manual proof or use it to infer a bar on a previously suspended date.
+        _mark_dirty(head, {**json.loads(head.changes_json), "refreshRequired": True})
+        session.flush()
+
+
+def stage_market_changes(session: Session, *, bars=(), days=()) -> None:
+    """Fence changed daily source rows and calendar evidence in the original write transaction."""
+    by_symbol: dict[str, dict] = {}
+    by_exchange: dict[str, dict] = {}
+    for bar in bars:
+        if bar.is_official:
+            by_symbol.setdefault(bar.symbol, {})[bar.trade_date.isoformat()] = bar
+    for day in days:
+        by_exchange.setdefault(day.exchange, {})[day.cal_date.isoformat()] = day
+    if not by_symbol and not by_exchange:
+        return
+    query = select(MarketSeriesHead).where(
+        MarketSeriesHead.interval == "DAILY",
+        MarketSeriesHead.source == "Tushare",
+    )
+    if not by_exchange:
+        query = query.where(MarketSeriesHead.symbol.in_(by_symbol))
+    for head in session.scalars(query):
+        exchange = "SSE" if head.symbol.endswith(".SH") else "SZSE"
+        updates = json.loads(head.changes_json)
+        changed = False
+        for field, rows in (
+            ("raw", by_symbol.get(head.symbol, {})),
+            ("calendar", by_exchange.get(exchange, {})),
+        ):
+            for stamp, row in rows.items():
+                if head.first_date <= stamp <= head.last_date:
+                    updates.setdefault(field, {})[stamp] = row.model_dump(mode="json")
+                    changed = True
+        if changed:
+            _mark_dirty(head, updates)
+    session.flush()

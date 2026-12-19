@@ -680,3 +680,16 @@ The installed v2 dashboard and stock detail can present `closeOverview` on `Cond
 Canonical monitor v2 OpenAPI snapshot SHA-256: `136dbe4c0f780a58fe4c19b38aeaec159d6f9fe15df3110c8bc77f678340fca1`
 
 Canonical monitor v2 generated TypeScript SHA-256: `3f420b2fe8a192e396e57f26f59153109291bebe8d4e298588a25b7e8804fce1`
+
+### M1-06 · Local research evidence snapshots
+
+`research.enabled` defaults to off. `POST /api/v1/research/snapshots` retains same-origin, `Idempotency-Key` and request correlation requirements. The body contains `symbol`, optional `allowFetch` (default false) and optional `supplement` (`research-supplement-v1`). Only explicit `allowFetch=true` with no usable local series may prepare daily data through the current generation’s controlled access. Omitting `news` means unconfigured and `news=[]` means no matches.
+
+Submission returns 202, `jobId`, `status` and `Location`. Replaying the same key and request returns the original receipt. Conflicts return 409, disabled import 403, invalid fields 422 and unavailable research 503. `GET /api/v1/research/jobs/{jobId}` returns `status`, `stage`, `resultId`, `errorCode` and `warnings`. Interrupted jobs marked for dispatch recover as `UNKNOWN` without automatic redispatch.
+
+`GET /api/v1/research/snapshots/{snapshotId}` verifies the digest and returns immutable `research-snapshot-v1` with `snapshotHash`, `sourceRevision`, `seriesHash`, `basisId`, `asOf`, `retrievedAt`, evidence, quality, level provenance and gaps. Both GETs read locally and return 404 for unknown IDs. These routes never dispatch models or mutate plans or positions. Both profiles add the same three paths and eight schemas. Removing this delta reproduces all four preceding digests.
+
+- Compatibility monitor v1 OpenAPI snapshot SHA-256: `1184aacc25c5c8c5b1ed9a673a1ec84f8d6db390196399e3edf61e358f85caf4`
+- Compatibility monitor v1 generated TypeScript SHA-256: `5b609ff4ad25ed796ec35db4a4f988c1b6c96b1d62fda8dc08e009ffdb5e9a16`
+- Canonical monitor v2 OpenAPI snapshot SHA-256: `a6e7ce5d5457b52c027257a452832d15e823b4434616b00f8486738c547b54e7`
+- Canonical monitor v2 generated TypeScript SHA-256: `49139d1328086511f0c5a7c2f15818a99a7d78d76419bd731c4c338e66587c0f`

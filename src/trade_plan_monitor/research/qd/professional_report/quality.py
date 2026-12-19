@@ -99,7 +99,13 @@ def assess_snapshot_quality(snapshot: EvidenceSnapshotV1) -> DataQualitySummary:
             fresh_metrics.append(metric)
         stale_ids.extend(item.evidence_id for item in valid_items if not _is_fresh(item, snapshot))
 
-    conflicting = sorted(metric for metric in required if _has_conflict(by_metric.get(metric, [])))
+    # Local admission removes contested values but retains their metric names.
+    rejected = snapshot.collection.get("conflicting_metrics", ())
+    conflicting = sorted(
+        metric
+        for metric in required
+        if metric in rejected or _has_conflict(by_metric.get(metric, []))
+    )
 
     denominator = len(required)
     coverage_ratio = len(covered) / denominator if denominator else 0.0

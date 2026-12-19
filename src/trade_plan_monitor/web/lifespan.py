@@ -2,16 +2,19 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from typing import Protocol
 
 from anyio import to_thread
 from fastapi import FastAPI, Request
+from sqlalchemy.exc import SQLAlchemyError
 
 from trade_plan_monitor.backtest.service_lifecycle import LazyBacktestLifecycle
 from trade_plan_monitor.cache import CacheManager
 from trade_plan_monitor.config import CacheConfiguration
+from trade_plan_monitor.research.jobs import ResearchService
 from trade_plan_monitor.web.errors import ApiError, ApiErrorCode
 from trade_plan_monitor.web.origin_guard import (
     DEFAULT_WEB_PORT,
@@ -163,7 +166,8 @@ def create_runtime_lifespan(
                 backtest = LazyBacktestLifecycle(backtest_lifecycle_factory)
                 backtest_stop = backtest.stop
                 app.state.backtest_lifecycle = backtest
-            yield
+            async with _research_lifespan(app, runtime):
+                yield
         finally:
             try:
                 try:
@@ -197,6 +201,30 @@ def create_runtime_lifespan(
                             _clear_runtime_state(app)
 
     return runtime_lifespan
+
+
+@asynccontextmanager
+async def _research_lifespan(app: FastAPI, runtime: RuntimeLifecycle) -> AsyncIterator[None]:
+    config = getattr(runtime, "research_configuration", None)
+    sessions = getattr(runtime, "research_sessions", None)
+    if config is None or not config.enabled or sessions is None:
+        yield
+        return
+    service = ResearchService(
+        sessions, config, app.state.cache_manager, lambda: runtime.research_market_access
+    )
+    try:
+        await service.start()
+    except SQLAlchemyError:
+        logging.getLogger(__name__).warning("Research queue recovery unavailable")
+        yield
+        return
+    app.state.research_service = service
+    try:
+        yield
+    finally:
+        del app.state.research_service
+        await service.stop()
 
 
 async def _close_cache(app: FastAPI) -> None:

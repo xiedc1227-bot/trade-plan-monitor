@@ -121,6 +121,7 @@ from trade_plan_monitor.state.position_inventory_audit import (
     inventory_change_audit,
     opening_snapshot,
 )
+from trade_plan_monitor.state.research_repository import stage_market_changes
 
 IdFactory = Callable[[], str]
 Clock = Callable[[], datetime]
@@ -3196,8 +3197,11 @@ class MarketHistoryRepository:
             "bars",
             maximum=self._MAX_BATCH_ROWS,
         )
+        changed = []
         for bar in normalized:
-            self._upsert_daily_bar(bar)
+            if self._upsert_daily_bar(bar):
+                changed.append(bar)
+        stage_market_changes(self._session, bars=changed)
 
     def list_daily_bars(
         self,
@@ -3298,7 +3302,7 @@ class MarketHistoryRepository:
         ):
             raise MarketDataIdentityConflictError("Latest quote identity has conflicting facts")
 
-    def _upsert_daily_bar(self, bar: NormalizedDailyBar) -> NormalizedDailyBar:
+    def _upsert_daily_bar(self, bar: NormalizedDailyBar) -> bool:
         values = _daily_bar_values(bar)
         statement = sqlite_insert(DailyBarRow).values(**values)
         statement = statement.on_conflict_do_update(
@@ -3318,7 +3322,7 @@ class MarketHistoryRepository:
             },
             where=DailyBarRow.received_at < values["received_at"],
         )
-        self._session.execute(statement)
+        changed = self._session.execute(statement).rowcount == 1
         self._session.flush()
         self._session.expire_all()
         identity = (bar.symbol, bar.trade_date, bar.is_official)
@@ -3330,7 +3334,7 @@ class MarketHistoryRepository:
             raise MarketDataIdentityConflictError(
                 "Daily-bar identity and receipt time have conflicting facts"
             )
-        return persisted
+        return changed
 
 
 class MarketReferenceRepository:
@@ -3349,6 +3353,7 @@ class MarketReferenceRepository:
             "days",
             maximum=self._MAX_BATCH_ROWS,
         )
+        changed = []
         for day in normalized:
             self._session.execute(update(TradingCalendar).where(
                 TradingCalendar.exchange == day.exchange, TradingCalendar.cal_date == day.cal_date
@@ -3357,6 +3362,7 @@ class MarketReferenceRepository:
                 TradingCalendar.exchange == day.exchange, TradingCalendar.cal_date == day.cal_date
             ).execution_options(populate_existing=True))
             if previous is None or _trading_day_value(previous) != day:
+                changed.append(day)
                 start = datetime.combine(
                     day.cal_date, datetime.min.time(), ZoneInfo("Asia/Shanghai"))
                 _invalidate_guard_market(self._session, exchange=day.exchange,
@@ -3384,6 +3390,7 @@ class MarketReferenceRepository:
                 raise RepositoryError("Trading day could not be reloaded")
             if _trading_day_value(row) != day:  # pragma: no cover - protected by upsert
                 raise RepositoryError("Trading day could not be updated")
+        stage_market_changes(self._session, days=changed)
 
     def list_trading_days(
         self,
