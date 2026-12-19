@@ -260,6 +260,8 @@ def frozen_market_approval(directory, chain, calendar, daily, indices, factors,
     inputs = frames._inputs(chain.now, FRIDAY)
     session = ResearchSession(directory, (run_input_factory or research_run_input)(chain), calendar)
     try:
+        # Session creation records plan activation. The decision uses the later close.
+        session.now = inputs.evaluated_at
         session.capital.apply(chain.now)
         evaluated = session.runtime.run_inputs(plan=chain.plan, inputs=inputs)
         assert evaluated.snapshot["exception_candidates"], evaluated.snapshot["market_linkage"]

@@ -97,7 +97,10 @@ def publish_loop(directory, market, dataset, chain, openings, event, operation, 
     from trade_plan_monitor.backtest.results import BacktestResultStore
 
     run = capital_loop_input(chain, openings=openings, events=(event,), operations=(operation,))
-    prepared = prepared_fixture(directory, chain.plan, chain.now, run.initial_account)
+    # Freeze the opening account and source at activation, before the close decision.
+    start = run.schedule.entries[0].version.available_at
+    account = run.initial_account.model_copy(update={"snapshot_at": start})
+    prepared = prepared_fixture(directory, chain.plan, start, account)
     with market.open_frozen_dataset(dataset) as reader:
         scope = reader.scope
     request = LoopDatasetRequest(scope=scope, boundary=run.boundary, schedule=prepared.schedule)

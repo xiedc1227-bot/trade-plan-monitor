@@ -172,6 +172,7 @@ def test_frozen_buy_reference_reconciles_exact_private_lot_and_releases_residual
     session = ResearchSession(directory, research_run_input(chain, openings=(opening,)),
                               calendar_for(chain))
     try:
+        session.now = chain.now
         session.capital.apply(session.now)
         session.runtime.run_inputs(plan=chain.plan, inputs=exception_inputs(chain))
         chain.now = session.now = datetime.combine(TUESDAY, time(9, 35), SH)

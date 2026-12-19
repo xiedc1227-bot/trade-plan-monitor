@@ -31,7 +31,10 @@ def p3_chain(tmp_path, request):
             effective_from="2026-01-01", effective_through="2026-12-31")
     chain.plan = type(plan).model_validate(raw)
     with chain.client:
+        # Friday's close can authorize a signal only for an already active plan.
+        chain.now = datetime.combine(FRIDAY, time(10), SH)
         chain.activate()
+        chain.now = datetime.combine(FRIDAY, time(16), SH)
         with chain.plans._unit_of_work() as work:
             history = tuple(FRIDAY-timedelta(days=i) for i in reversed(range(60)))
             for previous, day in zip((history[0]-timedelta(days=1), *history, TUESDAY),
