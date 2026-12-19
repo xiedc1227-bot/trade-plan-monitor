@@ -4,7 +4,7 @@ The provider is an internal composition boundary, never a request payload. An
 unknown obligation set deliberately cannot certify readiness or current data.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime
 from uuid import UUID
 
@@ -12,10 +12,12 @@ from trade_plan_monitor.decision.models import (
     IntradayEvaluationTarget,
     OfficialCloseEvaluationTarget,
 )
+from trade_plan_monitor.market_data.models import DailyBar
 from trade_plan_monitor.notifications.dispatcher import (
     InAppStorageCheck,
     NotificationConfigurationSnapshot,
 )
+from trade_plan_monitor.runtime.official_close_window import before_first_close, is_close_only
 from trade_plan_monitor.runtime.progress import ProgressSnapshot
 
 
@@ -53,6 +55,14 @@ class DailySourceAdmission:
 
 
 @dataclass(frozen=True, slots=True)
+class RevalidatedClose:
+    """Bind the immutable receipt to the new owner's independently admitted series."""
+
+    recorded_generation: str
+    recorded_series_fingerprint: str
+
+
+@dataclass(frozen=True, slots=True)
 class ConditionInputStamp:
     immutable_record_id: str
     calendar_start: date
@@ -62,6 +72,7 @@ class ConditionInputStamp:
     five_minute_fingerprint: str
     state_fingerprint: str
     daily_admission: DailySourceAdmission | None = None
+    restored_close: RevalidatedClose | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -96,6 +107,8 @@ class PlanReadAuthority:
     blocked: bool = False
     next_retry_at: datetime | None = None
     daily_admission: DailySourceAdmission | None = None
+    # Informational only. A chart refresh must never invalidate an evaluation fence.
+    display_close: DailyBar | None = field(default=None, compare=False, repr=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -813,6 +826,19 @@ def condition_completion_matches(session, *, proof, snapshot, now):
     )
 
 
+def condition_generation_matches(proof, recorded_generation):
+    """Only the monitor read model may use a revalidated earlier generation."""
+    stamp = proof.input_stamp
+    if not isinstance(stamp, ConditionInputStamp):
+        return False
+    if stamp.restored_close is None:
+        return recorded_generation == str(proof.runtime_generation)
+    return (isinstance(proof.target, OfficialCloseEvaluationTarget)
+            and stamp.daily_admission is not None
+            and stamp.daily_admission.official_target == proof.target
+            and recorded_generation == stamp.restored_close.recorded_generation)
+
+
 def condition_daily_admission_matches(*, proof, snapshot, admission, now):
     """Compare real consumed data with the latest frozen owner admission, without I/O."""
     if (proof is None or not isinstance(proof.input_stamp, ConditionInputStamp)
@@ -822,8 +848,14 @@ def condition_daily_admission_matches(*, proof, snapshot, admission, now):
     series = snapshot.get("daily_evidence")
     if not series or not series.get("bars"):
         return False
+    restored = proof.input_stamp.restored_close
+    expected = admission.series_fingerprint
+    if restored is not None:
+        if not condition_generation_matches(proof, snapshot.get("runtime_generation")):
+            return False
+        expected = restored.recorded_series_fingerprint
     return bool(
-        admission.series_fingerprint == _fingerprint("condition-daily-source-v1", series)
+        expected == _fingerprint("condition-daily-source-v1", series)
         and str(admission.official_target.trade_date) == series["bars"][-1]["trade_date"]
         and series["adjustment_as_of"] == str(now.date())
         and datetime.fromisoformat(series["cutoff"]) <= admission.accepted_at <= now
@@ -966,7 +998,32 @@ def condition_status_eligible(session, *, plan, now):
     )
 
 
-def condition_status_target(session, *, plan, now, proof=None):
+def pre_activation_close_snapshot(plan, activated_at: datetime, snapshot: dict) -> bool:
+    """Ignore a historical close as an evaluation, retaining any recorded risk duty."""
+    if not is_close_only(plan):
+        return False
+    if (snapshot["risk_action"]["status"] != "NONE"
+            or any(risk["status"] != "CLEAR" for risk in snapshot["risks"])):
+        return False
+    official = snapshot["official_trade_date"]
+    if official is None and snapshot.get("daily_evidence"):
+        # Execution checks can carry a prior close as warm-up. A post-activation
+        # quote with no close observations is a separate, cacheable record.
+        if (plan.ordinary_rules and snapshot.get("quote") and not snapshot.get("alerts")
+                and not snapshot.get("ordinary_evaluations")
+                and not any(r["target"] is not None for r in snapshot.get("risk_evaluations") or ())
+                and not snapshot.get("signals")
+                and datetime.fromisoformat(snapshot["quote"]["quote_at"]) >= activated_at):
+            return False
+        official = snapshot["daily_evidence"]["bars"][-1]["trade_date"]
+    return before_first_close(
+        plan, activated_at, date.fromisoformat(official) if official is not None else None,
+    )
+
+
+def condition_status_target(
+    session, *, plan, now, proof=None, activated_at: datetime | None = None,
+):
     """Latest applicable completed condition target from the stored exchange calendar."""
     from datetime import time, timedelta
 
@@ -1009,6 +1066,9 @@ def condition_status_target(session, *, plan, now, proof=None):
         ),
         None,
     )
+    if (activated_at is not None and is_close_only(plan)
+            and before_first_close(plan, activated_at, official)):
+        return None
     return None if official is None else OfficialCloseEvaluationTarget(trade_date=official)
 
 

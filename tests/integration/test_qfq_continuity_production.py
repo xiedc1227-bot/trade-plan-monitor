@@ -97,6 +97,9 @@ def test_opted_in_production_daily_qfq_and_nominal_price_gate(
     )
     state._daily_source_begin = MethodType(ProductionMonitorPipeline._daily_source_begin, state)
     state._daily_source_finish = MethodType(ProductionMonitorPipeline._daily_source_finish, state)
+    state._prepare_revocation_closes = MethodType(
+        ProductionMonitorPipeline._prepare_revocation_closes, state,
+    )
     with chain.client:
         chain.now = datetime.combine(START, time(8), SH)
         chain.activate()
@@ -110,7 +113,7 @@ def test_opted_in_production_daily_qfq_and_nominal_price_gate(
         warmup = "DAILY_WARMUP_SESSION_COVERAGE_INSUFFICIENT"
         if mode == "strict":
             assert inputs.series is None
-            assert snapshot["data_blockers"] == [warmup, "DAILY_QFQ_PROVIDER_UNAVAILABLE"]
+            assert snapshot["data_blockers"] == [warmup, "DAILY_QFQ_FACTOR_INVALID"]
             assert "qfq_factor_evidence" not in snapshot
             return
 

@@ -77,6 +77,7 @@ def current_chain(tmp_path, monkeypatch):
     old_post = chain.post
     chain.post = lambda path, data, **kwargs: old_post(PATHS.get(path, path), data, **kwargs)
     with chain.client:
+        chain.now = chain.now.replace(hour=10)
         chain.activate()
         from trade_plan_monitor.state.models import TradingCalendar
         with chain.plans._unit_of_work() as work:
@@ -332,7 +333,13 @@ def test_reminder_only_condition_emits_one_alert_without_simulation(current_chai
     assert next_bucket.snapshot["alerts"][0]["cause_id"] != result.snapshot["alerts"][0]["cause_id"]
 
 
-def test_daily_reminder_ignores_missing_unrelated_minute_prefix(current_chain):
+@pytest.mark.parametrize("daily_blocker", [
+    "CURRENT_QUOTE_BASIS_UNVERIFIED", "DAILY_SESSION_OR_BASIS_UNVERIFIED",
+    "DAILY_QFQ_PROVIDER_UNAVAILABLE", "DAILY_CALENDAR_GAP", "DAILY_TARGET_BAR_MISSING",
+    "DAILY_HISTORY_BAR_MISSING", "DAILY_BAR_RESPONSE_INVALID", "DAILY_QFQ_FACTOR_MISSING",
+    "DAILY_QFQ_FACTOR_INVALID", "DAILY_QFQ_FACTOR_UNAVAILABLE",
+])
+def test_daily_reminder_ignores_missing_unrelated_minute_prefix(current_chain, daily_blocker):
     from trade_plan_monitor.runtime.daily_service import daily_delivery_allowed
 
     chain = current_chain
@@ -345,7 +352,7 @@ def test_daily_reminder_ignores_missing_unrelated_minute_prefix(current_chain):
                 "unit": "FEN", "as_of": "2026-09-18",
                 "source": "Synthetic threshold"}}}]
     chain.plan = UnifiedTradePlan.model_validate(raw)
-    chain.now = datetime(2026, 9, 18, 16, 1, tzinfo=fixture.SH)
+    chain.now = datetime(2026, 9, 18, 14, 1, tzinfo=fixture.SH)
     chain.activate(version=2, activation_revision=1)
     chain.now = datetime(2026, 9, 22, 9, 35, 12, tzinfo=fixture.SH)
     inputs = minute_inputs(chain, series=chain.series(), missing=True).model_copy(update={
@@ -359,11 +366,11 @@ def test_daily_reminder_ignores_missing_unrelated_minute_prefix(current_chain):
         event = work.alerts.get(__import__("uuid").UUID(result.event_ids[0]))
         assert daily_delivery_allowed(work.daily.session, event, chain.now)
     chain.now += timedelta(seconds=1)
-    basis_failed = inputs.model_copy(update={
+    blocked = inputs.model_copy(update={
         "evaluated_at": chain.now,
-        "data_blockers": ("CURRENT_QUOTE_BASIS_UNVERIFIED",),
+        "data_blockers": (daily_blocker,),
     })
-    chain.runtime.run_inputs(plan=chain.plan, inputs=basis_failed)
+    chain.runtime.run_inputs(plan=chain.plan, inputs=blocked)
     with chain.plans._unit_of_work() as work:
         assert not daily_delivery_allowed(work.daily.session, event, chain.now)
 
@@ -390,7 +397,7 @@ def test_stored_daily_reminder_loses_authority_without_official_calendar(
                 "unit": "FEN", "as_of": "2026-09-18",
                 "source": "Synthetic threshold"}}}]
     chain.plan = UnifiedTradePlan.model_validate(raw)
-    chain.now = datetime(2026, 9, 18, 16, 1, tzinfo=fixture.SH)
+    chain.now = datetime(2026, 9, 18, 14, 1, tzinfo=fixture.SH)
     chain.activate(version=2, activation_revision=1)
     chain.now = datetime(2026, 9, 22, 9, 35, 12, tzinfo=fixture.SH)
     initial = DailyRuntimeInputs(evaluated_at=chain.now, official_trade_date=fixture.FRIDAY,
@@ -414,7 +421,7 @@ def test_stored_daily_reminder_loses_authority_without_official_calendar(
         asyncio.run(controller.aclose())
     assert prepared.series is None
     assert prepared.official_trade_date is None
-    assert "OFFICIAL_DAILY_SESSION_UNVERIFIED" in prepared.data_blockers
+    assert prepared.data_blockers == ("OFFICIAL_DAILY_SESSION_UNVERIFIED",)
     after = chain.runtime.run_inputs(plan=chain.plan, inputs=prepared)
     assert after.snapshot["alerts"][0]["outcome"] == "MISSING_INPUT"
     with chain.plans._unit_of_work() as work:

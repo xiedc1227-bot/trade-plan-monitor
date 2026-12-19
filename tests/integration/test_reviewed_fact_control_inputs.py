@@ -9,7 +9,7 @@ import asyncio
 from contextlib import contextmanager
 from copy import deepcopy
 from datetime import timedelta
-from types import SimpleNamespace
+from types import MethodType, SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -57,6 +57,9 @@ def _case(tmp_path, *, open_day=True, complete_prefix=True):
             _clock=SimpleNamespace(now=lambda: chain.now), provider=NoProvider(),
             _controller=NoProvider(), _daily_basis_cache={}, _runtime_generation=uuid4(),
             _deadline_minute_target=None, _running_deadline=False, is_open_on=is_open)
+        pipeline._prepare_revocation_closes = MethodType(
+            ProductionMonitorPipeline._prepare_revocation_closes, pipeline,
+        )
         yield chain, pipeline, inputs
 
 

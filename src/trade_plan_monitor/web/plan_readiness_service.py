@@ -35,8 +35,10 @@ from trade_plan_monitor.runtime.status_authority import (
     RuntimeReadAuthority,
     condition_confirmation_inputs,
     condition_daily_admission_matches,
+    condition_generation_matches,
     condition_market_completion_matches,
     condition_status_target,
+    pre_activation_close_snapshot,
 )
 from trade_plan_monitor.state.daily_accounting import DailyAccounting
 from trade_plan_monitor.state.daily_repository import DailyRepository, buy_suspension_record_id
@@ -118,14 +120,33 @@ def authority_identity(authority):
     """The existing runtime read fence, without renewing owner progress."""
     if type(authority) is not RuntimeReadAuthority:
         return None
+    progress = authority.progress
+    progress_identity = None
+    if progress is not None:
+        # Wall deadlines are projected anew at each clock sample. Compare the
+        # owner's original targets and still fence a read that reaches expiry.
+        bounds = progress.monotonic_bounds or (progress.progress_due_at, progress.next_wake_at)
+        unexpired = (progress.progress_due_at is not None
+                     and progress.observed_at < progress.progress_due_at)
+        progress_identity = (progress.state, progress.last_progress_at, bounds, unexpired)
     return (authority.token, authority.generation, authority.configuration_revision,
             authority.lifecycle, authority.block_reason, authority.standby_reason,
             authority.owner_absent, authority.plans, authority.dependencies,
             authority.notification_configuration,
-            authority.notification_service,
-            None if authority.progress is None else (
-                authority.progress.state, authority.progress.last_progress_at,
-                authority.progress.progress_due_at, authority.progress.next_wake_at))
+            authority.notification_service, progress_identity)
+
+
+def same_readiness_authority(before, after):
+    """Reject a clock correction that invalidates the first published observation."""
+    if authority_identity(before) != authority_identity(after):
+        return False
+    if before is None or before.progress is None:
+        return True
+    first = before.progress
+    end = after.progress.observed_at
+    return end >= first.observed_at and not (
+        first.progress_due_at is not None and first.observed_at < first.progress_due_at <= end
+    )
 
 
 def _owner_current(authority, now):
@@ -745,15 +766,18 @@ def _load(session, authority, version_id, now):
         and evidence.plan_family == "CONDITION_PLAN")
     proof = None if evidence is None else evidence.completion
     # The expired locked-risk extension has no bounded readiness proof in this slice.
-    target = (condition_status_target(session, plan=plan, now=now, proof=proof)
+    target = (condition_status_target(session, plan=plan, now=now, proof=proof,
+                  activated_at=active.activated_at if bound_active else None)
               if activation_is_eligible_on(plan.activation, now.date()) else None)
     bound_head = bool(bound_active and payload and payload["plan_version_id"] == version_id
         and payload["plan_hash"] == details.plan_hash
         and payload["content_hash"] == details.content_hash
         and payload["review_id"] == details.review_id
         and payload["activation_revision"] == active.revision)
+    historical_close = bound_head and pre_activation_close_snapshot(
+        plan, active.activated_at, payload)
     # Validate the native shape without accepting a client-supplied evaluation.
-    native = (None if not bound_head
+    native = (None if not bound_head or historical_close
               else DailyEvaluationState.model_validate_json(canonical(payload)))
     signals = {}
     if native is not None:
@@ -782,10 +806,17 @@ def _load(session, authority, version_id, now):
         and proof.plan_version_id == version_id and proof.plan_hash == details.plan_hash
         and proof.activation_revision == active.revision
         and proof.runtime_generation == authority.generation
-        and native.runtime_generation == str(authority.generation)
+        and condition_generation_matches(proof, native.runtime_generation)
         and proof.configuration_revision == authority.configuration_revision
         and target is not None and proof.target == evidence.target == target
         and condition_market_completion_matches(session, proof=proof, snapshot=payload, now=now))
+    if current and proof.input_stamp.restored_close is not None:
+        # Revalidation covers a single stored close. Withdraw it as a unit if
+        # its inventory or risk owner changed. Use the bounded reads above.
+        saved = {r["risk_id"]: r for r in payload["risks"]}
+        current = ((inventory is None or inventory == payload["inventory"])
+            and all(row is not None and saved.get(row["id"]) == {
+                **row["payload"], "revision": row["revision"]} for row in risks.values()))
     prior_current = current
     fact_current, fact_binding = (_recorded_fact_sources(work, details, plan, owners, native, now)
         if current else ({}, ()))
@@ -819,6 +850,13 @@ def _load(session, authority, version_id, now):
         tuple((identity, None if row is None else (row["revision"], canonical(row["payload"])))
               for identity, row in risks.items()),
         None if suspension is None else suspension.binding)
+    if historical_close:
+        # The old evaluator also saved a CLEAR row. Ignore only that exact copy
+        # in the projection, retaining the original rows in the read binding.
+        for identity, row in risks.items():
+            if (row is not None and row["payload"]["status"] == "CLEAR"
+                    and {**row["payload"], "revision": row["revision"]} in payload["risks"]):
+                risks[identity] = None
     value = SimpleNamespace(source=source, details=details, plan=plan, owners=owners,
         requirements=requirements, active=bound_active, inventory=inventory, book=book,
         suspension=suspension,

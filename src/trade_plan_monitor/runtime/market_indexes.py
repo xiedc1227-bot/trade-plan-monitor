@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, time, timedelta
 from types import MappingProxyType
 
@@ -27,6 +27,7 @@ from trade_plan_monitor.market_index.turnover import (
     MARKET_TURNOVER_INDEX_CODES,
     completed_market_turnover_bucket_count,
 )
+from trade_plan_monitor.runtime.display_close import DisplayCloseRequest
 
 DASHBOARD_INDEX_CODES = (
     MarketIndexCode.SSE_COMPOSITE,
@@ -93,6 +94,7 @@ class RuntimeMarketIndexService:
         self._recovery_deferrals: dict[MarketIndexCode, datetime] = {}
         self._recovery_inflight: set[MarketIndexCode] = set()
         self._linked_indexes: frozenset[MarketIndexCode] = frozenset()
+        self._display_close: DisplayCloseRequest | None = None
 
     def set_linked_plans(self, plans: tuple[MarketLinkedTradePlan, ...]) -> None:
         """Union daily needs into the existing scheduled acquisition, once per index."""
@@ -103,11 +105,17 @@ class RuntimeMarketIndexService:
     def _daily_count(self, code: MarketIndexCode) -> int:
         return 60 if code in self._linked_indexes else 2
 
+    def schedule_display_close(self, request: DisplayCloseRequest | None) -> None:
+        """Share the serial index scheduler without changing persisted retry budgets."""
+        self._display_close = request
+
     def next_recovery_due_at(self, *, now: datetime | None = None) -> datetime | None:
         """Earliest pending retry for the existing serial runtime scheduler."""
         if now is not None:
             self._expire_recoveries(now)
-        return min(
+            if self._display_close is not None and now >= self._display_close.expires_at:
+                self._display_close = None
+        due = min(
             (
                 max(state.due_at, self._recovery_deferrals.get(code, state.due_at))
                 for code, state in self._recoveries.items()
@@ -115,6 +123,10 @@ class RuntimeMarketIndexService:
             ),
             default=None,
         )
+        if self._display_close is not None:
+            display_due = self._display_close.due_at
+            return display_due if due is None else min(due, display_due)
+        return due
 
     def defer_due_recoveries(
         self, *, now: datetime, until: datetime, index_codes: frozenset[MarketIndexCode]
@@ -278,6 +290,63 @@ class RuntimeMarketIndexService:
             )
             self._recovery_deferrals.pop(code, None)
 
+    async def _recover_display_close(self, now: datetime) -> RuntimeMarketIndexBatch | None:
+        request = self._display_close
+        if request is None or request.due_at > now:
+            return None
+        self._display_close = None
+        if now >= request.expires_at or not request.current():
+            return None
+        targets = {
+            code: self._latest_by_index.get(code)
+            for code in request.codes
+            if code not in self._recovery_inflight
+            and (
+                code not in self._latest_by_index
+                or self._latest_by_index[code].decision_cutoff <= request.cutoff
+            )
+        }
+        if not targets:
+            return None
+        snapshots = await self._coordinator.get_snapshots(
+            requirements={code: () for code in targets},
+            decision_cutoff=request.cutoff,
+            observed_no_later_than=now,
+            # Use the ordinary provider shape for the same content revision.
+            # The adapter retains all available bars on the target day.
+            minimum_bar_counts={
+                code: (
+                    _turnover_minute_bar_count(request.cutoff)
+                    if code in MARKET_TURNOVER_INDEX_CODES else 1,
+                    self._daily_count(code),
+                )
+                for code in targets
+            },
+        )
+        if not request.current():
+            return None
+        accepted = {
+            code: snapshot
+            for code, snapshot in snapshots.items()
+            if self._latest_by_index.get(code) is targets[code]
+        }
+        if not accepted:
+            return None
+        for code, snapshot in accepted.items():
+            current = targets[code]
+            if current is None or snapshot_rank(snapshot) > snapshot_rank(current):
+                self._latest_by_index[code] = snapshot
+        # One delayed retry for a transport fault. A publication lag cannot reset
+        # the regular final-bucket budget by restarting the application.
+        transient = frozenset(
+            code for code in accepted if self._coordinator.failure_for(code, request.cutoff)
+        )
+        completed = max(snapshot.observed_at for snapshot in accepted.values())
+        retry_at = completed + timedelta(minutes=1)
+        if transient and not request.retry and retry_at < request.expires_at:
+            self._display_close = replace(request, codes=transient, due_at=retry_at, retry=True)
+        return RuntimeMarketIndexBatch(request.cutoff, MappingProxyType(accepted))
+
     async def retry_recoverable(
         self, *, observed_no_later_than: datetime
     ) -> RuntimeMarketIndexBatch | None:
@@ -295,7 +364,7 @@ class RuntimeMarketIndexService:
             and self._latest_by_index[code].decision_cutoff == state.decision_cutoff
         }
         if not due:
-            return None
+            return await self._recover_display_close(observed_no_later_than)
         # A new market cutoff supersedes an older recovery. Grouping by cutoff
         # preserves the coordinator's exact snapshot identity.
         cutoff = min(state.decision_cutoff for state in due.values())
@@ -419,6 +488,9 @@ class RuntimeMarketIndexService:
             raise TypeError("plans must be a tuple of TradePlan values")
         if len(plans) > 10:
             raise ValueError("runtime supports at most 10 active plans")
+        if self._display_close is not None and decision_cutoff >= self._display_close.cutoff:
+            # Normal shared acquisition already includes every display index.
+            self._display_close = None
         grouped: dict[MarketIndexCode, list[tuple[MarketIndexFactRequest, ...]]] = {
             index_code: [()] for index_code in ALWAYS_ON_INDEX_CODES
         }

@@ -1440,6 +1440,19 @@ export type ChannelErrorCode = "WEBHOOK_DISABLED" | "CONSOLE_WRITE_FAILED" | "WE
 
 export type ClauseDisposition = "MAPPED" | "UNRESOLVED" | "UNSUPPORTED";
 
+export type CloseOverviewView = {
+  lastSession: (string) | (null);
+  latestClose: (components["schemas"]["OfficialCloseView"]) | (null);
+  nextJudgment: (components["schemas"]["CloseScheduleView"]) | (null);
+  priceLevelsFen: Array<number>;
+};
+
+export type CloseScheduleView = {
+  attemptAt: string;
+  closeAt: string;
+  retryTimes: Array<string>;
+};
+
 export type CollectionAttemptView = {
   attempt_id: string;
   base_hash: (string) | (null);
@@ -1635,6 +1648,7 @@ export type ConditionOutcome = "SATISFIED" | "UNSATISFIED" | "MISSING_INPUT";
 export type ConditionPlanEntryView = {
   activationRevision: number;
   availability: "CURRENT" | "CACHED";
+  closeOverview?: (components["schemas"]["CloseOverviewView"]) | (null);
   currentActionable: boolean;
   name: string;
   observedAt: string;
@@ -4610,6 +4624,13 @@ export type OfficialCloseTargetView = {
   tradeDate: string;
 };
 
+export type OfficialCloseView = {
+  closeFen: number;
+  receivedAt: string;
+  tradeDate: string;
+  volumeShares: number;
+};
+
 export type OfficialDailyConfirmation = {
   kind: "OFFICIAL_DAILY_CLOSE";
 };
@@ -5159,6 +5180,7 @@ export type PlanVersionPage = {
 export type PlanVersionStatus = "DRAFT" | "ACTIVE" | "SUPERSEDED";
 
 export type PlanVersionSummary = {
+  activation?: ((components["schemas"]["DailyManualActivation"] & { mode: "MANUAL" }) | (components["schemas"]["DailyDayActivation"] & { mode: "TRADING_DAY" }) | (components["schemas"]["DailyRangeActivation"] & { mode: "DATE_RANGE" }) | (components["schemas"]["UnifiedFromDayActivation"] & { mode: "FROM_TRADING_DAY" })) | (null);
   canActivate: boolean;
   createdAt: string;
   id: string;
@@ -6547,6 +6569,7 @@ export type TradingDay = {
 export type UnavailablePlanEntryView = {
   activationRevision: number;
   availability: "UNAVAILABLE";
+  closeOverview?: (components["schemas"]["CloseOverviewView"]) | (null);
   currentActionable: false;
   name: string;
   observedAt: string;
@@ -7232,6 +7255,8 @@ export interface components {
     CertifiedDailyBar: CertifiedDailyBar;
     ChannelErrorCode: ChannelErrorCode;
     ClauseDisposition: ClauseDisposition;
+    CloseOverviewView: CloseOverviewView;
+    CloseScheduleView: CloseScheduleView;
     CollectionAttemptView: CollectionAttemptView;
     CollectionCandidateView: CollectionCandidateView;
     CollectionChainReviewDeclaration: CollectionChainReviewDeclaration;
@@ -7545,6 +7570,7 @@ export interface components {
     OfficialCloseDiagnosticIdentityView: OfficialCloseDiagnosticIdentityView;
     OfficialCloseEvaluationTarget: OfficialCloseEvaluationTarget;
     OfficialCloseTargetView: OfficialCloseTargetView;
+    OfficialCloseView: OfficialCloseView;
     OfficialDailyConfirmation: OfficialDailyConfirmation;
     OncePerRule: OncePerRule;
     OneMinuteConfirmation: OneMinuteConfirmation;

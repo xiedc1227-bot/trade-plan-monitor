@@ -361,7 +361,30 @@ class _PlanEntryView(ReadModel):
         return self
 
 
+class OfficialCloseView(ReadModel):
+    """Unadjusted historical quote. This is never a monitoring outcome."""
+
+    trade_date: date
+    close_fen: Annotated[int, Field(gt=0, le=2**53 - 1)]
+    volume_shares: Annotated[int, Field(ge=0, le=2**53 - 1)]
+    received_at: ShanghaiDatetime
+
+
+class CloseScheduleView(ReadModel):
+    close_at: ShanghaiDatetime
+    attempt_at: ShanghaiDatetime
+    retry_times: tuple[ShanghaiDatetime, ...] = Field(max_length=2)
+
+
+class CloseOverviewView(ReadModel):
+    last_session: date | None
+    latest_close: OfficialCloseView | None
+    price_levels_fen: tuple[Annotated[int, Field(gt=0, le=2**53 - 1)], ...] = Field(max_length=50)
+    next_judgment: CloseScheduleView | None
+
+
 class UnavailablePlanEntryView(_PlanEntryView):
+    close_overview: CloseOverviewView | None = Field(default=None, exclude_if=lambda v: v is None)
     availability: Literal["UNAVAILABLE"]
     current_actionable: Literal[False]
     projection_state: Literal["WAITING", "RECOVERING", "BLOCKED"]
@@ -369,6 +392,8 @@ class UnavailablePlanEntryView(_PlanEntryView):
 
     @model_validator(mode="after")
     def validate_unavailable(self) -> Self:
+        if self.close_overview is not None and self.plan_family != "CONDITION_PLAN":
+            raise ValueError("close overview requires a condition plan")
         first = (
             self.scope.status == "READY"
             and self.projection_state == "WAITING"
@@ -464,6 +489,7 @@ class ExplicitPlanEntryView(_PlanEntryView):
 
 
 class ConditionPlanEntryView(_PlanEntryView):
+    close_overview: CloseOverviewView | None = Field(default=None, exclude_if=lambda v: v is None)
     plan_family: Literal["CONDITION_PLAN"]
     availability: Literal["CURRENT", "CACHED"]
     plan_runtime: DailyEvaluationApiView

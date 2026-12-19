@@ -463,7 +463,9 @@ def test_expired_status_keeps_only_nonalert_locked_risk(current_chain, window):
         }
     )
     chain.plan = UnifiedTradePlan.model_validate(raw)
+    chain.now = chain.now.replace(hour=14)
     chain.activate(version=2, activation_revision=1)
+    chain.now = chain.now.replace(hour=16)
     chain.position()
     chain.evaluate(series=chain.series(), official=chain_fixture.FRIDAY)
     chain.facts()

@@ -574,9 +574,18 @@ def test_real_explicit_pipeline_reports_individual_committed_units(tmp_path, mon
             assert ("begin", 90) in owner.events[reference_count:]
             assert ("begin", 30) in owner.events[reference_count:]
             assert owner.tracker.snapshot().state == "SCHEDULED"
+            from unittest.mock import Mock
+
             from trade_plan_monitor.web.runtime_status_read_service import build_dependency_scopes
 
-            frozen = pipeline.runtime_status_dependencies_snapshot()
+            certification = Mock(wraps=pipeline._index_certification_current)
+            monkeypatch.setattr(pipeline, "_index_certification_current", certification)
+            capture = Mock(wraps=pipeline.runtime_status_dependencies_snapshot)
+            monkeypatch.setattr(pipeline, "runtime_status_dependencies_snapshot", capture)
+            token, _, _, frozen = pipeline.runtime_status_capture()
+            assert token[-1] is frozen
+            capture.assert_called_once_with()
+            certification.assert_called_once_with()
             scopes = build_dependency_scopes(frozen)
             assert len(scopes) == len(frozen)
             keys = {scope.scope_key for scope in scopes}

@@ -6,13 +6,20 @@ from dataclasses import dataclass
 from threading import Event
 from time import monotonic
 
-from trade_plan_monitor.state.index_evidence_flights import EvidenceUnavailable
+from trade_plan_monitor.state.index_evidence_flights import EvidenceFailure, EvidenceUnavailable
 
 
 @dataclass(frozen=True)
 class ReadLease:
     cancelled: Event
     deadline: float
+
+    def check(self):
+        """A shared worker may finish for others after this observer's budget expires."""
+        if self.cancelled.is_set():
+            raise EvidenceUnavailable("Monitor observer cancelled", EvidenceFailure.CANCELLED)
+        if monotonic() >= self.deadline:
+            raise EvidenceUnavailable("Monitor read deadline elapsed", EvidenceFailure.WAIT_EXPIRED)
 
 
 current_read_lease: ContextVar[ReadLease | None] = ContextVar("monitor_read_lease", default=None)
@@ -45,7 +52,9 @@ class MonitorReadOwner:
 
     async def run(self, operation):
         if self._closing or self._storage_pauses or len(self._tasks) >= self._maximum:
-            raise EvidenceUnavailable("Monitor read admission is closed or full")
+            reason = (EvidenceFailure.READ_PAUSED if self._closing or self._storage_pauses
+                      else EvidenceFailure.READ_CAPACITY)
+            raise EvidenceUnavailable("Monitor read admission is closed or full", reason)
         lease = ReadLease(Event(), monotonic() + self._wait_seconds)
 
         async def owned():

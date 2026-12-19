@@ -1,5 +1,6 @@
 """Immutable literal index inputs, independent of sessions, clocks and owners."""
 
+import zlib
 from dataclasses import dataclass
 from sys import getsizeof
 from types import SimpleNamespace
@@ -14,6 +15,14 @@ PAYLOAD_FIELDS = (
     "formula_definition_hash", "snapshot_json", "observed_at", "schema_version",
 )
 _JSON = PAYLOAD_FIELDS.index("snapshot_json")
+
+
+def _retained_size(row):
+    # Conservatively count repeated scalar references and both collection vectors.
+    return getsizeof(row) + 32 + sum(
+        getsizeof(values) + sum(getsizeof(value) for value in values)
+        for values in (row.head, row.payload) if values is not None
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -32,7 +41,7 @@ class RawIndexCandidate:
         """Capture raw scalar SQL columns without constructing session-bound ORM entities."""
         text = values is not None and type(values[_JSON]) is str
         if text:
-            values = (*values[:_JSON], values[_JSON].encode("utf-8"), *values[_JSON + 1:])
+            values = _replace_json(values, values[_JSON].encode("utf-8"))
         return cls(head, values, text)
 
     def decoded(self):
@@ -41,7 +50,7 @@ class RawIndexCandidate:
             return head, None
         values = self.payload
         if self.json_is_text:
-            values = (*values[:_JSON], values[_JSON].decode("utf-8"), *values[_JSON + 1:])
+            values = _replace_json(values, values[_JSON].decode("utf-8"))
         return head, SimpleNamespace(**dict(zip(PAYLOAD_FIELDS, values, strict=True)))
 
     def exact(self, other):
@@ -58,8 +67,36 @@ class RawIndexCandidate:
         return True
 
     def retained_size(self):
-        # Conservatively count repeated scalar references and both collection vectors.
-        return getsizeof(self) + 32 + sum(
-            getsizeof(values) + sum(getsizeof(value) for value in values)
-            for values in (self.head, self.payload) if values is not None
-        )
+        return _retained_size(self)
+
+    def compact(self):
+        """Pack only SQL TEXT bytes. Keep BLOBs, missing rows and all metadata literal."""
+        if self.json_is_text and self.payload is not None:
+            data = self.payload[_JSON]
+            if type(data) is bytes and len(data) >= 1024:
+                packed = zlib.compress(data, level=1)
+                if len(packed) < len(data):
+                    return _PackedText(self.head, _replace_json(self.payload, packed))
+        return self
+
+    def original(self):
+        return self
+
+
+def _replace_json(payload, value):
+    return (*payload[:_JSON], value, *payload[_JSON + 1:])
+
+
+@dataclass(frozen=True, slots=True)
+class _PackedText:
+    """Private in-flight representation. Only internally encoded rows can reach unpacking."""
+
+    head: tuple
+    payload: tuple
+
+    def retained_size(self):
+        return _retained_size(self)
+
+    def original(self):
+        data = zlib.decompress(self.payload[_JSON])
+        return RawIndexCandidate(self.head, _replace_json(self.payload, data), True)

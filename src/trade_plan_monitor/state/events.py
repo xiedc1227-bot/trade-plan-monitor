@@ -11,7 +11,7 @@ from uuid import UUID, uuid5
 from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
-from sqlalchemy import func, select, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -370,6 +370,52 @@ class MonitorEventLog:
         ):
             raise MonitorEventStorageError("Monitor sequence state is invalid")
         return state.last_sequence
+
+    def symbol_history(
+        self,
+        *,
+        symbol: str,
+        start_at: datetime,
+        end_at: datetime,
+        event_types: tuple[MonitorEventType, ...],
+        max_rows: int,
+    ) -> tuple[MonitorEvent, ...]:
+        """Read stored history without requiring a contiguous WebSocket replay."""
+        if type(max_rows) is not int or max_rows < 1:
+            raise ValueError("max_rows must be a positive integer")
+        high_water = self.current_sequence()
+        # Alerts use their UUID as aggregate_id. Keep missing symbols in the
+        # validation path so a corrupt payload cannot silently hide an event.
+        payload_symbol = func.json_extract(MonitorEventRow.payload_json, "$.symbol")
+        query = (
+            select(MonitorEventRow)
+            .where(
+                MonitorEventRow.sequence <= high_water,
+                MonitorEventRow.occurred_at.between(start_at.isoformat(), end_at.isoformat()),
+                MonitorEventRow.event_type.in_(event_types),
+                or_(
+                    MonitorEventRow.aggregate_id == symbol,
+                    payload_symbol == symbol,
+                    payload_symbol.is_(None),
+                ),
+            )
+            .order_by(MonitorEventRow.sequence)
+            .limit(max_rows + 1)
+            .execution_options(yield_per=500)
+        )
+
+        def read() -> tuple[MonitorEvent, ...]:
+            events = []
+            for row in self._session.scalars(query):
+                if len(events) >= max_rows:
+                    raise MonitorEventStorageError("Symbol event collection exceeds its read limit")
+                event = _event_from_row(row)
+                if event.payload.symbol != symbol:
+                    raise MonitorEventStorageError("Stored monitor event symbol is invalid")
+                events.append(event)
+            return tuple(events)
+
+        return _database_operation(read, "Symbol event history could not be loaded")
 
     def replay_page_after(
         self,

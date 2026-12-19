@@ -157,6 +157,38 @@ def build_overview_item(code, snapshot, session, latest, *, source_verified: boo
     )
 
 
+def _previous_close(projections, days, before, now):
+    """Pick a single earlier session for display only, never a cross-day chart."""
+    eligible = tuple(
+        datetime.combine(day.cal_date, time(15), SHANGHAI)
+        for day in days if day.is_open and day.cal_date < before
+    )
+    cutoffs = projections.recent_market_close_cutoffs(
+        mapping_version=MAPPING_VERSION, index_codes=DASHBOARD_INDEX_CODES, eligible=eligible
+    )
+    for cutoff in cutoffs:
+        expected = expected_display_buckets(cutoff)
+        selected = {}
+        for code in ALWAYS_ON_INDEX_CODES:
+            heads = projections.list_market_index_snapshot_heads(
+                mapping_version=MAPPING_VERSION, index_code=code, start_at=cutoff, end_at=cutoff
+            )
+            candidates = (
+                row.snapshot for row in heads
+                if row.snapshot.health.value == "LIVE"
+                and row.snapshot.observed_at <= now
+                and row.snapshot.completed_bucket_at == cutoff
+                and tuple(
+                    bar.bar_at for bar in row.snapshot.five_minute_bars
+                    if bar.bar_at.date() == cutoff.date() and bar.bar_at.time() != time(9, 30)
+                ) == expected
+            )
+            selected[code] = max(candidates, key=snapshot_rank, default=None)
+        if any(selected[code] is not None for code in DASHBOARD_INDEX_CODES):
+            return cutoff, selected
+    return None
+
+
 class PersistentMarketIndexOverviewService:
     def __init__(self, unit_of_work_factory, *, clock, authority=lambda: (None, None, False)):
         self._work = unit_of_work_factory
@@ -257,6 +289,23 @@ class PersistentMarketIndexOverviewService:
                         )
                     ]
                     selected[code] = max(usable, key=snapshot_rank, default=None)
+            # Keep the actual session target intact. Only the chart's displayed
+            # date may fall back, and only when no visible index has data yet.
+            display_cutoff = session.expected_bucket_at
+            fallback = None
+            if (
+                session.calendar_status == "KNOWN"
+                and session.display_trade_date is not None
+                and not any(selected.get(code) for code in DASHBOARD_INDEX_CODES)
+            ):
+                fallback = _previous_close(
+                    work.projections, days, session.display_trade_date, now
+                )
+                if fallback is not None:
+                    display_cutoff, selected = fallback
+                    session = session.model_copy(
+                        update={"display_trade_date": display_cutoff.date()}
+                    )
             items = []
             for code in DASHBOARD_INDEX_CODES:
                 attempt = attempts.get(code)
@@ -277,6 +326,7 @@ class PersistentMarketIndexOverviewService:
                 snapshot = selected.get(code)
                 verified = (
                     snapshot is not None
+                    and fallback is None
                     and source_current
                     and work.projections.market_index_source_matches(snapshot, source_identity)
                 )
@@ -289,7 +339,7 @@ class PersistentMarketIndexOverviewService:
                 snap is not None
                 and source_current
                 and work.projections.market_index_source_matches(snap, source_identity)
-                and snap.completed_bucket_at == session.expected_bucket_at
+                and snap.completed_bucket_at == display_cutoff
                 for snap in turnover_inputs
             ):
                 summary = build_market_turnover_summary(turnover_inputs)

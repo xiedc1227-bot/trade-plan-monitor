@@ -6,6 +6,7 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import func, select
 from tests.integration.test_daily_plan_chain import (
+    FRIDAY,
     SH,
     SYMBOL,
     TUESDAY,
@@ -20,12 +21,44 @@ from trade_plan_monitor.state.models import (
     PositionInventoryState,
     PositionLot,
     PositionOpeningBalance,
+    TradingCalendar,
 )
 
 
 def inventory(chain):
     return chain.client.get("/api/v1/simulation-position-inventory", params={
         "symbol": SYMBOL, "asOfTradeDate": str(chain.now.date())}).json()["snapshot"]
+
+
+def test_closed_session_and_missing_calendar_are_not_missing_inventory(chain):
+    def read(day):
+        response = chain.client.get("/api/v1/simulation-position-inventory", params={
+            "symbol": SYMBOL, "asOfTradeDate": str(day),
+        })
+        assert response.status_code == 200
+        return response.json()
+
+    holiday = TUESDAY - timedelta(days=1)
+    with chain.plans._unit_of_work() as work:
+        work.daily.session.add(TradingCalendar(
+            exchange="SSE", cal_date=holiday, is_open=False, previous_trade_date=FRIDAY,
+        ))
+        work.commit()
+    unregistered = read(holiday)
+    assert unregistered["snapshot"]["known"] is False and not unregistered.get("reason")
+    chain.position(core=600)
+    for day, reason, available in (
+        (FRIDAY, None, (600, 0)),
+        (FRIDAY + timedelta(days=1), "CALENDAR_UNKNOWN", (None, None)),
+        (holiday, "SESSION_CLOSED", (None, None)),
+        (TUESDAY, None, (600, 0)),
+    ):
+        view = read(day)
+        assert view["status"] == "CURRENT" and view.get("reason") == reason
+        saved = view["snapshot"]
+        assert saved["known"] and saved["revision"] == 1
+        assert saved["totalQty"] == saved["coreQty"] == 600 and saved["tacticalQty"] == 0
+        assert (saved["sellableCore"], saved["sellableTactical"]) == available
 
 
 def command(chain, signal, quantity=100):
@@ -277,7 +310,9 @@ def reviewed_ready(chain, *, planned=100, core=100, tactical=0, max_qty=300, sid
     if side == "SELL":
         raw["ordinary_rules"][0].update(side="SELL", rule_id="tactical-sell", zone=None)
     chain.plan = UnifiedTradePlan.model_validate(raw)
+    chain.now = chain.now.replace(hour=14)
     chain.activate(version=2, activation_revision=1, supplement_revision=1 if planned == 100 else 0)
+    chain.now = chain.now.replace(hour=16)
     series = chain.series()
     chain.evaluate(series=series)
     chain.facts()

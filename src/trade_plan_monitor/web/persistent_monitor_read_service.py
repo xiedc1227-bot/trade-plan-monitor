@@ -47,7 +47,7 @@ from trade_plan_monitor.runtime.market_indexes import (
     ALWAYS_ON_INDEX_CODES,
     DASHBOARD_INDEX_CODES,
 )
-from trade_plan_monitor.state.events import MonitorEventError
+from trade_plan_monitor.state.events import MonitorEventError, MonitorEventType
 from trade_plan_monitor.state.projections import ProjectionError
 from trade_plan_monitor.state.repositories import PlanVersionDetailsRecord, RepositoryError
 from trade_plan_monitor.state.unit_of_work import UnitOfWork
@@ -105,7 +105,12 @@ Clock = Callable[[], datetime]
 _MAX_PLAN_ROWS = 10_000
 _PLAN_PAGE_SIZE = 100
 _MAX_EVENT_ROWS = 10_000
-_EVENT_REPLAY_PAGE = 500
+_SYMBOL_EVENT_TYPES = {
+    MonitorEventType.SYMBOL_SNAPSHOT_UPDATED: SymbolEventType.DECISION,
+    MonitorEventType.SYMBOL_HEALTH_UPDATED: SymbolEventType.HEALTH,
+    MonitorEventType.ALERT_CREATED: SymbolEventType.ALERT,
+    MonitorEventType.ALERT_ACKNOWLEDGED: SymbolEventType.ALERT,
+}
 
 
 class PersistentMonitorReadService:
@@ -545,14 +550,27 @@ class PersistentMonitorReadService:
         with self._unit_of_work_factory() as work:
             if work.plans.get_activation_state(symbol) is None:
                 return None
-            events = _retained_symbol_events(
-                work,
+            events = work.events.symbol_history(
                 symbol=symbol,
                 start_at=start_at,
                 end_at=end_at,
+                event_types=tuple(_SYMBOL_EVENT_TYPES),
+                max_rows=_MAX_EVENT_ROWS,
             )
             return SymbolEventPage(
-                items=events[offset : offset + limit],
+                items=tuple(
+                    SymbolEventView(
+                        symbol=symbol,
+                        sequence=event.sequence,
+                        event_id=str(event.event_id),
+                        event_type=_SYMBOL_EVENT_TYPES[event.event_type],
+                        occurred_at=event.occurred_at,
+                        signal_type=None,
+                        result_hash=event.payload.result_hash,
+                        message_text=None,
+                    )
+                    for event in events[offset : offset + limit]
+                ),
                 offset=offset,
                 limit=limit,
                 total=len(events),
@@ -1034,57 +1052,6 @@ def _indicator_fact_view(value: MarketIndexIndicatorFact) -> MarketIndexIndicato
             **common,
         )
     raise TypeError("unsupported market-index fact request")  # pragma: no cover
-
-
-def _retained_symbol_events(
-    work: UnitOfWork,
-    *,
-    symbol: str,
-    start_at: datetime,
-    end_at: datetime,
-) -> tuple[SymbolEventView, ...]:
-    cursor = 0
-    selected: list[SymbolEventView] = []
-    while True:
-        page = work.events.replay_page_after(cursor, limit=_EVENT_REPLAY_PAGE)
-        if page.requires_snapshot:
-            raise ProjectionError("Requested symbol events are outside retained replay history")
-        for event in page.events:
-            if event.payload.symbol != symbol or not start_at <= event.occurred_at <= end_at:
-                continue
-            event_type = _symbol_event_type(event.event_type.value)
-            if event_type is None:
-                continue
-            selected.append(
-                SymbolEventView(
-                    symbol=symbol,
-                    sequence=event.sequence,
-                    event_id=str(event.event_id),
-                    event_type=event_type,
-                    occurred_at=event.occurred_at,
-                    signal_type=None,
-                    result_hash=event.payload.result_hash,
-                    message_text=None,
-                )
-            )
-            if len(selected) > _MAX_EVENT_ROWS:
-                raise ProjectionError("Symbol event collection exceeds its read limit")
-        if not page.events:
-            break
-        cursor = page.events[-1].sequence
-        if cursor >= page.high_water_sequence:
-            break
-    return tuple(selected)
-
-
-def _symbol_event_type(event_type: str) -> SymbolEventType | None:
-    if event_type == "symbol.snapshot.updated":
-        return SymbolEventType.DECISION
-    if event_type == "symbol.health.updated":
-        return SymbolEventType.HEALTH
-    if event_type in {"alert.created", "alert.acknowledged"}:
-        return SymbolEventType.ALERT
-    return None
 
 
 def _list_plan_details(work: UnitOfWork) -> tuple[PlanVersionDetailsRecord, ...]:

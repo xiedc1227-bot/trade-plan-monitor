@@ -841,6 +841,55 @@ def test_missing_assurance_storage_stays_unknown_without_creating_tables(legacy)
     assert inspect(case.engine).get_table_names() == tables
 
 
+@pytest.mark.parametrize("change", ["jitter", "boundary", "stall", "replacement", "wall_jump"])
+def test_readiness_distinguishes_clock_sampling_from_real_progress_changes(current, change):
+    from trade_plan_monitor.runtime.progress import RuntimeProgress
+
+    owner = current.current[0]
+    tick = 100.0
+    wall = current.now
+    tracker = RuntimeProgress(owner.generation, clock=lambda: wall, monotonic=lambda: tick)
+    step = tracker.begin_step(timeout_seconds=10)
+    tracker.complete_step(step, next_wake_at=wall + timedelta(seconds=30))
+    samples = []
+
+    def capture():
+        nonlocal wall, tick
+        if len(samples) == 1 and change in {"boundary", "stall"}:
+            tick = 130.0 if change == "boundary" else 131.0
+            wall += timedelta(seconds=tick - 100)
+        elif len(samples) == 1 and change == "replacement":
+            tracker.begin_step(timeout_seconds=10)
+        elif len(samples) == 1 and change == "wall_jump":
+            # A clock correction can expire the originally advertised wall time
+            # even while the same monotonic deadline is still in the future.
+            wall += timedelta(seconds=31)
+        elif change == "jitter":
+            # The two clock samples move almost, but not exactly, in lockstep.
+            wall += timedelta(milliseconds=20)
+            tick += 0.020003
+        snapshot = tracker.snapshot()
+        samples.append(snapshot)
+        return replace(owner, token=(owner.token, tracker.authority_token()), progress=snapshot)
+
+    current.reader._authority = capture
+    current.reader._clock = lambda: wall
+    result = read(current)
+    runtime = next(a for a in result.axes if a.axis == "RUNTIME_OWNERSHIP")
+    if change == "jitter":
+        assert samples[0].progress_due_at != samples[1].progress_due_at
+        assert len(samples) == 2
+        assert runtime.state == "PASS"
+        assert runtime.observation.expires_at == samples[0].progress_due_at
+        assert next(r for r in result.rules if r.facts.owner_kind == "ALERT_RULE").state == (
+            "CONDITION_FALSE")
+    else:
+        assert len(samples) == 4
+        assert runtime.state == ("PASS" if change in {"replacement", "wall_jump"} else "UNKNOWN")
+        if change == "wall_jump":
+            assert runtime.observation.expires_at == samples[2].progress_due_at > wall
+
+
 def test_expired_progress_cannot_be_renewed_by_a_read(current):
     owner = current.current[0]
     current.current[0] = replace(owner, progress=replace(

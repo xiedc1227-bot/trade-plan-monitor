@@ -40,6 +40,8 @@ def exception_chain(tmp_path, request):
     raw["ordinary_rules"][0]["quantity_policy"]["base_quantity"] = (
         100 if chain.route == "WEAK_MINIMUM" else 500)
     chain.plan = MarketExceptionTradePlan.model_validate(raw)
+    # The exception candidate is based on Friday's close. Activate before it.
+    chain.now = datetime.combine(FRIDAY, time(10), SH)
     with chain.client:
         chain.activate()
         from trade_plan_monitor.state.models import TradingCalendar
@@ -51,6 +53,7 @@ def exception_chain(tmp_path, request):
                     exchange="SSE", cal_date=day, is_open=True, previous_trade_date=previous))
             work.commit()
         chain.position()
+        chain.now = datetime.combine(FRIDAY, time(16), SH)
         yield chain
 
 

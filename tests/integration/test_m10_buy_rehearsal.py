@@ -96,10 +96,12 @@ def _shares(snapshot):
 
 def test_m10_t11_whole_buy_survives_restart_and_settles_next_session(tmp_path):
     execution_time = datetime.combine(TUESDAY, time(10), SH)
-    with _offline_session(tmp_path, datetime.combine(FRIDAY, time(16), SH)) as chain:
+    # The plan must be active before the close used to confirm this purchase.
+    with _offline_session(tmp_path, datetime.combine(FRIDAY, time(10), SH)) as chain:
         _activate_synthetic_buy(chain)
         opening = inventory(chain)
         assert _shares(opening) == (200, 100, 100, 100, 100)
+        chain.now = datetime.combine(FRIDAY, time(16), SH)
         series = chain.series(close=3970)
         confirmed = chain.evaluate(series=series, official=FRIDAY)
         assert not confirmed.event_ids

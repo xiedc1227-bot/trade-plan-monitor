@@ -48,7 +48,9 @@ def exit_chain(tmp_path, request):
     chain = Chain(tmp_path)
     chain.plan = plan_for_exit(start=getattr(request, "param", FRIDAY))
     with chain.client:
+        chain.now = chain.now.replace(hour=10)
         chain.activate()
+        chain.now = chain.now.replace(hour=16)
         with chain.plans._unit_of_work() as work:
             for previous, day in zip((FRIDAY - timedelta(days=1), FRIDAY, TUESDAY),
                                      SESSIONS, strict=True):

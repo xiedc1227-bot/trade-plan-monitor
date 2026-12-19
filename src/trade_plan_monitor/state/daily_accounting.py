@@ -124,12 +124,16 @@ class DailyAccounting:
             for batch in row["payload"]["batches"])
 
     def snapshot(self, symbol, trade_date):
+        return self.snapshot_with_reason(symbol, trade_date)[0]
+
+    def snapshot_with_reason(self, symbol, trade_date):
+        """Report calendar context separately from the inventory used for execution."""
         row = self._position(symbol)
         result = {"symbol": symbol, "revision": 0 if row is None else row["revision"],
                   "known": row is not None, "total_qty": None, "core_qty": None,
                   "tactical_qty": None, "sellable_core": None, "sellable_tactical": None}
         if row is None:
-            return result
+            return result, None
         batches = row["payload"]["batches"]
         exchange = {"SH": "SSE", "SZ": "SZSE", "BJ": "BSE"}[symbol[-2:]]
         current = self.repo.session.get(TradingCalendar, (exchange, trade_date))
@@ -142,7 +146,9 @@ class DailyAccounting:
                 else sum(available)
             )
         result["total_qty"] = result["core_qty"] + result["tactical_qty"]
-        return result
+        if current is None:
+            return result, "CALENDAR_UNKNOWN"
+        return result, None if current.is_open else "SESSION_CLOSED"
 
     def _settled(self, batch, day, exchange):
         acquired = date.fromisoformat(batch["acquired_trade_date"])

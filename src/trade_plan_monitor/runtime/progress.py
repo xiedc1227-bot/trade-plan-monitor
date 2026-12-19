@@ -28,6 +28,8 @@ class ProgressSnapshot:
     last_progress_at: datetime | None
     next_wake_at: datetime | None
     progress_due_at: datetime | None
+    # Internal identity of the original targets, independent of wall-clock projection.
+    monotonic_bounds: tuple[float | None, float | None] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -140,6 +142,7 @@ class RuntimeProgress:
             state="STALLED" if self._is_stalled(record, now) else record.state,
             last_progress_at=last_progress, next_wake_at=wall_deadline(record.next_wake),
             progress_due_at=wall_deadline(record.deadline),
+            monotonic_bounds=(record.deadline, record.next_wake),
         )
 
     @staticmethod

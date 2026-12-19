@@ -37,6 +37,12 @@ def test_close_answer_survives_review_until_whole_exit_and_separate_reminders(tm
         )
         chain.version = saved
         assert not saved["canActivate"]
+        assert "activation" not in saved
+        page = client.get("/api/v1/plan-versions").json()
+        summary = next(row for row in page["items"] if row["id"] == saved["id"])
+        assert summary["createdAt"] == saved["createdAt"]
+        assert summary["activation"] == {"mode": "FROM_TRADING_DAY", "trading_day": str(FRIDAY)}
+        assert "planJson" not in summary and "sourceText" not in summary
         reviewed = chain.post("plan-review-confirmations", coverage_review_payload(client, saved))
         assert reviewed["canActivate"]
         chain.post(

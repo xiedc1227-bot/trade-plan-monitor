@@ -970,6 +970,31 @@ class ProjectionRepository:
             scope, scan, verify, cancelled=self._read_cancelled, deadline=self._read_deadline,
         )
 
+    def recent_market_close_cutoffs(
+        self,
+        *,
+        mapping_version: str,
+        index_codes: tuple[MarketIndexCode, ...],
+        eligible: tuple[datetime, ...],
+    ) -> tuple[datetime, ...]:
+        """Locate recent stored closes without loading a year of intraday payloads."""
+        if not eligible or not index_codes:
+            return ()
+        head = MarketIndexSnapshotHeadRow
+        keys = {_market_datetime(at, "eligible").isoformat(): at for at in eligible}
+        rows = self._session.scalars(
+            select(head.decision_cutoff)
+            .where(
+                head.mapping_version == mapping_version,
+                head.index_code.in_(tuple(code.value for code in index_codes)),
+                head.decision_cutoff.in_(tuple(keys)),
+            )
+            .distinct()
+            .order_by(head.decision_cutoff.desc())
+            .limit(5)
+        )
+        return tuple(keys[row] for row in rows)
+
     def list_market_index_snapshot_heads(
         self,
         *,

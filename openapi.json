@@ -36879,6 +36879,39 @@
         "additionalProperties": false,
         "description": "Bounded list projection for one immutable plan-version identity.",
         "properties": {
+          "activation": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "DATE_RANGE": "#/components/schemas/DailyRangeActivation",
+                    "FROM_TRADING_DAY": "#/components/schemas/UnifiedFromDayActivation",
+                    "MANUAL": "#/components/schemas/DailyManualActivation",
+                    "TRADING_DAY": "#/components/schemas/DailyDayActivation"
+                  },
+                  "propertyName": "mode"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/DailyManualActivation"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DailyDayActivation"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DailyRangeActivation"
+                  },
+                  {
+                    "$ref": "#/components/schemas/UnifiedFromDayActivation"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Activation"
+          },
           "canActivate": {
             "title": "Canactivate",
             "type": "boolean"

@@ -22,7 +22,7 @@ def observe_read_failures(app, reader):
                 holder.update(
                     cause=(
                         "BOUNDED_AUTHORITY_RACE"
-                        if type(cause) is ProjectionError
+                        if isinstance(cause, ProjectionError)
                         and str(cause) == "Runtime authority changed during projection"
                         else "OTHER_READ_FAILURE"
                     ),

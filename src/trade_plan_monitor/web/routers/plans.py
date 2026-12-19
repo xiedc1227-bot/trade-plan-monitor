@@ -53,6 +53,7 @@ from trade_plan_monitor.domain.plan_models import (
     ExecutableTradePlan,
 )
 from trade_plan_monitor.domain.plan_validation import DraftReviewIssue, ValidationIssue
+from trade_plan_monitor.domain.unified_plan_models import UnifiedActivation
 from trade_plan_monitor.market_data.models import ShanghaiDatetime
 from trade_plan_monitor.state.models import PlanVersionStatus
 from trade_plan_monitor.web.errors import ApiError, ApiErrorCode
@@ -166,8 +167,8 @@ class PlanExtractionOperationStatus(StrEnum):
     CANCELLED = "CANCELLED"
 
 
-class PlanVersionSummary(ApiValue):
-    """Bounded list projection for one immutable plan-version identity."""
+class _PlanVersionIdentity(ApiValue):
+    """Shared identity and review state of one immutable plan version."""
 
     id: UUID
     plan_id: Annotated[str, Field(strict=True, min_length=1, max_length=128)]
@@ -205,7 +206,13 @@ class PlanVersionSummary(ApiValue):
         return self
 
 
-class PlanVersionView(PlanVersionSummary):
+class PlanVersionSummary(_PlanVersionIdentity):
+    """Bounded list projection for one immutable plan-version identity."""
+
+    activation: UnifiedActivation | None = Field(default=None, exclude_if=lambda v: v is None)
+
+
+class PlanVersionView(_PlanVersionIdentity):
     """One immutable, canonical plan version plus its review/validation state."""
 
     plan_json: PlanDocument

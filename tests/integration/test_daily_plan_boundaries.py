@@ -10,6 +10,7 @@ from tests.integration.test_daily_plan_chain import (
     SYMBOL,
     TUESDAY,
     WEDNESDAY,
+    activated_chain,
     ready_chain,
 )
 from tests.integration.test_daily_plan_chain import (
@@ -22,6 +23,19 @@ from trade_plan_monitor.market_data.daily_data import DailyExecutionQuote
 from trade_plan_monitor.runtime.daily_service import DailyRuntimeInputs, daily_delivery_allowed
 
 
+@pytest.fixture
+def before_close(tmp_path):
+    with activated_chain(tmp_path) as active:
+        active.now = active.now.replace(hour=14)
+        yield active
+
+
+def activate_replacement(chain):
+    # V1 was active from 10:00. Eligibility for this close depends on V2's own activation.
+    chain.activate(version=2, activation_revision=1)
+    chain.now = chain.now.replace(hour=16)
+
+
 def enable_sell(chain):
     raw = chain.plan.model_dump(mode="json")
     sell = {
@@ -32,25 +46,37 @@ def enable_sell(chain):
     }
     raw["ordinary_rules"] = [sell]
     chain.plan = UnifiedTradePlan.model_validate(raw)
-    chain.activate(version=2, activation_revision=1)
+    activate_replacement(chain)
     chain.evaluate(series=chain.series(close=4200), official=FRIDAY)
     chain.facts()
     return chain.evaluate(series=chain.series(close=4200), official=FRIDAY)
 
 
-def test_real_sell_pressure_never_sells_core_and_complete_tactical_simulation(chain):
-    enable_sell(chain)
+def test_real_sell_pressure_never_sells_core_and_complete_tactical_simulation(before_close):
+    chain = before_close
+    confirmed = enable_sell(chain)
+    assert confirmed.snapshot["official_trade_date"] == str(FRIDAY)
+    assert confirmed.snapshot["signals"][0]["execution_date"] == str(TUESDAY)
     chain.now = datetime(2026, 9, 22, 10, tzinfo=SH)
     chain.position(100, 100)
     ready = chain.evaluate(series=chain.series(close=4200), price=4200)
     assert ready.snapshot["signals"][0]["executable_qty"] == 100
     chain.simulate(ready.snapshot["signals"][0])
-    assert (
-        chain.client.get(
-            f"/api/v1/simulation-position-inventory?symbol={SYMBOL}&asOfTradeDate={TUESDAY}"
-        ).json()["snapshot"]["coreQty"]
-        == 100
-    )
+    inventory = chain.client.get(
+        f"/api/v1/simulation-position-inventory?symbol={SYMBOL}&asOfTradeDate={TUESDAY}"
+    ).json()["snapshot"]
+    assert inventory["coreQty"] == inventory["totalQty"] == 100
+    assert inventory["tacticalQty"] == 0
+
+
+def test_sell_replacement_activated_after_close_cannot_inherit_friday_signal(chain):
+    late = enable_sell(chain)
+    assert late.snapshot["official_trade_date"] is None
+    assert not late.snapshot["signals"] and not late.event_ids
+    chain.now = datetime(2026, 9, 22, 10, tzinfo=SH)
+    chain.position(100, 100)
+    result = chain.evaluate(series=chain.series(close=4200), price=4200)
+    assert not result.snapshot["signals"] and not result.event_ids
 
 
 def test_unconsumed_expiry_restart_later_close_requires_new_independent_evidence(chain):
@@ -178,7 +204,8 @@ def test_send_time_quote_age_rechecked_even_when_notice_itself_is_recent(chain):
 
 
 @pytest.mark.parametrize("kind", ["ORDINARY_TECHNICAL", "SEVERE_TECHNICAL"])
-def test_each_risk_blocks_both_ordinary_sides_and_retains_exact_scope(chain, kind):
+def test_each_risk_blocks_both_ordinary_sides_and_retains_exact_scope(before_close, kind):
+    chain = before_close
     raw = chain.plan.model_dump(mode="json")
     raw["ordinary_rules"].append({
         **raw["ordinary_rules"][0],
@@ -191,7 +218,7 @@ def test_each_risk_blocks_both_ordinary_sides_and_retains_exact_scope(chain, kin
         branch["involves_core"] = False
         branch["target_tactical_qty"] = 0
     chain.plan = UnifiedTradePlan.model_validate(raw)
-    chain.activate(version=2, activation_revision=1)
+    activate_replacement(chain)
     chain.evaluate(series=chain.series(), official=FRIDAY)
     chain.facts()
     chain.evaluate(series=chain.series(), official=FRIDAY)

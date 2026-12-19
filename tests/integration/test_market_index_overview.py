@@ -238,6 +238,56 @@ def test_actual_overview_keeps_close_and_48_bars_after_latest_failure(
         assert work.projections.get_market_index_snapshot(failed.snapshot_hash).snapshot == failed
 
 
+def _advance_to_next_session(db, *, hour=17):
+    db.now = _FINAL_TARGET.replace(day=12, hour=hour)
+    with db.work() as work:
+        work.references.upsert_trading_days(tuple(
+            TradingDay(
+                exchange="SSE",
+                cal_date=_FINAL_TARGET.replace(day=day).date(),
+                is_open=day == 12,
+                previous_trade_date=_FINAL_TARGET.date(),
+            )
+            for day in (10, 11, 12)
+        ))
+        work.commit()
+
+
+@pytest.mark.parametrize("hour", (10, 17))
+def test_empty_trading_day_uses_one_earlier_close_without_changing_target(
+    overview_db: _OverviewDatabase, hour: int,
+) -> None:
+    overview_db.seed_calendar()
+    for code in ALWAYS_ON_INDEX_CODES:
+        overview_db.store(_live_capture(index_code=code))
+    _advance_to_next_session(overview_db, hour=hour)
+    overview_db.reopen()
+    body = _response(overview_db.service()).json()
+    session = body["marketSession"]
+    assert session["sessionDate"] == "2026-10-12"
+    assert session["expectedBucketAt"].startswith("2026-10-12T")
+    assert session["displayTradeDate"] == "2026-10-09"
+    assert session["phase"] == ("CLOSED" if hour == 17 else "OPEN")
+    for item in body["indexes"]:
+        assert item["dataStatus"] == "CACHED"
+        assert len(item["data"]["bars"]) == 48
+        assert item["data"]["completedBucketAt"] == _FINAL_TARGET.isoformat()
+        assert item["data"]["closePoints"] == item["data"]["bars"][-1]["closePoints"]
+    assert body["marketTurnover"]["completedBucketAt"] == _FINAL_TARGET.isoformat()
+    overview_db.source = "b" * 64
+    assert _response(overview_db.service()).json()["marketTurnover"] is None
+
+
+def test_previous_incomplete_close_is_not_a_fallback(overview_db: _OverviewDatabase) -> None:
+    overview_db.seed_calendar()
+    overview_db.store(_snapshot_with_missing_data(remove_bar=lambda at: at == _FINAL_TARGET))
+    _advance_to_next_session(overview_db)
+    body = _response(overview_db.service()).json()
+    assert body["marketSession"]["displayTradeDate"] == "2026-10-12"
+    assert all(item["data"] is None for item in body["indexes"])
+    assert body["marketTurnover"] is None
+
+
 def test_overview_reads_one_local_transaction_without_writes_or_events(
     overview_db: _OverviewDatabase,
 ) -> None:

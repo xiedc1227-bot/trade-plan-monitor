@@ -1,5 +1,6 @@
 """Offline production participant + public API against one real SQLite ledger."""
 
+from contextlib import contextmanager
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from uuid import uuid4
@@ -277,9 +278,11 @@ class Chain:
             })
 
 
-@pytest.fixture
-def chain(tmp_path):
+@contextmanager
+def activated_chain(tmp_path):
+    """Start Friday with V1 active at 10:00, before any official-close evidence."""
     chain = Chain(tmp_path)
+    chain.now = chain.now.replace(hour=10)
     with chain.client:
         chain.activate()
         from trade_plan_monitor.state.models import TradingCalendar
@@ -297,6 +300,13 @@ def chain(tmp_path):
                 )
             work.commit()
         yield chain
+
+
+@pytest.fixture
+def chain(tmp_path):
+    with activated_chain(tmp_path) as active:
+        active.now = active.now.replace(hour=16)
+        yield active
 
 
 def test_daily_public_review_confirmation_next_session_and_expiry(chain):

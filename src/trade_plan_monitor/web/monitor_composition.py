@@ -697,6 +697,7 @@ class _ProductionRuntimeState:
         self._provider_checked_at: datetime | None = None
         self._capabilities = ProviderCapabilities()
         self._pipeline: ProductionMonitorPipeline | None = None
+        self._display_pipeline: ProductionMonitorPipeline | None = None
         self._permission_scheduler: MarketSessionScheduler | None = None
         self._semantic_reload_blocked = False
         self._configuration_restart_required = False
@@ -897,6 +898,10 @@ class _ProductionRuntimeState:
 
     async def heartbeat(self) -> None:
         await to_thread.run_sync(self._heartbeat_sync)
+        # A hot activation after the last market deadline must not wait for restart.
+        # The heartbeat never awaits a display request or advances monitoring progress.
+        if self._display_pipeline is not None and self._display_pipeline is self._pipeline:
+            self._display_pipeline.stock_display_closes.schedule()
 
     def _heartbeat_sync(self) -> None:
         revision = self._liveness_revision
@@ -1156,6 +1161,8 @@ class _ProductionRuntimeState:
 
     def revoke_active_recovery_attempts(self) -> None:
         """Also safe while a startup candidate has no published pipeline yet."""
+        if self._display_pipeline is not None:
+            self._display_pipeline.stock_display_closes.stop()
         if self._pipeline is not None:
             self._pipeline.revoke_active_recovery_attempts()
 
@@ -1198,6 +1205,9 @@ class _ProductionRuntimeState:
                 raise
             if self._dispatcher is not None:
                 await self._dispatcher.dispatch_pending()
+            if self._monitor_contract_version == 2 and self._business_commit_admission_open():
+                self._display_pipeline = self._pipeline
+                self._display_pipeline.stock_display_closes.schedule()
 
     def is_open_on(self, trade_date: date) -> bool | None:
         if type(trade_date) is not date:
@@ -1254,6 +1264,9 @@ class _ProductionRuntimeState:
         self._last_checkpoint_at = self._clock.now()
 
     async def close_database(self) -> None:
+        if self._display_pipeline is not None:
+            await self._display_pipeline.stock_display_closes.drain()
+            self._display_pipeline = None
         await to_thread.run_sync(self._engine.dispose)
         self._database_status = RuntimeResourceStatus.STOPPED
         self._wal_status = RuntimeResourceStatus.STOPPED
@@ -1562,13 +1575,11 @@ def create_monitor_composition(
             if not pipeline.runtime_status_progress_ready:
                 raise RuntimeError("Runtime progress coverage is unavailable")
             with read_span("authority.plans", cpu=True):
-                token, revision, plans = pipeline.runtime_status_snapshot()
+                token, revision, plans, frozen_dependencies = pipeline.runtime_status_capture()
             from trade_plan_monitor.web.runtime_status_read_service import build_dependency_scopes
 
             with read_span("authority.dependencies", cpu=True):
-                dependencies = build_dependency_scopes(
-                    pipeline.runtime_status_dependencies_snapshot(),
-                )
+                dependencies = build_dependency_scopes(frozen_dependencies)
         return RuntimeReadAuthority(
             token=(token, owner.progress_authority_token(), block_reason),
             lifecycle=lifecycle,
@@ -1597,10 +1608,15 @@ def create_monitor_composition(
 
     from trade_plan_monitor.web.runtime_status_read_service import RuntimeStatusReadService
 
+    def progress_probe():
+        owner = composition._runtime
+        return owner.progress_snapshot() if isinstance(owner, RuntimeLifecycleService) else None
+
     owned_read_service = RuntimeStatusReadService(
         session_factory,
         read_authority,
         clock=clock.now,
+        progress_probe=progress_probe,
         legacy_read_service=PersistentMonitorReadService(
             unit_of_work_factory, health_binding, clock=clock.now,
         ) if monitor_contract_version == 2 else None,

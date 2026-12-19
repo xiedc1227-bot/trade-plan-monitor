@@ -923,7 +923,8 @@ def _source_version_summary(work, identity):
 def _plan_version_summary(record: object, *, coverage_issue="SOURCE_COVERAGE_REQUIRED",
                           source_coverage: SourceCoverageSummaryView | None = None):
     details = cast(_PlanVersionDetails, record)
-    _plan, _validation, can_activate = _validated_plan_state(details, coverage_issue=coverage_issue)
+    plan, _validation, can_activate = _validated_plan_state(details, coverage_issue=coverage_issue)
+    activation = getattr(plan, "activation", None)
     return PlanVersionSummary(
         id=UUID(details.id),
         plan_id=details.plan_id,
@@ -935,12 +936,13 @@ def _plan_version_summary(record: object, *, coverage_issue="SOURCE_COVERAGE_REQ
         obsolete_reason="DAILY_DRAFT_OBSOLETE"
         if any(i.code == "DAILY_DRAFT_OBSOLETE" for i in details.daily_issues)
         else "LEGACY_PLANS_REQUIRE_REVIEW"
-        if (not can_activate and _plan is not None
-            and _plan.schema_version not in {5, 6, 7, 8, 9, 10})
+        if (not can_activate and plan is not None
+            and plan.schema_version not in {5, 6, 7, 8, 9, 10})
         else None,
         revision=details.revision,
         created_at=_shanghai_datetime(details.created_at),
         source_coverage=source_coverage,
+        activation=activation.model_dump(mode="python") if activation is not None else None,
     )
 
 

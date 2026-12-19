@@ -1,6 +1,7 @@
 """Certified live providers bound to the persistent monitoring services."""
 
 import asyncio
+import logging
 from bisect import bisect_right
 from collections.abc import Callable, Sequence
 from contextlib import contextmanager
@@ -8,6 +9,7 @@ from dataclasses import dataclass, replace
 from datetime import date, datetime, time, timedelta
 from enum import StrEnum
 from hashlib import sha256
+from itertools import pairwise
 from pathlib import Path
 from threading import Event, Lock, RLock
 from typing import Literal
@@ -94,7 +96,7 @@ from trade_plan_monitor.market_data.tushare_client import (
 )
 from trade_plan_monitor.market_data.tushare_historical import TushareHistoricalMinuteProvider
 from trade_plan_monitor.market_index.confirmation import confirmation_index_binding
-from trade_plan_monitor.market_index.identity import MarketIndexCode
+from trade_plan_monitor.market_index.identity import MAPPING_VERSION, MarketIndexCode
 from trade_plan_monitor.market_index.models import MarketIndexHealth, MarketIndexSnapshot
 from trade_plan_monitor.market_index.snapshots import MarketIndexSnapshotCoordinator
 from trade_plan_monitor.market_index.tushare import (
@@ -112,6 +114,11 @@ from trade_plan_monitor.runtime.daily_service import (
     DailyRuntimeEvaluationService,
     DailyRuntimeInputs,
     _alert_only,
+)
+from trade_plan_monitor.runtime.display_close import (
+    DisplayCloseRequest,
+    complete_display_close,
+    display_close_cutoff,
 )
 from trade_plan_monitor.runtime.explicit_service import ExplicitRuntimeEvaluationService
 from trade_plan_monitor.runtime.health import RecoveryIssueSnapshot, SymbolHealthTracker
@@ -132,6 +139,12 @@ from trade_plan_monitor.runtime.market_indexes import (
     RuntimeMarketIndexService,
 )
 from trade_plan_monitor.runtime.minute_observations import minute_rules
+from trade_plan_monitor.runtime.official_close_window import (
+    before_first_close,
+    fixed_close_window,
+    is_close_only,
+    verify_daily_window,
+)
 from trade_plan_monitor.runtime.production_context import ProductionContextBuilder
 from trade_plan_monitor.runtime.provider_contract import (
     ProviderSemanticContract,
@@ -182,6 +195,7 @@ from trade_plan_monitor.runtime.service import (
     RuntimeEvaluationService,
     UnitOfWorkFactory,
 )
+from trade_plan_monitor.runtime.stock_display_close import StockDisplayCloses
 from trade_plan_monitor.runtime.symbol_service import SymbolService
 from trade_plan_monitor.state.entry_route_attempts import read_entry_route_attempts
 from trade_plan_monitor.state.models import (
@@ -609,6 +623,9 @@ class ProductionMonitorPipeline:
         # Only the current in-memory slot per symbol; no retained source history.
         self._daily_source_slots = {}
         self._daily_source_serial = 0
+        self.stock_display_closes = StockDisplayCloses(
+            self, lambda plan: _unified_daily_required(plan) and not _unified_minute_required(plan),
+        )
         self._active_recovery_attempts: set[Event] = set()
         self._stock_recovery_schedule = RecoverySchedule()
         self._stock_recovery_demands: dict[str, _StockRecoveryDemand] = {}
@@ -991,6 +1008,11 @@ class ProductionMonitorPipeline:
         return self.runtime_status_progress_coverage_ready
 
     def runtime_status_snapshot(self):
+        """Retain the plan-only callers' three-part snapshot interface."""
+        token, revision, plans, _dependencies = self.runtime_status_capture()
+        return token, revision, plans
+
+    def runtime_status_capture(self):
         """Freeze real installed identities/work on the owner loop; never synchronize queues."""
         if not self._runtime_status_enabled or self._runtime_status_sessions is None:
             raise RuntimeError("Runtime status authority is not enabled")
@@ -1033,7 +1055,10 @@ class ProductionMonitorPipeline:
                     continue
                 from trade_plan_monitor.runtime.status_authority import condition_status_target
                 proof = self._runtime_status_proofs.get(row.symbol)
-                target = condition_status_target(session, plan=plan, now=now, proof=proof)
+                target = condition_status_target(
+                    session, plan=plan, now=now, proof=proof,
+                    activated_at=datetime.fromisoformat(row.activated_at),
+                )
                 valid = (proof is not None and proof.runtime_generation == self._runtime_generation
                     and proof.configuration_revision == self._recovery_configuration_revision
                     and proof.plan_version_id == row.plan_version_id
@@ -1052,6 +1077,8 @@ class ProductionMonitorPipeline:
                     activation_revision=row.revision, plan_family="CONDITION_PLAN",
                     target=target, completion=proof if valid else None,
                     daily_admission=self._daily_source_current(plan, now),
+                    display_close=(self.stock_display_closes.get(row, version.plan_hash, now)
+                                   if reason == "AWAITING_FIRST_EVALUATION" else None),
                     blocked=reason != "AWAITING_FIRST_EVALUATION", pending_reason=reason))
                 continue
                 explicit = type(plan) is ExplicitTradePlan
@@ -1128,6 +1155,7 @@ class ProductionMonitorPipeline:
                         next_retry_at=None if step is None else step.next_retry_at,
                     )
                 )
+        dependencies = self.runtime_status_dependencies_snapshot()
         token = (
             self._runtime_generation,
             self._runtime_status_revision,
@@ -1137,9 +1165,9 @@ class ProductionMonitorPipeline:
             self._generation_current(),
             self._admission_revoked(),
             self._reference_key,
-            self.runtime_status_dependencies_snapshot(),
+            dependencies,
         )
-        return token, self._recovery_configuration_revision, tuple(scopes)
+        return token, self._recovery_configuration_revision, tuple(scopes), dependencies
 
     def runtime_status_dependencies_snapshot(self):
         """Freeze actual desired dependencies without fetching or advancing queues."""
@@ -1168,13 +1196,14 @@ class ProductionMonitorPipeline:
             if isinstance(plan, TradePlan) and plan.reference_market is not None:
                 desired.add(plan.reference_market.index_code)
         index_ready = []
+        index_certified = self._index_certification_current()
         for code in sorted(desired, key=lambda code: code.value):
             snapshot = latest.get(code)
             current = (snapshot is not None and target_end is not None
                        and snapshot.decision_cutoff == target_end)
             ready = current and snapshot.health is MarketIndexHealth.LIVE
             index_ready.append(bool(ready))
-            if not self._index_certification_current():
+            if not index_certified:
                 state, reason = "BLOCKED", "SEMANTICS_INCOMPATIBLE"
             elif self.index_provider._profile.capabilities[code] is not (
                 TushareMarketIndexCapabilityStatus.READY
@@ -4370,22 +4399,69 @@ class ProductionMonitorPipeline:
     def restore_index_recoveries(self) -> None:
         """Restore persisted display-index retries without stock recovery work."""
 
+        now = self._clock.now()
         with self._work() as work:
             latest = work.projections.list_latest_market_index_snapshots(
-                mapping_version="board-index-map-v1",
+                mapping_version=MAPPING_VERSION,
                 index_codes=ALWAYS_ON_INDEX_CODES,
             )
+            snapshots = {record.snapshot.index_code: record.snapshot for record in latest}
+            display = self._missing_display_close(work, snapshots, now)
             records = work.projections.list_market_index_recoveries(include_exhausted=True)
             kinds = work.projections.market_index_recovery_kinds(
                 source_identity=self.index_source_identity
             )
             records = tuple(record for record in records if record[0] in kinds)
         self.index_service.restore_recoveries(
-            snapshots={record.snapshot.index_code: record.snapshot for record in latest},
+            snapshots=snapshots,
             records=records,
-            now=self._clock.now(),
+            now=now,
             kinds=kinds,
         )
+        self.index_service.schedule_display_close(display)
+
+    def _missing_display_close(self, work, snapshots, now) -> DisplayCloseRequest | None:
+        cutoff = display_close_cutoff(work, now)
+        identity = self.index_source_identity
+        if cutoff is None or not identity or not self.index_display_source_current():
+            return None
+        # Avoid restarting a recent acquisition on a rapid process restart.
+        recent = {
+            snapshot.index_code
+            for snapshot, observed in work.projections.list_market_index_acquisitions(
+                mapping_version=MAPPING_VERSION
+            )
+            if snapshot.decision_cutoff == cutoff and observed > now - timedelta(minutes=5)
+        }
+        missing = set()
+        for code in ALWAYS_ON_INDEX_CODES:
+            snapshot = snapshots.get(code)
+            if code in recent or (snapshot is not None and snapshot.decision_cutoff > cutoff):
+                continue
+            if (snapshot is None or not complete_display_close(snapshot, cutoff)
+                    or not work.projections.market_index_source_matches(snapshot, identity)):
+                missing.add(code)
+        if not missing:
+            return None
+        expires_at = now + timedelta(minutes=5)
+
+        def current() -> bool:
+            observed = self._clock.now()
+            if (observed >= expires_at or self.index_source_identity != identity
+                    or not self.index_display_source_current()
+                    or any(self._controller.is_permission_blocked(operation) for operation in (
+                        TushareOperation.INDEX_HISTORICAL_MINUTES,
+                        TushareOperation.INDEX_REALTIME_MINUTES,
+                        TushareOperation.INDEX_DAILY,
+                    ))):
+                return False
+            with self._work() as check:
+                return display_close_cutoff(check, observed) == cutoff
+
+        due = max(now, self._controller.cooldown_until or now)
+        if due >= expires_at:
+            return None
+        return DisplayCloseRequest(cutoff, frozenset(missing), due, expires_at, current)
 
     async def _recover_historical_closes(self, *, before_date: date | None) -> None:
         """Resume each legacy plan independently after its last committed close."""
@@ -4474,21 +4550,48 @@ class ProductionMonitorPipeline:
         )
 
     async def _recover_daily_closes(self, startup_date: date) -> None:
+        from trade_plan_monitor.runtime.close_recovery import reuse_completed_close
+
         for plan in self._persisted_active_plans():
             if isinstance(plan, DailyTradePlan):
                 if isinstance(plan, UnifiedTradePlan) and not _unified_daily_required(plan):
                     continue
+                now = self._clock.now()
+                latest = None
                 with self._work() as work:
-                    required = activation_is_eligible_on(
-                        plan.activation, startup_date
-                    ) or _daily_risk_monitoring_required(
-                        work.daily.session, plan, self._clock.now()
-                    )
-                if not required:
+                    active = work.plans.get_active(plan.symbol)
+                    if active is None:
+                        continue
+                    maintenance = _daily_risk_monitoring_required(work.daily.session, plan, now)
+                    if maintenance and now.time() >= DEFAULT_OFFICIAL_CLOSE_ATTEMPTS[0]:
+                        # A confirmed next-session exit can already be complete
+                        # tonight. Its execution day still needs normal maintenance.
+                        latest = now.date()
+                    if not maintenance:
+                        if not activation_is_eligible_on(plan.activation, startup_date):
+                            continue
+                        if is_close_only(plan):
+                            days = work.references.list_trading_days(
+                                plan.market, now.date() - timedelta(days=_DAILY_CALENDAR_MAX_DAYS),
+                                now.date(),
+                            )
+                            latest = next((day.cal_date for day in reversed(days)
+                                if day.is_open and datetime.combine(
+                                    day.cal_date, time(15), now.tzinfo) <= now), None)
+                            if latest is None or before_first_close(
+                                plan, active.activated_at, latest,
+                            ):
+                                continue
+                            if (latest == now.date()
+                                    and now.time() < DEFAULT_OFFICIAL_CLOSE_ATTEMPTS[0]):
+                                # A restart must not turn the 15:00 market close
+                                # into an earlier official data acquisition slot.
+                                continue
+                if await reuse_completed_close(self, plan, latest, now):
                     continue
                 await self.daily_evaluations.run_target(
-                    plan=plan, evaluated_at=self._clock.now(), official_trade_date=None,
-                    minutes=(),
+                    plan=plan, evaluated_at=now, official_trade_date=None, minutes=(),
+                    expected_activation_revision=active.revision,
                 )
 
     async def _recover_pending_close_batches(self, startup_date: date) -> None:
@@ -5062,12 +5165,17 @@ class ProductionMonitorPipeline:
         route_stop_close = None
         has_route_stop = any(getattr(branch, "route_stop", None) is not None
                              for branch in plan.risk_branches)
-        current_owner = (
+        same_activation = (
             head is not None and active is not None
             and head["payload"].get("plan_version_id") == active.plan_version_id
             and head["payload"].get("activation_revision") == active.revision
-            and head["payload"].get("runtime_generation") == str(self._runtime_generation)
+            and head["payload"].get("plan_hash") == plan_sha256(plan)
         )
+        current_owner = (same_activation and head["payload"].get("runtime_generation")
+                         == str(self._runtime_generation))
+        if not same_activation:
+            # A previous revision may only have acquired a short volume window.
+            stored = None
         if stored is not None:
             prior_proof = head["payload"].get("qfq_factor_evidence")
             if continuity:
@@ -5096,11 +5204,30 @@ class ProductionMonitorPipeline:
             blockers.append("OFFICIAL_DAILY_SESSION_UNVERIFIED")
         if needs_daily and official_trade_date is None and latest_completed is not None:
             official_trade_date = latest_completed
+        required_dates = None
+        calendar_complete = official_trade_date in session_dates
+        if (needs_daily and official_trade_date is not None and active is not None
+                and not continuity):
+            required_dates = fixed_close_window(
+                plan, activated_at=active.activated_at, target=official_trade_date,
+                sessions=session_dates, suspended=suspended, limit=history_limit,
+            )
+            if required_dates:
+                # A gap in the calendar must not silently replace a missing volume
+                # sample with an older bar. Include verified suspensions in the chain.
+                covered = (d for d in days if d.is_open
+                           and required_dates[0] <= d.cal_date <= official_trade_date)
+                calendar_complete = all(
+                    current.previous_trade_date == previous.cal_date
+                    for previous, current in pairwise(covered)
+                )
         stored_current = (
-            not incoming_official_target and series is not None
+            not incoming_official_target and series is not None and calendar_complete
             and official_trade_date is not None
             and series.bars[-1].trade_date == official_trade_date
             and series.cutoff <= observed
+            and (required_dates is None or tuple(b.trade_date for b in series.bars)
+                 == required_dates)
             # A short series may be complete for this listing, but an old plan's
             # 500-bar window cannot satisfy the first 501-bar acquisition.
             and (history_limit == 500 or len(series.bars) == history_limit
@@ -5117,12 +5244,15 @@ class ProductionMonitorPipeline:
         source_key = "" if captured is None else f":owner-{captured[1]}"
         if needs_daily and official_trade_date is not None and not stored_current:
             qfq_evidence = None
+            stage = "calendar"
             try:
+                if not calendar_complete:
+                    raise DailyAdmissionError("DAILY_CALENDAR_GAP")
                 historical_sessions = tuple(
                     day for day in session_dates if day <= official_trade_date
                     and (history_limit == 500 or day not in suspended)
                 )
-                start = (
+                start = required_dates[0] if required_dates else (
                     historical_sessions[-history_limit]
                     if len(historical_sessions) >= history_limit
                     else historical_sessions[0] if historical_sessions
@@ -5142,8 +5272,11 @@ class ProductionMonitorPipeline:
                         else plan.monitoring.macd_min_observations))
                      for c in conditions), default=0,
                 )
+                if required_dates and len(required_dates) < required:
+                    raise DailyAdmissionError("DAILY_WARMUP_SESSION_COVERAGE_INSUFFICIENT")
                 if len(historical_sessions) < required:
                     blockers.append("DAILY_WARMUP_SESSION_COVERAGE_INSUFFICIENT")
+                stage = "daily"
                 raw = tuple(
                     await self._controller.execute(
                         TushareOperation.DAILY_BARS,
@@ -5154,7 +5287,12 @@ class ProductionMonitorPipeline:
                         priority=RequestPriority.MARKET_DEADLINE,
                     )
                 )[-history_limit:]
+                verify_daily_window(
+                    raw, target=official_trade_date, required_dates=required_dates,
+                    sessions=historical_sessions, suspended=suspended,
+                )
                 anchor_date = observed.date()
+                stage = "adj_factor"
                 if continuity:
                     factor_start = next(
                         (day for day in reversed(session_dates) if day < start), start)
@@ -5182,8 +5320,11 @@ class ProductionMonitorPipeline:
                         priority=RequestPriority.MARKET_DEADLINE,
                     )
                     observed = max(observed, receipt, self._clock.now())
-                if continuity and observed.date() != anchor_date:
+                if observed.date() != anchor_date:
                     raise DailyAdmissionError("CURRENT_QUOTE_BASIS_UNVERIFIED")
+                if anchor_date not in factors or any(b.trade_date not in factors for b in raw):
+                    raise DailyAdmissionError("DAILY_QFQ_FACTOR_MISSING")
+                stage = "admission"
                 series = admit_qfq_daily(
                     raw_bars=raw,
                     factors=factors,
@@ -5208,21 +5349,39 @@ class ProductionMonitorPipeline:
                 self._daily_source_finish(plan, captured, None, self._clock.now())
                 raise
             except DailyAdmissionError as error:
-                blockers.append(error.code)
+                blocker = error.code
                 series = None
                 if isinstance(error, QfqFactorResolutionError):
                     qfq_evidence = error.evidence
-                elif qfq_evidence is not None:
-                    qfq_evidence = {**qfq_evidence, "blocker": error.code}
+                    if qfq_evidence.get("invalid_candidates"):
+                        blocker = "DAILY_QFQ_FACTOR_INVALID"
+                    elif qfq_evidence.get("missing_dates"):
+                        blocker = "DAILY_QFQ_FACTOR_MISSING"
+                if qfq_evidence is not None:
+                    qfq_evidence = {**qfq_evidence, "blocker": blocker}
+                blockers.append(blocker)
                 self._daily_source_finish(plan, captured, None, self._clock.now())
-            except Exception:
-                blockers.append("DAILY_QFQ_PROVIDER_UNAVAILABLE")
+            except Exception as error:
+                code = (error.code.value if isinstance(error, (RequestControlError,
+                        TushareProviderError)) else "ERROR")
+                logging.getLogger(__name__).warning(
+                    "Daily QFQ preparation failed at %s (%s)", stage, code,
+                )
+                invalid = code == "INVALID_RESPONSE"
+                if stage == "adj_factor":
+                    blocker = ("DAILY_QFQ_FACTOR_INVALID" if invalid
+                               else "DAILY_QFQ_FACTOR_UNAVAILABLE")
+                elif stage == "daily" and invalid:
+                    blocker = "DAILY_BAR_RESPONSE_INVALID"
+                else:
+                    blocker = "DAILY_QFQ_PROVIDER_UNAVAILABLE"
+                blockers.append(blocker)
                 series = None
                 if continuity:
                     qfq_evidence = {
                         "contract": QFQ_FACTOR_CONTRACT, "symbol": plan.symbol,
                         "anchor_date": str(observed.date()), "cutoff": observed.isoformat(),
-                        "blocker": "DAILY_QFQ_PROVIDER_UNAVAILABLE",
+                        "blocker": blocker,
                     }
                 self._daily_source_finish(plan, captured, None, self._clock.now())
         elif series is not None and not continuity:
@@ -5254,8 +5413,6 @@ class ProductionMonitorPipeline:
                 series = None
                 blockers.append("CURRENT_QUOTE_BASIS_UNVERIFIED")
                 self._daily_source_finish(plan, captured, None, self._clock.now())
-        elif needs_daily and series is None:
-            blockers.append("PRICE_BASIS_UNVERIFIED")
         revocation_closes, observed = await self._prepare_revocation_closes(
             plan, observed, session_dates, suspended, raw,
         )
@@ -5491,6 +5648,13 @@ class ProductionMonitorPipeline:
                 ):
                     continue
                 if isinstance(plan, UnifiedTradePlan):
+                    if (deadline.kind is DeadlineKind.REALTIME_MINUTE
+                            and not plan.ordinary_rules and is_close_only(plan)
+                            and not _daily_risk_monitoring_required(
+                                work.daily.session, plan, cutoff)):
+                        # Without an execution to maintain, a five-minute wake-up
+                        # must not pull yesterday's close or race the 15:20 attempt.
+                        continue
                     selected.append(plan)
                     continue
                 evaluation_due = (
@@ -5523,6 +5687,11 @@ class ProductionMonitorPipeline:
                     ):
                         continue
                 selected.append(plan)
+        if deadline.kind is DeadlineKind.OFFICIAL_CLOSE:
+            from trade_plan_monitor.runtime.close_recovery import reuse_completed_close
+
+            selected = [plan for plan in selected if not await reuse_completed_close(
+                self, plan, deadline.trade_date, self._clock.now())]
         if not selected:
             await self._refresh_dashboard_indexes(deadline)
             self._synchronize_authorized_stock_recovery()

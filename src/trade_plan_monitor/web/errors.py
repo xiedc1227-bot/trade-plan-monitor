@@ -13,6 +13,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from trade_plan_monitor.diagnostics.monitor_reads import read_origin
 from trade_plan_monitor.web.origin_guard import SECURITY_HEADERS
 from trade_plan_monitor.web.schemas import (
     ApiErrorCode,
@@ -100,7 +101,10 @@ def install_error_boundary(app: FastAPI) -> None:
     ) -> Response:
         request_id = uuid4().hex
         request.state.request_id = request_id
-        response = await call_next(request)
+        with read_origin(request.scope["path"], request_id=request_id) as observation:
+            response = await call_next(request)
+            if observation and response.status_code == HTTPStatus.SERVICE_UNAVAILABLE:
+                observation.failure("HTTP_503", None, None)
         response.headers[_REQUEST_ID_HEADER] = _request_id(request)
         return response
 

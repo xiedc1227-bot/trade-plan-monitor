@@ -5052,6 +5052,7 @@ export type PlanVersionPage = {
 export type PlanVersionStatus = "DRAFT" | "ACTIVE" | "SUPERSEDED";
 
 export type PlanVersionSummary = {
+  activation?: ((components["schemas"]["DailyManualActivation"] & { mode: "MANUAL" }) | (components["schemas"]["DailyDayActivation"] & { mode: "TRADING_DAY" }) | (components["schemas"]["DailyRangeActivation"] & { mode: "DATE_RANGE" }) | (components["schemas"]["UnifiedFromDayActivation"] & { mode: "FROM_TRADING_DAY" })) | (null);
   canActivate: boolean;
   createdAt: string;
   id: string;

@@ -8,9 +8,13 @@ from types import SimpleNamespace
 import pandas as pd
 import pytest
 
+from trade_plan_monitor.market_data.aggregation import (
+    aggregate_five_minute_bar,
+    aggregate_provisional_daily_bar,
+)
 from trade_plan_monitor.market_data.historical_provider import HistoricalOpeningSpecial
 from trade_plan_monitor.market_data.models import DailyBar
-from trade_plan_monitor.market_data.sessions import SHANGHAI, SourceTimeLabel
+from trade_plan_monitor.market_data.sessions import SHANGHAI, SourceTimeLabel, expected_minute_ends
 from trade_plan_monitor.market_data.tushare import TushareMarketDataProvider, TushareProviderError
 from trade_plan_monitor.runtime.production import ProductionMonitorPipeline
 from trade_plan_monitor.runtime.request_control import (
@@ -63,6 +67,44 @@ def test_explicit_opening_snapshot_is_not_the_first_minute_or_tradable_quote():
     assert len(calls) == 1
     minutes = value.current_day_minutes(SYMBOL)
     assert len(minutes) == 1 and minutes[0].close_fen == 1950
+
+
+def test_multi_price_opening_row_reconciles_daily_totals_outside_business_minutes():
+    opening = raw(open="19.17", high="19.18", low="19.12", close="19.14",
+                  vol=900, amount="17248.5")
+    ends = expected_minute_ends(DAY, is_open=True)
+    rows = [opening, *(raw(time=t.strftime("%Y-%m-%d %H:%M:%S")) for t in ends)]
+    daily = dict(ts_code=SYMBOL, trade_date=DAY.strftime("%Y%m%d"), open="19.17",
+                 high="19.20", low="19.12", close="19.20", vol="2409", amount="4625.2485")
+    source = TushareMarketDataProvider(
+        SimpleNamespace(rt_min_daily=lambda **kw: pd.DataFrame(rows),
+                        daily=lambda **kw: pd.DataFrame([daily])),
+        now=lambda: at(15, 20),
+        is_open_on=lambda day: day == DAY,
+        source_time_label=SourceTimeLabel.END,
+    )
+
+    assert source.official_session_open(SYMBOL, DAY) is None
+    minutes = tuple(source.current_day_minutes(SYMBOL))
+    assert len(minutes) == 240 and tuple(m.bar_end for m in minutes) == ends
+    buckets = []
+    for i in range(0, len(minutes), 5):
+        bucket = aggregate_five_minute_bar(
+            minutes[i:i + 5], bucket_end=ends[i + 4], is_open=True,
+        )
+        assert bucket is not None
+        buckets.append(bucket)
+    provisional = aggregate_provisional_daily_bar(
+        current_day_minutes=minutes, source_as_of=at(15, 0),
+    )
+    official, = source.daily_bars(SYMBOL, DAY, DAY)
+    assert provisional is not None and not provisional.is_official and official.is_official
+    assert provisional.open_fen == buckets[0].open_fen == 1920
+    assert official.open_fen == 1917
+    assert sum(b.volume_shares for b in buckets) == provisional.volume_shares == 240_000
+    assert sum(b.amount_yuan for b in buckets) == provisional.amount_yuan == 4_608_000
+    assert official.volume_shares - provisional.volume_shares == opening["vol"]
+    assert official.amount_yuan - provisional.amount_yuan == Decimal(opening["amount"])
 
 
 @pytest.mark.parametrize("rows", [

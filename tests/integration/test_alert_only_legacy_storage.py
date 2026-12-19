@@ -107,6 +107,8 @@ def test_reviewed_price_reminder_works_on_old_layout_and_preserves_simulation_fe
     tmp_path, preserved_report
 ):
     chain = Chain(tmp_path)
+    # The same-day reminder requires activation before the official close.
+    chain.now = chain.now.replace(hour=14)
     chain.plan = _price_alert_plan()
     with chain.client:
         _legacy_layout(chain)
@@ -127,6 +129,7 @@ def test_reviewed_price_reminder_works_on_old_layout_and_preserves_simulation_fe
                 work.commit()
         # This approval belongs only to an isolated synthetic test policy.
         chain.activate()
+        chain.now = chain.now.replace(hour=16)
         before = _inventory_records(chain)
         result = chain.evaluate(series=chain.series(), official=FRIDAY)
         assert len(result.snapshot["alerts"]) == len(result.event_ids) == 1

@@ -324,6 +324,7 @@ def mutate_daily(lifecycle, *, operation_name, command, context, request_hash):
 
 
 def read_daily(lifecycle, *, symbol, trade_date):
+    from trade_plan_monitor.runtime.status_authority import pre_activation_close_snapshot
     from trade_plan_monitor.web.plan_service import _shanghai_datetime
 
     with lifecycle._unit_of_work() as work:
@@ -362,13 +363,13 @@ def read_daily(lifecycle, *, symbol, trade_date):
                 ),
             )
         if trade_date is not None:
-            view = DailyInventoryApiView.model_validate_json(
-                json.dumps(DailyAccounting(work.daily).snapshot(symbol, trade_date))
-            )
+            position, reason = accounting.snapshot_with_reason(symbol, trade_date)
+            view = DailyInventoryApiView.model_validate_json(json.dumps(position))
             return DailyInventoryResource(
                 symbol=symbol,
                 evaluated_at=_shanghai_datetime(lifecycle._clock()),
                 status="CURRENT",
+                reason=reason,
                 snapshot=view,
             )
         if active is not None:
@@ -386,6 +387,10 @@ def read_daily(lifecycle, *, symbol, trade_date):
             and active is not None
             and head["payload"].get("plan_version_id") == active.plan_version_id
         )
+        if current and pre_activation_close_snapshot(
+                active_plan, active.activated_at, head["payload"]):
+            head = None
+            current = False
         snapshot = None if head is None else head["payload"]
         if snapshot is not None and inventory_paused(work.daily, symbol):
             snapshot = {**snapshot, "signals": block_ordinary(snapshot["signals"])}

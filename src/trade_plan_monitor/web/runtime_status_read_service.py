@@ -4,8 +4,11 @@ from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 from anyio import to_thread
+from pydantic import ValidationError
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 
+from trade_plan_monitor.diagnostics.monitor_reads import MonitorReadObservation
 from trade_plan_monitor.diagnostics.read_tracing import (
     observe_loop_lag,
     read_span,
@@ -26,8 +29,10 @@ from trade_plan_monitor.runtime.status_authority import RuntimeReadAuthority, ca
 from trade_plan_monitor.state.events import MonitorEventLog
 from trade_plan_monitor.state.explicit_rules import ExplicitDecisionRepository
 from trade_plan_monitor.state.index_evidence_flights import (
+    EvidenceFailure,
     EvidenceUnavailable,
     IndexEvidenceFlights,
+    index_retry_scope,
 )
 from trade_plan_monitor.state.models import ActivePlan, PlanActivationState, PlanVersion
 from trade_plan_monitor.state.projections import ProjectionError, ProjectionRepository
@@ -35,6 +40,11 @@ from trade_plan_monitor.state.recovery_read_session import require_owned_recover
 from trade_plan_monitor.state.repositories import MarketHistoryRepository, PlanRepository
 from trade_plan_monitor.web import runtime_status_models as views
 from trade_plan_monitor.web.errors import ApiError, ApiErrorCode
+from trade_plan_monitor.web.monitor_read_consistency import (
+    authority_changes,
+    due_progress_retry,
+    yield_to_due_progress,
+)
 from trade_plan_monitor.web.monitor_read_ownership import MonitorReadOwner, current_read_lease
 from trade_plan_monitor.web.persistent_monitor_read_service import (
     _active_plan_details,
@@ -48,6 +58,39 @@ from trade_plan_monitor.web.runtime_status_eligibility import (
     explicit_rule_eligibility,
     legacy_eligibility,
 )
+
+
+class RuntimeProgressBoundaryError(ProjectionError):
+    """The owner's projected deadline conflicts with the observation clock."""
+
+
+class RuntimeAuthorityChangedError(ProjectionError):
+    """No stable owner and activation pair was available within the read budget."""
+
+
+def _failure_reason(error, stage):
+    if isinstance(error, EvidenceUnavailable) and type(error.reason) is EvidenceFailure:
+        return error.reason.value
+    if isinstance(error, RuntimeProgressBoundaryError):
+        return "PROGRESS_BOUNDARY"
+    if isinstance(error, RuntimeAuthorityChangedError):
+        return "AUTHORITY_CHANGED"
+    if isinstance(error, SQLAlchemyError):
+        return "STORAGE"
+    if stage in {"authority_before", "authority_after"}:
+        return "AUTHORITY_UNAVAILABLE"
+    if isinstance(error, ValidationError):
+        return "VALIDATION"
+    if isinstance(error, ProjectionError):
+        return "PROJECTION"
+    return "READ_FAILED"
+
+
+def _progress_crossed_boundary(progress, observed):
+    if progress is None or progress.state not in {"SCHEDULED", "WORKING", "STALLED"}:
+        return False
+    due = progress.progress_due_at
+    return due is not None and (due < observed) != (progress.state == "STALLED")
 
 
 def _repositories(session, observed, **index_options):
@@ -133,10 +176,11 @@ class RuntimeStatusReadService:
 
     def __init__(
         self, session_factory, authority_provider, *, clock, legacy_read_service=None,
-        stopped_only=False,
+        stopped_only=False, progress_probe=None,
     ):
         self._sessions = session_factory
         self._authority = authority_provider
+        self._progress_probe = progress_probe
         self._clock = clock
         self._legacy_read_service = legacy_read_service
         self._index_verifier = IndexEvidenceFlights()
@@ -173,10 +217,15 @@ class RuntimeStatusReadService:
         self._read_owner.resume_storage(owner)
 
     async def _read(self):
+        observation = MonitorReadObservation.start_read()
         try:
             with read_span("monitor.observe"):
-                return await self._read_owner.run(self._read_traced)
-        except EvidenceUnavailable:
+                result = await self._read_owner.run(lambda: self._read_traced(observation))
+            observation.enter("response")
+            return result
+        except EvidenceUnavailable as error:
+            observation.failure(_failure_reason(error, observation.stage),
+                                self._index_verifier, self.outstanding_work)
             raise ApiError(ApiErrorCode.SERVICE_UNAVAILABLE) from None
 
     async def get_plan_readiness(self, *, version_id):
@@ -191,10 +240,10 @@ class RuntimeStatusReadService:
 
         from trade_plan_monitor.state.source_coverage_store import SourceCoverageIntegrityError
         from trade_plan_monitor.web.plan_readiness_service import (
-            authority_identity,
             changed_readiness,
             read_plan_readiness,
             read_readiness_binding,
+            same_readiness_authority,
         )
 
         def authority():
@@ -232,8 +281,7 @@ class RuntimeStatusReadService:
                         before, observed, binding_only=True))
                 after = authority()
                 check_lease()
-                if (binding == after_binding
-                        and authority_identity(before) == authority_identity(after)):
+                if binding == after_binding and same_readiness_authority(before, after):
                     return result
             return None if result is None else changed_readiness(result)
         except SourceCoverageIntegrityError:
@@ -243,16 +291,23 @@ class RuntimeStatusReadService:
         except Exception:
             raise ApiError(ApiErrorCode.SERVICE_UNAVAILABLE) from None
 
-    async def _read_traced(self):
-        with read_trace("monitor.read"), observe_loop_lag():
-            return await self._read_owned()
+    async def _read_traced(self, observation):
+        with read_trace("monitor.read"), observe_loop_lag(), index_retry_scope():
+            return await self._read_owned(observation)
 
-    async def _read_owned(self):
+    async def _read_owned(self, observation):
+        async def await_turn(progress, lease):
+            observation.enter("progress_wait")
+            outcome = await yield_to_due_progress(progress, self._progress_probe, lease)
+            observation.waited(outcome)
+
         try:
             for _attempt in range(2):
+                observation.attempt = _attempt + 1
+                observation.enter("authority_before")
                 lease = current_read_lease.get()
-                if lease is not None and lease.cancelled.is_set():
-                    raise EvidenceUnavailable("Monitor observer cancelled")
+                if lease is not None:
+                    lease.check()
                 with read_span("monitor.authority_before", cpu=True):
                     authority = self._authority()
                 if type(authority) is not RuntimeReadAuthority:
@@ -260,36 +315,43 @@ class RuntimeStatusReadService:
                 if self._stopped_only and authority.lifecycle != "STOPPED":
                     raise ProjectionError("Stopped diagnostics cannot certify a running owner")
                 observed = _observed_at(self._clock())
+                if _progress_crossed_boundary(authority.progress, observed):
+                    observation.rejected(("progress_boundary",), authority.progress)
+                    if _attempt:
+                        raise RuntimeProgressBoundaryError("Progress crossed observation deadline")
+                    await await_turn(authority.progress, lease)
+                    continue
+                observation.enter("snapshot")
                 result, identity = await to_thread.run_sync(
                     lambda authority=authority, observed=observed: self._assemble(
                         authority, observed
                     ),
                 )
-                if lease is not None and lease.cancelled.is_set():
-                    raise EvidenceUnavailable("Monitor observer cancelled")
+                if lease is not None:
+                    lease.check()
+                observation.enter("activation_reread")
                 identity_after = await to_thread.run_sync(self._identities)
+                observation.enter("authority_after")
                 with read_span("monitor.authority_after", cpu=True):
                     after = self._authority()
-                if (
-                    type(after) is RuntimeReadAuthority
-                    and after.token == authority.token
-                    and after.generation == authority.generation
-                    and after.configuration_revision == authority.configuration_revision
-                    and after.lifecycle == authority.lifecycle
-                    and after.block_reason == authority.block_reason
-                    and after.standby_reason == authority.standby_reason
-                    and after.owner_absent == authority.owner_absent
-                    and after.plans == authority.plans
-                    and after.dependencies == authority.dependencies
-                    and (None if after.progress is None else after.progress.state)
-                    == (None if authority.progress is None else authority.progress.state)
-                    and identity == identity_after
-                ):
+                changes = authority_changes(authority, after, identity, identity_after)
+                if lease is not None:
+                    lease.check()
+                if not changes:
                     return result
-            raise ProjectionError("Runtime authority changed during projection")
-        except ApiError:
+                observation.rejected(changes, authority.progress, getattr(after, "progress", None))
+                if (not _attempt and type(after) is RuntimeReadAuthority
+                        and due_progress_retry(authority.progress, after.progress, changes)):
+                    await await_turn(authority.progress, lease)
+            raise RuntimeAuthorityChangedError("Runtime authority changed during projection")
+        except ApiError as error:
+            if error.code == ApiErrorCode.SERVICE_UNAVAILABLE:
+                observation.failure("SERVICE_UNAVAILABLE", self._index_verifier,
+                                    self.outstanding_work)
             raise
-        except Exception:
+        except Exception as error:
+            observation.failure(_failure_reason(error, observation.stage),
+                                self._index_verifier, self.outstanding_work)
             raise ApiError(ApiErrorCode.SERVICE_UNAVAILABLE) from None
 
     @read_timed("monitor.activation_reread")
@@ -582,6 +644,18 @@ class RuntimeStatusReadService:
             "delivery",
         )
         fields = {name: values[name] for name in names}
+        # The legacy diagnostic can omit condition plans. Include only verified
+        # observations from this same read, retaining their original timestamps.
+        latest = fields["latest_evaluation_at"]
+        for entry in dashboard.symbols:
+            if (isinstance(entry, views.ConditionPlanEntryView)
+                    and entry.availability == "CURRENT"
+                    and (latest is None or entry.plan_runtime.evaluated_at > latest)):
+                latest = entry.plan_runtime.evaluated_at
+        if latest is not None:
+            fields["latest_evaluation_at"] = latest
+            fields["latest_evaluation_age_seconds"] = int(
+                (dashboard.observed_at - latest).total_seconds())
         if authority.owner_absent:
             fields["started_at"] = fields["stopped_at"] = None
         return views.RuntimeHealthV2Response(**_envelope(dashboard, sequence=False), **fields)
@@ -881,8 +955,10 @@ def _condition_entry(session, authority, evidence, plan, detail, pointer, observ
     import json
     from datetime import timedelta
 
+    from trade_plan_monitor.runtime.close_recovery import closed_session_completion
     from trade_plan_monitor.state.daily_accounting import DailyAccounting
     from trade_plan_monitor.state.daily_repository import DailyRepository
+    from trade_plan_monitor.web.close_overview import close_overview
     from trade_plan_monitor.web.routers.daily_plans import DailyEvaluationApiView
 
     repo = DailyRepository(session, clock=lambda: observed, id_factory=lambda: str(uuid4()))
@@ -899,16 +975,23 @@ def _condition_entry(session, authority, evidence, plan, detail, pointer, observ
         )
     )
     from trade_plan_monitor.runtime.status_authority import (
+        condition_generation_matches,
         condition_plan_completion_matches,
         condition_status_target,
+        pre_activation_close_snapshot,
     )
 
+    # A historical series can still supply the displayed quote, never a judgment.
+    display = DailyEvaluationApiView.model_validate_json(json.dumps(snapshot)) if bound else None
+    bound = bound and not pre_activation_close_snapshot(plan, pointer.activated_at, snapshot)
     proof = None if evidence is None else evidence.completion
-    desired = condition_status_target(session, plan=plan, now=observed, proof=proof)
+    desired = condition_status_target(
+        session, plan=plan, now=observed, proof=proof, activated_at=pointer.activated_at,
+    )
     current = (
         bound
         and proof is not None
-        and snapshot.get("runtime_generation") == str(authority.generation)
+        and condition_generation_matches(proof, snapshot.get("runtime_generation"))
         and proof.runtime_generation == authority.generation
         and proof.configuration_revision == authority.configuration_revision
         and proof.plan_version_id == detail.id
@@ -939,6 +1022,10 @@ def _condition_entry(session, authority, evidence, plan, detail, pointer, observ
     if current and snapshot.get("minute_target"):
         cutoff = __import__("datetime").datetime.fromisoformat(snapshot["minute_target"])
         current = cutoff <= observed < cutoff + timedelta(seconds=90)
+    # Even a verified completion is historical while coordination is stalled.
+    current = current and authority.progress is not None and authority.progress.state in {
+        "SCHEDULED", "WORKING"
+    }
     status = "READY" if current else "BLOCKED" if not reviewed else "WAITING"
     reason = (
         None
@@ -947,6 +1034,32 @@ def _condition_entry(session, authority, evidence, plan, detail, pointer, observ
         if not reviewed
         else ("AWAITING_FIRST_EVALUATION" if not bound else "STATE_UNAVAILABLE")
     )
+    # A completed prior close can explain a rest day. It remains cached, read-only
+    # and outside the current generation's completion count.
+    if (
+        reason == "STATE_UNAVAILABLE"
+        and authority.lifecycle == "RUNNING"
+        and authority.standby_reason == "SESSION_CLOSED"
+        and authority.block_reason is None
+        and authority.progress is not None
+        and authority.progress.state in {"SCHEDULED", "WORKING"}
+        # An unrelated index outage still degrades the aggregate, not a verified
+        # stock-only historical comparison. Require the plan's own calendar scope.
+        and any(d.scope_key == f"calendar:{plan.market}" and d.status == "READY"
+                for d in authority.dependencies)
+        and not any(d.scope_key.startswith("provider:stock:")
+                    and d.status in {"BLOCKED", "RECOVERING"} for d in authority.dependencies)
+        and evidence is not None
+        and evidence.plan_family == "CONDITION_PLAN"
+        and not evidence.blocked
+        and not evidence.recovery_pending
+        and evidence.target == desired
+        and closed_session_completion(
+            repo, plan=plan, version=detail, active=pointer, snapshot=snapshot,
+            target=desired, now=observed,
+        )
+    ):
+        reason = "SESSION_CLOSED"
     target = (
         None
         if desired is None
@@ -965,22 +1078,28 @@ def _condition_entry(session, authority, evidence, plan, detail, pointer, observ
         status=status,
         reason_code=reason,
         required_target=target,
-        data_cutoff=None,
+        data_cutoff=(display.daily_evidence.cutoff if current and display.daily_evidence
+                     and display.minute_target is None else None),
         next_retry_at=None,
         progress=views.ScopeProgressView(required_count=1, completed_count=int(current)),
         read_only=not current or target is None,
     )
+    runtime = display if bound else None
     common = dict(
         symbol=plan.symbol,
         name=plan.name,
         plan_family="CONDITION_PLAN",
+        close_overview=close_overview(
+            session, plan=plan, activated_at=pointer.activated_at, observed=observed,
+            display_bar=None if evidence is None else evidence.display_close, runtime=display,
+        ),
         plan_version_id=UUID(detail.id),
         plan_hash=detail.plan_hash,
         activation_revision=pointer.revision,
         observed_at=observed,
         scope=scope,
     )
-    if not bound:
+    if runtime is None:
         return scope, views.UnavailablePlanEntryView(
             **common,
             availability="UNAVAILABLE",
@@ -988,9 +1107,9 @@ def _condition_entry(session, authority, evidence, plan, detail, pointer, observ
             projection_state=status,
             reason_code=reason,
         )
-    runtime = DailyEvaluationApiView.model_validate_json(json.dumps(snapshot))
     actionable = (
         current
+        and snapshot.get("runtime_generation") == str(authority.generation)
         and not scope.read_only
         and (
             any(s.executable_qty > 0 for s in runtime.signals)

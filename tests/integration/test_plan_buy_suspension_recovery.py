@@ -20,6 +20,7 @@ from trade_plan_monitor.domain.daily_plan_validation import daily_draft_json, da
 from trade_plan_monitor.domain.plan_hash import plan_sha256
 from trade_plan_monitor.domain.unified_plan_models import BuySuspensionTradePlan
 from trade_plan_monitor.domain.unified_plan_validation import BuySuspensionPlanDraft
+from trade_plan_monitor.market_data.models import TradingDay
 from trade_plan_monitor.market_data.sessions import expected_minute_ends
 from trade_plan_monitor.state.daily_models import DailyRecord
 from trade_plan_monitor.state.models import PlanReviewProvenance, PlanSource, PlanVersion
@@ -144,6 +145,18 @@ def seed_schema10(chain, effective):
     return active.plan_version_id
 
 
+class SuspensionChain(ProductionDailyChain):
+    def position(self, core=100, tactical=0):
+        # Only registration needs this seed. Recovery tests also exercise missing calendars.
+        with self.plans._unit_of_work() as work:
+            work.references.upsert_trading_days((TradingDay(
+                exchange=self.plan.market, cal_date=FRIDAY, is_open=True,
+                previous_trade_date=FRIDAY - timedelta(days=1),
+            ),))
+            work.commit()
+        return super().position(core=core, tactical=tactical)
+
+
 @pytest.fixture
 def chain(tmp_path, monkeypatch, request):
     import test_live_pipeline_acceptance as live
@@ -153,7 +166,7 @@ def chain(tmp_path, monkeypatch, request):
 
     endpoint = getattr(request, "param", "https://api.waditu.com/dataapi")
     monkeypatch.setattr(live, "ENDPOINT", endpoint)
-    value = ProductionDailyChain(tmp_path, monkeypatch, sdk_type=SuspensionSDK,
+    value = SuspensionChain(tmp_path, monkeypatch, sdk_type=SuspensionSDK,
         initial_now=datetime(2026, 9, 18, 9, 36, tzinfo=SH))
     # Exercise the real SDK factory/query path. Only the HTTP response is replaced.
     monkeypatch.setattr(production, "create_tushare_client", create_tushare_client)

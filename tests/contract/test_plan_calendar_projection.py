@@ -1,11 +1,11 @@
 """Check the draft calendar operation before projecting the frozen M10 contracts."""
 
 import json
-from copy import deepcopy
 from hashlib import sha256
 
 import pytest
 from scripts import generate_frontend_types as generator
+from tests.contract.test_close_overview_api_projection import close_overview_projection
 
 CALENDAR_PATH = "/api/v1/plan-calendar-preparations"
 PRIOR = {
@@ -20,8 +20,21 @@ PRIOR = {
 }
 
 
+def version_list_projection(document):
+    """Project only the optional list field. The detail contract is unchanged."""
+    result = close_overview_projection(document)
+    schemas = result["components"]["schemas"]
+    summary = schemas["PlanVersionSummary"]
+    assert "activation" not in summary["required"]
+    assert "activation" not in schemas["PlanVersionView"]["properties"]
+    assert summary["properties"].pop("activation") == (
+        schemas["UnifiedPlanDraft"]["properties"]["activation"]
+    )
+    return result
+
+
 def calendar_projection(document):
-    result = deepcopy(document)
+    result = version_list_projection(document)
     schemas = result["components"]["schemas"]
     delta = {
         CALENDAR_PATH: result["paths"].pop(CALENDAR_PATH),
@@ -33,6 +46,25 @@ def calendar_projection(document):
         "553ffed682ff2522b40bd865f0bda2f80bf3a3546abdb8b84987ac74268057a9"
     )
     return result
+
+
+@pytest.mark.parametrize("profile", [1, 2])
+def test_activation_summary_preserves_previous_listing_and_detail_contracts(profile):
+    prior = {
+        1: (
+            "661aa765207a8a9efd25d6b8d3ab99ec00c4372e10c976a992a306a0d60edc29",
+            "bdee9198aa7589086eec5c17b37308d3e13715935631d5e668d1805407ebd6a4",
+        ),
+        2: (
+            "f28cc176ae44d790abe9af551e8088672c80978550fba4dddf46c4a7bb5159f7",
+            "f2a02b13ede9d01540765735f64c5dbab130707da86012307998a4adcc52b6d6",
+        ),
+    }
+    document = generator.build_openapi_document(monitor_contract_version=profile)
+    projected = version_list_projection(document)
+    api = generator.render_openapi_snapshot(projected)
+    ts = generator.render_typescript_contracts(projected, monitor_contract_version=profile)
+    assert (sha256(api.encode()).hexdigest(), sha256(ts.encode()).hexdigest()) == prior[profile]
 
 
 @pytest.mark.parametrize("profile", [1, 2])

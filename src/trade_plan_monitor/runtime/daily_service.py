@@ -71,7 +71,11 @@ from trade_plan_monitor.market_data.aggregation import (
 from trade_plan_monitor.market_data.daily_data import DailyExecutionQuote, DailySeries
 from trade_plan_monitor.market_data.models import DailyBar, MinuteBar, ShanghaiDatetime, TradingDay
 from trade_plan_monitor.market_data.opening import OfficialSessionOpen
-from trade_plan_monitor.market_data.qfq_factors import QFQ_FACTOR_CONTRACT
+from trade_plan_monitor.market_data.qfq_factors import (
+    CONTINUITY_UNVERIFIED,
+    FEN_MISMATCH,
+    QFQ_FACTOR_CONTRACT,
+)
 from trade_plan_monitor.market_index.models import MarketIndexSnapshot
 from trade_plan_monitor.notifications.daily_models import DailyAlertPayload, daily_alert_key
 from trade_plan_monitor.runtime.minute_observations import (
@@ -81,6 +85,11 @@ from trade_plan_monitor.runtime.minute_observations import (
     minute_rules,
     observation_cause,
     persisted_minute,
+)
+from trade_plan_monitor.runtime.official_close_window import (
+    before_first_close,
+    first_close_date,
+    is_close_only,
 )
 from trade_plan_monitor.state.daily_accounting import DailyAccounting
 from trade_plan_monitor.state.daily_repository import daily_hash
@@ -642,6 +651,10 @@ class DailyRuntimeEvaluationService:
                     return None
             active, _ = self._binding(work, plan)
             revision = active.revision
+            if (before_first_close(plan, active.activated_at, official_trade_date)
+                    and is_close_only(plan)
+                    and not DailyAccounting(work.daily).has_latched_risk(plan.symbol)):
+                return None
             if (
                 expected_activation_revision is not None
                 and revision != expected_activation_revision
@@ -702,6 +715,12 @@ class DailyRuntimeEvaluationService:
                 return None
             head = work.daily.get("evaluation-head-" + plan.symbol)
             data = {} if head is None else head["payload"]
+            if (is_close_only(plan) and data.get("official_trade_date")
+                    and before_first_close(plan, active.activated_at,
+                                           date.fromisoformat(data["official_trade_date"]))
+                    and not DailyAccounting(work.daily).has_latched_risk(plan.symbol)):
+                # A previous process may have persisted a pre-activation attempt.
+                return None
             series = (
                 None
                 if data.get("daily_evidence") is None
@@ -850,6 +869,10 @@ class DailyRuntimeEvaluationService:
                     raise DailyActivationChangedError(
                         "daily activation changed during acquisition")
             active, binding, version = self._binding_with_version(work, plan)
+            effective_start = first_close_date(plan, active.activated_at)
+            if official is not None and official < effective_start:
+                official = None
+                nominal_close = None
             if (
                 expected_activation_revision is not None
                 and active.revision != expected_activation_revision
@@ -1073,14 +1096,14 @@ class DailyRuntimeEvaluationService:
                     event_ids=(),
                 )
             previous_risks = tuple(r["payload"] for r in risk_rows)
-            effective_start = active.activated_at.date()
-            if plan.activation.mode == "FROM_TRADING_DAY":
-                effective_start = max(effective_start, plan.activation.trading_day)
+            # Filter decision dates before risk processing. Prefixes still include
+            # every earlier bar needed to compute volume means and indicators.
             completed_series = (
                 tuple(
                     series.model_copy(update={"bars": series.bars[: index + 1]})
                     for index, bar in enumerate(series.bars)
-                    if now >= datetime.combine(bar.trade_date, time(15), now.tzinfo)
+                    if bar.trade_date >= effective_start
+                    and now >= datetime.combine(bar.trade_date, time(15), now.tzinfo)
                 )
                 if series is not None
                 else ()
@@ -1206,9 +1229,6 @@ class DailyRuntimeEvaluationService:
                     }
                 fulfilled.append(risk)
             risks = tuple(fulfilled)
-            completed_series = tuple(
-                s for s in completed_series if s.bars[-1].trade_date >= effective_start
-            )
             saved_risks = []
             for risk in risks:
                 risk_id = daily_hash(
@@ -1232,17 +1252,18 @@ class DailyRuntimeEvaluationService:
             active_risk_branches = [b for b in plan.risk_branches if blocks_new_entry(
                 {"status": "PENDING", "holding_scope": getattr(b, "holding_scope", None)},
                 now.date())]
-            risk_known = series is not None or not active_risk_branches
+            risk_series = completed_series[-1] if completed_series else None
+            risk_known = risk_series is not None or not active_risk_branches
             if isinstance(plan, UnifiedTradePlan) and plan.risk_branches:
                 for severe in (b for b in plan.risk_branches if b.kind == "SEVERE_TECHNICAL"
                                and blocks_new_entry({"status": "PENDING",
                                    "holding_scope": b.holding_scope}, now.date())):
                     risk_minute_target = (inputs.minute_target
-                        if series is not None and inputs.minute_target is not None
-                        and inputs.minute_target.date() == series.bars[-1].trade_date
+                        if risk_series is not None and inputs.minute_target is not None
+                        and inputs.minute_target.date() == risk_series.bars[-1].trade_date
                         else None)
                     risk_known = risk_known and evaluate_unified_condition(severe.condition,
-                        series, facts=facts,
+                        risk_series, facts=facts,
                         bars=inputs.five_minute_bars if risk_minute_target is not None else (),
                         target=risk_minute_target, trading_calendar=inputs.trading_calendar,
                         macd_min_observations=(500 if plan.monitoring is None
@@ -1373,7 +1394,8 @@ class DailyRuntimeEvaluationService:
                 return evaluator(plan, rule, **values)
 
             linked_day = next((day for day in reversed(inputs.session_dates)
-                if datetime.combine(day, time(15), now.tzinfo) <= now), None)
+                if day >= effective_start
+                and datetime.combine(day, time(15), now.tzinfo) <= now), None)
             if isinstance(plan, MarketLinkedTradePlan) and linked_day is not None:
                 for rule in plan.ordinary_rules:
                     if (qfq_blocker or rule.rule_id in review_rules
@@ -1982,7 +2004,17 @@ def _daily_delivery_allowed(session, event, now, source, *, buy_suspension_curre
         if daily_required:
             if set(head["payload"].get("data_blockers", ())) & {
                 "OFFICIAL_DAILY_SESSION_UNVERIFIED",
+                "DAILY_SESSION_OR_BASIS_UNVERIFIED",
+                "DAILY_CALENDAR_GAP",
+                "DAILY_TARGET_BAR_MISSING",
+                "DAILY_HISTORY_BAR_MISSING",
+                "DAILY_BAR_RESPONSE_INVALID",
                 "DAILY_QFQ_PROVIDER_UNAVAILABLE",
+                "DAILY_QFQ_FACTOR_MISSING",
+                "DAILY_QFQ_FACTOR_INVALID",
+                "DAILY_QFQ_FACTOR_UNAVAILABLE",
+                CONTINUITY_UNVERIFIED,
+                FEN_MISMATCH,
                 "CURRENT_QUOTE_BASIS_UNVERIFIED",
                 "PRICE_BASIS_UNVERIFIED",
             }:

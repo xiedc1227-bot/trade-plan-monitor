@@ -8,6 +8,7 @@ import pytest
 
 from trade_plan_monitor.state.index_evidence import RawIndexCandidate
 from trade_plan_monitor.state.index_evidence_flights import (
+    EvidenceFailure,
     EvidenceUnavailable,
     IndexEvidenceFlights,
 )
@@ -242,8 +243,9 @@ def test_distinct_queue_is_bounded_and_cancelled_queue_never_validates():
             flights.run, ("b",), lambda: iter((raw(),)), verify, cancelled=cancelled,
         )
         assert wait_for(flights, "queued_owners", 1)
-        with pytest.raises(EvidenceUnavailable, match="queue is full"):
+        with pytest.raises(EvidenceUnavailable, match="queue is full") as rejected:
             flights.run(("c",), lambda: iter((raw(),)), verify)
+        assert rejected.value.reason is EvidenceFailure.QUEUE_FULL
         cancelled.set()
         with pytest.raises(EvidenceUnavailable):
             queued.result(timeout=1)
@@ -264,10 +266,11 @@ def test_deadline_is_not_renewed_when_waiting_for_distinct_work():
     with ThreadPoolExecutor(1) as pool:
         first = pool.submit(flights.run, ("one",), lambda: iter((raw(),)), verify)
         assert entered.wait(3)
-        with pytest.raises(EvidenceUnavailable, match="deadline"):
+        with pytest.raises(EvidenceUnavailable, match="deadline") as rejected:
             flights.run(
                 ("two",), lambda: iter((raw(),)), verify, deadline=monotonic() + 0.01,
             )
+        assert rejected.value.reason is EvidenceFailure.WAIT_EXPIRED
         assert flights.snapshot()["queued_owners"] == 0
         release.set()
         first.result()

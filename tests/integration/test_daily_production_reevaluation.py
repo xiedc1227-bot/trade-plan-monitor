@@ -18,7 +18,11 @@ import trade_plan_monitor.runtime.production as production
 import trade_plan_monitor.web.monitor_composition as monitor_composition
 from trade_plan_monitor.domain.unified_plan_models import UnifiedTradePlan
 from trade_plan_monitor.runtime.request_control import create_live_tushare_request_controller
-from trade_plan_monitor.runtime.scheduler import DeadlineKind, MarketDeadline
+from trade_plan_monitor.runtime.scheduler import (
+    DEFAULT_OFFICIAL_CLOSE_ATTEMPTS,
+    DeadlineKind,
+    MarketDeadline,
+)
 from trade_plan_monitor.state.models import TradingCalendar
 from trade_plan_monitor.web.app import create_app
 from trade_plan_monitor.web.plan_service import PersistentPlanWebLifecycle
@@ -114,7 +118,10 @@ class ProductionDailyChain:
 
 @pytest.fixture
 def production_chain(tmp_path, monkeypatch):
-    chain = ProductionDailyChain(tmp_path, monkeypatch)
+    # The seeded Friday close must be eligible for subsequent human reevaluation.
+    chain = ProductionDailyChain(
+        tmp_path, monkeypatch, initial_now=datetime(2026, 9, 18, 14, tzinfo=SH),
+    )
     with chain.client:
         state = chain.composition._runtime._run_deadline.__self__
         assert isinstance(state._pipeline, production.ProductionMonitorPipeline)
@@ -122,6 +129,7 @@ def production_chain(tmp_path, monkeypatch):
         chain.runtime = state._pipeline.daily_evaluations
         assert chain.app.state.runtime_lifecycle is chain.composition
         chain.activate()
+        chain.now = datetime(2026, 9, 18, 16, tzinfo=SH)
         with chain.plans._unit_of_work() as work:
             # The synthetic review fixture treats Monday as an exchange holiday.
             holiday = work.daily.session.get(TradingCalendar, ("SSE", date(2026, 9, 21)))
@@ -224,6 +232,43 @@ class DailyRecoverySDK(OfflineSDK):
             ), "adj_factor": "1"}
             for i in range((end - start).days + 1)
         ])
+
+
+def test_missing_target_blocks_until_a_later_official_close_attempt(tmp_path, monkeypatch):
+    class DelayedDailySDK(DailyRecoverySDK):
+        incomplete = True
+
+        def _stock_daily(self, kwargs):
+            frame = super()._stock_daily(kwargs)
+            if self.incomplete:
+                return frame.loc[frame.trade_date != FRIDAY.strftime("%Y%m%d")]
+            return frame
+
+    chain = ProductionDailyChain(
+        tmp_path, monkeypatch, sdk_type=DelayedDailySDK,
+        initial_now=datetime(2026, 9, 18, 14, tzinfo=SH),
+    )
+    with chain.client:
+        chain.activate()
+        for attempt, at in enumerate(DEFAULT_OFFICIAL_CLOSE_ATTEMPTS, start=1):
+            chain.now = datetime.combine(FRIDAY, at, SH)
+            chain.sdk.incomplete = attempt < 3
+            chain.sdk.calls.clear()
+            deadline = MarketDeadline(
+                kind=DeadlineKind.OFFICIAL_CLOSE, trade_date=FRIDAY,
+                due_at=chain.now, close_attempt=attempt,
+            )
+            chain.client.portal.call(chain.composition._runtime._execute_deadline, deadline)
+            current = chain.current()
+            assert current["officialTradeDate"] == str(FRIDAY)
+            if chain.sdk.incomplete:
+                assert current["dataBlockers"] == ["DAILY_TARGET_BAR_MISSING"]
+                assert current["dailyEvidence"] is None
+                assert current["signals"] == []
+                assert not any(name == "adj_factor" for name, _ in chain.sdk.calls)
+            else:
+                assert current["dataBlockers"] == []
+                assert current["dailyEvidence"]["bars"][-1]["trade_date"] == str(FRIDAY)
 
 
 def assert_recovered_official_risk(chain):
