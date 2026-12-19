@@ -258,6 +258,10 @@ class MarketDataIdentityConflictError(RepositoryError):
     code = "MARKET_DATA_IDENTITY_CONFLICT"
 
 
+class MarketHistoryLimitError(RepositoryError):
+    """The requested local history exceeds the bounded repository read."""
+
+
 class PlanVersionRecord(BaseModel):
     """Read-only application DTO for one persisted plan version."""
 
@@ -4346,7 +4350,7 @@ def _date_range(start: date, end: date) -> tuple[date, date]:
 
 def _require_bounded_read(values: Sequence[object], maximum: int) -> None:
     if len(values) > maximum:
-        raise RepositoryError(f"Market history read limit exceeded ({maximum})")
+        raise MarketHistoryLimitError(f"Market history read limit exceeded ({maximum})")
 
 
 def _exchange(value: str) -> str:
@@ -4682,6 +4686,7 @@ __all__ = [
     "LatestQuoteRecord",
     "MaxPositionExceededError",
     "MarketDataIdentityConflictError",
+    "MarketHistoryLimitError",
     "MarketHistoryRepository",
     "MarketReferenceRepository",
     "PlanActivationBlockedError",

@@ -1,11 +1,11 @@
 """Pin the M1 contract and reproduce both prior monitor profiles byte for byte."""
 
 import json
-from copy import deepcopy
 from hashlib import sha256
 
 import pytest
 from scripts import generate_frontend_types as generator
+from tests.contract.test_chart_api_projection import chart_projection
 
 RESEARCH_PATHS = {
     "/api/v1/research/snapshots",
@@ -35,7 +35,7 @@ PREVIOUS = {
 
 
 def research_projection(document):
-    result = deepcopy(document)
+    result = chart_projection(document)
     schemas = result["components"]["schemas"]
     assert RESEARCH_PATHS <= result["paths"].keys() and SCHEMAS <= schemas.keys()
     delta = {

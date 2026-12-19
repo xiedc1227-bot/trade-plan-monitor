@@ -26,6 +26,9 @@ async function prepare(page: Page, overview: ReturnType<typeof overviewFixture>,
   await page.route(`${origin}/api/v1/**`, async route => {
     const path = new URL(route.request().url()).pathname;
     expect(route.request().method()).toBe("GET");
+    if (path === "/api/v1/charts/capabilities") {
+      return route.fulfill({ json: { enhancedEnabled: false, canPrepare: false } });
+    }
     expect(["/api/v1/dashboard", "/api/v1/health", "/api/v1/market-indexes/overview"]).toContain(path);
     await route.fulfill({ json: path.endsWith("/health") ? health : path.endsWith("/overview") ? overview : dashboard,
       headers: { "X-Monitor-Contract-Version": "2" } });

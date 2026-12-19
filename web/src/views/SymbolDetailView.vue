@@ -15,6 +15,7 @@ import MarketIndexChart from "../components/market-index/MarketIndexChart.vue";
 import ReferenceMarketPanel from "../components/market-index/ReferenceMarketPanel.vue";
 import type { ChartRange } from "../components/symbol/PriceChart.vue";
 import { useChartSeries } from "../composables/useChartSeries";
+import type { SymbolHistoryRange } from "../composables/useSymbolDetail";
 import { formatDisplayDateTime, formatDisplayFactValue } from "../formatters/dateTime";
 
 interface Props {
@@ -22,6 +23,9 @@ interface Props {
   detail: SymbolDetailResponse | null;
   error?: string | null;
   events: readonly SymbolEventView[];
+  historyRange?: SymbolHistoryRange | null;
+  enhancedEnabled?: boolean;
+  canPrepare?: boolean;
   loading?: boolean;
   indexBars?: readonly MarketIndexBarView[];
   indexHistoryError?: string | null;
@@ -38,6 +42,9 @@ interface Emits {
 
 const props = withDefaults(defineProps<Props>(), {
   error: null,
+  historyRange: null,
+  enhancedEnabled: false,
+  canPrepare: false,
   loading: false,
   indexBars: () => [],
   indexHistoryError: null,
@@ -47,8 +54,11 @@ const props = withDefaults(defineProps<Props>(), {
   unavailable: null,
 });
 const emit = defineEmits<Emits>();
+const ChartPanel = defineAsyncComponent(() => import("../components/symbol/ChartPanel.vue"));
 const PriceChart = defineAsyncComponent(() => import("../components/symbol/PriceChart.vue"));
+const chartSubject = computed(() => props.detail?.summary ?? props.unavailable);
 const selectedAt = shallowRef<string | null>(null);
+watch(() => chartSubject.value?.symbol, () => { selectedAt.value = null; });
 watch(
   () => props.detail?.summary.symbol,
   async (symbol) => {
@@ -249,14 +259,27 @@ function formatHealth(detailValue: SymbolDetailResponse): string {
         :snapshot-hash="indexHistorySnapshotHash"
       />
 
-      <PriceChart :series="series" :stale="visiblyStale" @range-change="forwardRange" />
+    </template>
+    <ChartPanel
+      v-if="enhancedEnabled && chartSubject"
+      :key="chartSubject.symbol"
+      :symbol="chartSubject.symbol"
+      :observed-at="chartSubject.observedAt"
+      :history-range="historyRange"
+      :can-prepare="canPrepare"
+      :stale="visiblyStale"
+      :overlays="series"
+      @range-change="forwardRange"
+    />
+    <template v-if="detail !== null">
+      <PriceChart v-if="!enhancedEnabled" :series="series" :stale="visiblyStale" @range-change="forwardRange" />
 
       <details class="symbol-detail__panel" open>
-        <summary class="symbol-detail__summary">图表数据表格替代</summary>
-        <p v-if="series.candles.length === 0" class="symbol-detail__empty" data-testid="bars-empty">
+        <summary class="symbol-detail__summary">{{ enhancedEnabled ? '原始监控价位与事件' : '图表数据表格替代' }}</summary>
+        <p v-if="!enhancedEnabled && series.candles.length === 0" class="symbol-detail__empty" data-testid="bars-empty">
           暂无 K 线数据；不会根据其他字段补造价格历史。
         </p>
-        <div class="symbol-detail__table-scroller" tabindex="0" aria-label="K 线数据表，可横向滚动">
+        <div v-if="!enhancedEnabled" class="symbol-detail__table-scroller" tabindex="0" aria-label="K 线数据表，可横向滚动">
           <table class="symbol-detail__table" data-testid="bar-table">
             <caption class="symbol-detail__caption">与价格图表相同的后端 OHLC 事实</caption>
             <thead class="symbol-detail__table-head">
@@ -290,7 +313,7 @@ function formatHealth(detailValue: SymbolDetailResponse): string {
           aria-label="图表叠加事实表，可横向滚动"
         >
           <table class="symbol-detail__table" data-testid="overlay-table">
-            <caption class="symbol-detail__caption">与图表相同的后端叠加事实和事件</caption>
+            <caption class="symbol-detail__caption">后端原始监控事实和事件</caption>
             <thead class="symbol-detail__table-head">
               <tr>
                 <th class="symbol-detail__cell" scope="col">类型</th>
@@ -359,6 +382,11 @@ function formatHealth(detailValue: SymbolDetailResponse): string {
         @select-time="selectTimelineTime"
       />
     </template>
+    <ul v-else-if="enhancedEnabled && events.length" aria-label="已提交事件">
+      <li v-for="event in events" :key="event.eventId">
+        {{ formatDisplayDateTime(event.occurredAt) }} · {{ event.eventType }} · {{ event.messageText ?? event.signalType ?? "—" }}
+      </li>
+    </ul>
   </section>
 </template>
 

@@ -1427,6 +1427,39 @@ export type CertifiedDailyBar = {
 
 export type ChannelErrorCode = "WEBHOOK_DISABLED" | "CONSOLE_WRITE_FAILED" | "WEBHOOK_TIMEOUT" | "WEBHOOK_TRANSPORT" | "UNSAFE_REDIRECT" | "WEBHOOK_REJECTED" | "WEBHOOK_TRANSIENT" | "CHANNEL_FAILURE";
 
+export type ChartCapabilities = {
+  canPrepare: boolean;
+  enhancedEnabled: boolean;
+};
+
+export type ChartGap = {
+  code: string;
+  time: (string) | (null);
+};
+
+export type ChartSeriesItem = {
+  closeYuan: string;
+  highYuan: string;
+  indicators: {
+    [key: string]: (string) | (null);
+  };
+  lowYuan: string;
+  openYuan: string;
+  time: string;
+  volumeShares: number;
+};
+
+export type ChartSeriesView = {
+  asOf: (string) | (null);
+  basisId: (string) | (null);
+  formulaVersion: ("daily-ta-v2" | "ta-v1") | (null);
+  gaps: Array<components["schemas"]["ChartGap"]>;
+  interval: "DAILY" | "FIVE_MINUTES" | "ONE_MINUTE";
+  items: Array<components["schemas"]["ChartSeriesItem"]>;
+  seriesHash: (string) | (null);
+  symbol: string;
+};
+
 export type ClauseDisposition = "MAPPED" | "UNRESOLVED" | "UNSUPPORTED";
 
 export type CollectionAttemptView = {
@@ -7160,6 +7193,10 @@ export interface components {
     CapturedReminder: CapturedReminder;
     CertifiedDailyBar: CertifiedDailyBar;
     ChannelErrorCode: ChannelErrorCode;
+    ChartCapabilities: ChartCapabilities;
+    ChartGap: ChartGap;
+    ChartSeriesItem: ChartSeriesItem;
+    ChartSeriesView: ChartSeriesView;
     ClauseDisposition: ClauseDisposition;
     CollectionAttemptView: CollectionAttemptView;
     CollectionCandidateView: CollectionCandidateView;
@@ -10870,6 +10907,79 @@ export interface paths {
       };
     };
   };
+  "/api/v1/charts/capabilities": {
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["ChartCapabilities"];
+          };
+        };
+        "400": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "401": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "403": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "404": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "405": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "409": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "413": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "429": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "500": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "503": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
   "/api/v1/dashboard": {
     get: {
       parameters: {
@@ -14359,6 +14469,86 @@ export interface paths {
         "200": {
           content: {
             "application/json": components["schemas"]["BarPage"];
+          };
+        };
+        "400": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "401": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "403": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "404": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "405": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "409": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "413": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "429": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "500": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "503": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/v1/symbols/{symbol}/chart-series": {
+    get: {
+      parameters: {
+        query: {
+          endAt: string;
+          interval: "DAILY" | "FIVE_MINUTES" | "ONE_MINUTE";
+          snapshotId?: (string) | (null);
+          startAt: string;
+        };
+        header?: never;
+        path: {
+          symbol: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["ChartSeriesView"];
           };
         };
         "400": {

@@ -692,3 +692,16 @@ OpenAPI 快照 SHA-256：`cec49b90cfd87f8c1df3e334b8c3be0236d2b37a0726417e3ecc03
 - 兼容监控 v1 生成 TypeScript SHA-256：`5b609ff4ad25ed796ec35db4a4f988c1b6c96b1d62fda8dc08e009ffdb5e9a16`
 - 安装式监控 v2 OpenAPI 快照 SHA-256：`a6e7ce5d5457b52c027257a452832d15e823b4434616b00f8486738c547b54e7`
 - 安装式监控 v2 生成 TypeScript SHA-256：`49139d1328086511f0c5a7c2f15818a99a7d78d76419bd731c4c338e66587c0f`
+
+### M1C-02 · 本地增强行情图表
+
+`GET /api/v1/charts/capabilities` 只返回当前应用的 `enhancedEnabled` 和 `canPrepare`。`charts.enhanced_enabled` 默认关闭。只有增强图表与研究服务均启用才可显示准备入口。查询失败时使用原分钟图，`GET /api/v1/symbols/{symbol}/bars` 契约不变。
+
+`GET /api/v1/symbols/{symbol}/chart-series` 接受沪深证券代码、`interval`、含两端的上海时间 `startAt` 和 `endAt`，仅 `DAILY` 可指定同股 `snapshotId`。关闭图表返回 503，快照不存在或错股返回 404，查询错误返回 422。返回 `symbol`、`interval`、`asOf`、`basisId`、`formulaVersion`、`seriesHash`、`items` 和 `gaps`。逐行按 `time` 升序返回十进制字符串 `openYuan`、`highYuan`、`lowYuan`、`closeYuan`，整数 `volumeShares` 与 `indicators`。预热缺值为 `null`，缺口按 `time`、`code` 解释。
+
+日线复用前复权 `daily-ta-v2` 全序列。`FIVE_MINUTES` 从固定起点按 `ta-v1` 过滤并预热，再裁剪视窗。`ONE_MINUTE` 只读窗口内原始记录，指标为空。五分钟含预热或一分钟窗口内超过 10000 根，返回 422，`error.details[0].code` 为 `CHART_WINDOW_TOO_LARGE`。两个读取接口均不补数或触发业务操作。用户确认后才通过 M1 提交准备。
+
+- 兼容监控 v1 OpenAPI 快照 SHA-256：`b998a732b62dc88f202799a142a82d319fc3300316144089b3930e7f27ce6831`
+- 兼容监控 v1 生成 TypeScript SHA-256：`e04a4ffb50fe17a6aa8cb30d4b7c585d2ba3aac072526cf15a5de3269b8f1aeb`
+- 安装式监控 v2 OpenAPI 快照 SHA-256：`b6761043f1582ab1be92fb6e265df71475178c783d387ebce921350ca1f6e9f4`
+- 安装式监控 v2 生成 TypeScript SHA-256：`1033bf9a01a03429725629811f1d3f125cd8de9b6cfd85d3b3078610ec8a994c`

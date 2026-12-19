@@ -20,6 +20,7 @@ export interface SymbolHistoryRange {
 
 export interface UseSymbolDetailOptions {
   readonly api: SymbolApi;
+  readonly includeBars?: MaybeRefOrGetter<boolean>;
   readonly range: MaybeRefOrGetter<SymbolHistoryRange | null>;
   readonly symbol: MaybeRefOrGetter<string>;
 }
@@ -40,6 +41,7 @@ const eventsQueryDefaults = Object.freeze({ limit: 100, offset: 0 });
 export function useSymbolDetail(options: UseSymbolDetailOptions): UseSymbolDetailResult {
   const symbol = toRef(options.symbol);
   const range = toRef(options.range);
+  const includeBars = computed(() => toValue(options.includeBars) !== false);
   const detail = shallowRef<SymbolDetailResponse | null>(null);
   const unavailable = shallowRef<SymbolDetailUnavailableResponse | null>(null);
   const bars = shallowRef<readonly BarView[]>(Object.freeze([]));
@@ -84,7 +86,7 @@ export function useSymbolDetail(options: UseSymbolDetailOptions): UseSymbolDetai
   );
 
   watch(
-    [symbol, range],
+    [symbol, range, includeBars],
     async (_value, _previous, onCleanup) => {
       const currentSymbol = toValue(options.symbol);
       const currentRange = toValue(options.range);
@@ -102,11 +104,11 @@ export function useSymbolDetail(options: UseSymbolDetailOptions): UseSymbolDetai
       historyError.value = null;
       try {
         const [barPage, eventPage] = await Promise.all([
-          options.api.getBars(
+          includeBars.value ? options.api.getBars(
             currentSymbol,
             Object.freeze({ ...currentRange, ...barsQueryDefaults }) satisfies SymbolHistoryQuery,
             { signal: controller.signal },
-          ),
+          ) : null,
           options.api.getEvents(
             currentSymbol,
             Object.freeze({ ...currentRange, ...eventsQueryDefaults }),
@@ -114,11 +116,11 @@ export function useSymbolDetail(options: UseSymbolDetailOptions): UseSymbolDetai
           ),
         ]);
         if (generation !== historyGeneration || controller.signal.aborted) return;
-        bars.value = Object.freeze([...(barPage.items ?? [])]);
+        bars.value = Object.freeze([...(barPage?.items ?? [])]);
         events.value = Object.freeze([...(eventPage.items ?? [])]);
       } catch {
         if (generation === historyGeneration && !controller.signal.aborted) {
-          historyError.value = "K 线和事件历史暂不可用";
+          historyError.value = includeBars.value ? "K 线和事件历史暂不可用" : "事件历史暂不可用";
         }
       } finally {
         if (generation === historyGeneration && !controller.signal.aborted) {

@@ -693,3 +693,16 @@ Submission returns 202, `jobId`, `status` and `Location`. Replaying the same key
 - Compatibility monitor v1 generated TypeScript SHA-256: `5b609ff4ad25ed796ec35db4a4f988c1b6c96b1d62fda8dc08e009ffdb5e9a16`
 - Canonical monitor v2 OpenAPI snapshot SHA-256: `a6e7ce5d5457b52c027257a452832d15e823b4434616b00f8486738c547b54e7`
 - Canonical monitor v2 generated TypeScript SHA-256: `49139d1328086511f0c5a7c2f15818a99a7d78d76419bd731c4c338e66587c0f`
+
+### M1C-02 · Local enhanced market charts
+
+`GET /api/v1/charts/capabilities` exposes only the current app’s `enhancedEnabled` and `canPrepare`. `charts.enhanced_enabled` defaults off. Only when both enhanced charts and research are available may the UI offer preparation. Failed capability reads fall back to the original minute chart. The `GET /api/v1/symbols/{symbol}/bars` contract is unchanged.
+
+`GET /api/v1/symbols/{symbol}/chart-series` accepts a Shanghai or Shenzhen symbol, `interval` and inclusive Shanghai timestamps `startAt` and `endAt`. Only `DAILY` accepts a same-symbol `snapshotId`. Disabled charts return 503, missing or mismatched snapshots 404 and bad queries 422. Returns `symbol`, `interval`, `asOf`, `basisId`, `formulaVersion`, `seriesHash`, `items` and `gaps`. Rows ascend by `time` and contain decimal strings `openYuan`, `highYuan`, `lowYuan`, `closeYuan`, integer `volumeShares` and `indicators`. Warm-up values stay `null`. Gap entries explain `time` and `code`.
+
+Daily charts reuse the full adjusted `daily-ta-v2` series. `FIVE_MINUTES` filters to `ta-v1` and warms up from a fixed origin before slicing. `ONE_MINUTE` reads only raw records in the window and has no indicators. More than 10000 five-minute bars including warm-up or one-minute bars in the window return 422 with `error.details[0].code` equal to `CHART_WINDOW_TOO_LARGE`. Neither read triggers fetching or business actions. Only explicit confirmation submits preparation through M1.
+
+- Compatibility monitor v1 OpenAPI snapshot SHA-256: `b998a732b62dc88f202799a142a82d319fc3300316144089b3930e7f27ce6831`
+- Compatibility monitor v1 generated TypeScript SHA-256: `e04a4ffb50fe17a6aa8cb30d4b7c585d2ba3aac072526cf15a5de3269b8f1aeb`
+- Canonical monitor v2 OpenAPI snapshot SHA-256: `b6761043f1582ab1be92fb6e265df71475178c783d387ebce921350ca1f6e9f4`
+- Canonical monitor v2 generated TypeScript SHA-256: `1033bf9a01a03429725629811f1d3f125cd8de9b6cfd85d3b3078610ec8a994c`

@@ -8,6 +8,8 @@ import type {
   EvidenceFactView,
   SymbolEventView,
 } from "../api/generated";
+import { normalizeShanghaiDateTime } from "../api/shanghaiTime";
+import type { ChartSeriesView } from "../api/symbols";
 
 export interface ChartCandle {
   closeYuan: number;
@@ -64,6 +66,7 @@ export interface ChartEvidenceRow {
 }
 
 export interface ChartSeries {
+  symbol?: string;
   alertMarkers: readonly ChartAlertMarker[];
   candles: readonly ChartCandle[];
   episodeLow: ChartEpisodeLow | null;
@@ -148,6 +151,7 @@ function mapChartSeries(
   decision: AuthoritativeDecisionView | null,
   events: readonly SymbolEventView[],
 ): ChartSeries {
+  const symbol = decision?.symbol ?? bars[0]?.symbol ?? events[0]?.symbol;
   const candles = [...bars]
     .sort((left, right) => compareText(left.barEnd, right.barEnd))
     .map((bar) =>
@@ -172,7 +176,7 @@ function mapChartSeries(
           valueYuan: fenToYuan(decision.episodeLowFen),
         });
   const alertMarkers = [...events]
-    .filter((event) => event.eventType === "ALERT")
+    .filter((event) => event.eventType === "ALERT" && event.symbol === symbol)
     .sort((left, right) => compareText(left.occurredAt, right.occurredAt))
     .map((event) => {
       const anchor = markerAnchor(event.occurredAt, candles, decision?.priceFen ?? null);
@@ -188,6 +192,7 @@ function mapChartSeries(
     });
 
   return freezeSeries({
+    ...(symbol ? { symbol } : {}),
     alertMarkers,
     candles,
     episodeLow,
@@ -373,15 +378,9 @@ function compareText(left: string, right: string): number {
   return left === right ? 0 : left < right ? -1 : 1;
 }
 
-function freezeSeries(series: {
-  alertMarkers: readonly ChartAlertMarker[];
-  candles: readonly ChartCandle[];
-  episodeLow: ChartEpisodeLow | null;
-  evidenceRows: readonly ChartEvidenceRow[];
-  indicators: readonly ChartIndicator[];
-  priceLevels: readonly ChartPriceLevel[];
-}): ChartSeries {
+function freezeSeries(series: ChartSeries): ChartSeries {
   return Object.freeze({
+    ...(series.symbol ? { symbol: series.symbol } : {}),
     alertMarkers: Object.freeze([...series.alertMarkers]),
     candles: Object.freeze([...series.candles]),
     episodeLow: series.episodeLow,
@@ -389,4 +388,78 @@ function freezeSeries(series: {
     indicators: Object.freeze([...series.indicators]),
     priceLevels: Object.freeze([...series.priceLevels]),
   });
+}
+
+export interface ChartSlot {
+  time: string;
+  // On a gap this points at the first real bar *after* the gap.
+  index: number;
+  gap: string | null;
+  candle: [number, number, number, number] | null;
+  volumeShares: number | null;
+  values: Readonly<Record<string, number | null>>;
+}
+
+export interface ChartHistorySeries {
+  history: ChartSeriesView;
+  slots: readonly ChartSlot[];
+  positions: readonly number[];
+  levels: readonly { label: string; valueYuan: number }[];
+  evidence: readonly { name: string; value: [string, number] }[];
+  alerts: readonly { name: string; value: [string, number] }[];
+}
+
+/** Preserve explicit gaps in every pane, without synthesizing prices or volume. */
+export function mapChartHistory(
+  history: ChartSeriesView,
+  overlays?: ChartSeries,
+): ChartHistorySeries {
+  const byTime = new Map<string, ChartSlot>();
+  for (const gap of history.gaps) {
+    const key = normalizeShanghaiDateTime(gap.time);
+    if (key && gap.time && (gap.code === "MISSING_BAR" || gap.code === "SUSPENDED")) {
+      byTime.set(key, {
+        time: gap.time, index: 0, gap: gap.code, candle: null, volumeShares: null, values: {},
+      });
+    }
+  }
+  for (const [index, item] of history.items.entries()) {
+    const values: Record<string, number | null> = {};
+    for (const [name, value] of Object.entries(item.indicators)) {
+      values[name] = value === null ? null : numericValue(value);
+    }
+    // The chart API already returns yuan. The legacy /bars conversion does not apply.
+    byTime.set(normalizeShanghaiDateTime(item.time) ?? item.time, {
+      time: item.time, index, gap: null, values, volumeShares: item.volumeShares,
+      candle: [Number(item.openYuan), Number(item.closeYuan), Number(item.lowYuan), Number(item.highYuan)],
+    });
+  }
+  const slots: ChartSlot[] = [];
+  const positions: number[] = [];
+  for (const key of [...byTime.keys()].sort()) {
+    const slot = byTime.get(key)!;
+    if (slot.gap) slot.index = positions.length;
+    else positions.push(slots.length);
+    slots.push(slot);
+  }
+
+  const levels: ChartHistorySeries["levels"][number][] = [];
+  const evidence: ChartHistorySeries["evidence"][number][] = [];
+  const alerts: ChartHistorySeries["alerts"][number][] = [];
+  // Decision prices are raw. A date alone cannot identify an intraday observation.
+  if (overlays?.symbol === history.symbol && history.interval !== "DAILY" && history.basisId === "RAW") {
+    levels.push(...overlays.priceLevels);
+    if (overlays.episodeLow) levels.push(overlays.episodeLow);
+    for (const fact of overlays.indicators) {
+      const slot = byTime.get(normalizeShanghaiDateTime(fact.time) ?? "");
+      if (slot?.candle && fact.value !== null) {
+        evidence.push({ name: fact.label, value: [slot.time, fact.value] });
+      }
+    }
+    for (const event of overlays.alertMarkers) {
+      const slot = byTime.get(normalizeShanghaiDateTime(event.time) ?? "");
+      if (slot?.candle) alerts.push({ name: event.label, value: [slot.time, slot.candle[1]] });
+    }
+  }
+  return { history, slots, positions, levels, alerts, evidence };
 }

@@ -25,6 +25,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from trade_plan_monitor.config import (
     ApplicationConfiguration,
     CacheConfiguration,
+    ChartConfiguration,
     ResearchConfiguration,
     load_application_config,
 )
@@ -264,6 +265,12 @@ class MonitorWebComposition:
         if self._process_baseline is None or self._process_baseline.configuration is None:
             return None
         return self._process_baseline.configuration.cache
+
+    @property
+    def chart_configuration(self) -> ChartConfiguration | None:
+        if self._process_baseline is None or self._process_baseline.configuration is None:
+            return None
+        return self._process_baseline.configuration.charts
 
     @property
     def research_configuration(self) -> ResearchConfiguration | None:

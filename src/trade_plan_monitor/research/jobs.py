@@ -13,11 +13,11 @@ from anyio import to_thread
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
-from trade_plan_monitor.cache import CacheKey, CacheManager, Namespace, StaleReadError
+from trade_plan_monitor.cache import CacheManager, StaleReadError
 from trade_plan_monitor.config import ResearchConfiguration
 from trade_plan_monitor.market_data.daily_data import DailySeries
-from trade_plan_monitor.market_data.daily_indicators import PARAMETERS, calculate_daily_ta_v2
-from trade_plan_monitor.market_data.series_store import SeriesStore, is_current
+from trade_plan_monitor.market_data.series_indicators import DAILY_FORMULA, daily_indicators
+from trade_plan_monitor.market_data.series_store import SeriesStore
 from trade_plan_monitor.market_data.verified_history import (
     ResearchMarketError,
     history_is_current,
@@ -31,7 +31,6 @@ from trade_plan_monitor.state.research_models import ResearchJob
 from trade_plan_monitor.state.research_repository import canonical_json, content_hash
 
 _LOG = logging.getLogger(__name__)
-_FORMULA = "daily-ta-v2"
 
 
 class MarketAccess(Protocol):
@@ -212,7 +211,7 @@ class ResearchService:
         if series.symbol != symbol:
             raise ResearchMarketError("RESEARCH_IDENTITY_CONFLICT")
         digest = history["seriesHash"]
-        indicators = await self._indicators(series, revision, digest)
+        indicators = await daily_indicators(self._sessions, self._cache, series, revision, digest)
         retrieved = access.now()
         data = await to_thread.run_sync(
             partial(
@@ -234,31 +233,8 @@ class ResearchService:
             "sourceRevision": revision,
             "seriesHash": digest,
             "basisId": series.basis_id,
-            "formulaVersion": _FORMULA,
+            "formulaVersion": DAILY_FORMULA,
             **data,
         }
         guard()
         await to_thread.run_sync(self._jobs.complete, job.job_id, body, guard)
-
-    async def _indicators(self, series: DailySeries, revision: int, digest: str) -> tuple:
-        def verify() -> bool:
-            with self._sessions() as session:
-                return is_current(session, series.symbol, revision, digest)
-
-        async def calculate() -> tuple:
-            return await to_thread.run_sync(calculate_daily_ta_v2, series)
-
-        key = CacheKey(
-            Namespace.INDICATORS,
-            series.symbol,
-            revision=revision,
-            source=series.provider,
-            interval="DAILY",
-            cutoff=series.cutoff.isoformat(),
-            basis_id=series.basis_id,
-            series_hash=digest,
-            formula_version=_FORMULA,
-            warmup_start=series.bars[0].trade_date.isoformat(),
-            parameters=(("parameters", content_hash(PARAMETERS)),),
-        )
-        return await self._cache.get_or_load(key, calculate, verify=verify)

@@ -15,6 +15,7 @@ from trade_plan_monitor.backtest.service_lifecycle import LazyBacktestLifecycle
 from trade_plan_monitor.cache import CacheManager
 from trade_plan_monitor.config import CacheConfiguration
 from trade_plan_monitor.research.jobs import ResearchService
+from trade_plan_monitor.web.chart_service import ChartService
 from trade_plan_monitor.web.errors import ApiError, ApiErrorCode
 from trade_plan_monitor.web.origin_guard import (
     DEFAULT_WEB_PORT,
@@ -166,9 +167,15 @@ def create_runtime_lifespan(
                 backtest = LazyBacktestLifecycle(backtest_lifecycle_factory)
                 backtest_stop = backtest.stop
                 app.state.backtest_lifecycle = backtest
+            charts = getattr(runtime, "chart_configuration", None)
+            sessions = getattr(runtime, "research_sessions", None)
+            if charts and charts.enhanced_enabled and sessions is not None:
+                app.state.chart_service = ChartService(sessions, app.state.cache_manager)
             async with _research_lifespan(app, runtime):
                 yield
         finally:
+            if hasattr(app.state, "chart_service"):
+                del app.state.chart_service
             try:
                 try:
                     await _close_cache(app)

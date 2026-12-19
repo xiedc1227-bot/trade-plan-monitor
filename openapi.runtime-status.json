@@ -9540,6 +9540,207 @@
         "title": "ChannelErrorCode",
         "type": "string"
       },
+      "ChartCapabilities": {
+        "additionalProperties": false,
+        "properties": {
+          "canPrepare": {
+            "title": "Canprepare",
+            "type": "boolean"
+          },
+          "enhancedEnabled": {
+            "title": "Enhancedenabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enhancedEnabled",
+          "canPrepare"
+        ],
+        "title": "ChartCapabilities",
+        "type": "object"
+      },
+      "ChartGap": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "time": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time"
+          }
+        },
+        "required": [
+          "time",
+          "code"
+        ],
+        "title": "ChartGap",
+        "type": "object"
+      },
+      "ChartSeriesItem": {
+        "additionalProperties": false,
+        "properties": {
+          "closeYuan": {
+            "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+            "title": "Closeyuan",
+            "type": "string"
+          },
+          "highYuan": {
+            "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+            "title": "Highyuan",
+            "type": "string"
+          },
+          "indicators": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Indicators",
+            "type": "object"
+          },
+          "lowYuan": {
+            "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+            "title": "Lowyuan",
+            "type": "string"
+          },
+          "openYuan": {
+            "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+            "title": "Openyuan",
+            "type": "string"
+          },
+          "time": {
+            "title": "Time",
+            "type": "string"
+          },
+          "volumeShares": {
+            "maximum": 9007199254740991.0,
+            "minimum": 0.0,
+            "title": "Volumeshares",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "time",
+          "openYuan",
+          "highYuan",
+          "lowYuan",
+          "closeYuan",
+          "volumeShares",
+          "indicators"
+        ],
+        "title": "ChartSeriesItem",
+        "type": "object"
+      },
+      "ChartSeriesView": {
+        "additionalProperties": false,
+        "properties": {
+          "asOf": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Asof"
+          },
+          "basisId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Basisid"
+          },
+          "formulaVersion": {
+            "anyOf": [
+              {
+                "enum": [
+                  "daily-ta-v2",
+                  "ta-v1"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Formulaversion"
+          },
+          "gaps": {
+            "items": {
+              "$ref": "#/components/schemas/ChartGap"
+            },
+            "title": "Gaps",
+            "type": "array"
+          },
+          "interval": {
+            "enum": [
+              "DAILY",
+              "FIVE_MINUTES",
+              "ONE_MINUTE"
+            ],
+            "title": "Interval",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ChartSeriesItem"
+            },
+            "maxItems": 10000,
+            "title": "Items",
+            "type": "array"
+          },
+          "seriesHash": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Serieshash"
+          },
+          "symbol": {
+            "pattern": "^[0-9]{6}\\.(SH|SZ)$",
+            "title": "Symbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol",
+          "interval",
+          "asOf",
+          "basisId",
+          "formulaVersion",
+          "seriesHash",
+          "items",
+          "gaps"
+        ],
+        "title": "ChartSeriesView",
+        "type": "object"
+      },
       "ClauseDisposition": {
         "enum": [
           "MAPPED",
@@ -61388,6 +61589,138 @@
         ]
       }
     },
+    "/api/v1/charts/capabilities": {
+      "get": {
+        "description": "Advertise effective local switches without exposing provider configuration.",
+        "operationId": "get_chart_capabilities_api_v1_charts_capabilities_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChartCapabilities"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Method Not Allowed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Get Chart Capabilities",
+        "tags": [
+          "monitor"
+        ]
+      }
+    },
     "/api/v1/dashboard": {
       "get": {
         "operationId": "get_dashboard_api_v1_dashboard_get",
@@ -69858,6 +70191,200 @@
           }
         },
         "summary": "List Symbol Bars",
+        "tags": [
+          "monitor"
+        ]
+      }
+    },
+    "/api/v1/symbols/{symbol}/chart-series": {
+      "get": {
+        "operationId": "get_chart_series_api_v1_symbols__symbol__chart_series_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "symbol",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9]{6}\\.(SH|SZ)$",
+              "title": "Symbol",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "interval",
+            "required": true,
+            "schema": {
+              "enum": [
+                "DAILY",
+                "FIVE_MINUTES",
+                "ONE_MINUTE"
+              ],
+              "title": "Interval",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "startAt",
+            "required": true,
+            "schema": {
+              "format": "date-time",
+              "title": "Startat",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "endAt",
+            "required": true,
+            "schema": {
+              "format": "date-time",
+              "title": "Endat",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "snapshotId",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Snapshotid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChartSeriesView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Method Not Allowed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Get Chart Series",
         "tags": [
           "monitor"
         ]
