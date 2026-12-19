@@ -4,6 +4,7 @@ import type {
 } from "../api/generated";
 import { ApiClientError } from "../api/transport";
 import { isShanghaiDateTime } from "../api/shanghaiTime";
+import { useTradeInvalidation } from "./useTradeInvalidation";
 
 export type TradeRequest = <T>(url: string, body?: object, key?: string) => Promise<T>;
 export function parseTradePrice(input: string): number | null | undefined {
@@ -101,7 +102,8 @@ export function sameOffer(a: TradeOffer, b: TradeOffer | null) {
 type Attempt = { offer: TradeOffer; key: string };
 
 /** Retain the exact command on ambiguous failures. Never retry with refreshed revisions or price. */
-export function useTradeConfirmation(request: TradeRequest, refresh: () => Promise<void>) {
+export function useTradeConfirmation(request: TradeRequest, refresh: () => Promise<void>, invalidate: (symbol: string | null) => void) {
+  const notify = useTradeInvalidation(invalidate);
   const submitting = shallowRef(false);
   const pending = shallowRef<Attempt | null>(null);
   const completed = shallowRef<TradeOffer | null>(null);
@@ -132,6 +134,7 @@ export function useTradeConfirmation(request: TradeRequest, refresh: () => Promi
         throw new Error("成交回执与本次登记不一致，请核对原回执。");
       completed.value = attempt.offer;
       pending.value = null;
+      notify(symbol);
       const priceSource = command.actualPriceFen == null ? "当前行情价" : "实际成交价";
       message.value = `已一次完成模拟${side === "BUY" ? "买入" : "卖出"}${receipt.quantity}股，` +
         `${priceSource}${(receipt.priceFen / 100).toFixed(2)}元。${symbol} 持仓 ${before} 股 → ${receipt.inventory.totalQty} 股。回执 ${receipt.simulationId}`;

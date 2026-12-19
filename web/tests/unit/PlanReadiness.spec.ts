@@ -60,6 +60,181 @@ afterEach(() => {
 });
 
 describe("readiness wire and actual presentation", () => {
+  function mixedClose() {
+    const value = assessment();
+    value.summary = "UNKNOWN"; value.freshUntil = null; value.snapshot.scope = "MIXED";
+    value.axes[2]!.observation = observation(); value.axes[3]!.observation = observation();
+    value.axes[5] = { axis: "NOTIFICATION_DELIVERY", state: "UNKNOWN", reason: "DELIVERY_UNVERIFIED" };
+    value.rules = ["risk", "price", "volume"].map(id => {
+      const item = rule("CONDITION_FALSE", id);
+      const facts = item.facts;
+      facts.ownerKind = id === "risk" ? "RISK_BRANCH" : "ALERT_RULE";
+      facts.side = id === "risk" ? "SELL" : null;
+      facts.observation = observation();
+      facts.expectedTarget = facts.evaluatedTarget = { kind: "OFFICIAL_CLOSE", trade_date: "2026-11-13" };
+      if (id === "risk") facts.risk = {
+        current: { target: facts.evaluatedTarget, evaluated_at: stamp(), activation_revision: 1,
+          plan_version_id: A, content_hash: HASH, review_id: B, risk_identity: id,
+          kind: "SEVERE_TECHNICAL", evidence: null, ordinary_close: null },
+        maintenance: { axis: "DATA_EVALUATION", state: "PASS" },
+        obligation: { riskId: id, revision: 2, kind: "SEVERE_TECHNICAL", status: "CLEAR",
+          confirmedTradeDate: null, earliestExecutionDate: null, fulfilledAt: null, blockers: [] },
+      };
+      return item;
+    });
+    return value;
+  }
+
+  it("explains completed comparisons independently of an unverified notification receipt", async () => {
+    const wrapper = mountReadiness(vi.fn<typeof fetch>().mockResolvedValue(response(mixedClose())));
+    await flushPromises();
+    const summary = wrapper.get('[role="status"]').text();
+    expect(summary).toContain("综合就绪状态 · 尚未确定");
+    expect(summary).toContain("本次读取时，监控进程和数据检查通过，3 条规则已完成判断");
+    expect(summary).toContain("通知送达尚未验证");
+    expect(wrapper.text()).toContain("风险义务：本轮未触发");
+    expect(wrapper.text()).not.toMatch(/监控已就绪|已送达/);
+  });
+
+  it("keeps the readiness receipt separate from a verified closed session", async () => {
+    const value = mixedClose();
+    const evaluatedAt = "2026-11-13T17:00:00+08:00";
+    value.axes[3] = { axis: "DATA_EVALUATION", state: "UNKNOWN", reason: "AUTHORITY_UNAVAILABLE",
+      observation: { ...observation("CACHED"), asOf: evaluatedAt } };
+    const alert = value.rules[1]!;
+    alert.state = "UNKNOWN";
+    alert.reason = "AUTHORITY_UNAVAILABLE";
+    alert.facts.observation = value.axes[3]!.observation!;
+    alert.facts.evaluatedTarget = null;
+    alert.facts.evaluatedAt = null;
+    alert.facts.rootOutcome = null;
+    const wrapper = mountReadiness(vi.fn<typeof fetch>().mockResolvedValue(response(value)));
+    const closed = { date: "2026-11-13", evaluatedAt, label: "休市待机 · 上一交易日收盘判断已完成", next: "2026-11-16 15:20",
+      planVersionId: A, activationRevision: 1, runtimeGeneration: A };
+    await flushPromises();
+    await wrapper.setProps({ closed });
+    const summary = () => wrapper.get('[role="status"]').text();
+    expect(summary()).toContain(closed.label);
+    expect(summary()).toContain("本轮就绪状态 · 尚未确定");
+    expect(summary()).toContain("通知送达尚未验证");
+    expect(summary()).toContain(closed.next);
+    expect(wrapper.text()).toContain("休市期间保留上次判断");
+    expect(wrapper.text()).toContain("上次收盘判断见 2026-11-13 的历史记录");
+    expect(summary()).not.toMatch(/监控已就绪|3 条规则已完成判断/);
+    await wrapper.setProps({ closed: { ...closed, activationRevision: 2 } });
+    expect(summary()).not.toContain(closed.label);
+    await wrapper.setProps({ closed: { ...closed, evaluatedAt: "2026-11-13T17:00:01+08:00" } });
+    expect(summary()).not.toContain(closed.label);
+    expect(wrapper.text()).toContain("当前运行依据不可用");
+    expect(wrapper.text()).not.toContain("上次收盘判断见");
+    await wrapper.setProps({ closed, monitorWait: "等待首次心跳。" });
+    expect(summary()).not.toContain(closed.label);
+  });
+
+  function closedRiskCase() {
+    const value = mixedClose();
+    const evaluatedAt = "2026-11-13T17:00:00+08:00";
+    const cached = { ...observation("CACHED"), asOf: evaluatedAt, expiresAt: null };
+    value.axes[3] = { axis: "DATA_EVALUATION", state: "UNKNOWN", reason: "AUTHORITY_UNAVAILABLE", observation: cached };
+    const row = value.rules[0]!;
+    const risk = row.facts.risk!;
+    row.state = "UNKNOWN"; row.reason = "AUTHORITY_UNAVAILABLE";
+    row.facts.evaluatedAt = null; row.facts.evaluatedTarget = null; row.facts.rootOutcome = null;
+    row.facts.observation = { ...cached, asOf: null, evidenceRefs: ["risk:risk"] };
+    risk.current = null;
+    risk.maintenance = { axis: "DATA_EVALUATION", state: "UNKNOWN", reason: "DEPENDENCY_UNVERIFIED",
+      observation: { ...cached, evidenceRefs: ["risk"] } };
+    const closed = { date: "2026-11-13", evaluatedAt, label: "休市待机 · 上一交易日收盘判断已完成", next: "2026-11-16 15:20",
+      planVersionId: A, activationRevision: 1, runtimeGeneration: A,
+      riskHistory: [{ ownerId: "risk", riskId: "risk", revision: 2, kind: "SEVERE_TECHNICAL" as const, contentHash: HASH }] };
+    return { value, closed, row, risk };
+  }
+
+  it("explains a verified previous close even when the risk observation itself has no current comparison", async () => {
+    const { value, closed } = closedRiskCase();
+    const wrapper = mountReadiness(vi.fn<typeof fetch>().mockResolvedValue(response(value)));
+    await flushPromises();
+    const riskText = () => wrapper.get(".plan-readiness__rules > li").text();
+    expect(riskText()).toContain("当前运行依据不可用");
+    await wrapper.setProps({ closed });
+    expect(riskText()).toContain("2026-11-13");
+    expect(riskText()).toContain("上次收盘未触发");
+    expect(riskText()).toContain("本轮尚未判断");
+    expect(riskText()).toContain("暂无待执行风险");
+    expect(riskText()).not.toMatch(/当前运行依据不可用|本轮未触发|原属依据未验证|本轮触发情况待核实/);
+    expect(wrapper.text()).not.toContain("监控已就绪");
+    await wrapper.setProps({ monitorWait: "等待首次心跳" });
+    expect(riskText()).not.toContain("未触发");
+  });
+
+  it.each(["noProof", "wrongRule", "revision", "target", "maintenance", "blocker", "source", "owner", "live"])(
+    "keeps a cached risk unverified with %s", async fault => {
+      const { value, closed, row, risk } = closedRiskCase();
+      if (fault === "noProof") closed.riskHistory = [];
+      if (fault === "wrongRule") closed.riskHistory[0]!.ownerId = "another";
+      if (fault === "revision") risk.obligation!.revision++;
+      if (fault === "target") row.facts.expectedTarget = { kind: "OFFICIAL_CLOSE", trade_date: "2026-11-12" };
+      if (fault === "maintenance") risk.maintenance.observation!.asOf = stamp(-1);
+      if (fault === "blocker") risk.obligation!.blockers.push("SEVERE_RISK_WINDOW_EXPIRED");
+      if (fault === "source") risk.maintenance.observation!.evidenceRefs = ["another"];
+      if (fault === "owner") closed.riskHistory[0]!.contentHash = "d".repeat(64);
+      if (fault === "live") row.facts.observation!.availability = "CURRENT";
+      const wrapper = mountReadiness(vi.fn<typeof fetch>().mockResolvedValue(response(value)));
+      await flushPromises();
+      await wrapper.setProps({ closed });
+      const text = wrapper.get(".plan-readiness__rules > li").text();
+      expect(text).not.toContain("上次收盘未触发");
+      expect(text).toContain("当前运行依据不可用");
+    });
+
+  it("marks the readiness receipt as a point-in-time read until transport verification", async () => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(response(mixedClose()));
+    const wrapper = mountReadiness(fetcher);
+    await flushPromises();
+    await wrapper.setProps({ monitorWait: "等待首次心跳。" });
+    expect(wrapper.get('[role="status"] strong').text()).toContain("实时状态待核验");
+    expect(wrapper.get('[role="status"]').text()).toContain("等待首次心跳");
+    expect(wrapper.text()).toContain("读取时：条件未成立");
+    await wrapper.setProps({ monitorWait: "" });
+    expect(wrapper.get('[role="status"] strong').text()).toContain("尚未确定");
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["missing", "waiting", "cached", "maintenance", "wrong-target", "expired"])(
+    "never turns CLEAR into an unsupported negative for %s", async scenario => {
+      const value = mixedClose(), risk = value.rules[0]!;
+      if (scenario === "missing") risk.state = "MISSING_INPUT";
+      if (scenario === "waiting") risk.state = "AWAITING_FIRST_EVALUATION";
+      if (scenario === "cached") risk.facts.observation = observation("CACHED");
+      if (scenario === "maintenance") risk.facts.risk!.current = null;
+      if (scenario === "wrong-target") risk.facts.evaluatedTarget = { kind: "OFFICIAL_CLOSE", trade_date: "2026-11-12" };
+      if (scenario === "expired") risk.facts.risk!.obligation!.blockers = ["SEVERE_RISK_WINDOW_EXPIRED"];
+      const wrapper = mountReadiness(vi.fn<typeof fetch>().mockResolvedValue(response(value))); await flushPromises();
+      expect(wrapper.text()).not.toMatch(/未触发|SEVERE_RISK_WINDOW_EXPIRED/);
+      if (scenario === "expired") expect(wrapper.text()).toContain("已触发，执行期已过，未成交，不顺延");
+      else {
+        expect(wrapper.text()).toContain("本轮触发情况待核实");
+        expect(wrapper.get('[role="status"]').text()).not.toContain("已完成判断");
+      }
+    });
+
+  it("keeps unavailable process evidence and blocked delivery distinct", async () => {
+    const value = mixedClose();
+    value.axes[2]!.state = "UNKNOWN"; value.axes[5] = { axis: "NOTIFICATION_DELIVERY", state: "BLOCKED" };
+    const wrapper = mountReadiness(vi.fn<typeof fetch>().mockResolvedValue(response(value))); await flushPromises();
+    const summary = wrapper.get('[role="status"]').text();
+    expect(summary).toContain("未能确认当前监控进程");
+    expect(summary).toContain("通知服务受阻");
+    expect(summary).not.toMatch(/已完成判断|通知送达尚未验证/);
+  });
+
+  it("rejects an invalid risk blocker list before rendering it", async () => {
+    const value = mixedClose();
+    Object.assign(value.rules[0]!.facts.risk!.obligation!, { blockers: "SEVERE_RISK_WINDOW_EXPIRED" });
+    await expect(createPlanReadinessApi(vi.fn<typeof fetch>().mockResolvedValue(response(value))).get(A))
+      .rejects.toMatchObject({ code: "INVALID_RESPONSE" });
+  });
+
   it("reads the approved resource with cancellation and a 1MiB raw-byte bound", async () => {
     const controller = new AbortController();
     const fetcher = vi.fn<typeof fetch>().mockResolvedValue(response(assessment()));

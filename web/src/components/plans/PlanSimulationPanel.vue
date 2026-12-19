@@ -1,10 +1,14 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, shallowRef, useTemplateRef, watch } from "vue";
+import { computed, inject, nextTick, onMounted, shallowRef, useTemplateRef, watch } from "vue";
 import type { DailyStateView, DailyInventoryResource, PlanVersionView, DailyRuleReminderState } from "../../api/generated";
 import { ApiClientError } from "../../api/transport";
 import { readTradeState, sameOffer, shanghaiDay as day, tradeOffer, useTradeConfirmation, type TradeOffer } from "../../composables/useTradeConfirmation";
 import TradeConfirmation from "./TradeConfirmation.vue";
+import PlanInventorySummary from "./PlanInventorySummary.vue";
 import { planBlockerLabel } from "../../formatters/planBlocker";
+import { runtimeContextKey } from "../../runtime-status/context";
+import { closeJudgment, currentEvaluation, evaluationTime, evaluationWait, monitorWait, reasonLabel } from "../../runtime-status/presentation";
+import { closedPlanSession } from "../../runtime-status/closedRisk";
 import PlanOperationForm from "./PlanOperationForm.vue";
 import PlanCalendarPreparation from "./PlanCalendarPreparation.vue";
 import TradeReconciliationPanel from "./TradeReconciliationPanel.vue";
@@ -16,12 +20,18 @@ import PlanExceptionApproval from "./PlanExceptionApproval.vue";
 import P3CapitalOpening from "./P3CapitalOpening.vue";
 import P3CapitalAssessment from "./P3CapitalAssessment.vue";
 import P3CapitalRuntime from "./P3CapitalRuntime.vue";
+import PlanRiskCard from "./PlanRiskCard.vue";
 import { type Json, type Schema } from "./planSchema";
-const props = defineProps<{ version: PlanVersionView; request: <T>(url: string, body?: object, key?: string) => Promise<T> }>();
+const props = defineProps<{
+  version: PlanVersionView;
+  operationSchemas?: Record<string, Schema>;
+  request: <T>(url: string, body?: object, key?: string) => Promise<T>;
+}>();
 const inventory = shallowRef<DailyInventoryResource | null>(null);
 const runtime = shallowRef<DailyStateView | null>(null);
 const authorityRevision = shallowRef(0);
-const schemas = shallowRef<Record<string, Schema>>({});
+const standaloneSchemas = shallowRef<Record<string, Schema>>({});
+const schemas = computed(() => props.operationSchemas ?? standaloneSchemas.value);
 const selected = shallowRef("FACT");
 const riskKind = shallowRef("SEVERE_TECHNICAL");
 const factSignalId = shallowRef("");
@@ -30,7 +40,7 @@ const factChoices = computed(() => reviewedFactChoices(props.version));
 const selectedFact = computed(() => factChoices.value.find(choice => choice.key === factSelectionKey.value) ?? null);
 const editing = shallowRef(false);
 const { submitting, pending, completed, message, failure, submit: confirmTrade, reset } =
-  useTradeConfirmation(props.request, refresh);
+  useTradeConfirmation(props.request, refresh, invalidateTradeState);
 const preparingCalendar = shallowRef(false);
 const busy = computed(() => editing.value || submitting.value || preparingCalendar.value);
 const error = shallowRef("");
@@ -48,12 +58,7 @@ watch(versionKey, () => {
   reset();
   factSelectionKey.value = ""; factSignalId.value = ""; commandNonce.value = crypto.randomUUID();
   inventory.value = null; runtime.value = null; error.value = ""; notice.value = "";
-  if (mounted) {
-    const expected = versionKey(), pending = refresh(), sequence = refreshSequence;
-    void pending.catch(() => {
-      if (expected === versionKey() && sequence === refreshSequence) error.value = "当前状态不可用，请重新读取。";
-    });
-  }
+  if (mounted) reloadTradeState();
 }, { flush: "sync" });
 watch(factSelectionKey, () => { commandNonce.value = crypto.randomUUID(); }, { flush: "sync" });
 watch(factSignalId, () => { factSelectionKey.value = ""; commandNonce.value = crypto.randomUUID(); }, { flush: "sync" });
@@ -79,7 +84,7 @@ const reminderDraftState = computed(() => reminderOnly.value && props.version.st
   : null);
 const reassessedRisk = computed(() => runtime.value?.snapshot?.risks.find(r => r.kind === riskKind.value));
 const hiddenFields = computed(() => selected.value === "POSITION" ? ["symbol", "expectedRevision"] : selected.value === "REASSESSMENT" ? ["symbol", "riskId", "planVersionId", "contentHash", "expectedRevision"] : ["planVersionId", "contentHash", "expectedRevision", "factId", "signalId", "conditionSelection", ...(selectedFact.value ? ["kind"] : [])]);
-const stateLabels: Record<string, string> = { CURRENT: "当前评估", AWAITING_EVALUATION: "等待首次评估", INACTIVE: "未启用", UNSUPPORTED: "历史数据不支持模拟", CONFIRMED: "已确认", READY: "可以模拟交易", SIMULATED: "已完成模拟", EXPIRED: "本次权限已过期", INVALIDATED: "信号已失效", CLEAR: "未触发", PENDING: "等待下一收盘确认", OBSERVATION: "继续观察，停止新增", FULFILLED: "风险退出已完成" };
+const stateLabels: Record<string, string> = { CURRENT: "当前评估", AWAITING_EVALUATION: "等待首次评估", INACTIVE: "未启用", UNSUPPORTED: "历史数据不支持模拟", CONFIRMED: "已确认", READY: "可以模拟交易", SIMULATED: "已完成模拟", EXPIRED: "本次权限已过期", INVALIDATED: "信号已失效" };
 const openingBlockerLabels = new Map([
   ["A1_OPEN_PRICE_UNVERIFIED", "等待核验执行日正式开盘价"],
   ["A1_OPEN_PRICE_ABOVE_LIMIT", "执行日正式开盘价高于计划上限，今天不买入"],
@@ -98,6 +103,53 @@ const formBlocked = computed(() => runtime.value?.status === "UNSUPPORTED" || in
 const riskAction = computed(() => runtime.value?.snapshot?.riskAction);
 const reminders = computed<readonly DailyRuleReminderState[]>(() => runtime.value?.snapshot?.alerts ?? []);
 const currentVersion = computed(() => runtime.value?.status === "CURRENT" && runtime.value.snapshot?.planVersionId === props.version.id);
+const monitor = inject(runtimeContextKey, null);
+const monitoredPlan = computed(() => monitor?.store.snapshot?.symbols.find(row =>
+  row.planFamily === "CONDITION_PLAN" && row.symbol === props.version.symbol &&
+  row.planVersionId === props.version.id && row.planHash === props.version.planHash));
+const closed = computed(() => {
+  const row = monitoredPlan.value, detail = runtime.value?.snapshot;
+  return monitor && row && detail && currentVersion.value && props.version.status === "ACTIVE"
+    ? closedPlanSession(monitor.store, row, props.version, detail) : null;
+});
+const previousRiskIds = computed(() => new Set(closed.value?.riskHistory?.map(item => item.riskId)));
+const previousInventory = computed(() => closed.value && runtime.value?.snapshot?.inventory
+  ? { date: closed.value.date, inventory: runtime.value.snapshot.inventory } : null);
+// Reload only on a Shanghai date change. A heartbeat is not an inventory update.
+watch(() => monitor?.store.observedAt?.slice(0, 10), (date, oldDate) => {
+  if (!mounted || !date || !oldDate || date === oldDate) return;
+  inventory.value = null;
+  runtime.value = null;
+  reloadTradeState();
+});
+// The dashboard verifies display freshness only. Trade commands still use the dedicated runtime and inventory checks.
+const verified = computed(() => {
+  if (!currentVersion.value || !runtime.value?.snapshot) return false;
+  if (!monitor) return true;
+  return props.version.status === "ACTIVE" && !!monitoredPlan.value &&
+    currentEvaluation(monitor.store, monitoredPlan.value, runtime.value.snapshot);
+});
+const wait = computed(() => {
+  if (!monitor || props.version.status !== "ACTIVE") return "";
+  const row = monitoredPlan.value;
+  return row && currentVersion.value && runtime.value?.snapshot
+    ? evaluationWait(monitor.store, row, runtime.value.snapshot) : monitorWait(monitor.store);
+});
+const evaluationLabel = computed(() => {
+  const state = runtime.value;
+  if (!state) return "";
+  if (state.status === "UNSUPPORTED") return stateLabels.UNSUPPORTED;
+  if (props.version.status === "DRAFT") return "未启用";
+  if (props.version.status === "SUPERSEDED") return "已被替换";
+  if (!monitor) return stateLabels[state.status];
+  const row = monitoredPlan.value;
+  if (!row || monitor.store.transport !== "LIVE" || monitor.store.error) return "监控结果待核验";
+  if (verified.value) return closeJudgment(row.scope) ?? stateLabels.CURRENT;
+  if (closed.value) return closed.value.label;
+  if (row.availability === "CURRENT") return "评估记录待核验，请刷新当前状态";
+  if (row.availability === "UNAVAILABLE" && row.reasonCode === "AWAITING_FIRST_EVALUATION") return stateLabels.AWAITING_EVALUATION;
+  return closeJudgment(row.scope, false) ?? (row.scope.reasonCode ? reasonLabel(row.scope.reasonCode) : "监控结果待核验");
+});
 const capitalPolicy = computed(() => {
   try {
     const value = JSON.parse(props.version.planJson);
@@ -127,6 +179,19 @@ async function refresh() {
   if (expected !== versionKey() || sequence !== refreshSequence) return;
   inventory.value = state.inventory; runtime.value = state.runtime;
   authorityRevision.value++;
+}
+function reloadTradeState() {
+  const expected = versionKey(), pending = refresh(), sequence = refreshSequence;
+  void pending.catch(() => {
+    if (expected === versionKey() && sequence === refreshSequence) error.value = "当前状态不可用，请重新读取。";
+  });
+}
+function invalidateTradeState(symbol: string | null) {
+  if (symbol && symbol !== props.version.symbol) return;
+  if (!symbol && !riskOffer.value && !signals.value.some(row => row.offer)) return;
+  inventory.value = null;
+  runtime.value = null;
+  reloadTradeState();
 }
 async function refreshCurrent() {
   if (busy.value) return;
@@ -167,7 +232,13 @@ async function submit(value: Json) {
 }
 onMounted(async () => {
   mounted = true;
-  try { const contract = await props.request<{ operationSchemas: Record<string, Schema> }>("/api/v1/plan-editor-schema"); schemas.value = contract.operationSchemas; await refresh(); }
+  try {
+    if (!props.operationSchemas) {
+      const contract = await props.request<{ operationSchemas: Record<string, Schema> }>("/api/v1/plan-editor-schema");
+      standaloneSchemas.value = contract.operationSchemas;
+    }
+    await refresh();
+  }
   catch (cause) { error.value = cause instanceof Error ? cause.message : "当前状态不可用"; }
   await nextTick();
   if (window.location.hash === "#daily-operations") panel.value?.scrollIntoView?.();
@@ -185,13 +256,15 @@ onMounted(async () => {
     <P3CapitalOpening v-if="capitalPolicy" :plan-version-id="version.id" :symbol="version.symbol"
       :cost-required="capitalPolicy.mode === 'OPEN_COST_CAP'" :current="currentVersion && !busy"
       :authority-revision="authorityRevision" :request="request" @refresh="refreshCurrent" />
-    <dl v-if="inventory?.snapshot" class="daily-operations__inventory"><dt>模拟总持仓</dt><dd>{{ inventory.snapshot.totalQty ?? '待初始化' }}股</dd><dt>模拟CORE / TACTICAL</dt>
-      <dd>{{ inventory.snapshot.coreQty ?? '待初始化' }} / {{ inventory.snapshot.tacticalQty ?? '待初始化' }}股</dd>
-      <dt>可卖CORE / TACTICAL（系统计算T+1）</dt><dd>{{ inventory.snapshot.sellableCore ?? '待初始化' }} / {{ inventory.snapshot.sellableTactical ?? '待初始化' }}股</dd></dl>
-    <div v-if="runtime" class="daily-runtime"><h3>{{ reminderDraftState ?? `计划当前状态：${stateLabels[runtime.status] ?? runtime.status}` }}</h3>
+    <PlanInventorySummary v-if="inventory?.snapshot" :inventory="inventory" :previous="previousInventory" />
+    <div v-if="runtime" class="daily-runtime"><h3>{{ reminderDraftState ?? `计划当前状态：${evaluationLabel}` }}</h3>
+      <p v-if="closed">上一交易日 {{ closed.date }}<span v-if="closed.next"> · 下次判断 {{ closed.next }}</span></p>
+      <p v-if="wait" role="status">{{ wait }}</p>
       <p v-if="reminderOnly && inventory?.status === 'UNSUPPORTED'" role="status">模拟库存受历史记录或存储结构兼容性限制。仅提醒规则不依赖模拟库存；是否监测仍取决于本版本的人工审核和启用状态。</p>
       <template v-if="runtime.snapshot">
-        <MarketLinkageEvidence v-for="decision in runtime.snapshot.marketLinkage ?? []" :key="decision.rule_id" :decision="decision" :stale="!currentVersion || runtime.reason === 'MARKET_LINKAGE_SOURCE_CHANGED'" />
+        <p v-if="runtime.snapshot.evaluatedAt">{{ evaluationTime(verified, runtime.snapshot.evaluatedAt) }}</p>
+        <p v-if="!verified" role="status">以下为历史评估，仅供只读核对，不能据此判断当前条件是否满足。</p>
+        <MarketLinkageEvidence v-for="decision in runtime.snapshot.marketLinkage ?? []" :key="decision.rule_id" :decision="decision" :stale="!verified || runtime.reason === 'MARKET_LINKAGE_SOURCE_CHANGED'" />
         <P2RuntimeEvidence v-for="entry in runtime.snapshot.pretrade ?? []" :key="entry.rule_id" :evidence="entry"
           :plan-version-id="version.id" :current="currentVersion" :request="request"
           :occurrence-id="runtime.snapshot.exceptionCandidates?.find(c => c.candidate.binding.rule_id === entry.rule_id)?.candidate.candidate_id"
@@ -205,11 +278,11 @@ onMounted(async () => {
           :resource="resource" :current="currentVersion && !busy" :authority-revision="authorityRevision" :request="request" @refresh="refreshCurrent" />
         <ul v-if="runtime.snapshot.dataBlockers.length"><li v-for="blocker in runtime.snapshot.dataBlockers" :key="blocker">{{ planBlockerLabel(blocker) }}</li></ul>
         <article v-for="{ signal, key, offer, openingBlocked, blockerText } in signals" :key="key" class="daily-signal">
-          <h4>{{ signal.side === 'BUY' ? '计划买入' : '计划卖出' }} · {{ stateLabels[signal.state] ?? signal.state }}</h4>
+          <h4>{{ verified ? '' : '历史记录 · ' }}{{ signal.side === 'BUY' ? '计划买入' : '计划卖出' }} · {{ stateLabels[signal.state] ?? signal.state }}</h4>
           <dl class="daily-operations__inventory"><dt>条件确认日期</dt><dd>{{ signal.confirmedTradeDate }}</dd>
             <dt>执行交易日</dt><dd>{{ signal.executionDate ?? '日历待核验' }}（当天收盘过期）</dd>
             <dt>计划数量 / 已模拟</dt><dd>{{ signal.plannedQty }} / {{ signal.simulatedQty }}股</dd>
-            <dt>当前可执行数量</dt><dd>{{ signal.executableQty }}股</dd></dl>
+            <dt>{{ verified ? '当前' : '记录时' }}可执行数量</dt><dd>{{ signal.executableQty }}股</dd></dl>
           <P2RuntimeEvidence v-if="signal.pretrade" :evidence="signal.pretrade" :execution="signal.pretradeExecution" />
           <P3CapitalAssessment v-if="signal.capitalExecution" :assessment="signal.capitalExecution" :historical="!currentVersion || signal.state === 'SIMULATED'" />
           <p v-if="signal.state === 'SIMULATED'">本笔模拟已完成，同一信号不会因刷新或重启再次增加仓位。</p>
@@ -220,35 +293,28 @@ onMounted(async () => {
             type="button" disabled>已在交易软件{{ signal.side === 'BUY' ? '买入' : '卖出' }}，同步 {{ signal.plannedQty }} 股</button>
           <details><summary>查看逐组条件证据</summary><pre class="daily-operations__evidence">{{ JSON.stringify(signal.evidence, null, 2) }}</pre></details>
         </article>
-        <article v-for="risk in runtime.snapshot.risks" :key="risk.kind" class="daily-risk">
-          <h4>{{ risk.kind === 'ORDINARY_TECHNICAL' ? '普通技术风险' : '严重技术风险' }} · {{ stateLabels[risk.status] ?? risk.status }}</h4>
-          <p>保留目标：CORE {{ risk.targetCoreQty }}股 / TACTICAL {{ risk.targetTacticalQty }}股；{{ risk.involvesCore ? '涉及CORE' : '保护CORE' }}。</p>
-          <p>最早执行日期：{{ risk.earliestExecutionDate ?? '等待风险确认或交易日历' }}</p>
-          <p>{{ risk.scopeEvidence }}</p><p v-if="risk.blockers.length">{{ risk.blockers.join('；') }}</p>
-        </article>
+        <PlanRiskCard v-for="risk in runtime.snapshot.risks" :key="risk.riskId ?? risk.ruleId ?? risk.kind"
+          :risk="risk" :snapshot="runtime.snapshot" :current="verified" :has-record="currentVersion"
+          :previous-not-triggered="!!risk.riskId && previousRiskIds.has(risk.riskId)" />
         <section v-if="reminders.length" aria-label="仅提醒的独立条件" class="daily-reminders">
-          <h4>独立提醒条件</h4>
+          <h4>独立提醒条件{{ verified ? '' : '（历史记录）' }}</h4>
           <p>这些规则只产生提醒，不创建模拟交易，也不改变模拟仓位。</p>
           <article v-for="reminder in reminders" :key="reminder.rule_id" class="daily-reminder">
-            <h5>{{ reminder.alert_kind === 'RISK_ALERT' ? '风险提醒' : '条件提醒' }} {{ reminder.rule_id }} · {{ reminder.outcome === 'SATISFIED' ? '已满足' : reminder.outcome === 'MISSING_INPUT' ? '缺少输入' : '未满足' }}</h5>
+            <h5>{{ reminder.alert_kind === 'RISK_ALERT' ? '风险提醒' : '条件提醒' }} {{ reminder.rule_id }} · {{ verified ? '' : '上次评估' }}{{ reminder.outcome === 'SATISFIED' ? '已满足' : reminder.outcome === 'MISSING_INPUT' ? '缺少输入' : '未满足' }}</h5>
             <p>{{ reminder.confirmation_kind === 'COMPLETED_BAR_CLOSE' ? '5分钟完整K线收盘确认' : '官方日线收盘确认' }} · {{ reminder.confirmed_at ?? reminder.confirmed_trade_date ?? '待确认' }}</p>
             <details><summary>查看提醒证据</summary><pre class="daily-operations__evidence">{{ JSON.stringify(reminder.evidence, null, 2) }}</pre></details>
           </article>
         </section>
         <template v-if="riskAction?.status === 'RISK_EXIT'">
-          <p>当前可模拟风险减仓：CORE {{ riskAction.coreQty }}股 / TACTICAL {{ riskAction.tacticalQty }}股。</p>
+          <p>{{ verified ? '当前' : '记录时' }}可模拟风险减仓：CORE {{ riskAction.coreQty }}股 / TACTICAL {{ riskAction.tacticalQty }}股。</p>
           <p>暂不可模拟减仓：CORE {{ riskAction.unavailableCoreQty }}股 / TACTICAL {{ riskAction.unavailableTacticalQty }}股。买入当日不可卖，等待下一交易日结算与可交易核验。</p>
           <TradeConfirmation v-if="riskOffer" :key="JSON.stringify(riskOffer.command)" :offer="riskOffer"
             :busy="busy || !!pending && !sameOffer(riskOffer, pending.offer)" :retry="!!pending" @submit="submitTrade" />
         </template>
       </template><p v-else-if="reminderDraftState">该版本尚未启用，暂不执行技术提醒监测。</p>
-      <p v-else>{{ runtime.status === 'UNSUPPORTED' ? '此历史记录保留用于查看，不能转换为模拟交易。' : '等待首次完整评估' }}</p>
+      <p v-else-if="runtime.status === 'UNSUPPORTED'">此历史记录保留用于查看，不能转换为模拟交易。</p>
       <section v-if="runtime.status === 'UNSUPPORTED' && runtime.risks?.length" aria-label="保留的技术风险历史">
-        <article v-for="risk in runtime.risks" :key="String(risk.kind)" class="daily-risk">
-          <h4>{{ risk.kind === 'ORDINARY_TECHNICAL' ? '普通技术风险' : '严重技术风险' }} · {{ stateLabels[String(risk.status)] ?? risk.status }}</h4>
-          <p>历史确认日期：{{ risk.confirmedTradeDate ?? '尚未确认' }}</p>
-          <p>{{ risk.scopeEvidence }}</p>
-        </article>
+        <PlanRiskCard v-for="risk in runtime.risks" :key="risk.riskId ?? risk.kind" :risk="risk" />
       </section>
     </div>
     <label for="daily-operation-kind">选择独立操作</label><select id="daily-operation-kind" v-model="selected" :disabled="preparingCalendar">

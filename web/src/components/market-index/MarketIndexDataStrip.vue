@@ -43,15 +43,47 @@ const summariesByCode = computed(() =>
 );
 const selectedItem = computed(() => props.overview === undefined ? undefined
   : props.overview?.indexes.find(item => item.indexCode === selectedIndexCode.value) ?? null);
-const displayDate = computed(() => props.overview?.marketSession.displayTradeDate);
-const titleDate = computed(() => !props.overview || displayDate.value === props.overview.marketSession.sessionDate
-  ? "当日" : displayDate.value ?? "日期待确认");
+const session = computed(() => props.overview?.marketSession);
+const displayDate = computed(() => session.value?.displayTradeDate);
+// A retained envelope may be from a prior session, even if its own dates match.
+const showStoredDate = computed(() => props.overview !== undefined && (
+  !displayDate.value || displayDate.value !== session.value?.sessionDate ||
+  session.value?.calendarStatus !== "KNOWN" || props.overviewCached || props.connectionStatus !== "CONNECTED"
+));
+const titleDate = computed(() => showStoredDate.value ? displayDate.value ?? "日期待确认" : "当日");
+const turnover = computed(() => {
+  if (props.overview === undefined) return props.marketTurnover;
+  const summary = props.overview?.marketTurnover;
+  return summary && summary.completedBucketAt.slice(0, 10) === displayDate.value ? summary : null;
+});
+const dateNotice = computed(() => {
+  const market = session.value;
+  const day = market?.displayTradeDate;
+  if (!day || !summariesByCode.value.size) return null;
+  const target = market.expectedBucketAt?.slice(0, 10);
+  if (target && day < target) {
+    const date = `${target.slice(0, 4)}年${Number(target.slice(5, 7))}月${Number(target.slice(8))}日`;
+    return `${date}数据尚未到齐，显示上次已存收盘行情。`;
+  }
+  if (market.calendarStatus === "UNKNOWN") return "交易日历待确认，显示已存行情。";
+  if (day < market.sessionDate) {
+    if (market.phase === "PREOPEN") return "开市前显示上一个交易日的已存行情。";
+    if (market.phase === "CLOSED") return "休市期间显示上一个交易日的已存行情。";
+    return "显示上次已存行情。";
+  }
+  return null;
+});
 const selectedIndexCode = shallowRef(defaultIdentity.indexCode);
 const selectedIdentity = computed(
   () => dashboardMarketIndexIdentities.find(
     (identity) => identity.indexCode === selectedIndexCode.value,
   ) ?? defaultIdentity,
 );
+
+function selectorHealth(code: MarketIndexSnapshotView["indexCode"]) {
+  const health = summariesByCode.value.get(code)?.health ?? "BLOCKED";
+  return showStoredDate.value && health === "LIVE" ? "CACHED" : health;
+}
 
 function formatSessionChange(value: string | null | undefined): string {
   if (value === null || value === undefined || !Number.isFinite(Number(value))) return "—";
@@ -69,7 +101,8 @@ function formatSessionChange(value: string | null | undefined): string {
   <section class="index-strip" aria-labelledby="market-index-strip-title">
     <header class="index-strip__header">
       <h2 id="market-index-strip-title">主要指数走势 · {{ titleDate }}</h2>
-      <p>已完成五分钟数据 · 虚线为昨收</p>
+      <p>已完成五分钟数据 · 虚线为{{ showStoredDate ? '前收' : '昨收' }}</p>
+      <p v-if="dateNotice" class="index-strip__notice" role="status">{{ dateNotice }}</p>
     </header>
     <div class="index-strip__surface">
       <div class="index-strip__selectors" role="group" aria-label="选择要查看的主要指数">
@@ -81,7 +114,7 @@ function formatSessionChange(value: string | null | undefined): string {
           data-testid="market-index-selector"
           :aria-pressed="selectedIndexCode === identity.indexCode"
           :data-direction="marketIndexDirection(summariesByCode.get(identity.indexCode)?.sessionChangeRatio)"
-          :data-health="summariesByCode.get(identity.indexCode)?.health ?? 'BLOCKED'"
+          :data-health="selectorHealth(identity.indexCode)"
           @click="selectedIndexCode = identity.indexCode"
         >
           <span>{{ identity.displayName }}</span>
@@ -98,8 +131,9 @@ function formatSessionChange(value: string | null | undefined): string {
           :item="selectedItem"
           :market-session="overview?.marketSession"
           :cached="overviewCached"
+          :show-stored-date="showStoredDate"
         />
-        <MarketTurnoverCard :summary="overview === undefined ? marketTurnover : overview?.marketTurnover ?? null">
+        <MarketTurnoverCard :summary="turnover" :show-stored-date="showStoredDate">
           <template v-if="overviewError || trends[selectedIdentity.indexCode].status === 'ERROR'" #actions>
             <div class="index-strip__retry">
               <p role="alert">{{ overviewError ?? trends[selectedIdentity.indexCode].error }}</p>
@@ -144,6 +178,12 @@ function formatSessionChange(value: string | null | undefined): string {
 .index-strip__header > * {
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+.index-strip__header .index-strip__notice {
+  flex-basis: 100%;
+  color: var(--color-signal-watch-amber);
+  font-size: .8125rem;
 }
 
 .index-strip__surface {

@@ -1,6 +1,7 @@
 import type { RuntimeHeartbeatFrame, RuntimeStatusView } from "../api/generated-runtime-status";
 import { shanghaiDateTimeKey } from "../api/shanghaiTime";
 import { isMonitorEventEnvelope } from "../stores/monitor";
+import { needsCloseRefresh } from "./closeOverview";
 import type { RuntimeApi } from "./client";
 import type { MonitorProtocol } from "./protocol";
 import type { useRuntimeMonitorStore } from "./store";
@@ -151,6 +152,8 @@ export function createRuntimeMonitor({ api, protocol, store, origin, createSocke
       store.invalidatePresentation(); refresh();
     } else if (affected.length) { store.invalidatePresentation(affected); refresh(); }
     else if (planReadOnlyChanged(previousStatus, frame.runtimeStatus)) refresh();
+    else if (snapshot.symbols.some(row => row.planFamily === "CONDITION_PLAN" && row.closeOverview &&
+      needsCloseRefresh(row.closeOverview, snapshot.observedAt, frame.observedAt))) refresh();
     else if (snapshot.symbols.some((row) => row.availability === "CURRENT" && (row.planFamily === "LEGACY_LOW_BUY"
       ? row.currentActionable && row.actionableUntil === null
       : row.planFamily === "CONDITION_PLAN" ? row.currentActionable : row.ruleEligibility.some((rule) => rule.currentActionable && rule.action === "RISK_ALERT")))) refresh();

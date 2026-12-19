@@ -62,7 +62,7 @@ function deferred<T>() {
 interface Call { url: string; method: string; body: Record<string, any>; signal: AbortSignal | null }
 const wrappers: VueWrapper[] = [];
 afterEach(() => { wrappers.splice(0).forEach(w => w.unmount()); vi.unstubAllGlobals(); });
-function harness(options: { state?: "COMPLETE" | "BLOCKED" | "UNKNOWN";
+function harness(options: { state?: "COMPLETE" | "BLOCKED" | "UNKNOWN"; includeOperations?: boolean;
   configure?: (records: Map<string, PlanVersionView>) => void;
   intercept?: (call: Call) => Response | Promise<Response> | undefined } = {}) {
   vi.stubGlobal("crypto", webcrypto);
@@ -99,7 +99,7 @@ function harness(options: { state?: "COMPLETE" | "BLOCKED" | "UNKNOWN";
   });
   const wrapper = mount(PlanWorkbench, { props: { planVersionId: id(1) }, attachTo: document.body,
     global: { provide: { [apiFetchKey as symbol]: fetcher }, stubs: {
-      PlanSourceExtraction: true, PlanSimulationPanel: true, P2PolicyReview: true, P3PolicyReview: true, PlanExceptionPermissions: true,
+      PlanSourceExtraction: true, PlanSimulationPanel: !options.includeOperations, P2PolicyReview: true, P3PolicyReview: true, PlanExceptionPermissions: true,
     } } });
   wrappers.push(wrapper);
   const work = (wrapper.vm as unknown as { work: ReturnType<typeof usePlanWorkspace> }).work;
@@ -111,6 +111,21 @@ async function current(wrapper: VueWrapper) { await vi.waitFor(() => expect(wrap
 function conflict() { return response({ error: { code: "CONFLICT", message: "Synthetic current conflict", details: [] } }, 409); }
 
 describe("actual plan workbench source coverage owner", () => {
+  it("loads one operation contract per version and reads inventory and runtime independently", async () => {
+    const { wrapper, calls } = harness({ includeOperations: true, intercept: call => {
+      if (call.url.includes("simulation-position-inventory")) return response({ status: "UNKNOWN", snapshot: null });
+      if (call.url.includes("plan-runtime/")) return response({ status: "INACTIVE", snapshot: null });
+    } });
+    for (const n of [1, 2]) {
+      if (n === 2) await wrapper.setProps({ planVersionId: id(n) });
+      await loaded(wrapper);
+      expect(wrapper.find(".daily-runtime").exists()).toBe(true);
+      for (const path of ["plan-editor-schema", "simulation-position-inventory", "plan-runtime/"]) {
+        expect(calls.filter(c => c.url.includes(path)), path).toHaveLength(n);
+      }
+    }
+  });
+
   it("keeps native zero-issue BLOCKED drafts saveable while disabling review confirmation", async () => {
     const { wrapper, calls } = harness({ state: "BLOCKED" }); await loaded(wrapper);
     expect(button(wrapper, "确认当前完整审核").attributes("disabled")).toBeDefined();

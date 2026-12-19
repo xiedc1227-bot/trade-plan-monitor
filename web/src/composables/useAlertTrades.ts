@@ -41,13 +41,23 @@ export function useAlertTrades(page: ShallowRef<AlertPage | null>, reload: () =>
   onScopeDispose(() => controller.abort());
   const fetcher = resolveApiFetch();
   const { request } = createConditionPlanApi(fetcher, controller.signal);
-  const trade = useTradeConfirmation(request, reload);
+  const trade = useTradeConfirmation(request, reload, invalidateTradeState);
   const checking = shallowRef(false);
   const refreshing = shallowRef(false);
   const offers = shallowRef<ReadonlyMap<string, TradeOffer>>(new Map());
   const changed = shallowRef("");
   const locked = computed(() => refreshing.value || checking.value || trade.submitting.value || !!trade.pending.value);
   const recheck = "提醒数量或当前授权已变化，请刷新并重新核对持仓和信号。";
+  let activeReads: AbortController | undefined;
+
+  function invalidateTradeState(symbol: string | null) {
+    if (!page.value?.items?.some(row => actionable(row) && (!symbol || symbol === row.symbol))) return;
+    activeReads?.abort();
+    refreshing.value = false;
+    offers.value = new Map([...offers.value].filter(([, offer]) => symbol && offer.symbol !== symbol));
+    changed.value = recheck;
+    void reload().catch(() => { /* Keep stale offers hidden until a successful read. */ });
+  }
 
   // Multiple rows for the same symbol share one read of the current state per page.
   watch(page, async (current, _, onCleanup) => {
@@ -61,6 +71,7 @@ export function useAlertTrades(page: ShallowRef<AlertPage | null>, reload: () =>
     refreshing.value = candidates.length > 0;
     if (!candidates.length) return;
     const reads = new AbortController();
+    activeReads = reads;
     onCleanup(() => reads.abort());
     const api = createConditionPlanApi(fetcher, reads.signal).request;
     const symbols = new Set(candidates.map(item => item.symbol));
@@ -92,7 +103,7 @@ export function useAlertTrades(page: ShallowRef<AlertPage | null>, reload: () =>
     checking.value = true;
     try {
       const state = await readTradeState(request, item.symbol);
-      if (controller.signal.aborted || original !== page.value) return;
+      if (controller.signal.aborted || original !== page.value || !offers.value.has(eventId)) return;
       const fresh = matchOffer(item, state);
       if (!sameOffer(offer, fresh) || offer.quoteFen !== fresh?.quoteFen) {
         offers.value = new Map();

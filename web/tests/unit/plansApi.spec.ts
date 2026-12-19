@@ -51,6 +51,20 @@ const summary: PlanVersionSummary = {
 };
 
 describe("plan API", () => {
+  it.each([
+    { mode: "MANUAL", trading_day: "2026-12-11" },
+    { mode: "FROM_TRADING_DAY" },
+    { mode: "TRADING_DAY", trading_day: "2026-02-29" },
+    { mode: "DATE_RANGE", start_date: "2026-12-15", end_date: "2026-12-14" },
+    { mode: "DATE_RANGE", start_date: "2026-12-14" },
+    { mode: "UNKNOWN" },
+  ])("rejects malformed plan list activation %j", async activation => {
+    const item = { ...summary, activation };
+    const api = createPlanApi(vi.fn(async () =>
+      jsonResponse({ items: [item], total: 1, limit: 20, offset: 0 })) as typeof fetch);
+    await expect(api.listPlanVersions({ limit: 20, offset: 0 })).rejects.toMatchObject({ code: "INVALID_RESPONSE" });
+  });
+
   it("reads the actual saved daily API response before human review", async () => {
     const api = createPlanApi(vi.fn(async () => jsonResponse(dailyVersion)) as typeof fetch);
     await expect(api.getPlanVersion(dailyVersion.id)).resolves.toEqual(dailyVersion);

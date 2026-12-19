@@ -29,6 +29,29 @@ export function emptyDashboard() {
     symbols: [] as Record<string, unknown>[], marketIndexes: [], marketTurnover: null };
 }
 
+export function dailyCloseDashboard() {
+  const value = emptyDashboard();
+  const scope = { ...planScope(), planFamily: "CONDITION_PLAN", readOnly: true, status: "WAITING",
+    reasonCode: "AWAITING_FIRST_EVALUATION", dataCutoff: null, requiredTarget: null,
+    progress: { completedCount: 0, requiredCount: 1 } };
+  value.runtimeStatus.reasonCode = "BEFORE_FIRST_MINUTE";
+  value.runtimeStatus.scopes.push(scope);
+  value.symbols.push({ symbol: scope.symbol, name: "测试股份", planFamily: scope.planFamily,
+    planVersionId, planHash: scope.planHash, activationRevision: 1, observedAt, scope,
+    availability: "UNAVAILABLE", currentActionable: false, projectionState: scope.status,
+    reasonCode: scope.reasonCode,
+    closeOverview: {
+      lastSession: "2026-09-11",
+      latestClose: { tradeDate: "2026-09-11", receivedAt: "2026-09-11T16:10:00.000000+08:00",
+        closeFen: 1150, volumeShares: 2000000 },
+      priceLevelsFen: [1000, 1150, 1235],
+      nextJudgment: { closeAt: "2026-09-14T15:00:00.000000+08:00", attemptAt: "2026-09-14T15:20:00.000000+08:00",
+        retryTimes: ["2026-09-14T16:00:00.000000+08:00", "2026-09-14T17:00:00.000000+08:00"] },
+    },
+  });
+  return value;
+}
+
 export function explicitEntry() {
   return {
     symbol: "003043.SZ", name: "华亚智能", planFamily: "EXPLICIT_RULES", planVersionId,

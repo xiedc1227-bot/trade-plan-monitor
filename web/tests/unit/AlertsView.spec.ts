@@ -20,6 +20,27 @@ const thirdId = "00000000-0000-4000-8000-000000000023";
 const marketTime = "2026-08-24T10:05:00+08:00";
 
 describe("从提醒同步整笔成交", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  function stubTradeChannel() {
+    const channels = new Set<Channel>();
+    class Channel {
+      onmessage?: (event: MessageEvent) => void;
+      constructor(readonly name: string) { channels.add(this); }
+      close() { channels.delete(this); }
+      postMessage(data: unknown) {
+        for (const peer of channels) {
+          if (peer !== this && peer.name === this.name)
+            peer.onmessage?.(new MessageEvent("message", { origin: window.location.origin, data }));
+        }
+      }
+    }
+    vi.stubGlobal("BroadcastChannel", Channel);
+    return (data: unknown, origin = window.location.origin) => {
+      for (const peer of channels) peer.onmessage?.(new MessageEvent("message", { origin, data }));
+    };
+  }
+
   function setup(item: Partial<DailyAlertCenterView> = {}, signal: Record<string, unknown> = {}) {
     const trade: DailyAlertCenterView = {
       eventId: firstId, sequence: 1, symbol: "003043.SZ", name: "整笔同步测试", planId: "plan",
@@ -97,13 +118,107 @@ describe("从提醒同步整笔成交", () => {
     expect(wrapper.find(".trade-confirmation button").exists()).toBe(false);
   });
 
-  it("计划页已完成登记时，提醒中心提交前复查持仓版本，不再写入", async () => {
-    const { wrapper, request, writes } = setup();
+  function openPlan(request: ReturnType<typeof setup>["request"]) {
     const api = createConditionPlanApi(request as unknown as typeof fetch);
-    const plan = mount(PlanSimulationPanel, { props: {
+    return mount(PlanSimulationPanel, { props: {
       version: { id: "v1", symbol: "003043.SZ", planJson: "{}" } as PlanVersionView,
       request: api.request,
     } });
+  }
+
+  it.each(["BUY", "SELL"] as const)("计划页登记 %s 后，其他提醒页自动移除过期按钮且不重复写入", async signalType => {
+    stubTradeChannel();
+    const { wrapper, request, writes, listAlerts } = setup({ signalType });
+    const plan = openPlan(request);
+    await flushPromises();
+    expect(wrapper.find(".trade-confirmation button").exists()).toBe(true);
+    await plan.get(".trade-confirmation button").trigger("click");
+    await flushPromises();
+    expect(listAlerts).toHaveBeenCalledOnce();
+    expect(writes).toHaveLength(1);
+    expect(wrapper.find(".trade-confirmation").exists()).toBe(false);
+    expect(wrapper.text()).not.toContain("trade-1");
+  });
+
+  it("提醒页只在取得回执后通知计划页重新读取持仓和交易授权", async () => {
+    stubTradeChannel();
+    const { wrapper, request, writes, lose } = setup();
+    const plan = openPlan(request);
+    await flushPromises();
+    lose();
+    await wrapper.get(".trade-confirmation button").trigger("click");
+    await flushPromises();
+    expect(plan.find(".trade-confirmation").exists()).toBe(true);
+    await wrapper.get("[data-retry-trade]").trigger("click");
+    await flushPromises();
+    expect(writes[1]).toEqual(writes[0]);
+    expect(plan.find(".trade-confirmation").exists()).toBe(false);
+    expect(plan.get(".daily-operations__inventory").text()).toContain("600股");
+    expect(plan.text()).not.toContain("trade-1");
+  });
+
+  it("两张提醒页同时打开时，风险卖出后旧页自动撤销同一笔操作", async () => {
+    stubTradeChannel();
+    const { wrapper, request, writes, listAlerts } = setup({ signalType: "RISK_EXIT", nextStep: "REVIEW_RISK_EXIT",
+      severity: "RISK", riskScope: { status: "RISK_EXIT", cause_revision: 6, core_qty: 0,
+        tactical_qty: 500, unavailable_tactical_qty: 100 } });
+    const other = mount(AlertsView, {
+      props: { initialPage: wrapper.props("initialPage"), operations: operations({ listAlerts }) },
+      global: { provide: { [apiFetchKey as symbol]: request } },
+    });
+    await flushPromises();
+    expect(other.get(".trade-confirmation button").text()).toBe("已风险减仓 500 股");
+    await wrapper.get(".trade-confirmation button").trigger("click");
+    await flushPromises();
+    expect(writes).toHaveLength(1);
+    expect(listAlerts).toHaveBeenCalledTimes(2);
+    expect(other.find(".trade-confirmation").exists()).toBe(false);
+    expect(wrapper.find(".trade-confirmation").exists()).toBe(false);
+  });
+
+  it("忽略异源、异股或非法消息，收到同股通知后即使重读失败也不采用在途的旧复查结果", async () => {
+    const receive = stubTradeChannel();
+    const { wrapper, request, writes, listAlerts } = setup();
+    await flushPromises();
+    receive("003043.SZ", "https://invalid.example");
+    receive("600000.SH");
+    receive({ symbol: "003043.SZ" });
+    expect(listAlerts).not.toHaveBeenCalled();
+    let finish!: () => void;
+    const original = request.getMockImplementation()!;
+    request.mockImplementationOnce(async (...args) => {
+      const result = await original(...args);
+      await new Promise<void>(done => { finish = done; });
+      return result;
+    });
+    await wrapper.get(".trade-confirmation button").trigger("click");
+    await flushPromises();
+    listAlerts.mockRejectedValueOnce(new Error("offline"));
+    receive("003043.SZ");
+    finish();
+    await flushPromises();
+    expect(listAlerts).toHaveBeenCalledOnce();
+    expect(wrapper.find(".trade-confirmation").exists()).toBe(false);
+    expect(writes).toHaveLength(0);
+  });
+
+  it("无广播时回到提醒页，自动核对计划页已完成的登记", async () => {
+    vi.stubGlobal("BroadcastChannel", undefined);
+    const { wrapper, request, writes } = setup();
+    const plan = openPlan(request);
+    await flushPromises();
+    await plan.get(".trade-confirmation button").trigger("click");
+    await flushPromises();
+    window.dispatchEvent(new Event("focus"));
+    await flushPromises();
+    expect(writes).toHaveLength(1);
+    expect(wrapper.find(".trade-confirmation").exists()).toBe(false);
+  });
+
+  it("计划页已完成登记时，即使没有广播提醒中心仍在提交前复查持仓版本，不再写入", async () => {
+    vi.stubGlobal("BroadcastChannel", undefined);
+    const { wrapper, request, writes } = setup();
+    const plan = openPlan(request);
     await flushPromises();
     const alertButton = wrapper.get(".trade-confirmation button");
     await plan.get(".trade-confirmation button").trigger("click");
@@ -301,6 +416,81 @@ function streamEvent(
 }
 
 describe("AlertsView", () => {
+  it("v2 冷启动时首个快照重读被初始分页替代，仍能识别随后抵达的第一条新提醒", async () => {
+    const history = alert(firstId, 21);
+    let finish!: (value: AlertPage) => void;
+    const listAlerts = vi.fn(async () => page([alert(secondId, 22), history]))
+      .mockImplementationOnce(() => new Promise<AlertPage>(done => { finish = done; }));
+    const wrapper = mount(AlertsView, {
+      props: { initialPage: null, initialLoading: true, snapshotSequence: null, operations: operations({ listAlerts }) },
+    });
+    await wrapper.setProps({ snapshotSequence: 21 });
+    await wrapper.setProps({ initialPage: page([history]), initialLoading: false });
+    finish(page([history]));
+    await flushPromises();
+    expect(wrapper.text()).toContain("尚无新的实时提醒更新");
+    await wrapper.setProps({ snapshotSequence: 22 });
+    await flushPromises();
+    expect(wrapper.findAll("[data-alert-id]")).toHaveLength(2);
+    expect(wrapper.text()).toContain("已同步 1 条实时提醒更新");
+  });
+
+  it("v2 手动查询先读到的记录，在后续快照追上时不补计为新增", async () => {
+    const listAlerts = vi.fn(async () => page([alert(firstId, 21)]));
+    const wrapper = mount(AlertsView, {
+      props: { initialPage: page([]), snapshotSequence: 20, operations: operations({ listAlerts }) },
+    });
+    await wrapper.get('form[aria-label="筛选提醒"]').trigger("submit");
+    await flushPromises();
+    expect(wrapper.findAll("[data-alert-id]")).toHaveLength(1);
+    expect(wrapper.text()).toContain("尚无新的实时提醒更新");
+    await wrapper.setProps({ snapshotSequence: 21 });
+    await flushPromises();
+    expect(listAlerts).toHaveBeenCalledTimes(2);
+    expect(wrapper.text()).toContain("尚无新的实时提醒更新");
+  });
+
+  it("v2 仅在快照推进且相同查询返回新事件后计数，忽略历史、同一事件和仅确认更新", async () => {
+    const live = alert(secondId, 22);
+    const history = alert(firstId, 21);
+    const listAlerts = vi.fn(async () => page([live, history]));
+    const wrapper = mount(AlertsView, {
+      props: { initialPage: page([]), snapshotSequence: 21, operations: operations({ listAlerts }) },
+    });
+    const status = () => wrapper.get(".alert-rail__status").text();
+    expect(status()).toBe("尚无新的实时提醒更新");
+    await wrapper.setProps({ snapshotSequence: 23 });
+    await flushPromises();
+    expect(status()).toBe("已同步 1 条实时提醒更新");
+    listAlerts.mockResolvedValueOnce(page([{ ...live, revision: 1, acknowledgedAt: marketTime }, history]));
+    await wrapper.setProps({ snapshotSequence: 24 });
+    await flushPromises();
+    expect(status()).toBe("已同步 1 条实时提醒更新");
+    await wrapper.setProps({ snapshotSequence: 25 });
+    await flushPromises();
+    expect(status()).toBe("已同步 1 条实时提醒更新");
+  });
+
+  it("v2 加载失败不计数，重试成功按实际新增条数计数，迟到响应不能覆盖结果", async () => {
+    let finish!: (value: AlertPage) => void;
+    const listAlerts = vi.fn(async () => page([alert(firstId, 21), alert(secondId, 22)]))
+      .mockImplementationOnce(() => new Promise<AlertPage>(done => { finish = done; }))
+      .mockRejectedValueOnce(new Error("offline"));
+    const wrapper = mount(AlertsView, {
+      props: { initialPage: page([]), snapshotSequence: 20, operations: operations({ listAlerts }) },
+    });
+    await wrapper.setProps({ snapshotSequence: 21 });
+    await wrapper.setProps({ snapshotSequence: 22 });
+    await flushPromises();
+    expect(wrapper.text()).toContain("尚无新的实时提醒更新");
+    await wrapper.get("[data-retry-alerts]").trigger("click");
+    await flushPromises();
+    finish(page([alert(firstId, 21)]));
+    await flushPromises();
+    expect(wrapper.text()).toContain("已同步 2 条实时提醒更新");
+    expect(wrapper.findAll("[data-alert-id]")).toHaveLength(2);
+  });
+
   describe("可选桌面通知", () => {
     afterEach(() => vi.unstubAllGlobals());
     function setup(permission: NotificationPermission) {

@@ -5,7 +5,7 @@ import { createRuntimeMonitor } from "../../src/runtime-status/stream";
 import { createMonitorProtocol } from "../../src/runtime-status/protocol";
 import { useRuntimeMonitorStore } from "../../src/runtime-status/store";
 import { isRuntimeDashboard, isRuntimeHealth, isHeartbeat } from "../../src/runtime-status/validators";
-import { emptyDashboard, explicitDashboard } from "../fixtures/runtimeStatus";
+import { dailyCloseDashboard, emptyDashboard, explicitDashboard } from "../fixtures/runtimeStatus";
 
 class Socket extends EventTarget {
   readyState = 0;
@@ -30,6 +30,30 @@ beforeEach(() => { vi.useFakeTimers(); setActivePinia(createPinia()); });
 afterEach(() => { vi.useRealTimers(); });
 
 describe("v2 transport and authoritative refresh", () => {
+  it("picks up a missing official close on a later heartbeat without a new event or reconnect", async () => {
+    const missing = dailyCloseDashboard();
+    Object.assign(missing.symbols[0]!.closeOverview as object, { latestClose: null });
+    const h = setup(valid(missing));
+    h.monitor.start(); await flushPromises();
+    const socket = h.sockets[0]!;
+    socket.open(); socket.receive(h.heartbeat()); await flushPromises();
+    expect(h.api.getDashboard).toHaveBeenCalledTimes(1);
+    const available = dailyCloseDashboard();
+    available.observedAt = "2026-09-14T10:10:45.000000+08:00";
+    available.symbols[0]!.observedAt = available.observedAt;
+    available.runtimeStatus.nextWakeAt = available.runtimeStatus.coordinator.progressDueAt =
+      "2026-09-14T10:11:00.000000+08:00";
+    h.api.getDashboard.mockResolvedValueOnce(valid(available));
+    socket.receive({ ...h.heartbeat(available.observedAt), runtimeStatus: available.runtimeStatus });
+    await flushPromises();
+    expect(h.api.getDashboard).toHaveBeenCalledTimes(2);
+    expect(h.store.snapshot!.symbols[0]).toMatchObject({
+      currentActionable: false, closeOverview: { latestClose: { closeFen: 1150 } },
+    });
+    expect(h.store.snapshot!.sequence).toBe(missing.sequence);
+    expect(h.sockets).toHaveLength(1);
+    h.monitor.stop();
+  });
   it("withdraws old actionable presentation immediately on meaningful navigation", async () => {
     const h = setup(valid(explicitDashboard())); h.monitor.start(); await flushPromises();
     h.sockets[0]!.open(); h.sockets[0]!.receive(h.heartbeat()); await flushPromises();

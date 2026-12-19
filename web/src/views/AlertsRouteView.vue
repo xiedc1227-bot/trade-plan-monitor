@@ -68,8 +68,9 @@ watch(alertOffset, async (offset, _, onCleanup) => {
   <AlertsView
     :initial-loading="initialLoading"
     :initial-page="initialPage"
-    :alert-refresh-revision="runtime?.store.snapshot?.sequence ?? monitor.alertRefreshRevision"
-    :live-events="liveEvents"
+    :alert-refresh-revision="runtime ? 0 : monitor.alertRefreshRevision"
+    :snapshot-sequence="runtime?.store.snapshot?.sequence ?? null"
+    :live-events="runtime ? emptyLiveEvents : liveEvents"
     :operations="operations"
   />
 </template>

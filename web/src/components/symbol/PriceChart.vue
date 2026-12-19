@@ -11,7 +11,7 @@ import {
 import { init, use } from "echarts/core";
 import type { ECharts, EChartsCoreOption } from "echarts/core";
 import { CanvasRenderer } from "echarts/renderers";
-import { onBeforeUnmount, onMounted, shallowRef, useTemplateRef, watch } from "vue";
+import { onBeforeUnmount, onMounted, shallowRef, useId, useTemplateRef, watch } from "vue";
 
 import type { ChartSeries } from "../../composables/useChartSeries";
 import { formatDisplayDateTime } from "../../formatters/dateTime";
@@ -24,6 +24,7 @@ export interface ChartRange {
 interface Props {
   series: ChartSeries;
   stale: boolean;
+  notice?: string;
 }
 
 interface Emits {
@@ -38,6 +39,7 @@ interface DataZoomPayload {
 
 const props = defineProps<Props>();
 const emit = defineEmits<Emits>();
+const statusId = useId();
 const container = useTemplateRef<HTMLDivElement>("container");
 const chart = shallowRef<ECharts | null>(null);
 
@@ -195,12 +197,14 @@ function buildOption(series: ChartSeries): EChartsCoreOption {
 
 <template>
   <div class="price-chart">
-    <p v-if="stale" class="price-chart__status">陈旧数据图表</p>
+    <p v-if="stale" :id="statusId" class="price-chart__status" role="status">陈旧数据图表</p>
+    <p v-else-if="notice" :id="statusId" class="price-chart__notice" role="status">{{ notice }}</p>
     <div
       ref="container"
       class="price-chart__canvas"
       data-testid="price-chart"
       role="img"
+      :aria-describedby="stale || notice ? statusId : undefined"
       :aria-label="stale ? '个股价格图表，当前数据陈旧' : '个股价格图表'"
     />
   </div>
@@ -217,6 +221,13 @@ function buildOption(series: ChartSeries): EChartsCoreOption {
 .price-chart__canvas {
   width: 100%;
   min-height: 28rem;
+}
+
+.price-chart__notice {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  color: var(--color-text-mineral);
+  background: var(--color-surface-raised);
 }
 
 .price-chart__status {

@@ -1,7 +1,11 @@
 <script setup lang="ts">
-import { computed, shallowRef, useTemplateRef, watch } from "vue";
+import { computed, inject, shallowRef, useTemplateRef, watch } from "vue";
+import { runtimeContextKey } from "../../runtime-status/context";
+import { monitorWait } from "../../runtime-status/presentation";
+import { closedPlanSession } from "../../runtime-status/closedRisk";
 import { usePlanWorkspace } from "../../composables/usePlanWorkspace";
 import type { ReadinessContext } from "../../api/planReadiness";
+import PlanVersionList from "./PlanVersionList.vue";
 import PlanSourceExtraction from "./PlanSourceExtraction.vue";
 import PlanFieldEditor from "./PlanFieldEditor.vue";
 import PlanSourceReview from "./PlanSourceReview.vue";
@@ -17,6 +21,7 @@ import P3PolicyReview from "./P3PolicyReview.vue";
 import PlanExceptionPermissions from "./PlanExceptionPermissions.vue";
 const props = defineProps<{ planVersionId?: string | undefined }>();
 const work = usePlanWorkspace();
+const monitor = inject(runtimeContextKey, null);
 const { source, provider, providers, extraction, versions, historyOnly, candidate, schema, definitions, preview, saved, activated, mapping, values, busy, error, notice } = work;
 const { phase: coveragePhase, page: coveragePage, safeError: coverageError,
   verifiedSourceHash: coverageVerifiedSourceHash } = work.sourceCoverage;
@@ -61,6 +66,13 @@ watch(() => [saved.value, busy.value, work.dirty.value, historyOnly.value, sourc
     coverageHash: summary.coverageEvidenceHash, reviewReceiptHash: summary.coverageReviewReceiptHash,
     ownerGeneration: work.ownerGeneration.value };
 }, { immediate: true, flush: "sync" });
+const closed = computed(() => {
+  const version = saved.value;
+  if (!monitor || version?.status !== "ACTIVE" || !readinessContext.value) return null;
+  const row = monitor.store.snapshot?.symbols.find(item => item.symbol === version.symbol &&
+    item.planVersionId === version.id && item.planHash === version.planHash);
+  return row ? closedPlanSession(monitor.store, row, version) : null;
+});
 const readinessUnavailableReason = computed(() => {
   if (busy.value) return "正在处理当前计划，请等待操作完成后读取监控依据。";
   if (historyOnly.value) return "此历史版本仅供查看，无法读取当前条件计划的监控依据。";
@@ -120,7 +132,8 @@ watch(work.ownerGeneration, () => { coverageNotice.value = ""; }, { flush: "sync
   <article class="plan-workbench" :aria-busy="busy">
     <header><h1>计划工作台</h1><p>买卖规则按日线或5分钟确认，条件组可混合两种周期。1 分钟价格观察只提醒。提醒不改变持仓，请在交易软件整笔成交后同步。</p></header>
     <p v-if="error" role="alert">{{ error }}</p><button v-if="error && extraction && ['QUEUED', 'RUNNING'].includes(extraction.status)" type="button" :disabled="busy" @click="work.retryExtraction">重新查询提取状态</button><p v-if="notice" role="status">{{ notice }}</p>
-    <nav aria-label="计划版本" class="plan-versions"><button v-for="version in versions" :key="version.id" type="button" :disabled="busy" :aria-current="saved?.id === version.id ? 'page' : undefined" @click="work.openVersion(version.id)">v{{ version.version }} · {{ version.symbol }} · {{ version.status }} · {{ version.canActivate ? '来源已审核' : '待审核或不兼容' }}</button></nav>
+    <PlanVersionList :versions="versions" :current-id="saved?.id ?? null" :busy="busy"
+      :load-error="!!error" @open="work.openVersion" />
     <section v-if="historyOnly" aria-label="历史计划"><h2>历史版本仅供查看</h2><p>此版本不属于当前条件计划，请从原文重新提取、审核并明确启用。</p><pre>{{ JSON.stringify(candidate, null, 2) }}</pre></section>
     <PlanSourceExtraction :extraction="extraction" :initial-source-text="source" :initial-provider-id="provider?.providerId ?? null"
       :providers="providers" :runtime-loading="busy && !providers.length" :submitting="busy"
@@ -160,9 +173,11 @@ watch(work.ownerGeneration, () => { coverageNotice.value = ""; }, { flush: "sync
       :source-text="source" :source-hash="saved?.sourceHash ?? null" :verified-source-hash="coverageVerifiedSourceHash" :busy="busy"
       @refresh="work.refreshSourceCoverage" @first-page="work.refreshSourceCoverage" @next-page="work.sourceCoverage.nextPage" @reveal-field="revealField" />
     <p v-if="coverageNotice" role="status">{{ coverageNotice }}</p>
-    <PlanReadiness :context="readinessContext" :locations="readinessLocations" :unavailable-reason="readinessUnavailableReason"
+    <PlanReadiness :context="readinessContext" :locations="readinessLocations" :unavailable-reason="readinessUnavailableReason" :closed="closed"
+      :monitor-wait="saved?.status === 'ACTIVE' && monitor ? monitorWait(monitor.store) : ''"
       @reveal-field="revealField" @reveal-source="revealReadinessSource" />
-    <PlanSimulationPanel v-if="saved && !historyOnly" :key="`${saved.id}:${saved.status}`" :version="saved" :request="work.request" />
+    <PlanSimulationPanel v-if="saved && !historyOnly" :key="`${saved.id}:${saved.status}`" :version="saved"
+      :operation-schemas="work.operationSchemas.value" :request="work.request" />
   </article>
 </template>
 
@@ -172,6 +187,5 @@ watch(work.ownerGeneration, () => { coverageNotice.value = ""; }, { flush: "sync
 .plan-workbench > *, .plan-workbench section { min-width: 0; overflow-wrap: anywhere; }
 textarea, select, input { box-sizing: border-box; max-width: 100%; width: 100%; color: var(--color-text-mineral); background: var(--color-surface-graphite); border: var(--border-technical); padding: var(--space-3); }
 button { min-height: 2.75rem; padding: var(--space-2) var(--space-3); }
-.plan-versions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 pre { max-width: 100%; overflow: auto; }
 </style>

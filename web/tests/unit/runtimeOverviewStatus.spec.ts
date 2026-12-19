@@ -34,6 +34,26 @@ describe("user-facing overview status", () => {
     wrapper.unmount(); diagnostics.unmount();
   });
 
+  it("separates routine rest-day waits from scoped faults and pending work", async () => {
+    const pending = index({ requiredTarget: null });
+    const value = status({ reasonCode: "SESSION_CLOSED", scopes: [pending] });
+    const wrapper = mount(OverviewStatus, { props: { status: value, live: true,
+      closedKeys: new Set(["plan:001234.SZ"]) }, global });
+    expect(wrapper.get("h2").text()).toBe("休市待机");
+    expect(wrapper.text()).toContain("指数数据在休市期间等待更新");
+    expect(wrapper.find("ul").exists()).toBe(false);
+    await wrapper.setProps({ status: status({ reasonCode: "SESSION_CLOSED", scopes: [index()] }) });
+    expect(wrapper.text()).toContain("所需数据截止");
+    await wrapper.setProps({ status: status({ mode: "DEGRADED", reasonCode: "SCOPED_DEPENDENCY_FAILURE",
+      scopes: [index({ status: "BLOCKED", reasonCode: "PROVIDER_UNAVAILABLE" })] }) });
+    expect(wrapper.get("h2").text()).toBe("部分范围受影响");
+    expect(wrapper.text()).toContain("指数数据：1项受阻");
+    expect(wrapper.text()).toContain("数据服务暂不可用");
+    await wrapper.setProps({ live: false });
+    expect(wrapper.text()).not.toContain("已完成上一交易日收盘判断");
+    wrapper.unmount();
+  });
+
   it("explains pending publication with stored and required dates even with no active plans", () => {
     const value = status({ scopes: [index(), index({ scopeKey: "index:000688.SH", indexCode: "000688.SH" })] });
     const wrapper = mount(OverviewStatus, { props: { status: value, live: true }, global });

@@ -7,6 +7,7 @@ import { useRuntimeContext } from "./context";
 import PlanRow from "./PlanRow.vue";
 import StatusBoard from "./StatusBoard.vue";
 import HistoryPanel from "./HistoryPanel.vue";
+import { historyChartState } from "./presentation";
 import { useRuntimeRead } from "./useRuntimeRead";
 const props = defineProps<{ symbol: string }>();
 const { api, store } = useRuntimeContext();
@@ -28,14 +29,14 @@ const currentDetail = computed(() => {
     <p v-if="loading" role="status">正在读取当前计划投影。</p>
     <p v-if="error" role="status">{{ error }}</p>
     <template v-if="currentDetail">
-      <StatusBoard :status="currentDetail.runtimeStatus" />
+      <StatusBoard :status="currentDetail.runtimeStatus" :historical="store.transport !== 'LIVE' || !!store.error" />
       <template v-if="'summary' in currentDetail">
         <PlanRow :row="currentDetail.summary" detail />
         <ReferenceMarketPanel v-if="currentDetail.legacyDetails && currentDetail.summary.availability !== 'UNAVAILABLE' && currentDetail.summary.planFamily === 'LEGACY_LOW_BUY'"
           :plan="currentDetail.summary.decision" :reference="currentDetail.legacyDetails.referenceMarket" :evidence="currentDetail.legacyDetails.indexConditionEvidence" />
         <HistoryPanel :symbol="symbol" :observed-at="currentDetail.observedAt"
           :decision="currentDetail.summary.availability !== 'UNAVAILABLE' && currentDetail.summary.planFamily === 'LEGACY_LOW_BUY' ? currentDetail.summary.decision : null"
-          :stale="currentDetail.summary.availability !== 'CURRENT' || store.transport !== 'LIVE'" />
+          :chart-state="historyChartState(currentDetail.summary, store.transport)" />
         <RouterLink :to="`/plans/${currentDetail.summary.planVersionId}`">查看计划与模拟仓位</RouterLink>
       </template>
       <p v-else>该股票当前没有活动计划。</p>

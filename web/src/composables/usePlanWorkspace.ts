@@ -72,6 +72,7 @@ export function usePlanWorkspace() {
   const source = shallowRef("");
   const provider = shallowRef<ConfiguredAIRuntimeView | null>(null);
   const fixedSchema = shallowRef<Schema>({});
+  const operationSchemas = shallowRef<Record<string, Schema>>({});
   const linkedSchema = shallowRef<Schema>({});
   const buySuspensionSchema = shallowRef<Schema>({});
   const pretradeSchema = shallowRef<Schema>({});
@@ -188,6 +189,7 @@ export function usePlanWorkspace() {
     if (!operation) return;
     candidate.value = null; source.value = ""; mapping.value = null; preview.value = null;
     saved.value = null; baseVersion.value = null; activated.value = null;
+    operationSchemas.value = {};
     extractionId.value = null; extractionGeneration.value = null;
     historyOnly.value = false; dirty.value = false;
     error.value = ""; notice.value = "";
@@ -208,6 +210,7 @@ export function usePlanWorkspace() {
       const active = version ? await reads.getPlanActivationState(version.symbol, { signal: operation.signal }) : null;
       if (!owner.current(operation)) return;
       fixedSchema.value = contract.candidateSchema;
+      operationSchemas.value = contract.operationSchemas;
       linkedSchema.value = contract.linkedCandidateSchema ?? {};
       buySuspensionSchema.value = contract.buySuspensionCandidateSchema ?? {};
       linkedDefinitions.value = contract.linkedPolicyDefinitions ?? {};
@@ -579,7 +582,7 @@ export function usePlanWorkspace() {
     });
   }
   return { extraction, retryExtraction, stopWaiting, versions, providers, historyOnly, dirty, extractionStatus, openVersion, candidate, source, provider, schema, definitions, mapping, preview, saved, activated, busy, error, notice,
-    ownerGeneration: owner.generation, sourceCoverage, canConfirmSourceReview, refreshSourceCoverage, replacement,
+    ownerGeneration: owner.generation, operationSchemas, sourceCoverage, canConfirmSourceReview, refreshSourceCoverage, replacement,
     aiReviewRows, canApproveAndActivate, approveAndActivate,
     buySuspensionObligations, buySuspensionPredecessor, loadBuySuspensionObligations, registerBuySuspensionClarification, registerBuySuspensionReplacement,
     values, request, action, load, extract, edit, editSource, refreshPreview, exclude, supplement, save, confirm, activate, deactivate };

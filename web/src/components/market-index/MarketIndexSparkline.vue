@@ -25,6 +25,7 @@ interface Props {
   ariaLabel: string;
   bars: readonly MarketIndexBarView[];
   displayName: string;
+  priorCloseLabel?: string;
   priorClosePoints: string | null;
   sessionChangeRatio: string | null;
 }
@@ -45,7 +46,7 @@ use([
 ]);
 
 watch(
-  () => [props.bars, props.priorClosePoints, props.sessionChangeRatio] as const,
+  () => [props.bars, props.priorClosePoints, props.sessionChangeRatio, props.priorCloseLabel] as const,
   () => renderSeries(),
 );
 
@@ -117,7 +118,7 @@ function buildOption(
         lineStyle: { color: trendColor, width: 2 },
         markLine: Number.isFinite(priorClose)
           ? {
-              data: [{ label: { formatter: "昨收", position: "insideEndTop" }, yAxis: priorClose }],
+              data: [{ label: { formatter: props.priorCloseLabel ?? "昨收", position: "insideEndTop" }, yAxis: priorClose }],
               label: { color: "#a8b4b3" },
               lineStyle: { color: "#a8b4b3", opacity: 0.8, type: "dashed" },
               silent: true,

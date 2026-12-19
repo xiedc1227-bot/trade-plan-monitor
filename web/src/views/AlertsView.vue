@@ -35,6 +35,7 @@ import type { MonitorEventEnvelope } from "../stores/monitor";
 
 interface Props {
   alertRefreshRevision?: number;
+  snapshotSequence?: number | null;
   createIdempotencyKey?: () => string;
   initialLoading?: boolean;
   initialPage: AlertPage | null;
@@ -44,6 +45,7 @@ interface Props {
 
 const props = withDefaults(defineProps<Props>(), {
   alertRefreshRevision: 0,
+  snapshotSequence: null,
   createIdempotencyKey: () => crypto.randomUUID(),
   initialLoading: false,
   liveEvents: () => [],
@@ -92,6 +94,7 @@ let pendingLiveOverflowCount = 0;
 let liveSyncing = false;
 let requestGeneration = 0;
 let latestRefreshCompletion: Promise<boolean> | null = null;
+let syncedSequence = props.snapshotSequence;
 
 applyAuthoritativePage(props.initialPage, initialQuery);
 const trades = useAlertTrades(page, () => refreshAndResumeLive(requestedQuery.value));
@@ -151,8 +154,11 @@ watch(
 );
 
 watch(
-  () => props.alertRefreshRevision,
+  [() => props.alertRefreshRevision, () => props.snapshotSequence],
   () => {
+    // The route's initial page can supersede this first read. Establish the
+    // starting cursor now, then advance it only after successful page reads.
+    syncedSequence ??= props.snapshotSequence;
     void refreshAndResumeLive(requestedQuery.value);
   },
 );
@@ -166,6 +172,7 @@ function refresh(nextQuery: AlertQuery): Promise<boolean> {
 async function performRefresh(nextQuery: AlertQuery): Promise<boolean> {
   const generation = ++requestGeneration;
   const liveCoverage = snapshotPendingLiveCoverage();
+  const through = props.snapshotSequence;
   busy.value = true;
   error.value = null;
   try {
@@ -173,9 +180,20 @@ async function performRefresh(nextQuery: AlertQuery): Promise<boolean> {
     if (generation !== requestGeneration) {
       return false;
     }
+    const previous = page.value;
     if (!applyAuthoritativePage(result, nextQuery)) {
       return false;
     }
+    // V2 snapshots cover many kinds of events. Count only newly visible alerts
+    // in the verified sequence range, never a refresh, receipt or filter change.
+    const after = syncedSequence;
+    if (after !== null && through !== null && through > after && previous && isValidPage(previous, nextQuery)) {
+      const known = new Set(previous.items?.map(item => item.eventId));
+      const additions = (result.items ?? []).filter(item =>
+        item.sequence > after && item.sequence <= through && !known.has(item.eventId));
+      liveUpdateCount.value = Math.min(Number.MAX_SAFE_INTEGER, liveUpdateCount.value + additions.length);
+    }
+    syncedSequence = through;
     query.value = freezeClone(nextQuery);
     settleAcknowledgementContexts();
     commitLiveCoverage(liveCoverage);

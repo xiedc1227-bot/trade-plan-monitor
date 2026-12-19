@@ -66,6 +66,7 @@ function rule(value: unknown): boolean {
     if (!record(f.risk) || !axis(f.risk.maintenance)) return false;
     if (f.risk.current != null && !record(f.risk.current)) return false;
     if (f.risk.obligation != null && (!record(f.risk.obligation) ||
+        !Array.isArray(f.risk.obligation.blockers) || !f.risk.obligation.blockers.every(text) ||
         !["CLEAR", "PENDING", "OBSERVATION", "CONFIRMED", "FULFILLED"].includes(String(f.risk.obligation.status)))) return false;
     if (f.risk.origin != null && (!record(f.risk.origin) || !text(f.risk.origin.planVersionId) || !instant(f.risk.origin.evaluatedAt))) return false;
   }

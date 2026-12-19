@@ -43,7 +43,8 @@ it("distinguishes an open socket awaiting validated status from a live connectio
   const h = await setup();
   expect(h.banner()).toContain("正在连接监控服务");
   h.socket.open(); await flushPromises();
-  expect(h.banner()).toContain("连接已建立，等待监控状态");
+  expect(h.banner()).toContain("连接已建立");
+  expect(h.banner()).toContain("等待首次心跳");
   expect(h.store.transport).not.toBe("LIVE");
   await vi.advanceTimersByTimeAsync(20_000);
   h.socket.receive(h.heartbeat()); await flushPromises();

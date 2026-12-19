@@ -4,7 +4,7 @@ import { RouterLink } from "vue-router";
 import type { RuntimeStatusView } from "../api/generated-runtime-status";
 import { displayTime, modeLabels } from "./presentation";
 
-const props = defineProps<{ status: RuntimeStatusView; live: boolean; noActivePlans?: boolean }>();
+const props = defineProps<{ status: RuntimeStatusView; live: boolean; noActivePlans?: boolean; closedKeys?: ReadonlySet<string> }>();
 type Scope = RuntimeStatusView["scopes"][number];
 const reasons: Record<NonNullable<RuntimeStatusView["reasonCode"]>, string> = {
   NO_ACTIVE_PLANS: "没有活动计划。可前往计划工作台核对并启用计划。",
@@ -43,8 +43,18 @@ function timeRange(values: string[]): string {
   return sorted.length === 1 ? first : `${first} 至 ${displayTime(sorted.at(-1)!)}`;
 }
 
+const resting = computed(() => props.live && !!props.closedKeys?.size &&
+  props.status.mode === "STANDBY" && props.status.reasonCode === "SESSION_CLOSED");
+function scheduledWait(scope: Scope): boolean {
+  return resting.value && (scope.kind === "INDEX" || scope.kind === "PROVIDER") &&
+    scope.status === "WAITING" && !scope.requiredTarget && !scope.nextRetryAt &&
+    (scope.reasonCode === "PUBLICATION_PENDING" || scope.reasonCode === "COVERAGE_INCOMPLETE");
+}
+const waitingSources = computed(() => [...new Set(props.status.scopes.filter(scheduledWait)
+  .map(scope => kindLabels[scope.kind]))].join("、"));
 const affected = computed(() => Object.entries(kindLabels).flatMap(([kind, label]) => {
-  const scopes = props.status.scopes.filter(scope => scope.kind === kind && scope.status !== "READY");
+  const scopes = props.status.scopes.filter(scope => scope.kind === kind && scope.status !== "READY" &&
+    !(props.live && scope.kind === "PLAN" && props.closedKeys?.has(scope.scopeKey)) && !scheduledWait(scope));
   if (!scopes.length) return [];
   const states = Object.entries(statusLabels).flatMap(([state, text]) => {
     const count = scopes.filter(scope => scope.status === state).length;
@@ -70,12 +80,14 @@ const affected = computed(() => Object.entries(kindLabels).flatMap(([kind, label
   <section class="runtime-panel overview-status" aria-label="监控状态" :data-mode="status.mode">
     <p class="overview-status__eyebrow">MONITOR STATUS</p>
     <header class="runtime-heading">
-      <h2>{{ live ? '' : '最近状态：' }}{{ modeLabels[status.mode] }}</h2>
+      <h2>{{ live ? '' : '最近状态：' }}{{ resting ? '休市待机' : modeLabels[status.mode] }}</h2>
       <RouterLink to="/system">查看系统详情</RouterLink>
     </header>
     <p v-if="!live" role="status">当前监控状态尚未确认，以下仅为最近收到的信息。</p>
     <p v-if="noActivePlans && status.reasonCode !== 'NO_ACTIVE_PLANS'">没有活动计划。可前往计划工作台核对并启用计划。</p>
-    <p>{{ message }}</p>
+    <p v-if="!resting">{{ message }}</p>
+    <p v-if="live && closedKeys?.size">{{ closedKeys.size }} 项计划已完成上一交易日收盘判断，等待下一交易日。</p>
+    <p v-if="waitingSources">{{ waitingSources }}在休市期间等待更新，具体进度见系统详情。</p>
     <ul v-if="affected.length" aria-label="尚未就绪的监控与数据">
       <li v-for="group in affected" :key="group.kind">
         <p><strong>{{ group.label }}：{{ group.states }}</strong>。{{ group.causes }}</p>

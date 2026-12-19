@@ -1,5 +1,5 @@
 import { flushPromises, mount } from "@vue/test-utils";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { DailyAlertCenterView, PlanVersionView } from "../../src/api/generated";
 import { createConditionPlanApi } from "../../src/api/conditionPlans";
 import { ApiClientError } from "../../src/api/transport";
@@ -39,6 +39,101 @@ function fixture(state: object = { status: "AWAITING_EVALUATION", snapshot: null
 function apiRequest(request: ReturnType<typeof fixture>) {
   return async <T>(url: string, body?: object, key?: string): Promise<T> => await request(url, body, key) as T;
 }
+
+it("reuses the workspace operation contract without skipping runtime or inventory reads", async () => {
+  const request = fixture();
+  const wrapper = mount(DailyOperationsPanel, { props: { version, request: apiRequest(request),
+    operationSchemas: { FACT: { type: "object", properties: { evidence: { type: "string" } } } } } });
+  onTestFinished(() => wrapper.unmount());
+  await flushPromises();
+  const calls = request.mock.calls.map(([url]) => url);
+  expect(calls.filter(url => url.includes("editor-schema"))).toHaveLength(0);
+  expect(calls.filter(url => url.includes("position-inventory"))).toHaveLength(1);
+  expect(calls.filter(url => url.includes("plan-runtime"))).toHaveLength(1);
+  expect(wrapper.findComponent(PlanOperationForm).exists()).toBe(true);
+});
+
+describe("technical risk evidence and execution window", () => {
+  const tradeDate = "2026-12-17";
+  const expired = "SEVERE_RISK_WINDOW_EXPIRED";
+  const close = { bars: [{ trade_date: tradeDate, official: true }] };
+
+  async function mountRiskState(state: object) {
+    const request = fixture(state);
+    const wrapper = mount(DailyOperationsPanel, { props: { version, request: apiRequest(request) } });
+    onTestFinished(() => wrapper.unmount());
+    await flushPromises();
+    return wrapper;
+  }
+
+  function riskPanel(snapshot = {}, risk = {}, status = "CURRENT") {
+    return mountRiskState({ status, snapshot: {
+      planVersionId: version.id, dataBlockers: [], signals: [], riskAction: { status: "NONE" },
+      riskInputKnown: true, officialTradeDate: tradeDate, dailyEvidence: close,
+      risks: [{ kind: "SEVERE_TECHNICAL", status: "CLEAR", blockers: [], ...risk }], ...snapshot,
+    } });
+  }
+
+  it.each([
+    { snapshot: { riskInputKnown: false, dailyEvidence: null, dataBlockers: ["DAILY_SESSION_OR_BASIS_UNVERIFIED"] } },
+    { snapshot: { riskInputKnown: false } },
+    { snapshot: { riskInputKnown: undefined } },
+    { snapshot: { dailyEvidence: null } },
+    { snapshot: { officialTradeDate: null } },
+    { snapshot: { officialTradeDate: "2026-12-18" } },
+    { snapshot: { dailyEvidence: { bars: [{ trade_date: tradeDate, official: false }] } } },
+    { snapshot: { dataBlockers: ["DAILY_SESSION_OR_BASIS_UNVERIFIED"] } },
+    { snapshot: { dataBlockers: ["DAILY_TARGET_BAR_MISSING"] } },
+    { snapshot: { dataBlockers: ["DAILY_QFQ_FACTOR_UNAVAILABLE"] } },
+    { snapshot: { dataBlockers: ["CURRENT_QUOTE_BASIS_UNVERIFIED"] } },
+    { snapshot: { planVersionId: "previous" } },
+    { snapshot: {}, status: "AWAITING_EVALUATION" },
+    { snapshot: {}, risk: { blockers: ["PERSISTED_RISK_BASIS_EQUIVALENCE_REQUIRED"] } },
+  ])("does not interpret an unevaluated CLEAR as a negative result (%#)", async ({ snapshot, risk, status }) => {
+    const panel = await riskPanel(snapshot, risk, status);
+    const card = panel.get(".daily-risk");
+    expect(card.get("h4").text()).toContain("等待评估");
+    expect(card.text()).not.toContain("未触发");
+    expect(panel.text()).not.toMatch(/DAILY_|CURRENT_QUOTE_BASIS|PERSISTED_RISK_BASIS/);
+  });
+
+  it("keeps an unsupported historical CLEAR separate from a current evaluation", async () => {
+    const panel = await mountRiskState({ status: "UNSUPPORTED", snapshot: null, risks: [
+      { kind: "SEVERE_TECHNICAL", status: "CLEAR", scopeEvidence: "历史风险说明" },
+    ] });
+    expect(panel.get(".daily-risk h4").text()).toContain("历史判断依据不足");
+    expect(panel.get(".daily-risk").text()).not.toContain("未触发");
+  });
+
+  it("shows a verified negative with its close date even when buying is blocked independently", async () => {
+    const panel = await riskPanel({ dataBlockers: ["BUY_LOCKED_AFTER_RISK_EXIT"] });
+    const card = panel.get(".daily-risk");
+    expect(card.get("h4").text()).toContain("严重技术风险 · 未触发");
+    expect(card.text()).toContain(tradeDate);
+  });
+
+  it.each([null, "2026-12-21"])("keeps an unfilled expiry visible even without new close data (%s)", async day => {
+    const panel = await riskPanel({ riskInputKnown: false, dailyEvidence: null }, {
+      blockers: [expired], executionWindow: "NEXT_EXCHANGE_SESSION_ONLY",
+      causeCutoverDate: "2026-12-18", earliestExecutionDate: day,
+    });
+    const card = panel.get(".daily-risk");
+    expect(card.get("h4").text()).toContain("已触发，执行期已过");
+    expect(card.text()).toContain("2026-12-18");
+    expect(card.text()).toContain(day ?? "下一交易日");
+    expect(card.text()).not.toContain("2026-12-19");
+    expect(card.text()).toContain("未成交，不顺延");
+    expect(card.text()).not.toMatch(/未触发|等待风险确认|SEVERE_RISK_WINDOW_EXPIRED/);
+    expect(card.find("button").exists()).toBe(false);
+  });
+
+  it.each([["PENDING", "等待下一收盘确认"], ["OBSERVATION", "继续观察"],
+    ["CONFIRMED", "已确认"], ["FULFILLED", "风险退出已完成"]])(
+    "retains the %s obligation during a market data outage", async (status, label) => {
+      const panel = await riskPanel({ riskInputKnown: false, dailyEvidence: null }, { status });
+      expect(panel.get(".daily-risk h4").text()).toContain(label);
+    });
+});
 
 describe("draft trading calendar preparation", () => {
   const endpoint = "/api/v1/plan-calendar-preparations";

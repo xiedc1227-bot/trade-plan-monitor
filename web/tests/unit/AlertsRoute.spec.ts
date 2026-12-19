@@ -50,6 +50,8 @@ describe("/alerts route", () => {
     await flushPromises();
     expect(listAlerts).toHaveBeenCalledTimes(2);
     expect(listAlerts.mock.calls[1]?.[0].offset).toBe(24);
+    expect(wrapper.getComponent({ name: "AlertsView" }).props("snapshotSequence")).toBe(43);
+    expect(wrapper.get(".alert-rail__status").text()).toBe("尚无新的实时提醒更新");
     route.query.alertOffset = "30";
     await flushPromises();
     expect(listAlerts.mock.calls[2]?.[0].offset).toBe(30);

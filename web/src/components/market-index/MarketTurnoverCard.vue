@@ -5,9 +5,15 @@ import type { MarketTurnoverSummaryView } from "../../api/generated";
 
 interface Props {
   summary: MarketTurnoverSummaryView | null;
+  showStoredDate?: boolean;
 }
 
 const props = defineProps<Props>();
+
+const amountLabel = computed(() => {
+  if (!props.showStoredDate) return "今日累计成交额";
+  return props.summary ? `${props.summary.completedBucketAt.slice(0, 10)} 累计成交额` : "累计成交额";
+});
 
 const changeDirection = computed(() => {
   const value = Number(props.summary?.changeAmount);
@@ -44,16 +50,20 @@ function formatAmount(value: string | null | undefined, options: { signed?: bool
     <h3 id="market-turnover-title">沪深市场成交额</h3>
     <dl>
       <div>
-        <dt>今日累计成交额</dt>
+        <dt>{{ amountLabel }}</dt>
         <dd class="market-turnover-card__primary">{{ formatAmount(summary?.currentAmount) }}</dd>
       </div>
       <div>
-        <dt>较上一日</dt>
+        <dt>{{ showStoredDate ? "较上一交易日" : "较上一日" }}</dt>
         <dd :data-direction="changeDirection">{{ formatAmount(summary?.changeAmount, { signed: true }) }}</dd>
       </div>
-      <div class="market-turnover-card__estimate">
+      <div v-if="!showStoredDate" class="market-turnover-card__estimate">
         <dt>预测全天成交额</dt>
         <dd>{{ formatAmount(summary?.estimatedFullDayAmount) }}</dd>
+      </div>
+      <div v-else-if="summary">
+        <dt>上一交易日成交额</dt>
+        <dd>{{ formatAmount(summary.previousAmount) }}</dd>
       </div>
     </dl>
     <p v-if="summary === null" class="market-turnover-card__empty">暂无成交额数据</p>

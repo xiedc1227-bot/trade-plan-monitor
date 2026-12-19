@@ -11,7 +11,11 @@ import { useMarketIndexOverview } from "../composables/useMarketIndexOverview";
 import { useRuntimeContext } from "./context";
 import OverviewStatus from "./OverviewStatus.vue";
 import PlanRow from "./PlanRow.vue";
+import { closedSession } from "./presentation";
 const { store } = useRuntimeContext();
+const live = computed(() => store.transport === "LIVE" && !store.error);
+const closedKeys = computed(() => new Set(store.snapshot?.symbols.flatMap(row =>
+  closedSession(store, row) ? [row.scope.scopeKey] : [])));
 const connectionStatus = computed<ConnectionStatus>(() =>
   store.transport === "LIVE" ? "CONNECTED" : ["CONNECTING", "AWAITING_HEARTBEAT"].includes(store.transport) ? "UNKNOWN" : "DISCONNECTED",
 );
@@ -30,10 +34,14 @@ const counts = { actionable: "当前提醒", blocked: "受阻", stale: "陈旧",
     <PageIntro title="监控总览" description="看清市场，守住计划。每一个提醒，都有规则与数据作依据。" />
     <p v-if="store.error" role="status">{{ store.error }}</p>
     <dl v-if="store.snapshot" class="runtime-counts" aria-label="后端快照统计">
-      <div v-for="(label, key) in counts" :key="key" :data-count="key"><dt>{{ label }}</dt><dd>{{ store.snapshot.counts[key] }}</dd></div>
+      <div v-for="(label, key) in counts" :key="key" :data-count="key">
+        <dt v-if="key === 'stale' && closedKeys.size && closedKeys.size === store.snapshot.counts.stale">休市记录</dt>
+        <dt v-else>{{ key === 'actionable' && !live ? '上次提醒' : label }}</dt>
+        <dd>{{ store.snapshot.counts[key] }}</dd>
+      </div>
     </dl>
     <div class="monitor-overview__workspace">
-      <OverviewStatus v-if="store.runtimeStatus" :status="store.runtimeStatus" :live="store.transport === 'LIVE' && !store.error" :no-active-plans="store.snapshot !== null && !store.snapshot.symbols.length" />
+      <OverviewStatus v-if="store.runtimeStatus" :status="store.runtimeStatus" :live="live" :closed-keys="closedKeys" :no-active-plans="store.snapshot !== null && !store.snapshot.symbols.length" />
       <MarketIndexDataStrip
         :connection-status="connectionStatus"
         :indexes="[]"

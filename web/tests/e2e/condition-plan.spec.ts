@@ -117,6 +117,11 @@ async function exerciseWorkspace(
   await page.getByRole("link", { name: "打开此版本继续审核（可刷新恢复）" }).click();
   await expect(page).toHaveURL(`${base}/plans/${saved.id}`);
   await page.reload();
+  const listed = page.getByRole("navigation", { name: "计划版本" }).getByRole("button", { name: /601021\.SH/ });
+  await expect(listed).toContainText("创建时间");
+  await expect(listed.locator("time")).toHaveAttribute("datetime", saved.createdAt);
+  await expect(listed).toContainText("生效日期");
+  await expect(listed).not.toContainText("未提供");
   await expect(page.getByRole("button", { name: "确认当前完整审核" })).toBeEnabled();
   await page.getByRole("button", { name: "确认当前完整审核" }).click();
   await expect(page.getByRole("button", { name: "启用当前审核绑定" })).toBeEnabled();
@@ -155,32 +160,32 @@ async function exerciseWorkspace(
   expect(traded.status(), await traded.text()).toBe(200);
   const receipt = await traded.json();
   expect(receipt).toMatchObject({ side: "BUY", quantity: 100, priceFen: 3970 });
-  if (entry === "plan") {
-    await expect(planConfirm).toHaveCount(0);
-    await alerts.reload();
-    await expect(alerts.getByRole("table", { name: "服务端生成的文字提醒" })).toBeVisible();
-  } else {
-    await operations.getByRole("button", { name: "刷新当前状态" }).click();
-  }
+  // Neither tab may require a manual reload or another click on an obsolete offer.
+  await expect(operations.locator(".daily-operations__inventory").first()).toContainText("200股");
+  await expect(planConfirm).toHaveCount(0);
+  await expect(alerts.getByRole("table", { name: "服务端生成的文字提醒" })).toBeVisible();
   await expect(confirm).toHaveCount(0);
   await alerts.goto("about:blank");
   await alerts.close();
-  await expect(planConfirm).toHaveCount(0);
   expect(await inventory()).toMatchObject({ totalQty: 200, coreQty: 100, tacticalQty: 100, sellableTactical: 0 });
   const replay = await request.post(`${base}/api/v1/simulated-trades`, { data: traded.request().postDataJSON(), headers: { "Idempotency-Key": traded.request().headers()["idempotency-key"]! } });
   expect(replay.status(), await replay.text()).toBe(200);
   expect((await replay.json()).simulationId).toBe(receipt.simulationId);
   expect((await inventory()).totalQty).toBe(200);
   await operations.screenshot({ path: testInfo.outputPath("condition-plan-simulation.png") });
+  await page.goto(`${base}/alerts`);
+  await expect(page.getByText("传输连接正常；监控已停止")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "提醒历史" })).toBeVisible();
+  const liveStatus = page.locator(".alert-rail__status");
+  await expect(liveStatus).toHaveText("尚无新的实时提醒更新");
+  await expect(page.locator("[data-risk-reminder]")).toHaveCount(0);
   const reminderResponse = await request.post(`${base}/_test/risk-reminder`);
   expect(reminderResponse.status(), await reminderResponse.text()).toBe(200);
   const reminderCycle = await reminderResponse.json();
   expect(reminderCycle.snapshot.alerts).toMatchObject([{ rule_id: "five-minute-low-risk", alert_kind: "RISK_ALERT", outcome: "SATISFIED" }]);
   expect(reminderCycle.event_ids).toHaveLength(1);
-  await page.goto(`${base}/alerts`);
-  await expect(page.getByText("传输连接正常；监控已停止")).toBeVisible();
-  await expect(page.getByRole("heading", { name: "提醒历史" })).toBeVisible();
   await expect(page.locator("[data-risk-reminder]")).toBeVisible();
+  await expect(liveStatus).toHaveText("已同步 1 条实时提醒更新");
   await expect(page.locator("[data-risk-reminder] .trade-confirmation")).toHaveCount(0);
   await page.getByLabel("信号类型").selectOption("RISK_ALERT");
   const filteredResponse = page.waitForResponse(r => r.url().includes("/api/v1/alerts?") && r.url().includes("signalType=RISK_ALERT"));
@@ -202,6 +207,7 @@ async function exerciseWorkspace(
   const acknowledged = await acknowledgement;
   expect(acknowledged.status(), await acknowledged.text()).toBe(200);
   await expect(reminderRow).toContainText("已确认；确认提醒不代表成交");
+  await expect(liveStatus).toHaveText("已同步 1 条实时提醒更新");
   expect((await inventory()).totalQty).toBe(200);
   await reminderRow.locator("[data-daily-plan]").click();
   await expect(page).toHaveURL(`${base}/plans/${saved.id}#daily-operations`);

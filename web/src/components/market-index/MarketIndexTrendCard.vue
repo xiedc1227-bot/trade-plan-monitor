@@ -19,6 +19,7 @@ interface Props {
   item?: MarketIndexOverviewItem | null | undefined;
   marketSession?: MarketSessionView | undefined;
   cached?: boolean | undefined;
+  showStoredDate?: boolean;
 }
 
 const props = defineProps<Props>();
@@ -68,7 +69,8 @@ const healthSymbols = Object.freeze({
 const displayedHealthState = computed<keyof typeof healthSymbols>(() => {
   if (props.item !== undefined) {
     if (!props.item?.data) return "NONE";
-    if (props.cached || props.connectionStatus !== "CONNECTED" || props.item.dataStatus === "CACHED") return "CACHED";
+    if (props.item.dataStatus === "UNVERIFIED" || props.item.dataStatus === "INCOMPLETE") return "STALE";
+    if (props.showStoredDate || props.cached || props.connectionStatus !== "CONNECTED" || props.item.dataStatus === "CACHED") return "CACHED";
     return props.item.dataStatus === "CURRENT" ? "LIVE" : "STALE";
   }
   if (summary.value === null) return "NONE";
@@ -96,9 +98,15 @@ const healthSymbolKey = computed(() => {
   if (shouldPulseLive.value) return summary.value?.snapshotHash ?? "live";
   return displayedHealthState.value;
 });
+const closeLabel = computed(() => props.showStoredDate ? "前收" : "昨收");
+const pointLabel = computed(() => {
+  if (!props.showStoredDate) return "当前";
+  return summary.value?.completedBucketAt?.slice(11, 19) === "15:00:00" ? "收盘" : "点位";
+});
 const chartLabel = computed(() => {
   const day = props.item === undefined ? "当日" : props.marketSession?.displayTradeDate ?? "所示日期";
-  return `${props.identity.displayName}${day}五分钟指数走势，最新点位 ${summary.value?.closePoints ?? "未知"}，涨跌 ${formatSessionChange(summary.value?.sessionChangeRatio ?? null)}，数据截止 ${formatDisplayDateTime(summary.value?.completedBucketAt ?? null, "未知")}，${displayedHealth.value}，虚线为昨收点位`;
+  const point = !props.showStoredDate ? "最新点位" : pointLabel.value === "收盘" ? "收盘点位" : "已存点位";
+  return `${props.identity.displayName}${day}五分钟指数走势，${point} ${summary.value?.closePoints ?? "未知"}，涨跌 ${formatSessionChange(summary.value?.sessionChangeRatio ?? null)}，数据截止 ${formatDisplayDateTime(summary.value?.completedBucketAt ?? null, "未知")}，${displayedHealth.value}，虚线为${closeLabel.value}点位`;
 });
 
 function formatSessionChange(value: string | null): string {
@@ -159,7 +167,7 @@ function extrema(
     </header>
     <dl class="market-index-trend-card__market-facts">
       <div class="market-index-trend-card__primary-fact">
-        <dt>当前</dt><dd :data-direction="currentDirection">{{ formatPoints(summary?.closePoints ?? null) }}</dd>
+        <dt>{{ pointLabel }}</dt><dd :data-direction="currentDirection">{{ formatPoints(summary?.closePoints ?? null) }}</dd>
       </div>
       <div><dt>最高</dt><dd class="market-index-trend-card__high" :data-direction="highDirection">{{ formatPoints(highPoints) }}</dd></div>
       <div><dt>最低</dt><dd class="market-index-trend-card__low" :data-direction="lowDirection">{{ formatPoints(lowPoints) }}</dd></div>
@@ -170,6 +178,7 @@ function extrema(
         :ariaLabel="chartLabel"
         :bars="bars"
         :display-name="identity.displayName"
+        :prior-close-label="closeLabel"
         :prior-close-points="summary?.priorClosePoints ?? null"
         :session-change-ratio="summary?.sessionChangeRatio ?? null"
       />
@@ -202,14 +211,14 @@ function extrema(
       {{ formatDisplayDateTime(lastValidBarAt, "不可用") }}。
     </p>
     <p
-      v-if="trend.status === 'LOADING'"
+      v-if="item === undefined && trend.status === 'LOADING'"
       class="market-index-trend-card__status"
       role="status"
     >
       正在加载当日五分钟走势…
     </p>
     <p
-      v-else-if="bars.length === 0 && trend.status === 'EMPTY'"
+      v-else-if="item === undefined && bars.length === 0 && trend.status === 'EMPTY'"
       class="market-index-trend-card__status"
     >
       当前时段暂无已完成的五分钟数据。
@@ -223,7 +232,7 @@ function extrema(
           :data-direction="marketIndexDirection(summary?.sessionChangeRatio ?? null)"
         >{{ formatSessionChange(summary?.sessionChangeRatio ?? null) }}</dd>
       </div>
-      <div><dt>昨收点位</dt><dd>{{ formatPoints(summary?.priorClosePoints ?? null) }}</dd></div>
+      <div><dt>{{ closeLabel }}点位</dt><dd>{{ formatPoints(summary?.priorClosePoints ?? null) }}</dd></div>
       <div><dt>数据截止</dt><dd>{{ formatDisplayDateTime(summary?.completedBucketAt ?? null, "不可用") }}</dd></div>
     </dl>
     <p v-if="(summary?.issues ?? []).length > 0" class="market-index-trend-card__issues">

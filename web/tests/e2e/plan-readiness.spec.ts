@@ -14,6 +14,7 @@ const prefix = "/_test/plan-readiness";
 const axePath = createRequire(import.meta.url).resolve("axe-core/axe.min.js");
 interface Inspection {
   temporary: boolean; root: string; database: string; planVersionId: string; planUrl: string;
+  browserSockets: number;
   now: string; runtimeGeneration: string; completionResultHash: string; cycles: number;
   completionRecordId: string | null;
   sdkCalls: number; externalAttempts: string[];
@@ -298,6 +299,7 @@ test("native FALSE is shown by the actual workbench and survives refresh/reload"
   await testInfo.attach("original-before-navigation", { contentType: "application/json", body: JSON.stringify({ before, native }, null, 2) });
   expect(native.summary).toBe("READY_FOR_MONITORING");
   await open(page, fixture);
+  await expect(pane(page)).toContainText("监控进程和数据检查通过，1 条规则已完成判断");
   await expect(pane(page).getByLabel("监控依赖").locator("li")).toHaveCount(6);
   await expect(pane(page)).toContainText("未要求库存或金额输入");
   await expect(pane(page)).toContainText("当前发送资格：未验证");
@@ -778,8 +780,12 @@ test("the original public expiry removes current readiness without renewing back
   await page.clock.runFor(budget + 1);
   await expect(pane(page)).toContainText("本次监控依据已过期，请重新读取。");
   await expect(pane(page)).not.toContainText("监控已就绪");
+  await expect(pane(page)).not.toContainText("监控进程和数据检查通过");
   expect(await fixture.read()).toEqual(actual);
-  expect(await fixture.inspect()).toEqual(before);
+  // Opening the page establishes one dashboard socket. All backend evidence
+  // must still match the inspection taken before navigation.
+  expect(before.browserSockets).toBe(0);
+  expect(await fixture.inspect()).toEqual({ ...before, browserSockets: 1 });
   await testInfo.attach("original-expiry", { contentType: "application/json", body: JSON.stringify({
     serverComputedAt: actual.snapshot.computedAt, originalFreshUntil: actual.freshUntil,
     browserAdvancedMilliseconds: budget + 1, serverEvidenceUnchanged: true,

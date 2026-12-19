@@ -5,6 +5,7 @@ import { isSymbolDetail } from "../api/symbols";
 import { isDatabase, isDelivery, isExecutor, isGap, isOrderedGaps, isProvider, isUniqueProviders, matchesAge } from "../api/health";
 import { isShanghaiDateTime, shanghaiDateTimeKey } from "../api/shanghaiTime";
 import { isPlanIdentity, isRuntimeStatus, planIdentityKeys, runtimeReasons } from "./statusValidators";
+import { isCloseOverview } from "./closeOverview";
 import { equalJson, exact, hash, integer, isRecord, notLater, nullableTime, oneOf, safeGuard, sameTime, symbol, text, uuid, uuid4 } from "./values";
 export { isRuntimeStatus } from "./statusValidators";
 
@@ -107,21 +108,26 @@ function isPlanEntry(value: unknown, envelope: Record<string, unknown> & { obser
     !oneOf(value.availability, ["CURRENT", "CACHED", "UNAVAILABLE"]) || typeof value.currentActionable !== "boolean" || !isRecord(value.scope)) return false;
   const scope = (envelope.runtimeStatus.scopes as Record<string, unknown>[]).find((item) => item.scopeKey === (value.scope as Record<string, unknown>).scopeKey);
   if (!scope || scope.kind !== "PLAN" || !equalJson(scope, value.scope) || !planIdentityKeys.every((key) => value[key] === scope[key])) return false;
-  if (value.availability === "UNAVAILABLE") return exact(value, [...entryKeys, "projectionState", "reasonCode"]) && !value.currentActionable &&
+  const hasClose = Object.hasOwn(value, "closeOverview");
+  if (hasClose && (value.planFamily !== "CONDITION_PLAN" ||
+    !isCloseOverview(value.closeOverview, envelope.observedAt))) return false;
+  const keys = hasClose ? [...entryKeys, "closeOverview"] : entryKeys;
+  if (value.availability === "UNAVAILABLE") return exact(value, [...keys, "projectionState", "reasonCode"]) && !value.currentActionable &&
     oneOf(value.projectionState, ["WAITING", "RECOVERING", "BLOCKED"]) && oneOf(value.reasonCode, runtimeReasons) &&
     ((value.projectionState === scope.status && value.reasonCode === scope.reasonCode) ||
       (scope.status === "READY" && value.projectionState === "WAITING" && value.reasonCode === "AWAITING_FIRST_EVALUATION"));
   const coordinator = envelope.runtimeStatus.coordinator as Record<string, unknown>;
   if (value.currentActionable && (value.availability !== "CURRENT" || envelope.runtimeGeneration === null ||
     !oneOf(coordinator.state, ["SCHEDULED", "WORKING"]))) return false;
-  return value.planFamily === "LEGACY_LOW_BUY" ? isLegacyEntry(value, envelope.observedAt) : value.planFamily === "CONDITION_PLAN" ? isConditionEntry(value, envelope.observedAt) : isExplicitEntry(value, envelope.observedAt);
+  return value.planFamily === "LEGACY_LOW_BUY" ? isLegacyEntry(value, envelope.observedAt) : value.planFamily === "CONDITION_PLAN" ? isConditionEntry(value, envelope.observedAt, keys) : isExplicitEntry(value, envelope.observedAt);
 }
 
-function isConditionEntry(value: Record<string, unknown>, observedAt: string): boolean {
-  if (!exact(value, [...entryKeys, "planRuntime"]) || !isRecord(value.planRuntime)) return false;
+function isConditionEntry(value: Record<string, unknown>, observedAt: string, keys: string[]): boolean {
+  if (!exact(value, [...keys, "planRuntime"]) || !isRecord(value.planRuntime)) return false;
   const runtime = value.planRuntime;
   if (!["symbol", "planVersionId", "planHash", "activationRevision"].every(key => runtime[key] === value[key]) ||
-    !notLater(runtime.evaluatedAt, observedAt) || !Array.isArray(runtime.dataBlockers) || !runtime.dataBlockers.every(text) ||
+    !notLater(runtime.evaluatedAt, observedAt) || !Array.isArray(runtime.dataBlockers) ||
+    !runtime.dataBlockers.every(blocker => text(blocker)) ||
     !Array.isArray(runtime.signals) || !Array.isArray(runtime.risks) || !isRecord(runtime.riskAction)) return false;
   if (!runtime.signals.every(s => isRecord(s) && text(s.signalId) && oneOf(s.side, ["BUY", "SELL"]) &&
     oneOf(s.state, ["CONFIRMED", "READY", "SIMULATED", "EXPIRED", "INVALIDATED"]) &&

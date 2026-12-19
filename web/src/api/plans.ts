@@ -12,7 +12,7 @@ import type {
   PlanVersionView,
   ValidationIssue,
 } from "./generated";
-import { isShanghaiDateTime } from "./shanghaiTime";
+import { isCalendarDate, isShanghaiDateTime } from "./shanghaiTime";
 import { ApiClientError, invalidResponse, requestJson } from "./transport";
 import { resolveApiFetch } from "./context";
 import { createSourceCoverageApi, isSourceCoverageSummary, type SourceCoverageApi } from "./sourceCoverage";
@@ -256,10 +256,28 @@ function isPlanVersionPage(
   );
 }
 
+function isOptionalPlanActivation(value: unknown): boolean {
+  if (value == null) return true;
+  if (!isRecord(value)) return false;
+  switch (value.mode) {
+    case "MANUAL":
+      return hasExactKeys(value, ["mode"]);
+    case "TRADING_DAY":
+    case "FROM_TRADING_DAY":
+      return hasExactKeys(value, ["mode", "trading_day"]) && isCalendarDate(value.trading_day);
+    case "DATE_RANGE":
+      return hasExactKeys(value, ["mode", "start_date", "end_date"]) &&
+        isCalendarDate(value.start_date) && isCalendarDate(value.end_date) && value.start_date <= value.end_date;
+    default:
+      return false;
+  }
+}
+
 function isPlanVersionSummary(value: unknown): value is PlanVersionSummary {
   return (
     isRecord(value) &&
     hasOnlyKeys(value, [
+      "activation",
       "canActivate",
       "createdAt",
       "id",
@@ -273,6 +291,7 @@ function isPlanVersionSummary(value: unknown): value is PlanVersionSummary {
       "version",
     ]) &&
     hasRequiredKeys(value, ["canActivate", "createdAt", "id", "planHash", "planId", "revision", "status", "symbol", "version"]) &&
+    isOptionalPlanActivation(value.activation) &&
     isOptionalObsoleteReason(value.obsoleteReason) &&
     sourceMatchesPlan(value) &&
     (value.obsoleteReason == null || value.canActivate === false) &&

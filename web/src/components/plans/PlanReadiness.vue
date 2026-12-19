@@ -3,8 +3,17 @@ import { computed, useId } from "vue";
 import type { ReadinessContext } from "../../api/planReadiness";
 import type { InventoryRequirements, ReadinessObservation, RuleReadinessFacts } from "../../api/generated-runtime-status";
 import { usePlanReadiness } from "../../composables/usePlanReadiness";
+import { readinessExplanation, riskObligationLabel } from "../../formatters/planReadiness";
+import { previousRiskNotTriggered, type ClosedPlanSession } from "../../runtime-status/closedRisk";
+import { sameTime } from "../../runtime-status/values";
 
-const props = defineProps<{ context: ReadinessContext | null; locations: Readonly<Record<string, string>>; unavailableReason?: string }>();
+const props = defineProps<{
+  context: ReadinessContext | null;
+  locations: Readonly<Record<string, string>>;
+  unavailableReason?: string;
+  monitorWait?: string;
+  closed?: ClosedPlanSession | null;
+}>();
 const emit = defineEmits<{ revealField: [path: string]; revealSource: [] }>();
 const { phase, assessment, error, refresh } = usePlanReadiness(() => props.context);
 const titleId = useId();
@@ -24,7 +33,7 @@ const labels: Readonly<Record<string, string>> = {
   WAITING_OFFICIAL_CONFIRMATION: "正常等待官方确认", AWAITING_FIRST_EVALUATION: "等待首次评估", MISSING_INPUT: "缺少必需输入",
   SOURCE_COVERAGE: "来源覆盖", REVIEW_ACTIVATION: "审核与启用", RUNTIME_OWNERSHIP: "当前运行进程", DATA_EVALUATION: "数据与评估",
   INVENTORY_CAPITAL: "适用库存与金额输入", NOTIFICATION_DELIVERY: "通知服务", ORDINARY_RULE: "普通规则", ALERT_RULE: "提醒规则", RISK_BRANCH: "独立风险",
-  ALERT_ONLY: "仅提醒", TRADE_RULES: "交易规则", MIXED: "交易规则与提醒", CLEAR: "未触发", PENDING: "等待后续确认", OBSERVATION: "继续观察",
+  ALERT_ONLY: "仅提醒", TRADE_RULES: "交易规则", MIXED: "交易规则与提醒", CLEAR: "暂无待执行风险", PENDING: "等待后续确认", OBSERVATION: "继续观察",
   CONFIRMED: "已确认", FULFILLED: "已完成", IN_APP: "站内通知", CONSOLE: "控制台", WEBHOOK: "Webhook",
   HOLD: "暂缓", ELIGIBLE: "当时符合资格", SUPPRESS: "已抑制", CLAIMED: "已领取，尚未确认送达", RETRY_PENDING: "等待重试", FAILED: "发送失败", DELIVERED: "已送达",
   FAIL: "未通过", NONE: "不计算", OPEN: "开放", CLOSED: "已关闭",
@@ -77,10 +86,34 @@ const nextSteps: Readonly<Record<string, string>> = {
 const nextStep = (reason: string | null | undefined) => reason ? nextSteps[reason] : undefined;
 const summary = computed(() => assessment.value?.summary === "READY_FOR_MONITORING" && phase.value !== "CURRENT"
   ? "尚未建立持续新鲜期" : label(assessment.value?.summary));
-const rows = computed(() => assessment.value?.rules.map(rule => ({ ...rule,
-  key: `${rule.facts.ownerKind}:${rule.facts.ownerId}`,
-  location: props.locations[`${rule.facts.ownerKind}:${rule.facts.ownerId}`],
-})) ?? []);
+const session = computed(() => {
+  const closed = props.closed, check = assessment.value;
+  if (!closed || props.monitorWait || !check || !["CURRENT", "OBSERVED"].includes(phase.value) ||
+      check.summary !== "UNKNOWN" || check.axes.some(axis => axis.state === "BLOCKED")) return null;
+  const context = check.snapshot.context;
+  const data = check.axes.find(axis => axis.axis === "DATA_EVALUATION");
+  if (!check.axes.some(axis => axis.axis === "RUNTIME_OWNERSHIP" && axis.state === "PASS" &&
+      axis.observation?.availability === "CURRENT") || data?.state !== "UNKNOWN" ||
+      data.reason !== "AUTHORITY_UNAVAILABLE" || data.observation?.availability !== "CACHED" ||
+      !sameTime(data.observation.asOf, closed.evaluatedAt)) return null;
+  return context.planVersionId === closed.planVersionId && context.activationRevision === closed.activationRevision &&
+    context.runtimeGeneration === closed.runtimeGeneration ? closed : null;
+});
+const explanation = computed(() => assessment.value && readinessExplanation(assessment.value, !!session.value));
+const rows = computed(() => {
+  const check = assessment.value, previous = session.value;
+  if (!check) return [];
+  return check.rules.map(rule => {
+    const facts = rule.facts, key = `${facts.ownerKind}:${facts.ownerId}`;
+    return { ...rule, key, location: props.locations[key],
+      previousRisk: previousRiskNotTriggered(previous, rule, check.snapshot.context),
+      resting: !!previous && facts.ownerKind !== "RISK_BRANCH" && rule.state === "UNKNOWN" &&
+        rule.reason === "AUTHORITY_UNAVAILABLE" && facts.expectedTarget?.kind === "OFFICIAL_CLOSE" &&
+        facts.expectedTarget.trade_date === previous.date && !facts.evaluatedTarget &&
+        facts.observation?.availability === "CACHED" && sameTime(facts.observation.asOf, previous.evaluatedAt),
+    };
+  });
+});
 function locate(path: string | undefined) { if (path) emit("revealField", path); else emit("revealSource"); }
 </script>
 
@@ -92,13 +125,24 @@ function locate(path: string | undefined) { if (path) emit("revealField", path);
     <p v-else-if="phase === 'STALE'" role="status">本次监控依据已过期，请重新读取。</p>
     <p v-else-if="phase === 'ERROR'" role="alert">{{ error }}</p>
     <template v-if="assessment">
-      <p role="status" aria-live="polite">{{ summary }}</p>
-      <p v-if="phase === 'OBSERVED'">尚未建立持续新鲜期；以下为读取时观察，不能作为当前就绪声明。</p>
+      <div role="status" aria-live="polite">
+        <template v-if="session">
+          <strong>{{ session.label }}</strong>
+          <p>本轮就绪状态 · {{ summary }}。休市期间没有新的收盘判断。<span v-if="session.next">下次判断 {{ session.next }}。</span></p>
+        </template>
+        <strong v-else>综合就绪状态 · {{ monitorWait ? '实时状态待核验' : summary }}</strong>
+        <p v-if="monitorWait">{{ monitorWait }}以下内容仅反映本次读取时的情况。</p>
+        <p v-if="monitorWait">读取时的就绪状态 · {{ summary }}</p>
+        <p v-if="explanation">{{ explanation }}</p>
+      </div>
+      <p v-if="phase === 'OBSERVED' && session">以下为读取时的核验结果。下一交易日将重新核验监控条件。</p>
+      <p v-else-if="phase === 'OBSERVED'">以下结果仅反映读取时的情况，尚未建立持续新鲜期。请重新读取以核对最新状态。</p>
       <p>范围：{{ label(assessment.snapshot.scope) }} · 计算时间：{{ when(assessment.snapshot.computedAt) }}</p>
       <ul class="plan-readiness__axes" aria-label="监控依赖"><li v-for="axis in assessment.axes" :key="axis.axis">
-        <strong>{{ label(axis.axis) }}：{{ label(axis.state) }}</strong><span v-if="axis.reason"> · {{ label(axis.reason) }}</span>
+        <strong v-if="session && axis.axis === 'DATA_EVALUATION'">数据与评估 · 休市期间保留上次判断，本轮尚未判断</strong>
+        <template v-else><strong>{{ label(axis.axis) }}：{{ label(axis.state) }}</strong><span v-if="axis.reason"> · {{ label(axis.reason) }}</span></template>
         <p v-if="axis.observation">{{ observationText(axis.observation) }}</p>
-        <p v-if="nextStep(axis.reason)">下一步：{{ nextStep(axis.reason) }}</p>
+        <p v-if="nextStep(axis.reason) && !(session && axis.axis === 'DATA_EVALUATION')">下一步：{{ nextStep(axis.reason) }}</p>
       </li></ul>
       <section v-if="guard" class="plan-readiness__guard" aria-label="持续禁买保护">
         <h3>本计划持续禁买保护</h3>
@@ -131,17 +175,21 @@ function locate(path: string | undefined) { if (path) emit("revealField", path);
       </section>
       <ol class="plan-readiness__rules" aria-label="逐规则监控结果"><li v-for="row in rows" :key="row.key">
         <h3>{{ label(row.facts.ownerKind) }} · {{ row.facts.ownerId }}</h3>
-        <p>{{ label(row.state) }}<span v-if="row.reason"> · {{ label(row.reason) }}</span></p>
-        <p>预期目标：{{ targetText(row.facts.expectedTarget) }}</p>
-        <p>实际已评估目标：{{ targetText(row.facts.evaluatedTarget) }}</p>
+        <p v-if="row.previousRisk">休市待机 · 本轮尚未判断。{{ session?.date }} 上次收盘未触发，仅供历史核对。</p>
+        <p v-else-if="row.resting">休市待机 · 本轮尚未判断。上次收盘判断见 {{ session?.date }} 的历史记录。</p>
+        <template v-else>
+          <p>{{ monitorWait ? '读取时：' : '' }}{{ label(row.state) }}<span v-if="row.reason"> · {{ label(row.reason) }}</span></p>
+          <p>预期目标：{{ targetText(row.facts.expectedTarget) }}</p>
+          <p>实际已评估目标：{{ targetText(row.facts.evaluatedTarget) }}</p>
+        </template>
         <p v-if="row.facts.evaluatedAt">实际上次比较：{{ when(row.facts.evaluatedAt) }}</p>
-        <p>{{ observationText(row.facts.observation, '规则') }}</p>
+        <p v-if="!row.previousRisk">{{ observationText(row.facts.observation, '规则') }}</p>
         <template v-if="row.facts.expectedConfirmation">
           <p>预计确认：{{ when(row.facts.expectedConfirmation.expectedAt) }} · 待确认目标：{{ targetText(row.facts.expectedConfirmation.target) }}</p>
           <p>{{ observationText(row.facts.expectedConfirmation.observation, '确认日历') }}</p>
         </template>
         <p>所需输入：{{ requiredInputs(row.facts.requirements) }}</p>
-        <p v-if="nextStep(row.reason)">下一步：{{ nextStep(row.reason) }}</p>
+        <p v-if="!row.resting && !row.previousRisk && nextStep(row.reason)">下一步：{{ nextStep(row.reason) }}</p>
         <ul v-if="row.facts.leaves.length"><li v-for="leaf in row.facts.leaves" :key="leaf.conditionPath">
           <code>{{ leaf.conditionPath }}</code>：{{ label(leaf.state) }}<span v-if="leaf.reason"> · {{ label(leaf.reason) }}</span>
           <p v-if="nextStep(leaf.reason)">下一步：{{ nextStep(leaf.reason) }}</p>
@@ -150,9 +198,10 @@ function locate(path: string | undefined) { if (path) emit("revealField", path);
           <p v-if="!row.facts.risk.current && row.facts.risk.maintenance.state === 'PASS'">本轮义务维护通过，未作新的条件比较。</p>
           <p v-else>风险义务维护：{{ label(row.facts.risk.maintenance.state) }}</p>
           <p v-if="row.facts.risk.maintenance.observation">{{ observationText(row.facts.risk.maintenance.observation, '风险维护') }}</p>
-          <p v-if="row.facts.risk.obligation">风险义务：{{ label(row.facts.risk.obligation.status) }}</p>
+          <p v-if="row.previousRisk">风险义务：暂无待执行风险。本轮交易资格尚未核验。</p>
+          <p v-else-if="row.facts.risk.obligation">{{ monitorWait ? '读取时的' : '' }}风险义务：{{ riskObligationLabel(row, label(row.facts.risk.obligation.status)) }}</p>
           <p v-if="row.facts.risk.origin">原属版本：{{ row.facts.risk.origin.planVersionId }} · 原确认依据时间：{{ when(row.facts.risk.origin.evaluatedAt) }}</p>
-          <p v-else>原属依据未验证。</p>
+          <p v-else-if="!row.previousRisk">原属依据未验证。</p>
         </template>
         <template v-if="row.facts.execution">
           <p>原执行窗口：{{ label(row.facts.execution.executionWindow) }} · 原执行日期：{{ row.facts.execution.executionDate ?? '未提供' }}</p>
