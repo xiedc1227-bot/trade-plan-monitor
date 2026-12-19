@@ -299,7 +299,9 @@ class NotificationDestination(_ConfigurationModel):
     destination_revision: int = Field(gt=0)
     credential_ref: str = Field(pattern=r"^notifications/[A-Za-z0-9_-]{1,128}$", repr=False)
     # Aliases created before channel support remain readable, but cannot send.
-    channel: Literal["WEBHOOK", "FEISHU", "DINGTALK", "WECOM", "EMAIL"] | None = None
+    channel: Literal[
+        "WEBHOOK", "FEISHU", "DINGTALK", "WECOM", "EMAIL", "TELEGRAM", "DISCORD"
+    ] | None = None
     allowlisted_hosts: tuple[str, ...] = Field(default=(), max_length=64, repr=False)
 
     @field_validator("allowlisted_hosts", mode="before")

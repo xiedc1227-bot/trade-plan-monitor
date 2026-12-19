@@ -151,6 +151,84 @@ def test_timeout_does_not_hold_writer_or_block_other_targets(case):
     asyncio.run(exercise())
 
 
+def test_shutdown_retries_a_failed_close_before_process_exit(case, monkeypatch):
+    item = case.enqueue()
+    case.toggle(False)
+    original = case.store.reconcile
+    attempts = []
+
+    def locked_once(*args, **kwargs):
+        attempts.append(True)
+        if len(attempts) == 1:
+            raise RuntimeError("locked")
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(case.store, "reconcile", locked_once)
+
+    async def immediate_stop():
+        await case.worker.start()
+        await case.worker.stop()
+
+    asyncio.run(immediate_stop())
+    assert len(attempts) == 2
+    append_event(case.store.sessions)
+    case.toggle(True)
+    case.restart()
+    assert not case.worker.prepare()
+    assert case.store.delivery(item.delivery_id).status == "SUPPRESSED"
+
+
+def test_configuration_read_cannot_mask_a_late_target_edit(case):
+    item = case.enqueue()
+    reads = []
+
+    def edit():
+        reads.append(True)
+        if len(reads) == 3:
+            case.store.reconcile(case.store.target(item.target_id), case.now, active=False)
+        return case.config
+
+    case.worker.gate.configuration = edit
+    result = send(case, item)
+    assert len(reads) == 3 and not case.calls
+    assert result.status == "SUPPRESSED" and not result.attempts
+
+
+def test_disabled_cleanup_failure_is_retried_before_any_reenable(case, monkeypatch):
+    item = case.enqueue()
+    case.toggle(False)
+    case.restart()
+    reconcile = case.store.reconcile
+
+    def locked(*args, **kwargs):
+        raise RuntimeError("writer busy")
+
+    monkeypatch.setattr(case.store, "reconcile", locked)
+    with pytest.raises(RuntimeError):
+        case.worker.prepare()
+    append_event(case.store.sessions)
+    case.toggle(True)
+    monkeypatch.setattr(case.store, "reconcile", reconcile)
+    assert not case.worker.prepare()
+    assert case.store.delivery(item.delivery_id).status == "SUPPRESSED"
+    assert not case.calls
+
+
+def test_removing_alias_closes_the_subscription_interval(case):
+    item = case.enqueue()
+    original = case.config
+    case.config = original.model_copy(update={"destinations": {}})
+    assert not case.worker.prepare()
+    append_event(case.store.sessions)
+    case.config = original
+    assert not case.worker.prepare()
+    assert case.store.delivery(item.delivery_id).status == "SUPPRESSED"
+    fresh = append_event(case.store.sessions)
+    [due] = case.worker.prepare()
+    assert due.event_id == str(fresh.event_id)
+    assert send(case, due).status == "SENT" and len(case.calls) == 1
+
+
 def test_concurrent_dispatch_claims_only_once(case):
     async def exercise():
         item = case.enqueue()

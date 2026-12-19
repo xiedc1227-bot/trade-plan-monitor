@@ -13,6 +13,7 @@ from notification_fixture import case as case
 from sqlalchemy import func, select
 from test_research_snapshots import URL
 
+from trade_plan_monitor.config import CacheConfiguration
 from trade_plan_monitor.notifications.transports import ACCEPTED, TransportResult
 from trade_plan_monitor.state.models import AlertEvent, DeliveryAttempt, RequestIdempotency
 from trade_plan_monitor.web.app import create_app
@@ -39,6 +40,7 @@ def local(case, version=1):
     case.monkeypatch.setattr(case.worker, "start", manual)
     app = create_app(
         runtime_factory=Runtime,
+        cache_configuration=CacheConfiguration(enabled=True),
         read_service=SimpleNamespace(monitor_contract_version=2),
         monitor_contract_version=version,
     )
@@ -152,6 +154,7 @@ def test_manual_retry_bound_to_one_original_target_and_admission(case, version, 
         case.toggle(False)
         write(client, retry, cmd, status=503)
         case.toggle(True)
+        client.app.state.cache_manager.clear()
         result = write(client, retry, cmd, key="manual")
         assert result["status"] == "PENDING"
         assert write(client, retry, cmd, key="manual") == result
@@ -159,6 +162,7 @@ def test_manual_retry_bound_to_one_original_target_and_admission(case, version, 
         case.result = ACCEPTED
         [pending] = case.store.due(case.now)
         asyncio.run(case.worker.dispatch(pending))
+        client.app.state.cache_manager.clear()
         assert write(client, retry, cmd, key="manual") == result
         write(client, retry, cmd, status=409)
         [updated] = client.get(path).json()["items"]
@@ -254,3 +258,21 @@ def test_production_composition_owns_independent_worker_and_kill_switch(tmp_path
         write(client, url, confirm(target), status=503)
         assert calls == ["desk"] and native._native_in_app
     assert worker.gate.stopping
+
+
+def test_edit_during_test_credential_lookup_prevents_any_send(case):
+    with local(case) as client:
+        target = write(client, TARGETS, settings(client))
+        reads = []
+
+        def edit():
+            reads.append(True)
+            if len(reads) == 2:
+                saved = case.store.target(target["targetId"])
+                case.store.reconcile(saved, case.now, active=False)
+            return case.config
+
+        case.worker.gate.configuration = edit
+        url = TARGETS + "/" + target["targetId"] + "/test"
+        write(client, url, confirm(target), status=409)
+        assert len(reads) == 2 and not case.calls

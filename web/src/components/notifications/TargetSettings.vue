@@ -54,7 +54,11 @@ async function confirmTest(t: NotificationTargetView) {
     || !page.value.destinations.some(d => sameDestination(d, t)) || busy.value || error.value) return;
   testing.value = null;
   const receipt = await run(signal => api.test(t, signal), "测试结果尚未确认。请先核对收件端，避免重复发送。");
-  if (receipt) message.value = t.alias + " 测试" + outcome(receipt);
+  if (receipt) {
+    message.value = t.alias + " 测试" + outcome(receipt);
+    if (receipt.status === "SENT") message.value += "。收件端送达状态未验证，请到对应渠道核对。";
+    if (receipt.status === "UNKNOWN") message.value += "。请先核对收件端，避免重复发送。";
+  }
 }
 </script>
 

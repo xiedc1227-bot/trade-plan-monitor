@@ -121,3 +121,29 @@ def test_native_source_rechecked_after_claim(chain, monkeypatch, invalidate):
     result = dispatch(scenario, item)
     assert result.status == ("HOLD" if invalidate else "SENT")
     assert len(scenario.calls) == (0 if invalidate else 1)
+
+
+@pytest.mark.parametrize("change", ["ack", "disable", "recover", "expire"])
+def test_stale_authority_during_last_native_read_cannot_send(case, change):
+    item = case.enqueue()
+    checks = []
+
+    def slow_native(event, now):
+        checks.append(event)
+        if len(checks) == 3:
+            if change == "ack":
+                with case.store.sessions.begin() as session:
+                    session.get(AlertEvent, item.event_id).acknowledged_at = now.isoformat()
+            elif change == "disable":
+                case.store.reconcile(case.store.target(item.target_id), now, active=False)
+            elif change == "expire":
+                case.now += timedelta(minutes=5)
+            else:
+                assert case.store.recover(now, startup=True) == 1
+        return True
+
+    case.worker.gate._native = slow_native
+    result = dispatch(case, item)
+    assert len(checks) == 3 and not case.calls
+    assert result.status == ("UNKNOWN" if change == "recover" else "SUPPRESSED")
+    assert result.attempts == int(change == "recover")

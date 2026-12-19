@@ -66,6 +66,9 @@ notifications:
   # WECOM field: token. Use the key from the vendor hook.
   # EMAIL fields: host, username, password, sender, recipient, optional numeric port
   # (465 for implicit TLS by default, 587 for mandatory STARTTLS).
+  # TELEGRAM fields: token and numeric chat_id (negative group IDs are valid).
+  # DISCORD fields: webhook_id and token. Use a dedicated hook for one text channel.
+  # Bump destination_revision before moving an existing hook to another channel.
   # Do not put URLs, email addresses or secrets in this file.
   # destinations:
   #   desk:

@@ -15,8 +15,10 @@ from trade_plan_monitor.state.external_delivery_repository import ExternalStore
 from trade_plan_monitor.state.models import (
     ActivePlan,
     AlertDeliveryEligibility,
+    OfficialCloseRuleWithdrawal,
     PlanActivationState,
 )
+from trade_plan_monitor.state.official_close_revocation import revocation_record_id
 
 
 class AdmissionBlocked(Exception):
@@ -74,6 +76,9 @@ class ExternalAdmission:
             raise AdmissionBlocked("DESTINATION_UNAVAILABLE")
         if not matches(target, resolved):
             raise AdmissionBlocked("DESTINATION_CHANGED", terminal=True)
+        # The configuration read above may have overlapped a local UI edit.
+        if self.store.target(target.target_id).revision != target.revision:
+            raise AdmissionBlocked("DESTINATION_CHANGED", terminal=True)
         return resolved
 
     def _invalidated(self, event: DailyAlertEvent, now: datetime) -> str | None:
@@ -95,13 +100,41 @@ class ExternalAdmission:
             receipt = session.get(AlertDeliveryEligibility, str(event.event_id))
             if receipt and receipt.status == "SUPPRESS":
                 return "REVOKED"
+            if receipt and receipt.status != "ELIGIBLE":
+                raise AdmissionBlocked("ADMISSION_DENIED")
             record = session.get(DailyRecord, event.cause_id)
+            rule_id = event.rule_id
             if record and record.symbol == event.symbol:
                 payload = json.loads(record.payload_json)
+                rule_id = rule_id or payload.get("rule_id")
                 status = payload.get("state", payload.get("status"))
                 if status in {"EXPIRED", "REVOKED", "INVALIDATED", "SIMULATED", "CANCELLED"}:
                     return "EXPIRED" if status == "EXPIRED" else "REVOKED"
+            if (
+                event.signal_type == "BUY"
+                and rule_id
+                and session.get(
+                    OfficialCloseRuleWithdrawal,
+                    revocation_record_id(event.plan_version_id, rule_id),
+                )
+            ):
+                return "REVOKED"
         return None
+
+    def _check_lease(self, delivery: Delivery, event: DailyAlertEvent) -> None:
+        # The native read may have waited for another writer. Cursor movement is
+        # harmless, but edits, acknowledgement or ownership changes invalidate it.
+        if self.store.delivery(delivery.delivery_id) != delivery:
+            raise AdmissionBlocked("LEASE_EXPIRED")
+        current = self.store.event(delivery.event_id)
+        if current is None:
+            raise AdmissionBlocked("ADMISSION_UNAVAILABLE")
+        now = self.clock()
+        invalid = self._invalidated(current, now)
+        if invalid:
+            raise AdmissionBlocked(invalid, terminal=True)
+        if event != current or not delivery.lease_until or now >= delivery.lease_until:
+            raise AdmissionBlocked("ADMISSION_UNAVAILABLE")
 
     def check(
         self, delivery: Delivery, generation: UUID
@@ -128,10 +161,13 @@ class ExternalAdmission:
             invalid = self._invalidated(event, now)
             if invalid:
                 raise AdmissionBlocked(invalid, terminal=True)
-            if self._native(event, now) is not True:
+            approved = self._native(event, now)
+            destination = self.recipient(target, generation)
+            if delivery.started_at is not None:
+                self._check_lease(delivery, event)
+            if approved is not True:
                 raise AdmissionBlocked("ADMISSION_DENIED")
-            # Resolve again after native checks and use this immutable snapshot for I/O.
-            return self.recipient(target, generation), event
+            return destination, event
         except AdmissionBlocked:
             raise
         except Exception:

@@ -38,6 +38,9 @@ def unique_fields(pairs: list[tuple[str, object]]) -> dict:
 def _address_scope(settings: NotificationDestination, fields: dict) -> tuple[str, ...] | None:
     """Validate the channel-specific keys and bind the effective recipient, not the alias."""
     channel = settings.channel
+    for key in ("chat_id", "webhook_id"):
+        if type(fields.get(key)) is int:
+            fields[key] = str(fields[key])
     if channel == "EMAIL":
         port = fields.pop("port", 465)
         if type(port) is not int or port not in (465, 587):
@@ -65,6 +68,21 @@ def _address_scope(settings: NotificationDestination, fields: dict) -> tuple[str
         ):
             # The vendor-issued hook token routes the message. A signing key alone does not.
             return (fields["token"],)
+        return None
+
+    if channel == "TELEGRAM" and fields.keys() == {"token", "chat_id"}:
+        # Bind the numeric bot and chat IDs. A public username may be reassigned.
+        if re.fullmatch(r"[1-9][0-9]{0,19}:[A-Za-z0-9_-]{1,256}", fields["token"]) and (
+            re.fullmatch(r"-?[1-9][0-9]{0,18}", fields["chat_id"])
+        ):
+            return (fields["token"].split(":", 1)[0], fields["chat_id"])
+        return None
+
+    if channel == "DISCORD" and fields.keys() == {"webhook_id", "token"}:
+        if re.fullmatch(r"[1-9][0-9]{0,19}", fields["webhook_id"]) and (
+            re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9_.-]{0,511}", fields["token"])
+        ):
+            return (fields["webhook_id"],)
         return None
 
     if channel == "EMAIL" and fields.keys() == {

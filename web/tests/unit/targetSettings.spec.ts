@@ -141,6 +141,31 @@ describe("notification target management", () => {
     expect(view.get("[role=alert]").text()).toContain("重新核对");
     expect(view.text()).not.toContain("sensitive");
   });
+
+  it.each(["TELEGRAM", "DISCORD"])("keeps other recipients active after removing %s credentials", async channel => {
+    const removed = { ...target, channel, available: false };
+    const other = { ...target, ...backup, targetId: id(8) };
+    const { view, records } = await open({ ...targets, destinations: [backup], items: [removed, other] }, success);
+    expect(view.text()).toContain(channel === "TELEGRAM" ? "Telegram" : "Discord");
+    expect(view.text()).toContain("收件配置不可用");
+    const tests = view.findAll("button").filter(b => b.text() === "发送测试");
+    expect(tests[0]?.element.disabled).toBe(true);
+    await tests[1]!.trigger("click");
+    await click(view, "确认发送一次");
+    expect(records).toHaveLength(2);
+    expect(records[1]?.path).toBe(base + "targets/" + other.targetId + "/test");
+    expect(view.text()).toContain("night 测试已发送");
+    expect(view.text()).toContain("收件端送达状态未验证");
+  });
+
+  it("shows a suppressed test receipt without retrying or attributing success", async () => {
+    const { view, records } = await open(targets, { status: "SUPPRESSED", reasonCode: "DESTINATION_CHANGED" });
+    await click(view, "发送测试");
+    await click(view, "确认发送一次");
+    expect(view.text()).toContain("已抑制 · 收件范围已变更");
+    expect(view.text()).not.toContain("测试已发送");
+    expect(records).toHaveLength(2);
+  });
 });
 
 describe("delivery history", () => {

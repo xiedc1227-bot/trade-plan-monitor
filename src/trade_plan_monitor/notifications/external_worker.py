@@ -28,6 +28,8 @@ class ExternalWorker:
         self._timeout = timeout
         self._runner: asyncio.Task | None = None
         self._active: dict[str, asyncio.Task] = {}
+        self._sending: set[asyncio.Task] = set()
+        self._closing_interval = False
         # SQLite has one writer. A guard also needs a separate native reader.
         # Queue only local transitions here, never the independent network calls.
         self._writes = asyncio.Lock()
@@ -54,6 +56,7 @@ class ExternalWorker:
         if (
             not config.external_enabled
             or not target.enabled
+            or target.alias not in config.destinations
             or (destination and target.channel != destination.channel)
         ):
             if target.active:
@@ -77,12 +80,27 @@ class ExternalWorker:
             )
         self.store.scan(target, now)
 
+    def _close_interval(self) -> None:
+        # No dispatch, lease recovery or cursor scan during this cleanup.
+        for target in self.store.targets():
+            if target.active:
+                self.store.reconcile(target, self.gate.clock(), active=False)
+        self._closing_interval = False
+
     def prepare(self) -> list[Delivery]:
-        self.gate.owner()
         config = self.gate.configuration()
+        if not config.external_enabled:
+            self._closing_interval = True
+        self.gate.owner()
         now = self.gate.clock()
         self.store.recover(now, startup=not self._recovered)
         self._recovered = True
+        if self._closing_interval:
+            # A transient writer failure cannot silently reopen the old cursor.
+            # Retry the unfinished close before considering any later re-enable.
+            self._close_interval()
+            if not config.external_enabled:
+                return []
         for target in self.store.targets():
             try:
                 self.gate.owner()
@@ -93,7 +111,7 @@ class ExternalWorker:
                 break
             except Exception:
                 _LOG.warning("External target scan deferred")
-        return self.store.due(now) if config.external_enabled else []
+        return self.store.due(now)
 
     def _claim(self, delivery: Delivery, generation: UUID) -> Delivery:
         return self.store.claim(
@@ -125,7 +143,12 @@ class ExternalWorker:
                         release, delivery, self.gate.clock(), blocked.status, blocked.reason
                     )
                 return
-            result = await self.transmit(destination, message)
+            task = asyncio.current_task()
+            self._sending.add(task)
+            try:
+                result = await self.transmit(destination, message)
+            finally:
+                self._sending.discard(task)
             async with self._writes:
                 await asyncio.to_thread(
                     self.store.finish,
@@ -181,13 +204,24 @@ class ExternalWorker:
         self._runner = asyncio.create_task(self._run(), name="external-notifications")
 
     async def stop(self) -> None:
+        owned = self.gate.generation() is not None
         self.gate.stopping = True
         self.wake()
         if self._runner:
             await self._runner
         if self._active:
-            # The send boundary is durable. Interrupted calls recover as UNKNOWN.
+            # Drain local transitions so definitely unsent claims can be released.
+            # Only interrupted network calls need UNKNOWN on recovery.
             tasks = tuple(self._active.values())
-            for task in tasks:
+            for task in self._sending:
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
+        if owned:
+            try:
+                if (
+                    self._closing_interval
+                    or not (await asyncio.to_thread(self.gate.configuration)).external_enabled
+                ):
+                    await asyncio.to_thread(self._close_interval)
+            except Exception:
+                _LOG.warning("External subscription shutdown incomplete. Check before enabling.")

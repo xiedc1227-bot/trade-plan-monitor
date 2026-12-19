@@ -164,6 +164,48 @@ for (const legacy of [true, false]) {
         "PUT notification-targets/" + id(10)]);
     });
 
+    for (const disabled of ["Telegram", "Discord"]) {
+      test("disables " + disabled + " without blocking the other chat destination", async ({ page }) => {
+        const { writes } = await fixture(page, origin, legacy);
+        const labels = [disabled, disabled === "Telegram" ? "Discord" : "Telegram"];
+        const chat = labels.map((name, i) => ({
+          channel: name.toUpperCase(), alias: "chat-" + i, destinationRevision: i + 1, destinationId: String(6 + i).repeat(64),
+        }));
+        const rows = chat.map((entry, i) => ({ ...saved, ...entry, targetId: id(30 + i) }));
+        await page.route(origin + "/api/v1/notification-targets**", async route => {
+          const req = route.request();
+          const path = new URL(req.url()).pathname;
+          if (req.method() === "GET") return route.fulfill({ json: { externalEnabled: true, destinations: chat, items: rows } });
+          expect(req.headers()["idempotency-key"]).toBeTruthy();
+          writes.push(req.method() + " " + path);
+          if (req.method() === "PUT") {
+            expect(path).toBe("/api/v1/notification-targets/" + id(30));
+            expect(req.postDataJSON()).toEqual({ ...chat[0], categories: ["REMINDER"], symbols: ["600000.SH"],
+              expectedRevision: 1, enabled: false });
+            rows[0] = { ...rows[0]!, enabled: false, revision: 2 };
+            return route.fulfill({ json: rows[0] });
+          }
+          expect(path).toBe("/api/v1/notification-targets/" + id(31) + "/test");
+          expect(req.postDataJSON()).toEqual({ confirmed: true, expectedRevision: 1,
+            destinationId: chat[1]!.destinationId, destinationRevision: 2 });
+          return route.fulfill({ json: delivered });
+        });
+        await page.goto(origin + "/system");
+        const panel = page.getByRole("region", { name: "多渠道消息通知" });
+        await panel.getByRole("button", { name: "管理外发目标" }).click();
+        const items = panel.getByRole("listitem");
+        await expect(items.first()).toContainText(disabled);
+        await items.first().getByRole("button", { name: "停用", exact: true }).click();
+        await expect(items.first().getByRole("button", { name: "发送测试" })).toBeDisabled();
+        await items.last().getByRole("button", { name: "发送测试" }).click();
+        await expect(items.last()).toContainText("仅向 chat-1（" + labels[1] + "）");
+        await items.last().getByRole("button", { name: "确认发送一次" }).click();
+        await expect(panel).toContainText("收件端送达状态未验证");
+        expect(writes).toEqual(["PUT /api/v1/notification-targets/" + id(30),
+          "POST /api/v1/notification-targets/" + id(31) + "/test"]);
+      });
+    }
+
     test("checks original delivery history and resends without acknowledgements or trades", async ({ page }, testInfo) => {
       const { controls, writes } = await fixture(page, origin, legacy);
       await page.setViewportSize({ width: 1440, height: 1100 });

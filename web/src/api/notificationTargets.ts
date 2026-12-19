@@ -6,8 +6,9 @@ import type {
 import { isShanghaiDateTime } from "./shanghaiTime";
 import { invalidResponse, requestJson } from "./transport";
 
-export const channelLabels: Readonly<Record<string, string>> = {
+export const channelLabels: Readonly<Record<NotificationDestinationView["channel"], string>> = {
   WEBHOOK: "HTTPS Webhook", FEISHU: "飞书", DINGTALK: "钉钉", WECOM: "企业微信", EMAIL: "邮件",
+  TELEGRAM: "Telegram", DISCORD: "Discord",
 };
 export const categoryLabels = { TRADE: "买卖", RISK: "风险", REMINDER: "提醒" } as const;
 export const symbolPattern = /^\d{6}\.(?:SH|SZ|BJ)$/;
