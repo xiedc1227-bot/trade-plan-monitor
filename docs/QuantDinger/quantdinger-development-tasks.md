@@ -2,9 +2,9 @@
 
 [简体中文](quantdinger-development-tasks.zh-CN.md)
 
-**53 of 56 tasks completed, 3 remain.** M0 passed 9/9. M1, M1C, M2, M3 and M4 passed 6/6 each. M2N passed 12/12. M5 passed 2/5. Completed M4 `0d2bb0bb4b51` on `feat/quantdinger-m0-infrastructure` on 2026-12-20 (UTC+8). M5 started that day. Research, proposals, ordinary proposals, enhanced charts, external delivery and the new cache default off.
+**54 of 56 tasks completed, 2 remain.** M0 passed 9/9. M1, M1C, M2, M3 and M4 passed 6/6 each. M2N passed 12/12. M5 passed 3/5. Completed M4 `0d2bb0bb4b51` on `feat/quantdinger-m0-infrastructure` on 2026-12-20 (UTC+8). M5 started that day. Research, proposals, ordinary proposals, enhanced charts, external delivery and the new cache default off.
 
-**Next steps.** M5-02 passed offline verification. Next up is M5-03. Live market and supplemental data, model and seven-channel pilots remain pending.
+**Next steps.** M5-03 passed offline verification. Next up is M5-04. Live market and supplemental data, model and seven-channel pilots remain pending.
 
 `P/` expands to `src/trade_plan_monitor/` and `W/` to `web/src/`. Other paths are relative to `trade-plan-monitor/`. `+` means new, `~` edit, `=` reference or existing regression. A dependency of `—` means work can start immediately.
 
@@ -24,10 +24,11 @@ Deliver a standalone package, bilingual guides and channel-specific evidence.
   - Accept when　Run `--check` after generation with no drift. Production v2 and compatibility v1 support agreed reads and writes. Pass type checks, unit tests and both builds. Generate with each batch’s API changes and check independently. Full dependencies apply only to integrated regression.
   - Verified　A fresh `--check` after regeneration found no changes in all 4 files. Passed 121 contract checks, 2 shared database round trips (v1 → v2 → v1 and v2 → v1 → v2), 2181 frontend tests, type checking, compatibility and production builds. Disabled drafts and notification targets remained readable across versions.
 
-- [ ] **M5-03 · Verify concurrent operations, invalidation and recovery**
+- [x] **M5-03 · Verify concurrent operations, invalidation and recovery**
   - Requires　M5-02
-  - Files　`+tests/integration/test_option2_isolation.py` `+web/tests/e2e/option2-isolation.spec.ts` `=tests/integration/test_s3_notification_kill_restart.py` `+tests/integration/test_option2_cache.py`
+  - Files　`+tests/integration/test_option2_isolation.py` `+web/tests/e2e/option2-isolation.spec.ts` `=tests/integration/test_s3_notification_kill_restart.py` `+tests/integration/test_option2_cache.py` `~P/research/imports.py` `~P/web/research_lifecycle.py` `~P/web/routers/research.py` `~P/cache/singleflight.py` `~tests/unit/cache/test_singleflight.py`
   - Accept when　Simulate concurrent ingestion, rendering, model timeout, restart and one failed target. Monitoring advances, original in-app alerts stay unique, stale proposals cannot save and successful targets avoid replay. Repeat V13–V15 on charts, reports and proposals. Compare call counts and outputs across cold, warm and revised reads. Under V17 test each batch’s concurrency, disabled-feature isolation, faults and recovery before its pilot. Exclude unshipped modules.
+  - Verified　Fixed duplicate loading before the first reader published. Passed 124 cache and joint checks, 40 browser cases and 121 contract rechecks. For charts, reports and proposals, 10 concurrent requests shared 1 load. In 20 reads, body loads fell from 20 to 1 with equal output hashes. No model replay after timeout. Monitoring progressed with 1 original in-app alert, no resend to the successful target and no stale draft save.
 
 > **Checkpoint · V05, V06, V07, V08, V11, V12, V13, V14, V15, V17**　Inspect logs, audits and mock calls. Verify monitoring, in-app alerts and whole simulated trades against the previous release.
 

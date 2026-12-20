@@ -2,9 +2,9 @@
 
 [English](quantdinger-development-tasks.md)
 
-**56 项任务已完成 53 项，剩余 3 项。** M0 完成 9/9，M1、M1C、M2、M3、M4 各完成 6/6，M2N 完成 12/12。 M5 完成 2/5。2026-12-20（UTC+8）在 `feat/quantdinger-m0-infrastructure` 分支完成 M4 `0d2bb0bb4b51`，同日开始 M5。研究、建议、普通交易、增强图表、外发和新缓存默认关闭。
+**56 项任务已完成 54 项，剩余 2 项。** M0 完成 9/9，M1、M1C、M2、M3、M4 各完成 6/6，M2N 完成 12/12。 M5 完成 3/5。2026-12-20（UTC+8）在 `feat/quantdinger-m0-infrastructure` 分支完成 M4 `0d2bb0bb4b51`，同日开始 M5。研究、建议、普通交易、增强图表、外发和新缓存默认关闭。
 
-**后续顺序。** M5-02 已完成离线验收。下一项为 M5-03。真实行情与资料、模型和七类外部渠道尚未试点。
+**后续顺序。** M5-03 已完成离线验收。下一项为 M5-04。真实行情与资料、模型和七类外部渠道尚未试点。
 
 `P/` 代表 `src/trade_plan_monitor/`，`W/` 代表 `web/src/`，其余路径相对于 `trade-plan-monitor/`。`+` 为拟新增，`~` 为修改，`=` 为只读参考或既有回归。前置项为 `—` 时可直接开始。
 
@@ -24,10 +24,11 @@
   - 验收　生成后执行 `--check` 无差异。生产 v2 和兼容 v1 均能读写约定资源。类型检查、单测和两版构建通过。每批随接口变更生成并独立检查，完整前置仅用于联合回归。
   - 实测　重新生成后独立执行 `--check`，4 个文件无差异。契约检查 121 项、同库 v1 → v2 → v1 和 v2 → v1 → v2 互操作 2 项、前端单测 2181 项通过。类型检查、兼容与生产构建通过，未启用草稿和通知目标可跨版本读取。
 
-- [ ] **M5-03 · 联合验证并发、失效与故障恢复**
+- [x] **M5-03 · 联合验证并发、失效与故障恢复**
   - 前置　M5-02
-  - 文件　`+tests/integration/test_option2_isolation.py` `+web/tests/e2e/option2-isolation.spec.ts` `=tests/integration/test_s3_notification_kill_restart.py` `+tests/integration/test_option2_cache.py`
+  - 文件　`+tests/integration/test_option2_isolation.py` `+web/tests/e2e/option2-isolation.spec.ts` `=tests/integration/test_s3_notification_kill_restart.py` `+tests/integration/test_option2_cache.py` `~P/research/imports.py` `~P/web/research_lifecycle.py` `~P/web/routers/research.py` `~P/cache/singleflight.py` `~tests/unit/cache/test_singleflight.py`
   - 验收　模拟并行补数、出图、模型超时、重启及一个通知目标失败。监控仍推进，站内有且仅有原提醒，旧建议不可保存，已成功目标不重发。对图表、报告和建议重复 V13–V15 的冷读、热读和修订对照，核对调用次数与输出。各批试点前按 V17 先验证本批并发、关闭隔离、故障和恢复，未交付模块不参与联调。
+  - 实测　修复首个读取者发布前重复加载的问题，缓存与联合回归 124 项、浏览器 40 项、双版本契约复查 121 项通过。图表、报告、建议均在 10 路并发下只加载 1 次，20 次读取的正文加载从 20 降到 1，输出哈希一致。模型超时后未重发，监控推进，站内仅 1 条原提醒，已成功目标未重发，过时建议保存被拒绝。
 
 > **检查点 · V05、V06、V07、V08、V11、V12、V13、V14、V15、V17**　检查日志、审计和模拟请求。对照旧版确认监控、站内提醒和整单模拟交易无回归。
 

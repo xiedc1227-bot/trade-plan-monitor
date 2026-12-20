@@ -27,6 +27,7 @@ from trade_plan_monitor.research.report import ReportError, build_report_prompt,
 from trade_plan_monitor.research.report_store import (
     PREVIEW,
     PROPOSAL,
+    PROPOSAL_SCHEMA,
     REPORT,
     REPORT_SCHEMA,
     ConfirmationRequired,
@@ -275,7 +276,28 @@ class ReportLifecycle:
         return await to_thread.run_sync(self._store.history, symbol, limit, cursor)
 
     async def report(self, identifier: str) -> dict | None:
-        revision = partial(self._store.revision, identifier)
+        return await self._document(
+            identifier, REPORT, REPORT_SCHEMA, self._store.revision, self._store.report
+        )
+
+    async def proposal(self, identifier: str) -> dict | None:
+        body = await self._document(
+            identifier, PROPOSAL, PROPOSAL_SCHEMA, self.imports.revision, self.imports.document
+        )
+        if body is None:
+            return None
+        return await to_thread.run_sync(self.imports.inspect, body)
+
+    async def _document(
+        self,
+        identifier: str,
+        kind: str,
+        schema: str,
+        revision_of: Callable[[str], str | None],
+        read: Callable[[str, str], dict],
+    ) -> dict | None:
+        """Reuse only the immutable document. Check its SQLite digest on every read."""
+        revision = partial(revision_of, identifier)
         digest = await to_thread.run_sync(revision)
         if not digest:
             return None
@@ -283,11 +305,11 @@ class ReportLifecycle:
             Namespace.DOCUMENT,
             identifier,
             revision=digest,
-            document_type=REPORT,
-            schema_version=REPORT_SCHEMA,
+            document_type=kind,
+            schema_version=schema,
         )
 
         async def load() -> dict:
-            return await to_thread.run_sync(self._store.report, identifier, digest)
+            return await to_thread.run_sync(read, identifier, digest)
 
         return await self._cache.get_or_load(key, load, verify=lambda: revision() == digest)

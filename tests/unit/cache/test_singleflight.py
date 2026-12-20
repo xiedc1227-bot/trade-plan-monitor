@@ -77,6 +77,29 @@ def test_last_waiter_cancels_and_new_caller_can_load_during_cleanup() -> None:
     asyncio.run(scenario())
 
 
+def test_join_completed_load_before_first_waiter_can_publish() -> None:
+    async def scenario():
+        cache = manager()
+        returning = asyncio.Event()
+
+        async def load():
+            # Wake the late reader just ahead of the first waiter's shield callback.
+            returning.set()
+            return {"nested": []}
+
+        first = asyncio.create_task(cache.get_or_load(KEY, load))
+        await returning.wait()
+        assert cache.stats(KEY.namespace).entries == 0
+        second = await cache.get_or_load(KEY, load)
+        original = await first
+        assert second == original and second is not original
+        assert cache.stats(KEY.namespace).joined == 1
+        assert cache.stats(KEY.namespace).loads == 1
+        await cache.aclose()
+
+    asyncio.run(scenario())
+
+
 def test_immediate_retry_never_rejoins_a_failed_attempt() -> None:
     async def scenario():
         cache = manager()

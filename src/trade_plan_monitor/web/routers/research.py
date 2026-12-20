@@ -545,10 +545,13 @@ async def submit_research_proposal(
 async def get_research_proposal(
     proposal_id: Annotated[UUID, Path(alias="proposalId")], reports: Reports
 ) -> ResearchProposal:
-    body = await _proposal_call(reports.imports.get, str(proposal_id))
-    if body is None:
-        raise ApiError(ApiErrorCode.NOT_FOUND)
-    return ResearchProposal.model_validate(body)
+    try:
+        body = await reports.proposal(str(proposal_id))
+        if body is None:
+            raise ApiError(ApiErrorCode.NOT_FOUND)
+        return ResearchProposal.model_validate(body)
+    except SQLAlchemyError, ValueError, KeyError, TypeError, StaleReadError:
+        raise _report_error("RESEARCH_DATA_UNAVAILABLE", ApiErrorCode.SERVICE_UNAVAILABLE) from None
 
 
 @router.post("/proposals/{proposalId}/prepare-import")

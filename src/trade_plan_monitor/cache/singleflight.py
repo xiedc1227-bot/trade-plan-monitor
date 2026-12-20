@@ -17,6 +17,14 @@ class Flight[T]:
     published: bool = False
     original_returned: bool = False
 
+    def joinable(self) -> bool:
+        """Bridge the gap between a successful load and publication by its first waiter."""
+        if self.stale or self.published or self.task.cancelled():
+            return False
+        if not self.task.done():
+            return True
+        return self.task.exception() is None and self.task.result() is not None
+
 
 class SingleFlight:
     """An invalidated read remains owned until its waiters leave but cannot be joined."""
@@ -36,7 +44,7 @@ class SingleFlight:
     ) -> AsyncIterator[Flight[T]]:
         token = (asyncio.get_running_loop(), key, deadline)
         flight = self._shared.get(token) if share else None
-        if flight is None or flight.stale or flight.task.done():
+        if flight is None or not flight.joinable():
             flight = Flight(key, asyncio.create_task(load()))
             self._active.add(flight)
             if share:

@@ -5,13 +5,14 @@ import re
 from collections.abc import Callable
 from hashlib import sha256
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from trade_plan_monitor.ai.prompts import PLAN_EXTRACTION_PROMPT_V14, build_plan_extraction_prompt
 from trade_plan_monitor.ai.source_close_plan import close_plan_proof
 from trade_plan_monitor.cache import StaleReadError
 from trade_plan_monitor.market_data.verified_history import ResearchMarketError
-from trade_plan_monitor.state.research_models import ResearchImport, ResearchJob
+from trade_plan_monitor.state.research_models import ResearchDocument, ResearchImport, ResearchJob
 from trade_plan_monitor.state.research_repository import ResearchRepository, content_hash
 
 from .ordinary_rules import ORDINARY_PURPOSES
@@ -104,12 +105,26 @@ class ProposalImports:
             and required <= op["maxInputChars"]
         ]
 
-    def get(self, identifier: str) -> dict | None:
-        """History is readable after drift. Never use a cached import permission."""
+    def revision(self, identifier: str) -> str | None:
+        with self._store.sessions() as session:
+            return session.scalar(
+                select(ResearchDocument.content_hash).where(
+                    ResearchDocument.document_id == identifier,
+                    ResearchDocument.kind == PROPOSAL,
+                    ResearchDocument.schema_version == PROPOSAL_SCHEMA,
+                )
+            )
+
+    def document(self, identifier: str, digest: str) -> dict:
         with self._store.sessions() as session:
             body = _load(session, identifier)
-            if not body:
-                return None
+            if not body or body["proposalHash"] != digest:
+                raise StaleReadError("proposal revision unavailable")
+            return body
+
+    def inspect(self, body: dict) -> dict:
+        """History is readable after drift. Never use a cached import permission."""
+        with self._store.sessions() as session:
             required = self._required_chars(body["sectionA"])
             reasons = []
             try:
