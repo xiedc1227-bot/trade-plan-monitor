@@ -2,9 +2,9 @@
 
 [简体中文](quantdinger-development-tasks.zh-CN.md)
 
-**55 of 56 tasks completed, 1 remain.** M0 passed 9/9. M1, M1C, M2, M3 and M4 passed 6/6 each. M2N passed 12/12. M5 passed 4/5. Completed M4 `0d2bb0bb4b51` on `feat/quantdinger-m0-infrastructure` on 2026-12-20 (UTC+8). M5 started that day. Research, proposals, ordinary proposals, enhanced charts, external delivery and the new cache default off.
+**All 56 development tasks completed and verified offline.** M0 passed 9/9. M1, M1C, M2, M3 and M4 passed 6/6 each. M2N passed 12/12. M5 passed 5/5. Completed M4 `0d2bb0bb4b51` on `feat/quantdinger-m0-infrastructure` on 2026-12-20 (UTC+8). M5 integrated checks passed that day on `08df9e4165e0`. Research, proposals, ordinary proposals, enhanced charts, external delivery and the new cache default off.
 
-**Next steps.** M5-04 passed offline verification. Next up is M5-05. Live market and supplemental data, model and seven-channel pilots remain pending.
+**Scope.** M5-05 recorded offline results. See the [M5 report](../../docs/verification/option2.md) for integrated offline results. Live market and supplemental data, model and seven-channel pilots remain pending.
 
 `P/` expands to `src/trade_plan_monitor/` and `W/` to `web/src/`. Other paths are relative to `trade-plan-monitor/`. `+` means new, `~` edit, `=` reference or existing regression. A dependency of `—` means work can start immediately.
 
@@ -38,9 +38,10 @@ Deliver a standalone package, bilingual guides and channel-specific evidence.
   - Accept when　Verify online backup and independent disablement per batch. Under `7.6` upgrade an isolated copy from 0031 to 0032 and 0033. Add drafts, simulated trades and delivery receipts. Disable in place, start both entry points on a compatible build and upgrade again. Compare post-write counts, keys, hashes, provenance and deduplication. Zero duplicate sends. Prohibit direct 0031-only startup, migration marker edits and overwriting new writes with old backups.
   - Verified　Verified archived M1 and M4 wheels by SHA256. All 14 migration and backup checks passed, plus 14 in a separate current-build run. Isolated copies covered 0031 → 0032 → 0033, per-batch disablement, both startup paths and re-upgrade. New drafts, the 100-share simulated fill, 200-share holding, receipts and provenance survived with 0 duplicate deliveries. See the [rollback guide](../../docs/operations/option2.md).
 
-- [ ] **M5-05 · Publish user guidance and acceptance evidence**
+- [x] **M5-05 · Publish user guidance and acceptance evidence**
   - Requires　M5-04
-  - Files　`~README.md` `~README.zh-CN.md` `+docs/verification/option2.md` `+docs/verification/option2.zh-CN.md`
+  - Files　`~README.md` `~README.zh-CN.md` `+docs/verification/option2.md` `+docs/verification/option2.zh-CN.md` `+docs/verification/option2-model-timeout.png` `+docs/verification/option2-pilots.md` `+docs/verification/option2-pilots.zh-CN.md`
   - Accept when　Record V01–V17, versions, commands, results, screenshots and unverified items. Authorize and record live data, model and channel trials separately. Stop the pilot at an inactive draft. Archive pilot and full acceptance separately with evidence for R01–R11.
+  - Verified　Recorded versions, commands, results, screenshots and limits for V01–V17 and R01–R11. Passed 1400 cases in the final backend group and 12 on the isolated installation. All seven channels used mock targets. Live grants and receipt remain unverified. See the [integrated report](../../docs/verification/option2.md) and [pilot register](../../docs/verification/option2-pilots.md).
 
 > **Checkpoint · V01–V17**　Review evidence item by item before release. Keep unverified providers or channels disabled and retain validated independent features.

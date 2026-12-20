@@ -2,11 +2,11 @@
 
 [English](quantdinger-development-tasks.md)
 
-**56 项任务已完成 55 项，剩余 1 项。** M0 完成 9/9，M1、M1C、M2、M3、M4 各完成 6/6，M2N 完成 12/12。 M5 完成 4/5。2026-12-20（UTC+8）在 `feat/quantdinger-m0-infrastructure` 分支完成 M4 `0d2bb0bb4b51`，同日开始 M5。研究、建议、普通交易、增强图表、外发和新缓存默认关闭。
+**56 项开发任务全部完成，离线验收通过。** M0 完成 9/9，M1、M1C、M2、M3、M4 各完成 6/6，M2N 完成 12/12，M5 完成 5/5。2026-12-20（UTC+8）在 `feat/quantdinger-m0-infrastructure` 分支完成 M4 `0d2bb0bb4b51` 和 M5 联合验收，验收版本 `08df9e4165e0`。研究、建议、普通交易、增强图表、外发和新缓存默认关闭。
 
-**后续顺序。** M5-04 已完成离线验收。下一项为 M5-05。真实行情与资料、模型和七类外部渠道尚未试点。
+**验收范围。** M5-05 已归档。全量离线验收记录见[M5 报告](../../docs/verification/option2.zh-CN.md)。真实行情与资料、模型和七类外部渠道尚未试点。
 
-`P/` 代表 `src/trade_plan_monitor/`，`W/` 代表 `web/src/`，其余路径相对于 `trade-plan-monitor/`。`+` 为拟新增，`~` 为修改，`=` 为只读参考或既有回归。前置项为 `—` 时可直接开始。
+`P/` 代表 `src/trade_plan_monitor/`，`W/` 代表 `web/src/`，其余路径相对于 `trade-plan-monitor/`。`+` 为新增，`~` 为修改，`=` 为只读参考或既有回归。前置项为 `—` 时可直接开始。
 
 ### M5 · 补充数据源、联合验收与回退
 
@@ -38,9 +38,10 @@
   - 验收　每批验证在线备份与独立关闭。按 `7.6` 在隔离副本从 0031 升级至 0032、0033，补写草稿、模拟交易、投递回执后，依次验证同版本关闭、兼容构建双入口启动、重新升级。比对写入后数量、主键、内容哈希、来源及去重，重复发送 0 次。禁止旧 0031 程序直接启动、改迁移标记或用旧备份覆盖新写入。
   - 实测　归档的 M1、M4 安装包按 SHA256 校验，迁移和备份 14 项通过。现场构建另跑 14 项通过。隔离副本验证 0031 → 0032 → 0033、逐批关闭、两个启动入口和重新升级。新增草稿、100 股模拟成交、200 股持仓、回执与来源保留，重复投递 0 次。见[回退指南](../../docs/operations/option2.zh-CN.md)。
 
-- [ ] **M5-05 · 发布说明与分项验收记录**
+- [x] **M5-05 · 发布说明与分项验收记录**
   - 前置　M5-04
-  - 文件　`~README.md` `~README.zh-CN.md` `+docs/verification/option2.md` `+docs/verification/option2.zh-CN.md`
+  - 文件　`~README.md` `~README.zh-CN.md` `+docs/verification/option2.md` `+docs/verification/option2.zh-CN.md` `+docs/verification/option2-model-timeout.png` `+docs/verification/option2-pilots.md` `+docs/verification/option2-pilots.zh-CN.md`
   - 验收　逐项记录 V01–V17、版本、命令、结果、截图和未验证项。真实行情、模型和渠道测试分开授权与记录。试点止于未启用草稿。分别归档试点与全量验收，逐项关联 R01–R11 的证据。
+  - 实测　归档 V01–V17 和 R01–R11 的版本、命令、结果、截图和限制。最终后端联合组 1400 项、隔离安装包 12 项通过。七类外发使用模拟目标，真实权限和收件均未验证。见[联合报告](../../docs/verification/option2.zh-CN.md)与[试点登记](../../docs/verification/option2-pilots.zh-CN.md)。
 
 > **检查点 · V01–V17**　发布前逐项核对验收证据。未验证的供应商或渠道保持关闭，不影响已验收的独立功能。
