@@ -5,7 +5,7 @@
 <!-- repair-progress -->
 ## 复审修复与独立验收
 
-**16/19 已通过** · P1 8/8 · P2 8/11 · [评审报告](quantdinger-implementation-review.zh-CN.md)
+**17/19 已通过** · P1 8/8 · P2 9/11 · [评审报告](quantdinger-implementation-review.zh-CN.md)
 
 以下按 F01 至 F19 记录离线复验结果。下方原始记录保留 `f090d3bf` 评审时的状态和行号。每项可用 `git log --grep=F01` 替换编号追溯代码与测试。真实服务试点仍需单独验收。
 
@@ -27,7 +27,7 @@
 | [F14](quantdinger-implementation-review.zh-CN.md#f14) | P2 | M1-04 / M2-05 / M5-01 | 供应商失败后，工作台缺少提示中所说的资料导入入口 | 支持粘贴或选择 JSON，校验标的与版本，供应商拒绝后可在同页仅用本地资料准备。配置禁用和 403 均锁定导入。后端 46，前端 55，契约 20，另验 8 个界面场景。 (121 项通过, `test_research_snapshots.py`, `researchSupplementImport.spec.ts`, `test_review_api_projection.py`) |
 | [F15](quantdinger-implementation-review.zh-CN.md#f15) | P2 | M3-03 / M3-04 | B 段可将严重风险退出描述为仅有提醒 | 按实际规则校正冲突备注，空选择、仅提醒、仅退出与混合选择的 A/B 段一致。另验 20 组白名单备注与规则组合。 (155 项通过, `test_render.py`, `test_research_proposals.py`, `test_research_import.py`) |
 | [F16](quantdinger-implementation-review.zh-CN.md#f16) | P2 | M2N-06 / M2N-07 / M2N-12 | 底层调试日志可能记录完整通知地址 | 仅在通知发送期间过滤底层 HTTP 日志，真实传输栈配内存网络后端验证重定向回显，未泄露路径、令牌或完整地址。另验 7 个场景和并发普通请求日志。 (95 项通过, `test_external_transport_logs.py`, `test_external_webhook.py`, `test_external_bots.py`, `test_external_chat.py`) |
-| [F17](quantdinger-implementation-review.zh-CN.md#f17) | P2 | M2N-05 / M2N-08 | 邮件临时拒绝被归为永久失败 | 待验收 |
+| [F17](quantdinger-implementation-review.zh-CN.md#f17) | P2 | M2N-05 / M2N-08 | 邮件临时拒绝被归为永久失败 | SMTP 明确临时拒绝按退避重试，最多 4 次。永久拒绝停止，发送后超时或畸形回复保留 UNKNOWN。另在 465 和 587 上离线核验 13 个场景。 (133 项通过, `test_external_email.py`, `test_external_email_final_admission.py`, `test_post_login_authority.py`) |
 | [F18](quantdinger-implementation-review.zh-CN.md#f18) | P2 | M2N-09 / M2N-11 | 过期事件始终显示可人工重试 | 待验收 |
 | [F19](quantdinger-implementation-review.zh-CN.md#f19) | P2 | M1-03 / M5-03 | 首次写入相同日历会让同市场多个标的失效 | 待验收 |
 

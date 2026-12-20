@@ -11,6 +11,7 @@ from external_fixture import append_event
 from notification_fixture import case as case
 
 from trade_plan_monitor.config import NotificationConfiguration
+from trade_plan_monitor.notifications.target_secrets import resolve_destination
 from trade_plan_monitor.notifications.transports import ACCEPTED, registry
 from trade_plan_monitor.state.models import AlertEvent
 
@@ -154,3 +155,79 @@ def test_custom_two_argument_transport_still_receives_two_arguments(case, monkey
     row = _dispatch(case, item)
     assert len(calls) == 1 and calls[0][0] == "desk"
     assert (row.status, row.attempts) == ("SENT", 1)
+
+
+def _refusal(stage, code):
+    """F17. Hooks for a login reply (454/535) or a single RCPT reply (450/550)."""
+
+    def on_login():
+        if stage == "login":
+            raise smtplib.SMTPAuthenticationError(code, b"synthetic-password")
+
+    def on_send():
+        if stage == "rcpt":
+            raise smtplib.SMTPRecipientsRefused(
+                {_FIELDS["recipient"]: (code, b"private@example.org")}
+            )
+
+    return on_login, on_send
+
+
+@pytest.mark.parametrize("stage", ["login", "rcpt"])
+@pytest.mark.parametrize("port", [465, 587])
+def test_temporary_refusal_follows_planned_backoff(case, monkeypatch, port, stage):
+    item = _email_delivery(case, monkeypatch, port)
+    events = _smtp(monkeypatch, port, *_refusal(stage, 454 if stage == "login" else 450))
+    case.worker._send = registry.send
+    for number, delay in enumerate((30, 60, 300), start=1):
+        row = _dispatch(case, item)
+        assert (row.status, row.reason, row.attempts) == (
+            "RETRY_WAIT",
+            "TEMPORARILY_UNAVAILABLE",
+            number,
+        )
+        assert not case.store.due(case.now + timedelta(seconds=delay - 1))
+        case.now += timedelta(seconds=delay)
+        [item] = case.worker.prepare()
+    assert events.count("send") == (0 if stage == "login" else 3)
+
+
+@pytest.mark.parametrize(
+    ("stage", "code", "reason"),
+    [("login", 535, "AUTH_FAILED"), ("rcpt", 550, "RECIPIENT_REJECTED")],
+)
+@pytest.mark.parametrize("port", [465, 587])
+def test_permanent_refusal_stops_without_retry(case, monkeypatch, port, stage, code, reason):
+    item = _email_delivery(case, monkeypatch, port)
+    events = _smtp(monkeypatch, port, *_refusal(stage, code))
+    case.worker._send = registry.send
+    row = _dispatch(case, item)
+    assert (row.status, row.reason, row.attempts) == ("FAILED", reason, 1)
+    assert case.store.due(case.now + timedelta(days=1)) == []
+    assert events.count("send") == (0 if stage == "login" else 1)
+
+
+@pytest.mark.parametrize("stage", ["login", "rcpt"])
+@pytest.mark.parametrize("port", [465, 587])
+def test_temporary_refusal_stops_at_four_attempt_ceiling(case, monkeypatch, port, stage):
+    # Event lifetime can expire first in live dispatch, so drive the durable
+    # ceiling with real SMTP transport results, as the recovery suite does.
+    row = _email_delivery(case, monkeypatch, port)
+    events = _smtp(monkeypatch, port, *_refusal(stage, 454 if stage == "login" else 450))
+    dest = resolve_destination(case.config, "desk")
+    assert dest is not None
+    for delay in (30, 60, 300, None):
+        result = asyncio.run(registry.send(dest, "test"))
+        assert (result.status, result.reason_code) == ("RETRY_WAIT", "TEMPORARILY_UNAVAILABLE")
+        marked = case.store.start(case.store.claim(row, case.now), case.now)
+        row = case.store.finish(marked, case.now, result.status, result.reason_code)
+        if delay:
+            assert row.status == "RETRY_WAIT"
+            assert not case.store.due(case.now + timedelta(seconds=delay - 1))
+            case.now += timedelta(seconds=delay)
+            assert case.store.due(case.now) == [row]
+        else:
+            assert row.status == "FAILED"
+            assert case.store.due(case.now + timedelta(hours=1)) == []
+    assert [a.number for a in case.store.attempts(row.delivery_id)] == [1, 2, 3, 4]
+    assert events.count("send") == (0 if stage == "login" else 4)

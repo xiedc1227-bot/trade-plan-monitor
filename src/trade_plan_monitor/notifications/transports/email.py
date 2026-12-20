@@ -23,6 +23,30 @@ class _Denied(Exception):
         self.error = error
 
 
+_TEMPORARY = TransportResult("RETRY_WAIT", "TEMPORARILY_UNAVAILABLE")
+
+
+def _transient(code: object) -> bool:
+    """Only an explicit RFC 5321 4yz reply proves a temporary, unaccepted refusal."""
+    return type(code) is int and 400 <= code < 500
+
+
+def _explicit_refusal(code: object) -> bool:
+    """Only an explicit RFC 5321 4yz or 5yz reply proves the server refused the message."""
+    return type(code) is int and 400 <= code < 600
+
+
+def _refused(recipients: object) -> TransportResult:
+    # Every refused recipient must carry an explicit 4yz code to retry. Any
+    # permanent, malformed or missing reply keeps the original permanent result.
+    replies = list(recipients.values()) if isinstance(recipients, dict) else []
+    if replies and all(
+        isinstance(reply, tuple) and len(reply) == 2 and _transient(reply[0]) for reply in replies
+    ):
+        return _TEMPORARY
+    return TransportResult("FAILED", "RECIPIENT_REJECTED")
+
+
 def _compose(sender: str, recipient: str, text: str) -> EmailMessage:
     mail = EmailMessage()
     mail["From"] = sender
@@ -72,17 +96,30 @@ def _deliver(
             mail, from_addr=fields["sender"], to_addrs=[fields["recipient"]]
         )
         if refused:
-            return TransportResult("FAILED", "RECIPIENT_REJECTED")
+            return _refused(refused)
         return ACCEPTED
     except _Denied as denied:
         raise denied.error from None
-    except smtplib.SMTPAuthenticationError:
+    except smtplib.SMTPAuthenticationError as error:
+        # 454 and other 4yz login replies are temporary; nothing was submitted.
+        if _transient(error.smtp_code):
+            return _TEMPORARY
         return TransportResult("FAILED", "AUTH_FAILED")
-    except smtplib.SMTPRecipientsRefused:
-        return TransportResult("FAILED", "RECIPIENT_REJECTED")
+    except smtplib.SMTPRecipientsRefused as error:
+        # RCPT refusal precedes DATA, so a 4yz reply (e.g. 450) is definitely unaccepted.
+        return _refused(error.recipients)
+    except smtplib.SMTPDataError as error:
+        # smtplib reports a malformed reply after DATA as code -1. The message may
+        # already be accepted, so anything but an explicit 4yz/5yz stays unknown
+        # and must never be resent automatically.
+        if sending and not _explicit_refusal(error.smtp_code):
+            return TransportResult("UNKNOWN", "TRANSPORT_ERROR")
+        if _transient(error.smtp_code):
+            return _TEMPORARY
+        return REJECTED
     except smtplib.SMTPResponseException as error:
-        if 400 <= error.smtp_code < 500:
-            return TransportResult("RETRY_WAIT", "TEMPORARILY_UNAVAILABLE")
+        if _transient(error.smtp_code):
+            return _TEMPORARY
         return REJECTED
     except smtplib.SMTPNotSupportedError, ssl.SSLError:
         if sending:

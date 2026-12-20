@@ -236,3 +236,140 @@ def test_final_admission_skipped_when_login_fails(monkeypatch, port):
     result = asyncio.run(send(dest, "test", admit=lambda: calls.append("admit")))
     assert (result.status, result.reason_code) == ("FAILED", "AUTH_FAILED")
     assert calls == []
+
+
+@pytest.mark.parametrize(
+    ("stage", "code", "expected", "reason"),
+    [
+        ("login", 454, "RETRY_WAIT", "TEMPORARILY_UNAVAILABLE"),
+        ("login", 535, "FAILED", "AUTH_FAILED"),
+        ("rcpt", 450, "RETRY_WAIT", "TEMPORARILY_UNAVAILABLE"),
+        ("rcpt", 550, "FAILED", "RECIPIENT_REJECTED"),
+        ("partial", 450, "RETRY_WAIT", "TEMPORARILY_UNAVAILABLE"),
+        ("partial", 550, "FAILED", "RECIPIENT_REJECTED"),
+        ("malformed", 450, "FAILED", "RECIPIENT_REJECTED"),
+    ],
+)
+@pytest.mark.parametrize("port", [465, 587])
+def test_explicit_temporary_refusal_retries_and_permanent_stops(
+    monkeypatch, caplog, stage, code, expected, reason, port
+):
+    # F17: 454 at login and 450 at RCPT are definitely unaccepted, temporary refusals.
+    events = []
+    reply = (code, b"private@example.org")
+
+    class Session:
+        def __init__(self, *_args, **_kwargs):
+            events.append("connect")
+
+        def starttls(self, *, context):
+            events.append("starttls")
+
+        def login(self, *_args):
+            events.append("login")
+            if stage == "login":
+                raise smtplib.SMTPAuthenticationError(code, b"synthetic-password")
+
+        def send_message(self, *_args, **_kwargs):
+            events.append("send")
+            if stage == "rcpt":
+                raise smtplib.SMTPRecipientsRefused({_FIELDS["recipient"]: reply})
+            if stage == "malformed":
+                raise smtplib.SMTPRecipientsRefused({_FIELDS["recipient"]: str(code)})
+            return {_FIELDS["recipient"]: reply}
+
+        def close(self):
+            events.append("close")
+
+    def prohibited(*args, **kwargs):
+        pytest.fail("unexpected SMTP transport")
+
+    monkeypatch.setattr(smtplib, "SMTP_SSL", Session if port == 465 else prohibited)
+    monkeypatch.setattr(smtplib, "SMTP", Session if port == 587 else prohibited)
+    dest = verified(monkeypatch, "EMAIL", port=port, **_FIELDS)
+    admitted = []
+    result = asyncio.run(send(dest, "test", admit=lambda: admitted.append("admit")))
+    assert (result.status, result.reason_code) == (expected, reason)
+    assert events[-1] == "close"
+    assert events.count("send") == (0 if stage == "login" else 1)
+    assert admitted == ([] if stage == "login" else ["admit"])
+    for secret in ("private@example.org", "synthetic-password"):
+        assert secret not in caplog.text + repr(result) + repr(dest)
+
+
+@pytest.mark.parametrize(
+    ("code", "expected", "reason"),
+    [
+        (-1, "UNKNOWN", "TRANSPORT_ERROR"),
+        (250, "UNKNOWN", "TRANSPORT_ERROR"),
+        (354, "UNKNOWN", "TRANSPORT_ERROR"),
+        (600, "UNKNOWN", "TRANSPORT_ERROR"),
+        (True, "UNKNOWN", "TRANSPORT_ERROR"),
+        (451, "RETRY_WAIT", "TEMPORARILY_UNAVAILABLE"),
+        (554, "FAILED", "REMOTE_REJECTED"),
+    ],
+)
+@pytest.mark.parametrize("port", [465, 587])
+def test_malformed_data_reply_stays_unknown_without_resend(
+    monkeypatch, caplog, code, expected, reason, port
+):
+    # F17: smtplib raises SMTPDataError(-1, ...) for a malformed reply after DATA.
+    # Only an explicit 4yz/5yz proves refusal; anything else may already be accepted.
+    events = []
+
+    class Session:
+        def __init__(self, *_args, **_kwargs):
+            pass
+
+        def starttls(self, *, context):
+            pass
+
+        def login(self, *_args):
+            events.append("login")
+
+        def send_message(self, *_args, **_kwargs):
+            events.append("send")
+            raise smtplib.SMTPDataError(code, b"private@example.org")
+
+        def close(self):
+            events.append("close")
+
+    monkeypatch.setattr(smtplib, "SMTP_SSL", Session)
+    monkeypatch.setattr(smtplib, "SMTP", Session)
+    dest = verified(monkeypatch, "EMAIL", port=port, **_FIELDS)
+    result = asyncio.run(send(dest, "test"))
+    assert (result.status, result.reason_code) == (expected, reason)
+    assert events == ["login", "send", "close"]
+    for secret in ("private@example.org", "synthetic-password"):
+        assert secret not in caplog.text + repr(result) + repr(dest)
+
+
+@pytest.mark.parametrize("port", [465, 587])
+def test_timeout_during_login_retries_but_after_data_stays_unknown(monkeypatch, port):
+    stage = {"value": "login"}
+
+    class Session:
+        def __init__(self, *_args, **_kwargs):
+            pass
+
+        def starttls(self, *, context):
+            pass
+
+        def login(self, *_args):
+            if stage["value"] == "login":
+                raise TimeoutError("private@example.org")
+
+        def send_message(self, *_args, **_kwargs):
+            raise TimeoutError("private@example.org")
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(smtplib, "SMTP_SSL", Session)
+    monkeypatch.setattr(smtplib, "SMTP", Session)
+    dest = verified(monkeypatch, "EMAIL", port=port, **_FIELDS)
+    before = asyncio.run(send(dest, "test"))
+    assert (before.status, before.reason_code) == ("RETRY_WAIT", "CONNECT_FAILED")
+    stage["value"] = "data"
+    after = asyncio.run(send(dest, "test"))
+    assert (after.status, after.reason_code) == ("UNKNOWN", "TIMEOUT")
