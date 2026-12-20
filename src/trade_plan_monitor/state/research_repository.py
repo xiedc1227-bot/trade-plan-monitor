@@ -315,8 +315,51 @@ def stage_observed_factors(session: Session, symbol: str, factors) -> bool:
     return True
 
 
+def _calendar_semantics(row) -> tuple | None:
+    """Reduce a serialized trading day to the facts a verified history depends on."""
+    if not isinstance(row, dict) or "is_open" not in row:
+        return None
+    return bool(row["is_open"]), row.get("previous_trade_date")
+
+
+def _effective_calendar(session: Session, head: MarketSeriesHead, updates: dict) -> dict | None:
+    """The calendar the head currently stands for: its sealed payload plus staged changes.
+
+    Returns ``None`` when the sealed series cannot be verified, so callers fall back
+    to treating every in-range row as a change.
+    """
+    row = session.get(MarketSeries, head.series_hash)
+    if row is None or row.symbol != head.symbol or row.source != head.source:
+        return None
+    try:
+        body = json.loads(row.payload)
+    except ValueError:
+        return None
+    if (
+        not isinstance(body, dict)
+        or content_hash(body) != head.series_hash
+        or body.get("symbol") != head.symbol
+        or not isinstance(body.get("calendar"), list)
+    ):
+        return None
+    effective = {}
+    for day in body["calendar"]:
+        if isinstance(day, dict) and isinstance(day.get("cal_date"), str):
+            effective[day["cal_date"]] = _calendar_semantics(day)
+    staged = updates.get("calendar", {})
+    if isinstance(staged, dict):
+        for stamp, day in staged.items():
+            effective[stamp] = _calendar_semantics(day)
+    return effective
+
+
 def stage_market_changes(session: Session, *, bars=(), days=()) -> None:
-    """Fence changed daily source rows and calendar evidence in the original write transaction."""
+    """Fence changed daily source rows and calendar evidence in the original write transaction.
+
+    A calendar row only advances a head when it differs from the calendar that head
+    already stands for. A first table write, or an overlapping batch, that repeats the
+    sealed (or already staged) value is not a correction.
+    """
     by_symbol: dict[str, dict] = {}
     by_exchange: dict[str, dict] = {}
     for bar in bars:
@@ -336,14 +379,31 @@ def stage_market_changes(session: Session, *, bars=(), days=()) -> None:
         exchange = "SSE" if head.symbol.endswith(".SH") else "SZSE"
         updates = json.loads(head.changes_json)
         changed = False
+        effective = None
+        loaded = False
         for field, rows in (
             ("raw", by_symbol.get(head.symbol, {})),
             ("calendar", by_exchange.get(exchange, {})),
         ):
             for stamp, row in rows.items():
-                if head.first_date <= stamp <= head.last_date:
-                    updates.setdefault(field, {})[stamp] = row.model_dump(mode="json")
-                    changed = True
+                if not head.first_date <= stamp <= head.last_date:
+                    continue
+                value = row.model_dump(mode="json")
+                if field == "calendar":
+                    if not loaded:
+                        effective = _effective_calendar(session, head, updates)
+                        loaded = True
+                    if (
+                        effective is not None
+                        and stamp in effective
+                        and effective[stamp] is not None
+                        and effective[stamp] == _calendar_semantics(value)
+                    ):
+                        continue
+                    if effective is not None:
+                        effective[stamp] = _calendar_semantics(value)
+                updates.setdefault(field, {})[stamp] = value
+                changed = True
         if changed:
             _mark_dirty(head, updates)
     session.flush()

@@ -5,7 +5,7 @@
 <!-- repair-progress -->
 ## Review fixes and independent verification
 
-**18/19 passed** · P1 8/8 · P2 10/11 · [Review report](quantdinger-implementation-review.md)
+**19/19 passed** · P1 8/8 · P2 11/11 · [Review report](quantdinger-implementation-review.md)
 
 These rows track offline verification from F01 through F19. The original records below retain the status and line numbers at `f090d3bf`. Substitute the finding ID in `git log --grep=F01` to locate each change and its tests. Live pilots require separate acceptance.
 
@@ -29,7 +29,13 @@ These rows track offline verification from F01 through F19. The original records
 | [F16](quantdinger-implementation-review.md#f16) | P2 | M2N-06 / M2N-07 / M2N-12 | Low-level debug logs can contain full notification URLs | Filter low-level HTTP logs only during notification calls. Real transports with an in-memory network backend exposed no paths, tokens or full addresses on echoed redirects. Also checked 7 scenarios and concurrent ordinary request logs. (95 passed, `test_external_transport_logs.py`, `test_external_webhook.py`, `test_external_bots.py`, `test_external_chat.py`) |
 | [F17](quantdinger-implementation-review.md#f17) | P2 | M2N-05 / M2N-08 | Temporary mail refusals are treated as permanent failures | Retry explicit temporary SMTP refusals with backoff up to 4 attempts. Stop on permanent refusals and retain UNKNOWN after a send timeout or malformed reply. Independently verified 13 scenarios offline on 465 and 587. (133 passed, `test_external_email.py`, `test_external_email_final_admission.py`, `test_post_login_authority.py`) |
 | [F18](quantdinger-implementation-review.md#f18) | P2 | M2N-09 / M2N-11 | Expired events continue to offer manual retry | Display retry restrictions separately from the original receipt. Disable retries for expired, acknowledged or revoked events, denied permission or unavailable runtime. POST rechecks eligibility. GET leaves business data unchanged and retains permission revocation on configuration drift. Backend 97, frontend 30, contracts 125, plus 8 independent scenarios. (252 passed, `test_notification_targets.py`, `targetSettings.spec.ts`, `test_review_api_projection.py`) |
-| [F19](quantdinger-implementation-review.md#f19) | P2 | M1-03 / M5-03 | An identical calendar insert invalidates multiple symbols | Pending |
+| [F19](quantdinger-implementation-review.md#f19) | P2 | M1-03 / M5-03 | An identical calendar insert invalidates multiple symbols | Compare sealed and staged calendar facts per day. Initial equal inserts and overlapping batches preserve revisions. Corrections affect only the relevant market and period and roll back with the transaction. Also checked 7 calendar and 11 market correction scenarios. (77 passed, `test_series_store.py`, `test_plan_calendar_preparation.py`, `test_option2_cache.py`, `test_cache_revision.py`) |
+
+### Joint verification and upgrade notes
+
+- The backend ran in 5 groups across 75 test paths with 1901 passes. Both API profiles passed 125 separate contract checks. The frontend passed 2249 unit tests and 40 browser tests. Type checking, both builds and Ruff checks on 67 Python files passed. Targeted tests overlap with these runs and should not be added to the totals.
+- Verification used temporary databases and offline substitutes. Live data, model and notification providers were outside this run. Starlette still warns that `TestClient` support for `httpx` is deprecated.
+- Upgrade the server and frontend together. Delivery history requires `retryBlockReason`. Regenerate older A2 drafts without a first-fill binding. Suspension gap verification requires vendor access to `suspend_d`.
 
 ## Original stage verification record
 <!-- /repair-progress -->

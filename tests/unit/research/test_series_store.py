@@ -30,7 +30,8 @@ from trade_plan_monitor.state.database import (
 )
 from trade_plan_monitor.state.models import ActivePlan, PlanSource, PlanVersion
 from trade_plan_monitor.state.repositories import MarketHistoryRepository, MarketReferenceRepository
-from trade_plan_monitor.state.research_models import MarketSeries
+from trade_plan_monitor.state.research_models import MarketSeries, MarketSeriesHead
+from trade_plan_monitor.state.research_repository import _effective_calendar
 
 SYMBOL = "001234.SZ"
 SH = ZoneInfo("Asia/Shanghai")
@@ -503,3 +504,95 @@ def test_explicit_provider_field_keeps_strict_check_without_committed_rows(sessi
     with pytest.raises(ResearchMarketError):
         store.publish(SYMBOL, 0, labelled)
     assert store.revision(SYMBOL) == 0
+
+
+SECOND_SZ = "002345.SZ"
+SH_SYMBOL = "600123.SH"
+
+
+def _publish_market(sessions):
+    store = SeriesStore(sessions)
+    hashes = {
+        symbol: store.publish(symbol, 0, sample(symbol=symbol))
+        for symbol in (SYMBOL, SECOND_SZ, SH_SYMBOL)
+    }
+    assert all(store.revision(symbol) == 1 for symbol in hashes)
+    return store, hashes
+
+
+def _head(session, symbol):
+    return session.get(MarketSeriesHead, (symbol, "DAILY", "Tushare"), populate_existing=True)
+
+
+def test_first_calendar_write_equal_to_sealed_series_keeps_same_market_heads_current(sessions):
+    """F19: a first table write that repeats the sealed calendar is not a correction."""
+    store, hashes = _publish_market(sessions)
+    with sessions() as session:
+        assert MarketReferenceRepository(session).list_trading_days("SZSE", DAYS[0], DAYS[-1]) == ()
+    with sessions.begin() as writer:
+        MarketReferenceRepository(writer).upsert_trading_days(_calendar()[1:2])
+    # An overlapping batch that repeats the stored and sealed rows changes nothing either.
+    with sessions.begin() as writer:
+        MarketReferenceRepository(writer).upsert_trading_days(_calendar())
+    for symbol, digest in hashes.items():
+        assert store.revision(symbol) == 1
+        assert store.pending(symbol) is None
+        assert asyncio.run(store.current(symbol))["seriesHash"] == digest
+    with sessions() as session:
+        for symbol in hashes:
+            head = _head(session, symbol)
+            assert not head.dirty and head.changes_json == "{}"
+
+
+def test_first_calendar_write_correction_dirties_only_affected_heads_in_same_transaction(
+    sessions,
+):
+    """F19: a real correction still fences every covering head inside its own commit."""
+    store, hashes = _publish_market(sessions)
+    closed = _calendar()[1].model_copy(update={"is_open": False})
+    outside = _calendar()[1].model_copy(
+        update={"cal_date": date(2026, 11, 20), "is_open": False}
+    )
+    with sessions() as writer:
+        MarketReferenceRepository(writer).upsert_trading_days([closed, outside])
+        writer.flush()
+        assert _head(writer, SYMBOL).dirty and _head(writer, SECOND_SZ).dirty
+        assert not _head(writer, SH_SYMBOL).dirty
+        writer.rollback()
+    assert all(store.revision(symbol) == 1 for symbol in hashes)
+    with sessions.begin() as writer:
+        MarketReferenceRepository(writer).upsert_trading_days([closed, outside])
+    for symbol in (SYMBOL, SECOND_SZ):
+        assert store.revision(symbol) == 2
+        assert asyncio.run(store.current(symbol)) is None
+        with sessions() as session:
+            staged = json.loads(_head(session, symbol).changes_json)["calendar"]
+        # Only the in-range date is staged. The out-of-range date never touches the head.
+        assert set(staged) == {str(DAYS[1])} and staged[str(DAYS[1])]["is_open"] is False
+    assert store.revision(SH_SYMBOL) == 1
+    assert asyncio.run(store.current(SH_SYMBOL))["seriesHash"] == hashes[SH_SYMBOL]
+    # Repeating the already staged correction is an overlap, not another revision.
+    with sessions.begin() as writer:
+        MarketReferenceRepository(writer).upsert_trading_days([closed])
+    assert store.revision(SYMBOL) == store.revision(SECOND_SZ) == 2
+    # Restoring the sealed value is a further real change relative to the staged one.
+    with sessions.begin() as writer:
+        MarketReferenceRepository(writer).upsert_trading_days(_calendar()[1:2])
+    assert store.revision(SYMBOL) == store.revision(SECOND_SZ) == 3
+    assert store.revision(SH_SYMBOL) == 1
+
+
+def test_unverifiable_sealed_calendar_falls_back_to_treating_rows_as_changed(sessions):
+    """F19: without a verifiable sealed calendar, a covering write keeps the old fence."""
+    _, hashes = _publish_market(sessions)
+    with sessions() as session:
+        sealed = _head(session, SYMBOL)
+        assert _effective_calendar(session, sealed, {})[str(DAYS[1])] == (True, str(DAYS[0]))
+        missing = MarketSeriesHead(
+            symbol=SYMBOL, interval="DAILY", source="Tushare", series_hash="0" * 64
+        )
+        assert _effective_calendar(session, missing, {}) is None
+        foreign = MarketSeriesHead(
+            symbol=SECOND_SZ, interval="DAILY", source="Tushare", series_hash=hashes[SYMBOL]
+        )
+        assert _effective_calendar(session, foreign, {}) is None

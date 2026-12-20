@@ -5,7 +5,7 @@
 <!-- repair-progress -->
 ## 复审修复与独立验收
 
-**18/19 已通过** · P1 8/8 · P2 10/11 · [评审报告](quantdinger-implementation-review.zh-CN.md)
+**19/19 已通过** · P1 8/8 · P2 11/11 · [评审报告](quantdinger-implementation-review.zh-CN.md)
 
 以下按 F01 至 F19 记录离线复验结果。下方原始记录保留 `f090d3bf` 评审时的状态和行号。每项可用 `git log --grep=F01` 替换编号追溯代码与测试。真实服务试点仍需单独验收。
 
@@ -29,7 +29,13 @@
 | [F16](quantdinger-implementation-review.zh-CN.md#f16) | P2 | M2N-06 / M2N-07 / M2N-12 | 底层调试日志可能记录完整通知地址 | 仅在通知发送期间过滤底层 HTTP 日志，真实传输栈配内存网络后端验证重定向回显，未泄露路径、令牌或完整地址。另验 7 个场景和并发普通请求日志。 (95 项通过, `test_external_transport_logs.py`, `test_external_webhook.py`, `test_external_bots.py`, `test_external_chat.py`) |
 | [F17](quantdinger-implementation-review.zh-CN.md#f17) | P2 | M2N-05 / M2N-08 | 邮件临时拒绝被归为永久失败 | SMTP 明确临时拒绝按退避重试，最多 4 次。永久拒绝停止，发送后超时或畸形回复保留 UNKNOWN。另在 465 和 587 上离线核验 13 个场景。 (133 项通过, `test_external_email.py`, `test_external_email_final_admission.py`, `test_post_login_authority.py`) |
 | [F18](quantdinger-implementation-review.zh-CN.md#f18) | P2 | M2N-09 / M2N-11 | 过期事件始终显示可人工重试 | 原回执与重试限制分开展示。过期、已确认、已撤销、许可被拒或进程不可用时禁用重试，POST 独立复核。GET 不写业务数据，保留配置变化时的撤权保护。后端 97，前端 30，契约 125，另验 8 个场景。 (252 项通过, `test_notification_targets.py`, `targetSettings.spec.ts`, `test_review_api_projection.py`) |
-| [F19](quantdinger-implementation-review.zh-CN.md#f19) | P2 | M1-03 / M5-03 | 首次写入相同日历会让同市场多个标的失效 | 待验收 |
+| [F19](quantdinger-implementation-review.zh-CN.md#f19) | P2 | M1-03 / M5-03 | 首次写入相同日历会让同市场多个标的失效 | 逐日比较封存和待处理的日历语义，首次同值写入及重复批次保持修订。真实更正只影响对应市场与日期范围，并随事务回滚。另验 7 个日历场景和 11 个行情更正场景。 (77 项通过, `test_series_store.py`, `test_plan_calendar_preparation.py`, `test_option2_cache.py`, `test_cache_revision.py`) |
+
+### 联合复验与升级提示
+
+- 后端分 5 组执行 75 个测试路径，1901 项通过。双版本接口契约另有 125 项通过。前端单元测试 2249 项、浏览器端到端测试 40 项通过。类型检查、两种构建及 67 个 Python 文件的 Ruff 检查通过。各问题的针对性测试有重叠，不与这些结果累加。
+- 复验使用临时数据库和离线替身，未对真实供应商、模型或通知渠道进行业务联调。保留 Starlette 对 `TestClient` 使用 `httpx` 的弃用警告。
+- 前后端须同步升级，投递历史要求 `retryBlockReason`。缺少首笔回执绑定的旧 A2 草稿须重新生成。核验停牌缺口需要供应商允许访问 `suspend_d`。
 
 ## 原始阶段验收记录
 <!-- /repair-progress -->
