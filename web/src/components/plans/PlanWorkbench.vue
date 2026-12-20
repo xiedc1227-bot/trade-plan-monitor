@@ -135,7 +135,8 @@ watch(work.ownerGeneration, () => { coverageNotice.value = ""; }, { flush: "sync
     <p v-if="error" role="alert">{{ error }}</p><button v-if="error && extraction && ['QUEUED', 'RUNNING'].includes(extraction.status)" type="button" :disabled="busy" @click="work.retryExtraction">重新查询提取状态</button><p v-if="notice" role="status">{{ notice }}</p>
     <ResearchPanel :providers="providers" :versions="versions" :current-symbol="saved?.symbol"
       :extractor-id="provider?.providerId ?? null" :existing-source="source" :source-busy="busy"
-      :source-owner="work.ownerGeneration.value" @import-source="work.importSource" />
+      :source-owner="work.ownerGeneration.value" @import-source="work.importSource"
+      @invalidate-source="work.invalidateSource" />
     <PlanVersionList :versions="versions" :current-id="saved?.id ?? null" :busy="busy"
       :load-error="!!error" @open="work.openVersion" />
     <section v-if="historyOnly" aria-label="历史计划"><h2>历史版本仅供查看</h2><p>此版本不属于当前条件计划，请从原文重新提取、审核并明确启用。</p><pre>{{ JSON.stringify(candidate, null, 2) }}</pre></section>

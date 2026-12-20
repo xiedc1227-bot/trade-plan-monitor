@@ -169,6 +169,21 @@ describe("plan proposal preparation", () => {
     expect(JSON.stringify(sessionStorage)).not.toMatch(/原文|审核内容|currentQty/);
   });
 
+  it.each(["current-qty", "max-qty"])("reports the invalidated proposal identity to the workspace after %s changes", async field => {
+    const { view, options, generate, start } = setup();
+    options.unknown = true;
+    await generate();
+    expect(view.emitted("invalidateSource")).toBeUndefined();
+    await view.get(`[data-testid=${field}]`).setValue(field === "max-qty" ? 1000 : 0);
+    expect(view.emitted("invalidateSource")).toEqual([[{ inputId: id(4), proposalId: id(5) }]]);
+    await view.get(`[data-testid=${field}]`).setValue(900);
+    expect(view.emitted("invalidateSource")).toHaveLength(1);
+    view.unmount();
+    const restored = start();
+    await flushPromises();
+    expect(restored.emitted("invalidateSource")).toEqual([[{ inputId: id(4), proposalId: id(5) }]]);
+  });
+
   it("invalidates a completed proposal on a revised ledger even if the quantities stayed unchanged", async () => {
     const { view, options, generate } = setup();
     await generate();

@@ -20,6 +20,9 @@ import { compareResearchRules, sameJson, semanticValues, sourceDigest, type Rese
 
 export { semanticValues };
 
+/** Identifies the completed proposal whose A text was transferred. */
+export type ResearchSourceRef = { inputId: string; proposalId: string };
+
 export function usePlanWorkspace() {
   const versions = shallowRef<PlanVersionSummary[]>([]);
   const providers = shallowRef<ConfiguredAIRuntimeView[]>([]);
@@ -160,12 +163,31 @@ export function usePlanWorkspace() {
       notice.value = "提取模型已切换，请重新确认并带入建议。";
     }
   }
+  // Proposals whose position inputs changed after completion. They stay revoked for
+  // this workspace, so a late or repeated import cannot make the old A text current.
+  const revokedProposals = new Set<string>();
+  const proposalKey = (ref: ResearchSourceRef) => JSON.stringify([ref.inputId, ref.proposalId]);
+  function invalidateSource(ref: ResearchSourceRef) {
+    const key = proposalKey(ref);
+    revokedProposals.add(key);
+    const current = transfer.value;
+    if (!current || transferStale.value || proposalKey(current.proposal) !== key) return;
+    const waiting = drafting.extraction.value;
+    // Drop every in-flight consumer before it can preview or save the old holdings.
+    owner.invalidate(); resetCandidate(); transferStale.value = true;
+    if (waiting) drafting.stopWaiting(waiting.id);
+    error.value = "";
+    notice.value = "建议的持仓资料已变化，带入原文已保留但不能提取或保存。请重新生成建议并确认带入。";
+  }
   async function importSource(input: ResearchTransfer) {
     const incoming = copy(input);
     await action(async operation => {
       const { proposal, source: original } = incoming;
       const digest = await sourceDigest(original.sourceText);
       if (!owner.current(operation)) return;
+      if (revokedProposals.has(proposalKey(proposal))) {
+        throw new Error("建议的持仓资料已变化，请重新生成建议并确认带入。");
+      }
       const selected = provider.value;
       if (!selected?.enabled || !selected.configured || selected.providerId !== incoming.providerId ||
           !original.importId || !proposal.importable || !proposal.rules.length || !original.sourceText ||
@@ -667,7 +689,7 @@ export function usePlanWorkspace() {
   }
   return { extraction, retryExtraction, stopWaiting, versions, providers, historyOnly, dirty, extractionStatus, openVersion, candidate, source, provider, schema, definitions, mapping, preview, saved, activated, busy, error, notice,
     ownerGeneration: owner.generation, operationSchemas, sourceCoverage, canConfirmSourceReview, refreshSourceCoverage, replacement,
-    researchSource, researchReview, selectProvider, importSource, discardSource,
+    researchSource, researchReview, selectProvider, importSource, invalidateSource, discardSource,
     aiReviewRows, canApproveAndActivate, approveAndActivate,
     buySuspensionObligations, buySuspensionPredecessor, loadBuySuspensionObligations, registerBuySuspensionClarification, registerBuySuspensionReplacement,
     values, request, action, load, extract, edit, editSource, refreshPreview, exclude, supplement, save, confirm, activate, deactivate };

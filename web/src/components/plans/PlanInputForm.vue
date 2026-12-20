@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, watch } from "vue";
 import type { ResearchCapabilities } from "../../api/generated";
 import type { PlanCandidate, ResearchTransfer, StockReport } from "../../api/research";
 import { useResearchProposal } from "../../composables/useResearchProposal";
@@ -17,12 +17,21 @@ const props = defineProps<{
   sourceOwner?: number | string | undefined;
   sourceBusy?: boolean | undefined;
 }>();
-const emit = defineEmits<{ refreshModels: []; importSource: [data: ResearchTransfer] }>();
+const emit = defineEmits<{
+  refreshModels: [];
+  importSource: [data: ResearchTransfer];
+  invalidateSource: [ref: { inputId: string; proposalId: string }];
+}>();
 const work = useResearchProposal(props);
 const {
   models, model, available, providerId, inventory, day, currentQty, coreQty, maxQty, costFen, validCost, position,
   busy, error, progress, canPrepare, input, selected, selection, preview, approved, job, review,
 } = work;
+// Changing the holdings only marks this card read-only. The workspace keeps its own
+// copy of any imported A text, so tell it which proposal is no longer current.
+watch(() => review.value?.handle.positionChanged ? review.value.proposal : null, proposal => {
+  if (proposal) emit("invalidateSource", { inputId: proposal.inputId, proposalId: proposal.proposalId });
+}, { immediate: true, flush: "sync" });
 const close = computed(() => props.report.snapshot.evidence.observations.find(item => item.metric === "quote.price")?.value);
 const locked = computed(() => busy.value || !!job.value || !props.active);
 const hasFirst = computed(() => input.value?.candidates.some(c => c.purpose === "A1" && selected.value.includes(c.candidateId)));

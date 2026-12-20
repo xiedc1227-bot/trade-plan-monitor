@@ -19,7 +19,10 @@ const props = defineProps<{
   sourceBusy?: boolean | undefined;
   sourceOwner?: number | string | undefined;
 }>();
-const emit = defineEmits<{ importSource: [data: ResearchTransfer] }>();
+const emit = defineEmits<{
+  importSource: [data: ResearchTransfer];
+  invalidateSource: [ref: { inputId: string; proposalId: string }];
+}>();
 
 const work = useResearchWorkspace();
 const {
@@ -143,7 +146,8 @@ function select() {
       <PlanInputForm v-if="report" v-show="active" :key="report.reportId" :report="report"
         :active="active && !waiting && expanded" :capabilities="capabilities" :names="names"
         :extractor-id="extractorId" :existing-source="existingSource" :source-busy="sourceBusy" :source-owner="sourceOwner"
-        @refresh-models="work.refreshModels" @import-source="emit('importSource', $event)" />
+        @refresh-models="work.refreshModels" @import-source="emit('importSource', $event)"
+        @invalidate-source="emit('invalidateSource', $event)" />
     </section>
   </div>
 </template>

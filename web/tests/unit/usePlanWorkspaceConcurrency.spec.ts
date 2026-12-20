@@ -595,7 +595,68 @@ describe("workspace research imports", () => {
       expect(call.body.researchImportId).toBe(transfer.source.importId);
       expect(call.body.sourceText).not.toContain(transfer.proposal.sectionB);
     }
-    await work.extract({ ...submit, sourceText: work.source.value });
-    expect(calls.filter(c => c.url.endsWith("/plan-extractions"))).toHaveLength(2);
+  });
+
+  const ref = { inputId: transfer.proposal.inputId, proposalId: transfer.proposal.proposalId };
+  const drafts = (calls: Call[]) => calls.filter(c => c.url.endsWith("/plan-drafts"));
+
+  it("revokes an imported A after its proposal position changes and keeps the text for reconfirmation", async () => {
+    const { work, calls } = await start();
+    work.invalidateSource(ref);
+    expect(work.researchSource.value).toMatchObject({ stale: true, edited: false });
+    expect(work.source.value).toBe(sectionA);
+    expect(work.notice.value).toContain("持仓资料已变化");
+    await work.extract(submit);
+    await work.save();
+    work.edit(planFixture());
+    await work.refreshPreview();
+    await work.save();
+    await work.importSource(transfer);
+    expect(work.error.value).toContain("持仓资料已变化");
+    expect(work.researchSource.value?.stale).toBe(true);
+    expect(calls.some(c => c.url.endsWith("/plan-extractions"))).toBe(false);
+    expect(drafts(calls)).toEqual([]);
+  });
+
+  it("ignores another proposal's invalidation and still saves the current import once", async () => {
+    const { work, calls } = await start();
+    work.invalidateSource({ ...ref, proposalId: id(40) });
+    work.invalidateSource({ ...ref, inputId: id(41) });
+    expect(work.researchSource.value?.stale).toBe(false);
+    await work.extract(submit);
+    expect(work.error.value).toBe("");
+    expect(work.saved.value?.status).toBe("DRAFT");
+    expect(drafts(calls)).toHaveLength(1);
+    expect(JSON.parse(drafts(calls)[0]!.body.planJson).position.max_qty).toBe(1800);
+  });
+
+  it.each(["receipt", "result"] as const)("cancels the in-flight consumer when the position changes while waiting for the %s", async stage => {
+    const pending = deferred<Response>();
+    const state = harness(call => {
+      if (call.url.endsWith("/plan-extractions")) return stage === "receipt" ? pending.promise : extractionReceipt();
+      if (call.url.endsWith("/plan-extractions/" + id(8))) {
+        const body = json(extractionFixture(runtime.providerId, sectionA, planFixture()).extraction);
+        return stage === "result" ? pending.promise.then(() => body) : body;
+      }
+      if (call.url.includes("/plan-activation-states/")) return json({ ...active, symbol: transfer.proposal.symbol });
+    });
+    const { work, calls } = state;
+    await work.load();
+    await work.importSource(transfer);
+    const operation = work.extract(submit);
+    const waited = stage === "receipt" ? "/plan-extractions" : "/plan-extractions/" + id(8);
+    await vi.waitFor(() => expect(calls.some(c => c.url.endsWith(waited))).toBe(true));
+    work.invalidateSource(ref);
+    pending.resolve(stage === "receipt" ? extractionReceipt() : json({}));
+    await operation;
+    await flushPromises();
+    expect(work.researchSource.value?.stale).toBe(true);
+    expect(work.source.value).toBe(sectionA);
+    expect(work.candidate.value).toBeNull();
+    expect(work.researchReview.value).toBeNull();
+    await work.save();
+    await work.extract(submit);
+    expect(calls.filter(c => c.url.endsWith("/plan-extractions"))).toHaveLength(1);
+    expect(drafts(calls)).toEqual([]);
   });
 });
