@@ -8,6 +8,7 @@ import pytest
 from test_live_pipeline_acceptance import NOW
 from test_production_certification_gate import _composition
 
+from trade_plan_monitor.market_data.tushare import TushareErrorCode, TushareProviderError
 from trade_plan_monitor.market_data.verified_history import ResearchMarketError
 from trade_plan_monitor.runtime.request_control import RequestPriority, TushareOperation
 
@@ -234,6 +235,193 @@ def test_plan_calendar_without_pipeline_keeps_original_permission_boundary(tmp_p
             assert len(batch.rows) == 10
             assert batch.current()
             assert [name for name, _ in sdk.calls] == ["trade_cal"]
+        finally:
+            await composition.stop()
+
+    asyncio.run(scenario())
+
+
+SUSPEND_COLUMNS = ["ts_code", "trade_date", "suspend_timing", "suspend_type"]
+
+
+def drop_history_bar(sdk, monkeypatch, *, after=None):
+    """Remove the fifth-last official daily row; adj_factor mirrors the same rows."""
+    daily = sdk._stock_daily
+    missing = []
+
+    def gap(kwargs):
+        frame = daily(kwargs)
+        missing.append(frame.iloc[-5]["trade_date"])
+        if after is not None:
+            after()
+        return frame.drop(frame.index[-5]).reset_index(drop=True)
+
+    monkeypatch.setattr(sdk, "_stock_daily", gap)
+    return missing
+
+
+def offline_suspend_d(sdk, monkeypatch, rows=None, error=None):
+    def suspend_d(**kwargs):
+        sdk.calls.append(("suspend_d", dict(kwargs)))
+        if error is not None:
+            raise error
+        return pd.DataFrame(rows(kwargs) if rows else [], columns=SUSPEND_COLUMNS)
+
+    monkeypatch.setattr(sdk, "suspend_d", suspend_d)
+
+
+def iso(stamp):
+    return f"{stamp[:4]}-{stamp[4:6]}-{stamp[6:]}"
+
+
+def test_no_plan_gap_is_explained_by_official_full_session_suspension(tmp_path, monkeypatch):
+    async def scenario():
+        composition, sdk, _ = research_composition(tmp_path, monkeypatch)
+        try:
+            await composition._runtime.start()
+            state = composition._runtime._liveness_owner
+            state._pipeline = None
+            assert not await state.load_active_symbols()
+            missing = drop_history_bar(sdk, monkeypatch)
+            offline_suspend_d(sdk, monkeypatch, lambda kwargs: [{
+                "ts_code": kwargs["ts_code"], "trade_date": missing[0],
+                "suspend_timing": None, "suspend_type": "S",
+            }])
+            controller = state._request_controller
+            priorities = []
+            execute = controller.execute
+
+            async def record(_self, operation, call, **kw):
+                priorities.append((operation, kw["priority"]))
+                return await execute(operation, call, **kw)
+
+            monkeypatch.setattr(type(controller), "execute", record)
+            sdk.calls.clear()
+            payload = await composition.research_market_access.fetch("001234.SZ")
+            assert [name for name, _ in sdk.calls] == [
+                "trade_cal", "daily", "suspend_d", "adj_factor",
+            ]
+            query = sdk.calls[2][1]
+            assert query["ts_code"] == "001234.SZ"
+            assert query["start_date"] == query["end_date"] == missing[0]
+            assert query["suspend_type"] == "S"
+            # The proof request shares the daily-bar grant, queue and rate limit.
+            assert priorities == [
+                (TushareOperation.TRADING_CALENDAR, RequestPriority.BACKGROUND),
+                (TushareOperation.DAILY_BARS, RequestPriority.BACKGROUND),
+                (TushareOperation.DAILY_BARS, RequestPriority.BACKGROUND),
+                (TushareOperation.DAILY_BARS, RequestPriority.BACKGROUND),
+            ]
+            day = iso(missing[0])
+            assert payload["suspendedDates"] == [day]
+            assert payload["providerSuspendedDates"] == [day]
+            assert payload["series"]["suspended_dates"] == [day]
+            assert day not in {bar["trade_date"] for bar in payload["raw"]}
+            assert payload["adjustmentAsOf"] == "2026-09-07"
+            assert not controller.is_permission_blocked(TushareOperation.DAILY_BARS)
+        finally:
+            await composition.stop()
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("proof", ("empty", "intraday", "mixed"))
+def test_no_plan_gap_without_full_session_proof_stays_unverified(
+    tmp_path, monkeypatch, proof,
+):
+    async def scenario():
+        composition, sdk, _ = research_composition(tmp_path, monkeypatch)
+        try:
+            await composition._runtime.start()
+            composition._runtime._liveness_owner._pipeline = None
+            missing = drop_history_bar(sdk, monkeypatch)
+
+            def rows(kwargs):
+                full = {"ts_code": kwargs["ts_code"], "trade_date": missing[0],
+                        "suspend_timing": None, "suspend_type": "S"}
+                partial = {**full, "suspend_timing": "09:30-10:30"}
+                return {"empty": [], "intraday": [partial], "mixed": [full, partial]}[proof]
+
+            offline_suspend_d(sdk, monkeypatch, rows)
+            sdk.calls.clear()
+            with pytest.raises(
+                ResearchMarketError, match="DAILY_SESSION_OR_SUSPENSION_UNVERIFIED",
+            ):
+                await composition.research_market_access.fetch("001234.SZ")
+            assert [name for name, _ in sdk.calls] == ["trade_cal", "daily", "suspend_d"]
+        finally:
+            await composition.stop()
+
+    asyncio.run(scenario())
+
+
+def test_suspension_permission_denial_fails_closed_without_blocking_daily_bars(
+    tmp_path, monkeypatch,
+):
+    async def scenario():
+        composition, sdk, _ = research_composition(tmp_path, monkeypatch)
+        try:
+            await composition._runtime.start()
+            state = composition._runtime._liveness_owner
+            state._pipeline = None
+            drop_history_bar(sdk, monkeypatch)
+            offline_suspend_d(
+                sdk, monkeypatch,
+                error=TushareProviderError(TushareErrorCode.BLOCKED_PERMISSION, "suspend_d"),
+            )
+            sdk.calls.clear()
+            with pytest.raises(ResearchMarketError, match="SUSPENSION_PROOF_BLOCKED_PERMISSION"):
+                await composition.research_market_access.fetch("001234.SZ")
+            assert [name for name, _ in sdk.calls] == ["trade_cal", "daily", "suspend_d"]
+            controller = state._request_controller
+            assert not controller.is_permission_blocked(TushareOperation.DAILY_BARS)
+        finally:
+            await composition.stop()
+
+    asyncio.run(scenario())
+
+
+def test_blocked_daily_bars_grant_prevents_suspension_request(tmp_path, monkeypatch):
+    async def scenario():
+        composition, sdk, _ = research_composition(tmp_path, monkeypatch)
+        try:
+            await composition._runtime.start()
+            state = composition._runtime._liveness_owner
+            state._pipeline = None
+            controller = state._request_controller
+            drop_history_bar(
+                sdk, monkeypatch,
+                after=lambda: controller._blocked_operations.add(TushareOperation.DAILY_BARS),
+            )
+            offline_suspend_d(sdk, monkeypatch, lambda _: pytest.fail("suspend_d must not run"))
+            sdk.calls.clear()
+            with pytest.raises(ResearchMarketError) as caught:
+                await composition.research_market_access.fetch("001234.SZ")
+            assert "BLOCKED_PERMISSION" in caught.value.code
+            assert caught.value.code != "SUSPENSION_PROOF_BLOCKED_PERMISSION"
+            assert [name for name, _ in sdk.calls] == ["trade_cal", "daily"]
+        finally:
+            await composition.stop()
+
+    asyncio.run(scenario())
+
+
+def test_missing_target_close_never_requests_suspension_proof(tmp_path, monkeypatch):
+    async def scenario():
+        composition, sdk, _ = research_composition(tmp_path, monkeypatch)
+        try:
+            await composition._runtime.start()
+            composition._runtime._liveness_owner._pipeline = None
+            daily = sdk._stock_daily
+            monkeypatch.setattr(
+                sdk, "_stock_daily",
+                lambda kwargs: daily(kwargs).pipe(lambda f: f.drop(f.index[[-5, -1]])),
+            )
+            offline_suspend_d(sdk, monkeypatch, lambda _: pytest.fail("suspend_d must not run"))
+            sdk.calls.clear()
+            with pytest.raises(ResearchMarketError, match="OFFICIAL_CLOSE_UNAVAILABLE"):
+                await composition.research_market_access.fetch("001234.SZ")
+            assert [name for name, _ in sdk.calls] == ["trade_cal", "daily"]
         finally:
             await composition.stop()
 

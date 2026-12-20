@@ -13,8 +13,15 @@ from trade_plan_monitor.cache import CacheManager, Namespace, StaleReadError
 from trade_plan_monitor.config import CacheConfiguration
 from trade_plan_monitor.market_data.daily_data import admit_qfq_daily
 from trade_plan_monitor.market_data.models import DailyBar, TradingDay
-from trade_plan_monitor.market_data.series_store import SeriesStore, is_current
-from trade_plan_monitor.market_data.verified_history import rebuild_verified_history
+from trade_plan_monitor.market_data.series_store import (
+    SeriesStore,
+    _contradicts_committed,
+    is_current,
+)
+from trade_plan_monitor.market_data.verified_history import (
+    ResearchMarketError,
+    rebuild_verified_history,
+)
 from trade_plan_monitor.state.daily_models import DailyRecord
 from trade_plan_monitor.state.database import (
     create_session_factory,
@@ -390,3 +397,109 @@ def test_uncaptured_first_publication_accepts_matching_suspension(sessions):
     digest = store.publish(SYMBOL, store.revision(SYMBOL), rebuild_verified_history(payload))
     assert asyncio.run(store.current(SYMBOL))["suspendedDates"] == [str(DAYS[1])]
     assert store.revision(SYMBOL) == 1 and digest
+
+
+@pytest.mark.parametrize("provenance", (True, False), ids=["suspend_d", "unlabelled"])
+def test_uncaptured_first_publication_without_plan_needs_provider_provenance(
+    sessions, provenance,
+):
+    """F10: a no-plan suspension claim must carry the fetch's own suspend_d provenance."""
+    _seed(sessions, days=(DAYS[0], DAYS[2]))
+    payload = sample()
+    payload["raw"].pop(1)
+    payload["suspendedDates"] = [str(DAYS[1])]
+    if provenance:
+        payload["providerSuspendedDates"] = [str(DAYS[1])]
+    store = SeriesStore(sessions)
+    rebuilt = rebuild_verified_history(payload)
+    if provenance:
+        digest = store.publish(SYMBOL, store.revision(SYMBOL), rebuilt)
+        current = asyncio.run(store.current(SYMBOL))
+        assert current["seriesHash"] == digest
+        assert current["providerSuspendedDates"] == [str(DAYS[1])]
+    else:
+        with pytest.raises(StaleReadError):
+            store.publish(SYMBOL, store.revision(SYMBOL), rebuilt)
+        assert asyncio.run(store.current(SYMBOL)) is None
+
+
+def test_provider_provenance_never_hides_an_unclaimed_plan_fact(sessions):
+    _seed(sessions, days=(DAYS[0], DAYS[2]))
+    with sessions.begin() as writer:
+        _activate(writer)
+        _suspension(writer, DAYS[0], fact_id="plan-day")
+    payload = sample()
+    payload["raw"].pop(1)
+    payload["suspendedDates"] = [str(DAYS[1])]
+    payload["providerSuspendedDates"] = [str(DAYS[1])]
+    store = SeriesStore(sessions)
+    with pytest.raises(StaleReadError):
+        store.publish(SYMBOL, store.revision(SYMBOL), rebuild_verified_history(payload))
+
+
+def _legacy_suspended():
+    """A pre-F10 verified history: a claimed suspension without provenance labels."""
+    payload = sample()
+    payload["raw"].pop(1)
+    payload["suspendedDates"] = [str(DAYS[1])]
+    return rebuild_verified_history(payload)
+
+
+def _committed_calendar(writer):
+    MarketReferenceRepository(writer).upsert_trading_days(_calendar())
+
+
+def _committed_bar_on_claimed_day(writer):
+    _insert_bar(writer)
+
+
+@pytest.mark.parametrize(
+    "evidence",
+    [None, _committed_calendar, _committed_bar_on_claimed_day, _activate],
+    ids=["no-evidence", "calendar-open", "official-bar", "active-plan"],
+)
+def test_uncaptured_legacy_history_without_plan_publishes_unless_contradicted(
+    sessions, evidence
+):
+    """F10 compatibility: legacy three-argument publish of a verified no-plan history."""
+    if evidence is not None:
+        with sessions.begin() as writer:
+            evidence(writer)
+    store = SeriesStore(sessions)
+    body = _legacy_suspended()
+    assert "providerSuspendedDates" not in body
+    if evidence is None:
+        digest = store.publish(SYMBOL, 0, body)
+        current = asyncio.run(store.current(SYMBOL))
+        assert current["seriesHash"] == digest
+        assert current["suspendedDates"] == [str(DAYS[1])]
+        assert store.revision(SYMBOL) == 1
+        return
+    with pytest.raises(StaleReadError):
+        store.publish(SYMBOL, 0, body)
+    assert store.revision(SYMBOL) == 0
+    assert asyncio.run(store.current(SYMBOL)) is None
+    with sessions() as session:
+        assert list(session.scalars(select(MarketSeries.series_hash))) == []
+
+
+def test_legacy_compatibility_never_admits_an_unknown_gap(sessions):
+    store = SeriesStore(sessions)
+    payload = sample()
+    payload["raw"].pop(1)
+    with pytest.raises(ResearchMarketError, match="DAILY_SESSION_OR_SUSPENSION_UNVERIFIED"):
+        store.publish(SYMBOL, 0, payload)
+    assert store.revision(SYMBOL) == 0
+
+
+def test_explicit_provider_field_keeps_strict_check_without_committed_rows(sessions):
+    """A labelled payload cannot fall back to legacy tolerance for its unproven days."""
+    labelled = {**_legacy_suspended(), "providerSuspendedDates": []}
+    with sessions() as session:
+        assert not _contradicts_committed(session, SYMBOL, _legacy_suspended())
+        assert _contradicts_committed(session, SYMBOL, labelled)
+    # The publish path rejects the same labelled body before writing anything.
+    store = SeriesStore(sessions)
+    with pytest.raises(ResearchMarketError):
+        store.publish(SYMBOL, 0, labelled)
+    assert store.revision(SYMBOL) == 0

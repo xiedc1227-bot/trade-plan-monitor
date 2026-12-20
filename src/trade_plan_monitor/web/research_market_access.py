@@ -6,8 +6,12 @@ from datetime import date, datetime, timedelta
 
 from anyio import to_thread
 
-from trade_plan_monitor.market_data.models import TradingDay
-from trade_plan_monitor.market_data.tushare import TushareMarketDataProvider
+from trade_plan_monitor.market_data.models import DailyBar, TradingDay
+from trade_plan_monitor.market_data.tushare import (
+    TushareErrorCode,
+    TushareMarketDataProvider,
+    TushareProviderError,
+)
 from trade_plan_monitor.market_data.verified_history import (
     ResearchMarketError,
     closed_sessions,
@@ -25,6 +29,22 @@ from trade_plan_monitor.runtime.request_control import (
 )
 from trade_plan_monitor.state.daily_state_models import DailyFactState
 from trade_plan_monitor.state.unit_of_work import SqlAlchemyUnitOfWork
+
+
+def _history_gaps(
+    raw: list[DailyBar], sessions: tuple[date, ...], suspended: tuple[date, ...],
+) -> tuple[date, ...]:
+    """Sessions after the first bar and before the target with neither a bar nor proof.
+
+    A missing target close is left to ``verify_official_bars``: no suspension record can
+    supply the price basis, so it never triggers an extra provider request.
+    """
+    if not raw or raw[-1].trade_date != sessions[-1]:
+        return ()
+    present = {bar.trade_date for bar in raw}
+    explained = present | set(suspended)
+    first = raw[0].trade_date
+    return tuple(day for day in sessions if first < day < sessions[-1] and day not in explained)
 
 
 @dataclass(frozen=True, slots=True)
@@ -175,6 +195,34 @@ class ResearchMarketAccess:
                     verified.add(fact.trade_date)
             return tuple(sorted(verified))
 
+    async def _provider_suspensions(
+        self, symbol: str, gaps: tuple[date, ...],
+    ) -> tuple[date, ...]:
+        """Ask ``suspend_d`` about unexplained gaps only, under the daily-bar grant.
+
+        The request shares the DAILY_BARS permission, queue, rate limit and per-attempt
+        admission checks. A missing ``suspend_d`` grant is contained here so it can never
+        mark DAILY_BARS blocked for the monitor; the gap then stays unverified.
+        """
+        denied = object()
+
+        def call(provider: TushareMarketDataProvider):
+            try:
+                return provider.full_session_suspensions(symbol, gaps[0], gaps[-1])
+            except TushareProviderError as error:
+                if error.code is TushareErrorCode.BLOCKED_PERMISSION:
+                    return denied
+                raise
+
+        rows = await self._request(
+            TushareOperation.DAILY_BARS,
+            f"research-suspensions:{symbol}:{gaps[0]}:{gaps[-1]}",
+            call,
+        )
+        if rows is denied:
+            raise ResearchMarketError("SUSPENSION_PROOF_BLOCKED_PERMISSION")
+        return tuple(day for day in rows if day in gaps)
+
     async def fetch(self, symbol: str) -> dict:
         """Fetch daily proof only. The job owner controls authorization and publication."""
         exchange = exchange_for(symbol)
@@ -193,6 +241,12 @@ class ResearchMarketAccess:
             lambda provider: provider.historical_daily_bars(symbol, first, target),
         )
         suspended = await to_thread.run_sync(self._suspensions, symbol, sessions, start_time)
+        proven: tuple[date, ...] = ()
+        gaps = _history_gaps(raw, sessions, suspended)
+        if gaps:
+            # A gap is never proof. Only an official full-session record can explain it.
+            proven = await self._provider_suspensions(symbol, gaps)
+            suspended = tuple(sorted({*suspended, *proven}))
         verify_official_bars(tuple(raw), symbol, sessions, suspended)
         factors, received_at = await self._request(
             TushareOperation.DAILY_BARS,
@@ -213,6 +267,10 @@ class ResearchMarketAccess:
             "calendarThrough": today.isoformat(),
             "raw": [bar.model_dump(mode="json") for bar in raw],
             "suspendedDates": [day.isoformat() for day in suspended],
+            **(
+                {"providerSuspendedDates": [day.isoformat() for day in proven]}
+                if proven else {}
+            ),
             "factors": {day.isoformat(): str(factor) for day, factor in factors.items()},
             "adjustmentAsOf": target.isoformat(),
             "quoteBasisFactor": str(factors[target]),

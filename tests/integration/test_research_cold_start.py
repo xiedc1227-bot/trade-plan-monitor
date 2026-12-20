@@ -2,7 +2,12 @@
 
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
-from test_research_market_access import research_composition
+from test_research_market_access import (
+    drop_history_bar,
+    iso,
+    offline_suspend_d,
+    research_composition,
+)
 from test_research_snapshots import URL, snapshot, submit, wait_job
 
 from trade_plan_monitor.runtime.request_control import TushareOperation
@@ -51,3 +56,35 @@ def test_provider_permission_block_precedes_scheduling_an_sdk_call(tmp_path, mon
         assert sdk.calls == []
         with runtime.research_sessions() as session:
             assert not session.scalar(select(func.count()).select_from(ResearchDocument))
+
+
+def test_unsubscribed_gap_needs_allow_fetch_and_publishes_official_suspension(
+    tmp_path, monkeypatch,
+):
+    runtime, sdk, _ = research_composition(tmp_path, monkeypatch)
+    missing = drop_history_bar(sdk, monkeypatch)
+    offline_suspend_d(sdk, monkeypatch, lambda kwargs: [{
+        "ts_code": kwargs["ts_code"], "trade_date": missing[0],
+        "suspend_timing": None, "suspend_type": "S",
+    }])
+    with TestClient(create_app(runtime_factory=lambda: runtime), base_url=URL) as client:
+        state = runtime._runtime._liveness_owner
+        state._pipeline = None
+        assert not client.portal.call(state.load_active_symbols)
+        sdk.calls.clear()
+        local = wait_job(client, submit(client, allowFetch=False))
+        assert local["errorCode"] == "RESEARCH_HISTORY_MISSING"
+        assert sdk.calls == []
+
+        fetched = snapshot(client, wait_job(client, submit(client, allowFetch=True)))
+        assert [op for op, _ in sdk.calls] == ["trade_cal", "daily", "suspend_d", "adj_factor"]
+        assert fetched["tradeDate"] == "2026-09-07"
+        with runtime.research_sessions() as session:
+            stored = session.scalar(select(MarketSeries.payload))
+        assert iso(missing[0]) in stored
+        assert "providerSuspendedDates" in stored
+
+        sdk.calls.clear()
+        reused = snapshot(client, wait_job(client, submit(client, allowFetch=False)))
+        assert reused["seriesHash"] == fetched["seriesHash"]
+        assert sdk.calls == []

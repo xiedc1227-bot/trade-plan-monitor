@@ -124,6 +124,8 @@ def _contradicts_committed(session: Session, symbol: str, body: dict) -> bool:
     last = date.fromisoformat(body["calendarThrough"])
     sessions = set(body["sessionDates"])
     raw = {row["trade_date"]: _bar_values(row) for row in body["raw"]}
+    # Dates for which a committed official bar or exchange calendar row exists.
+    committed_days = set()
     bars = select(DailyBarRow).where(
         DailyBarRow.symbol == symbol,
         DailyBarRow.is_official.is_(True),
@@ -132,6 +134,7 @@ def _contradicts_committed(session: Session, symbol: str, body: dict) -> bool:
     )
     for bar in session.scalars(bars.execution_options(populate_existing=True)):
         stamp = bar.trade_date.isoformat()
+        committed_days.add(stamp)
         if stamp in raw:
             committed = (
                 bar.open_fen,
@@ -158,6 +161,7 @@ def _contradicts_committed(session: Session, symbol: str, body: dict) -> bool:
     for day in session.scalars(days.execution_options(populate_existing=True)):
         previous = day.previous_trade_date
         value = (bool(day.is_open), previous.isoformat() if previous else None)
+        committed_days.add(day.cal_date.isoformat())
         if calendar.get(day.cal_date.isoformat()) != value:
             return True
     # Mirror the fetch: only the active plan's unreviewed FULL_SESSION_SUSPENSION facts count.
@@ -180,7 +184,21 @@ def _contradicts_committed(session: Session, symbol: str, body: dict) -> bool:
                 and payload.get("trade_date") in sessions
             ):
                 suspended.add(payload["trade_date"])
-    return suspended != set(body["suspendedDates"])
+    # Every committed plan fact must be claimed. Any other claimed day must carry the
+    # fetch's own official suspend_d provenance; without it the sets must be equal.
+    claimed = set(body["suspendedDates"])
+    if not suspended <= claimed:
+        return True
+    unproven = claimed - suspended - set(body.get("providerSuspendedDates", ()))
+    if not unproven:
+        return False
+    # Legacy compatibility: a pre-F10 verified history, already rebuilt from its own
+    # raw proof, carries no provenance field. Without an active plan whose facts could
+    # be compared, it only conflicts when committed bars or calendar rows cover an
+    # unproven day, which would expose that day as an unexplained local gap. An explicit
+    # providerSuspendedDates field, or an active plan, always takes the strict path.
+    legacy = active is None and "providerSuspendedDates" not in body
+    return not legacy or bool(unproven & committed_days)
 
 
 def is_current(session: Session, symbol: str, revision: int, series_hash: str) -> bool:

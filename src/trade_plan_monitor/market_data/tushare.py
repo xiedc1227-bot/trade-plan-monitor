@@ -827,6 +827,49 @@ class TushareMarketDataProvider:
 
         return self._daily_bars(symbol, start, end, strict_response=False)
 
+    def full_session_suspensions(
+        self, symbol: str, start: date, end: date,
+    ) -> tuple[date, ...]:
+        """Return only full-session suspension days published by ``suspend_d``.
+
+        A row with an intraday ``suspend_timing`` is not proof of a missing daily
+        bar, and it also disqualifies any full-session row for the same date.
+        """
+        symbol = self._validated_symbol(symbol)
+        self._validated_date_range(start, end)
+        frame = self._fetch_frame(
+            "suspend_d",
+            fields="ts_code,trade_date,suspend_timing,suspend_type",
+            ts_code=symbol,
+            start_date=self._date_argument(start),
+            end_date=self._date_argument(end),
+            suspend_type="S",
+        )
+        self._require_columns(
+            frame, "suspend_d", {"ts_code", "trade_date", "suspend_timing", "suspend_type"},
+        )
+        if len(frame) > 1000:
+            raise TushareProviderError(TushareErrorCode.INVALID_RESPONSE, "suspend_d")
+        full: set[date] = set()
+        partial: set[date] = set()
+        for row in frame.astype(object).where(frame.notna(), None).to_dict(orient="records"):
+            try:
+                day = self._source_date(row["trade_date"])
+                timing = row["suspend_timing"]
+                if (
+                    row["ts_code"] != symbol
+                    or not start <= day <= end
+                    or row["suspend_type"] != "S"
+                    or (timing is not None and not isinstance(timing, str))
+                ):
+                    raise ValueError("invalid suspension row")
+            except _ROW_ERRORS:
+                raise TushareProviderError(
+                    TushareErrorCode.INVALID_RESPONSE, "suspend_d"
+                ) from None
+            (full if timing is None or not timing.strip() else partial).add(day)
+        return tuple(sorted(full - partial))
+
     def research_rows(self, source: str, symbol: str, trade_date: date) -> list[dict]:
         """Expose only the fixed, per-symbol supplement methods to the request controller."""
         from trade_plan_monitor.research.providers import queries

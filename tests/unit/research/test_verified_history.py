@@ -106,6 +106,33 @@ def test_unknown_gap_is_not_inferred_to_be_suspension(sample):
     assert len(result["series"]["bars"]) == 2
 
 
+@pytest.mark.parametrize(
+    ("proven", "accepted"),
+    [
+        (["2026-09-17"], True),
+        ([], False),
+        (["2026-09-16"], False),
+        (["2026-09-17", "2026-09-17"], False),
+    ],
+)
+def test_provider_suspension_provenance_is_a_labelled_subset(sample, proven, accepted):
+    sample["raw"].pop(1)
+    sample["suspendedDates"] = ["2026-09-17"]
+    sample["providerSuspendedDates"] = proven
+    if accepted:
+        result = rebuild_verified_history(sample)
+        assert result["providerSuspendedDates"] == proven
+        assert rebuild_verified_history(result) == result
+    else:
+        with pytest.raises(
+            ResearchMarketError, match="DAILY_SESSION_OR_SUSPENSION_UNVERIFIED",
+        ):
+            rebuild_verified_history(sample)
+    # Provenance never explains a gap the suspension claim itself does not cover.
+    with pytest.raises(ResearchMarketError, match="DAILY_SESSION_OR_SUSPENSION_UNVERIFIED"):
+        rebuild_verified_history({**sample, "suspendedDates": []})
+
+
 @pytest.mark.parametrize("invalid", [None, "0", "NaN", "-1"])
 def test_missing_or_invalid_factor_never_falls_back_to_raw_prices(sample, invalid):
     if invalid is None:

@@ -129,6 +129,15 @@ def rebuild_verified_history(payload: Mapping) -> dict:
         calendar = _CALENDAR.validate_json(json.dumps(payload["calendar"]))
         sessions = closed_sessions(calendar, exchange, cutoff)
         suspended = tuple(date.fromisoformat(day) for day in payload["suspendedDates"])
+        if "providerSuspendedDates" in payload:
+            # Provider-proven days are a labelled subset; they never widen the claim.
+            proven = tuple(date.fromisoformat(day) for day in payload["providerSuspendedDates"])
+            if (
+                not proven
+                or tuple(sorted(set(proven))) != proven
+                or not set(proven) <= set(suspended)
+            ):
+                raise ResearchMarketError("DAILY_SESSION_OR_SUSPENSION_UNVERIFIED")
         target = sessions[-1]
         raw = _BARS.validate_json(json.dumps(payload["raw"]))
         if payload["provider"] != "Tushare":
