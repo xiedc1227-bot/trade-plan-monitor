@@ -100,6 +100,65 @@ class ExternalAdmission:
         with self.store.sessions() as fresh:
             return self._durable_invalidation(fresh, event)
 
+    def _source(self, delivery: Delivery) -> DailyAlertEvent:
+        event = self.store.event(delivery.event_id)
+        if type(event) is not DailyAlertEvent or str(event.event_id) != delivery.event_id:
+            raise AdmissionBlocked("ADMISSION_UNAVAILABLE")
+        return event
+
+    @staticmethod
+    def _subscribed(target: Target, event: DailyAlertEvent) -> None:
+        if external_category(event) not in target.categories or (
+            target.symbols and event.symbol not in target.symbols
+        ):
+            raise AdmissionBlocked("SUBSCRIPTION_CHANGED", terminal=True)
+
+    def _permit(self, event: DailyAlertEvent, now: datetime) -> None:
+        approved = self._native(event, now)
+        if approved is not True:
+            raise AdmissionBlocked("ADMISSION_DENIED")
+
+    def standing(
+        self, delivery: Delivery
+    ) -> tuple[DailyAlertEvent | None, datetime | None, str | None]:
+        """Read-only source event, the instant it was judged and any terminal invalidation.
+
+        The same facts that make ``check`` deny a send: acknowledgement, the five
+        minute window and durable revocation or replacement. The event is read
+        once, so a view can hand it to ``permission``. This never grants a send.
+        Missing or unreadable proof is reported as unavailable.
+        """
+        try:
+            event = self._source(delivery)
+            now = self.clock()
+            return event, now, self._invalidated(event, now)
+        except AdmissionBlocked as error:
+            return None, None, error.reason
+        except Exception:
+            return None, None, "ADMISSION_UNAVAILABLE"
+
+    def permission(
+        self, target: Target, event: DailyAlertEvent, now: datetime, generation: UUID
+    ) -> str | None:
+        """Read-only remainder of ``check`` for views: subscription, owner and native.
+
+        ``event`` and ``now`` come from ``standing`` and ``target`` from the caller,
+        so nothing already read is fetched again. The native authority is the same
+        pre-send callback ``check`` calls. It only reads committed sources and sends
+        nothing. Writes nothing here either. ``None`` is never a send permit: every
+        retry command still runs ``check`` itself inside its writer.
+        """
+        try:
+            self.owner(generation)
+            self._subscribed(target, event)
+            self._permit(event, now)
+            self.owner(generation)
+            return None
+        except AdmissionBlocked as error:
+            return error.reason
+        except Exception:
+            return "ADMISSION_UNAVAILABLE"
+
     @staticmethod
     def _durable_invalidation(session: Session, event: DailyAlertEvent) -> str | None:
         active = session.get(ActivePlan, event.symbol)
@@ -164,13 +223,8 @@ class ExternalAdmission:
                 or target.channel != delivery.channel
             ):
                 raise AdmissionBlocked("DESTINATION_CHANGED", terminal=True)
-            event = self.store.event(delivery.event_id)
-            if type(event) is not DailyAlertEvent or str(event.event_id) != delivery.event_id:
-                raise AdmissionBlocked("ADMISSION_UNAVAILABLE")
-            if external_category(event) not in target.categories or (
-                target.symbols and event.symbol not in target.symbols
-            ):
-                raise AdmissionBlocked("SUBSCRIPTION_CHANGED", terminal=True)
+            event = self._source(delivery)
+            self._subscribed(target, event)
             now = self.clock()
             invalid = self._invalidated(event, now)
             if invalid:
@@ -181,9 +235,7 @@ class ExternalAdmission:
             # The native authority is read last. A source evaluation committed while
             # the configuration or lease was read is therefore still observed here.
             # Durable changes during this call are caught by ``confirm``.
-            approved = self._native(event, now)
-            if approved is not True:
-                raise AdmissionBlocked("ADMISSION_DENIED")
+            self._permit(event, now)
             return destination, event
         except AdmissionBlocked:
             raise

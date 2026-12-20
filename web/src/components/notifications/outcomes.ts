@@ -10,7 +10,7 @@ const reasons: Record<string, string> = {
   DESTINATION_CHANGED: "收件范围已变更", DESTINATION_UNAVAILABLE: "无法核验收件范围",
   DISABLED: "投递已停用", TARGET_DISABLED: "目标已停用", EXTERNAL_DISABLED: "外发已关闭",
   TARGET_CHANGED: "目标配置已更新", SUBSCRIPTION_CHANGED: "订阅范围已变更",
-  STOPPING: "服务正在停止", GENERATION_CHANGED: "监控进程已切换",
+  STOPPING: "服务正在停止", GENERATION_CHANGED: "监控进程已切换", GENERATION_UNAVAILABLE: "监控进程尚未就绪",
   INTERRUPTED: "投递中断，需人工核对", TRANSPORT_UNKNOWN: "无法确认渠道是否受理",
   LEASE_EXPIRED: "任务等待重新领取", MANUAL_RETRY: "已提交人工重试", RATE_LIMITED: "渠道限流",
   CONNECT_FAILED: "连接失败", AUTH_FAILED: "渠道认证失败", RECIPIENT_REJECTED: "收件人被拒绝",
@@ -23,4 +23,8 @@ export function outcome(row: { status: string; reasonCode: string }) {
   const status = Object.hasOwn(states, row.status) ? states[row.status] : "待核验";
   const reason = Object.hasOwn(reasons, row.reasonCode) ? reasons[row.reasonCode] : "请核对本地投递状态";
   return status + " · " + reason;
+}
+
+export function retryBlock(code: string) {
+  return "暂不可人工重试 · " + (Object.hasOwn(reasons, code) ? reasons[code] : "请核对本地投递状态");
 }

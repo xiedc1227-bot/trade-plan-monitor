@@ -4,6 +4,7 @@ import asyncio
 import json
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+from datetime import timedelta
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -15,7 +16,12 @@ from test_research_snapshots import URL
 
 from trade_plan_monitor.config import CacheConfiguration
 from trade_plan_monitor.notifications.transports import ACCEPTED, TransportResult
-from trade_plan_monitor.state.models import AlertEvent, DeliveryAttempt, RequestIdempotency
+from trade_plan_monitor.state.models import (
+    AlertEvent,
+    DeliveryAttempt,
+    PlanActivationState,
+    RequestIdempotency,
+)
 from trade_plan_monitor.web.app import create_app
 
 TARGETS = "/api/v1/notification-targets"
@@ -142,6 +148,7 @@ def test_manual_retry_bound_to_one_original_target_and_admission(case, version, 
         path = HISTORY + "?eventId=" + item.event_id
         [view] = client.get(path).json()["items"]
         assert view["canRetry"] and view["status"] == status
+        assert view["retryBlockReason"] is None
         assert view["attempts"][0]["number"] == 1
         assert view["attempts"][0]["status"] == status
         retry = HISTORY + "/" + view["deliveryId"] + "/retry"
@@ -167,9 +174,199 @@ def test_manual_retry_bound_to_one_original_target_and_admission(case, version, 
         write(client, retry, cmd, status=409)
         [updated] = client.get(path).json()["items"]
         assert updated["status"] == "SENT" and not updated["canRetry"]
+        assert updated["retryBlockReason"] is None
         assert [a["status"] for a in updated["attempts"]] == [status, "SENT"]
         assert len(case.calls) == 2
         assert case.store.event(item.event_id).acknowledged_at is None
+
+
+def _invalidate(case, item, reason):
+    if reason == "EXPIRED":
+        case.now += timedelta(minutes=5)
+        return
+    event = case.store.event(item.event_id)
+    with case.store.sessions.begin() as session:
+        if reason == "ACKNOWLEDGED":
+            session.get(AlertEvent, item.event_id).acknowledged_at = case.now.isoformat()
+        else:
+            session.add(
+                PlanActivationState(
+                    symbol=event.symbol,
+                    plan_version_id=None,
+                    revision=event.activation_revision + 1,
+                    changed_at=case.now.isoformat(),
+                )
+            )
+
+
+@pytest.mark.parametrize("version", [1, 2])
+@pytest.mark.parametrize("reason", ["EXPIRED", "ACKNOWLEDGED", "REVOKED"])
+def test_invalidated_event_reports_retry_block_without_rewriting_receipt(case, version, reason):
+    # F18: the read model must agree with the write side's terminal invalidations.
+    item = case.enqueue()
+    case.result = TransportResult("UNKNOWN", "TIMEOUT")
+    asyncio.run(case.worker.dispatch(item))
+    with local(case, version) as client:
+        path = HISTORY + "?eventId=" + item.event_id
+        [before] = client.get(path).json()["items"]
+        assert before["canRetry"] and before["retryBlockReason"] is None
+        _invalidate(case, item, reason)
+        client.app.state.cache_manager.clear()
+        [view] = client.get(path).json()["items"]
+        assert not view["canRetry"] and view["retryBlockReason"] == reason
+        assert (view["status"], view["reasonCode"]) == ("UNKNOWN", "TIMEOUT")
+        assert view["attempts"] == before["attempts"] and view["revision"] == before["revision"]
+        retry = HISTORY + "/" + view["deliveryId"] + "/retry"
+        # The write side still decides on its own, from a stale but well-formed view.
+        write(client, retry, confirm(before), status=409)
+        client.app.state.cache_manager.clear()
+        [again] = client.get(path).json()["items"]
+        assert again == view
+        assert len(case.calls) == 1
+        row = case.store.delivery(item.delivery_id)
+        assert (row.status, row.reason, row.attempts) == ("UNKNOWN", "TIMEOUT", 1)
+
+
+def test_retry_block_reports_configuration_without_event_invalidation(case):
+    item = case.enqueue()
+    case.result = TransportResult("FAILED", "AUTH_FAILED")
+    asyncio.run(case.worker.dispatch(item))
+    with local(case) as client:
+        path = HISTORY + "?eventId=" + item.event_id
+        case.toggle(False)
+        client.app.state.cache_manager.clear()
+        [view] = client.get(path).json()["items"]
+        assert not view["canRetry"] and view["retryBlockReason"] == "EXTERNAL_DISABLED"
+        assert (view["status"], view["reasonCode"]) == ("FAILED", "AUTH_FAILED")
+        case.toggle(True)
+        _invalidate(case, item, "EXPIRED")
+        case.toggle(False)
+        client.app.state.cache_manager.clear()
+        # A terminal event invalidation outranks a reversible configuration block.
+        [expired] = client.get(path).json()["items"]
+        assert expired["retryBlockReason"] == "EXPIRED"
+
+
+def _unknown_history(case, client):
+    item = case.enqueue()
+    case.result = TransportResult("UNKNOWN", "TIMEOUT")
+    asyncio.run(case.worker.dispatch(item))
+    path = HISTORY + "?eventId=" + item.event_id
+
+    def read():
+        client.app.state.cache_manager.clear()
+        [view] = client.get(path).json()["items"]
+        return view
+
+    return item, read
+
+
+def _untouched(case, item, before):
+    row = case.store.delivery(item.delivery_id)
+    assert (row.status, row.reason, row.attempts) == ("UNKNOWN", "TIMEOUT", 1)
+    assert row.revision == before["revision"]
+    assert len(case.calls) == 1
+
+
+@pytest.mark.parametrize("version", [1, 2])
+def test_native_denial_blocks_retry_view_until_permission_returns(case, version):
+    # F18: the list must not offer a retry that the POST rejects for lack of native permission.
+    seen = []
+    with local(case, version) as client:
+        item, read = _unknown_history(case, client)
+        before = read()
+        assert before["canRetry"] and before["retryBlockReason"] is None
+        native = case.service.gate._native
+
+        def observed(event, now):
+            seen.append((str(event.event_id), now))
+            return native(event, now)
+
+        case.monkeypatch.setattr(case.service.gate, "_native", observed)
+        case.allowed = False
+        view = read()
+        assert not view["canRetry"] and view["retryBlockReason"] == "ADMISSION_DENIED"
+        assert (view["status"], view["reasonCode"]) == ("UNKNOWN", "TIMEOUT")
+        assert view["attempts"] == before["attempts"]
+        assert seen == [(item.event_id, case.now)]
+        retry = HISTORY + "/" + view["deliveryId"] + "/retry"
+        # The write side still decides on its own.
+        write(client, retry, confirm(before), status=409)
+        assert read() == view
+        _untouched(case, item, before)
+        case.allowed = None
+        assert read()["retryBlockReason"] == "ADMISSION_DENIED"
+
+        def broken(event, now):
+            raise RuntimeError("source unreadable")
+
+        case.monkeypatch.setattr(case.service.gate, "_native", broken)
+        unavailable = read()
+        assert not unavailable["canRetry"]
+        assert unavailable["retryBlockReason"] == "ADMISSION_UNAVAILABLE"
+        _untouched(case, item, before)
+        case.monkeypatch.setattr(case.service.gate, "_native", observed)
+        case.allowed = True
+        restored = read()
+        assert restored == before
+        result = write(client, retry, confirm(restored), key="restored")
+        assert result["status"] == "PENDING" and len(case.calls) == 1
+
+
+def test_terminal_and_configuration_reasons_outrank_native_permission(case):
+    with local(case) as client:
+        item, read = _unknown_history(case, client)
+        seen = []
+        native = case.service.gate._native
+        case.monkeypatch.setattr(
+            case.service.gate, "_native", lambda e, n: seen.append(e) or native(e, n)
+        )
+        case.allowed = False
+        case.toggle(False)
+        assert read()["retryBlockReason"] == "EXTERNAL_DISABLED"
+        case.toggle(True)
+        case.now += timedelta(minutes=5)
+        assert read()["retryBlockReason"] == "EXPIRED"
+        # Neither path needed the native authority to explain the block.
+        assert seen == []
+
+
+@pytest.mark.parametrize("version", [1, 2])
+@pytest.mark.parametrize(
+    ("outage", "reason"), [("absent", "GENERATION_UNAVAILABLE"), ("stopping", "STOPPING")]
+)
+def test_unavailable_generation_blocks_retry_view(case, version, outage, reason):
+    with local(case, version) as client:
+        item, read = _unknown_history(case, client)
+        before = read()
+        assert before["canRetry"] and before["retryBlockReason"] is None
+        retry = HISTORY + "/" + before["deliveryId"] + "/retry"
+        generation = case.generation
+        if outage == "absent":
+            case.generation = None
+        else:
+            case.service.gate.stopping = True
+        view = read()
+        assert not view["canRetry"] and view["retryBlockReason"] == reason
+        assert (view["status"], view["reasonCode"]) == ("UNKNOWN", "TIMEOUT")
+        write(client, retry, confirm(before), status=503)
+        assert read() == view
+        _untouched(case, item, before)
+        case.generation = generation
+        case.service.gate.stopping = False
+        assert read() == before
+        # A generation that changes between the page's owner read and the native read.
+        native = case.service.gate._native
+
+        def switch(event, now):
+            case.generation = uuid4()
+            return native(event, now)
+
+        case.monkeypatch.setattr(case.service.gate, "_native", switch)
+        switched = read()
+        assert not switched["canRetry"]
+        assert switched["retryBlockReason"] == "GENERATION_CHANGED"
+        _untouched(case, item, before)
 
 
 def test_disabled_and_rebound_user_actions_never_redirect(case):

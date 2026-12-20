@@ -94,7 +94,15 @@ class ExternalDeliveryView(NotificationDestinationView):
     status: str
     reason_code: str
     can_retry: bool
+    # Separate from the receipt: why manual retry is currently unavailable.
+    retry_block_reason: Annotated[str, Field(pattern=r"^[A-Z][A-Z0-9_]{0,95}$")] | None
     attempts: list[ExternalAttemptView]
+
+    @model_validator(mode="after")
+    def consistent_retry(self) -> Self:
+        if self.can_retry and self.retry_block_reason is not None:
+            raise ValueError("retry reported both available and blocked")
+        return self
 
 
 class ExternalDeliveryPage(ApiValue):

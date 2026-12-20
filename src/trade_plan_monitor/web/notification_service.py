@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from uuid import UUID
 
 from trade_plan_monitor.notifications.external_admission import (
     AdmissionBlocked,
@@ -19,6 +20,8 @@ from trade_plan_monitor.state.repositories import (
     IdempotencyRepository,
 )
 from trade_plan_monitor.state.research_repository import content_hash
+
+_RETRYABLE = frozenset({"UNKNOWN", "FAILED"})
 
 
 def _identity(item) -> dict:
@@ -118,19 +121,50 @@ class NotificationService:
         )
         return _target_view(saved, destination)
 
-    def _view(self, item: Delivery, config) -> dict:
+    def _generation(self) -> UUID | str:
+        """The current owner for a read model, or the reason there is none."""
+        try:
+            return self.gate.owner()
+        except AdmissionBlocked as error:
+            # Without an expected value, only an absent generation is reported here.
+            return error.reason if error.reason == "STOPPING" else "GENERATION_UNAVAILABLE"
+
+    def _retry_block(
+        self, item: Delivery, target: Target, dest, config, generation: UUID | str | None
+    ) -> str | None:
+        """Why a retryable receipt cannot be retried now. ``None`` if it can.
+
+        The delivery's own status and reason stay the receipt. This is reported
+        separately, and the POST still rechecks every condition independently.
+        Terminal event facts come first, then configuration, then the process
+        owner and native permission. Nothing here writes or sends.
+        """
+        if item.status not in _RETRYABLE:
+            return None
+        event, now, invalid = self.gate.standing(item)
+        if invalid:
+            return invalid
+        if not config.external_enabled:
+            return "EXTERNAL_DISABLED"
+        if not target.enabled or not target.active:
+            return "TARGET_DISABLED"
+        if target.revision != item.target_revision:
+            return "TARGET_CHANGED"
+        if dest is None:
+            return "DESTINATION_UNAVAILABLE"
+        if not matches(target, dest) or not matches(item, dest):
+            return "DESTINATION_CHANGED"
+        if generation is None:
+            generation = self._generation()
+        if isinstance(generation, str):
+            return generation
+        return self.gate.permission(target, event, now, generation)
+
+    def _view(self, item: Delivery, config, generation: UUID | str | None = None) -> dict:
         target = self.store.target(item.target_id)
         dest = resolve_destination(config, target.alias)
-        retry = (
-            config.external_enabled
-            and target.enabled
-            and target.active
-            and target.revision == item.target_revision
-            and dest is not None
-            and matches(target, dest)
-            and matches(item, dest)
-            and item.status in {"UNKNOWN", "FAILED"}
-        )
+        blocked = self._retry_block(item, target, dest, config, generation)
+        retry = item.status in _RETRYABLE and blocked is None
         return {
             **_identity(item),
             "deliveryId": item.delivery_id,
@@ -141,6 +175,7 @@ class NotificationService:
             "status": item.status,
             "reasonCode": item.reason,
             "canRetry": retry,
+            "retryBlockReason": blocked,
             "attempts": [
                 {
                     "number": a.number,
@@ -155,9 +190,12 @@ class NotificationService:
 
     def deliveries(self, event_id: str) -> dict:
         config = self.gate.configuration()
+        rows = self.store.deliveries(event_id)
+        # One owner read per page. It is not a query, but must be one consistent view.
+        generation = self._generation() if any(r.status in _RETRYABLE for r in rows) else None
         return {
             "externalEnabled": config.external_enabled,
-            "items": [self._view(row, config) for row in self.store.deliveries(event_id)],
+            "items": [self._view(row, config, generation) for row in rows],
         }
 
     def retry(self, delivery_id: str, command: dict, key: str) -> dict:

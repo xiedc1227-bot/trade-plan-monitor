@@ -4,7 +4,7 @@ import type { ExternalDeliveryPage, ExternalDeliveryView } from "../../api/gener
 import { channelLabels } from "../../api/notificationTargets";
 import { useNotificationRequest } from "../../composables/useNotificationRequest";
 import { formatDisplayDateTime } from "../../formatters/dateTime";
-import { outcome } from "./outcomes";
+import { outcome, retryBlock } from "./outcomes";
 
 const props = defineProps<{ eventId: string; acknowledged: boolean }>();
 const { api, busy, error, message, reset, run } = useNotificationRequest();
@@ -24,6 +24,7 @@ watch(() => [props.eventId, props.acknowledged], () => {
 
 function canRetry(row: ExternalDeliveryView) {
   return !busy.value && !error.value && !props.acknowledged && page.value?.externalEnabled && row.canRetry
+    && row.retryBlockReason === null
     && ["UNKNOWN", "FAILED"].includes(row.status) && row.eventId === props.eventId && page.value.items.includes(row);
 }
 async function retry(row: ExternalDeliveryView) {
@@ -70,12 +71,13 @@ async function retry(row: ExternalDeliveryView) {
         </details>
         <p v-else>尚未发送</p>
         <p v-if="item.status === 'UNKNOWN'" class="warning">收件端可能已收到。系统不会自动重发，请先核对。</p>
+        <p v-if="item.retryBlockReason" class="warning">{{ retryBlock(item.retryBlockReason) }}</p>
         <div v-if="selected === item" class="confirm">
           <p class="warning">仅重试 {{ item.alias }} 的原收件目标，可能重复送达。请先核对收件端和版本。</p>
           <button type="button" :disabled="!canRetry(item)" @click="retry(item)">已核对，确认重试</button>
           <button type="button" @click="selected = null">取消重试</button>
         </div>
-        <button v-else-if="item.canRetry" type="button" :disabled="!canRetry(item)"
+        <button v-else-if="item.canRetry && item.retryBlockReason === null" type="button" :disabled="!canRetry(item)"
           @click="selected = item; message = ''">人工重试</button>
       </article>
     </template>

@@ -58,9 +58,11 @@ function result(value: Row, states: string[]) {
 }
 function delivery(value: unknown, eventId: string): value is ExternalDeliveryView {
   return exact(value, [...destinationKeys, "eventId", "targetId", "deliveryId", "revision", "targetRevision",
-    "canRetry", "attempts", "status", "reasonCode"]) && isDestination(value) && value.eventId === eventId
+    "canRetry", "retryBlockReason", "attempts", "status", "reasonCode"]) && isDestination(value) && value.eventId === eventId
     && matches(value.deliveryId, uuid) && matches(value.targetId, uuid) && revision(value.revision)
     && revision(value.targetRevision) && typeof value.canRetry === "boolean" && result(value, deliveryStates)
+    && (value.retryBlockReason === null
+      || (!value.canRetry && matches(value.retryBlockReason, /^[A-Z][A-Z0-9_]{0,95}$/)))
     && Array.isArray(value.attempts) && value.attempts.every(a =>
       exact(a, ["number", "status", "reasonCode", "startedAt"]) && revision(a.number) && a.number > 0
       && result(a, [...transportStates, "IN_FLIGHT"]) && isShanghaiDateTime(a.startedAt));
@@ -121,7 +123,7 @@ export function createNotificationApi(fetcher: typeof fetch) {
     },
     async retry(original: ExternalDeliveryView, signal: AbortSignal) {
       if (!matches(original.eventId, uuid) || !delivery(original, original.eventId)
-        || !original.canRetry || !["UNKNOWN", "FAILED"].includes(original.status))
+        || !original.canRetry || original.retryBlockReason !== null || !["UNKNOWN", "FAILED"].includes(original.status))
         throw invalidResponse(0);
       const row = await call("deliveries/" + original.deliveryId + "/retry", signal, confirmation(original));
       if (!delivery(row, original.eventId) || row.deliveryId !== original.deliveryId || row.targetId !== original.targetId

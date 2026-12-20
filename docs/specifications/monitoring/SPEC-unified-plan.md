@@ -771,3 +771,12 @@ Submit the latest `extractionId`, `sourceText`, `planJson` and `dailyMapping`. T
 - Compatibility monitor v1 generated TypeScript SHA-256: `655c2a64ffc8c74d9a36bdebe3d11ee23673b8f51227eb978e17b78ebea65e3a`
 - Canonical monitor v2 OpenAPI snapshot SHA-256: `7952f55f8cde9a0af813044505d760fe33f8bba2e28974d67a0c6d71ce7f600d`
 - Canonical monitor v2 generated TypeScript SHA-256: `4b6a3c785988cf379591fe1ccbc68bbe6ebb728293f7ea549944bd4c5d82763a`
+
+### F18 — Current notification retry eligibility
+
+`GET /api/v1/notification-deliveries` and `POST /api/v1/notification-deliveries/{deliveryId}/retry` return the required nullable `retryBlockReason`. Keep `status`, `reasonCode` and `attempts` as the original receipt. For `FAILED` or `UNKNOWN`, an expired, acknowledged or revoked event, disabled configuration, unavailable runtime owner or denied permission prevents retry. The UI uses `canRetry` and the separate reason. POST verifies eligibility again. Upgrade the UI and server together. `test_review_api_projection.py` verifies both prior profiles.
+
+- Compatibility monitor v1 OpenAPI snapshot SHA-256: `18de3ac63d4ba62fbe4478e59a3738bf680e5c2c174e637fdf5ed67042372422`
+- Compatibility monitor v1 generated TypeScript SHA-256: `36c3c17b2014f317b1c8186884e1ced11e68fea953eef4dd2b0e2aeb1d54c2a6`
+- Canonical monitor v2 OpenAPI snapshot SHA-256: `d9d2cea8d996ee3f339a499eef6805ada3aaf6001ddb7df9eb36df5303ff6195`
+- Canonical monitor v2 generated TypeScript SHA-256: `5a8e7ae598bc75c50cb2b8ad0c595254a9b4819a4e4bd505ad91f23be7c26fe4`

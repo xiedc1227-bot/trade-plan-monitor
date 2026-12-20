@@ -3285,6 +3285,7 @@ export type ExternalDeliveryView = {
   destinationRevision: number;
   eventId: string;
   reasonCode: string;
+  retryBlockReason: (string) | (null);
   revision: number;
   status: string;
   targetId: string;

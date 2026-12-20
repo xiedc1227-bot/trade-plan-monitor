@@ -44,7 +44,8 @@ async function fixture(page: Page, origin: string, legacy: boolean) {
     ["HOLD", "ADMISSION_UNAVAILABLE"], ["SUPPRESSED", "TARGET_CHANGED"],
   ].map(([status, reasonCode], i) => ({
     ...destinations[i]!, deliveryId: id(20 + i), eventId, targetId: id(10 + i), targetRevision: 2, revision: 3,
-    status, reasonCode, canRetry: i === 0, attempts: i < 3 ? [{ status, reasonCode, number: 1, startedAt: at }] : [],
+    status, reasonCode, canRetry: i === 0, retryBlockReason: null as string | null,
+    attempts: i < 3 ? [{ status, reasonCode, number: 1, startedAt: at }] : [],
   }));
   await page.route(origin + "/api/v1/**", async route => {
     const request = route.request();

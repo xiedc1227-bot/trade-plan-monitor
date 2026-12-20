@@ -5,7 +5,7 @@
 <!-- repair-progress -->
 ## Review fixes and independent verification
 
-**17/19 passed** · P1 8/8 · P2 9/11 · [Review report](quantdinger-implementation-review.md)
+**18/19 passed** · P1 8/8 · P2 10/11 · [Review report](quantdinger-implementation-review.md)
 
 These rows track offline verification from F01 through F19. The original records below retain the status and line numbers at `f090d3bf`. Substitute the finding ID in `git log --grep=F01` to locate each change and its tests. Live pilots require separate acceptance.
 
@@ -28,7 +28,7 @@ These rows track offline verification from F01 through F19. The original records
 | [F15](quantdinger-implementation-review.md#f15) | P2 | M3-03 / M3-04 | Section B can describe a severe exit as alerts only | Align conflicting notes with the actual rules in sections A/B for empty, alert-only, exit-only and mixed selections. Independently checked 20 allowed note and rule combinations. (155 passed, `test_render.py`, `test_research_proposals.py`, `test_research_import.py`) |
 | [F16](quantdinger-implementation-review.md#f16) | P2 | M2N-06 / M2N-07 / M2N-12 | Low-level debug logs can contain full notification URLs | Filter low-level HTTP logs only during notification calls. Real transports with an in-memory network backend exposed no paths, tokens or full addresses on echoed redirects. Also checked 7 scenarios and concurrent ordinary request logs. (95 passed, `test_external_transport_logs.py`, `test_external_webhook.py`, `test_external_bots.py`, `test_external_chat.py`) |
 | [F17](quantdinger-implementation-review.md#f17) | P2 | M2N-05 / M2N-08 | Temporary mail refusals are treated as permanent failures | Retry explicit temporary SMTP refusals with backoff up to 4 attempts. Stop on permanent refusals and retain UNKNOWN after a send timeout or malformed reply. Independently verified 13 scenarios offline on 465 and 587. (133 passed, `test_external_email.py`, `test_external_email_final_admission.py`, `test_post_login_authority.py`) |
-| [F18](quantdinger-implementation-review.md#f18) | P2 | M2N-09 / M2N-11 | Expired events continue to offer manual retry | Pending |
+| [F18](quantdinger-implementation-review.md#f18) | P2 | M2N-09 / M2N-11 | Expired events continue to offer manual retry | Display retry restrictions separately from the original receipt. Disable retries for expired, acknowledged or revoked events, denied permission or unavailable runtime. POST rechecks eligibility. GET leaves business data unchanged and retains permission revocation on configuration drift. Backend 97, frontend 30, contracts 125, plus 8 independent scenarios. (252 passed, `test_notification_targets.py`, `targetSettings.spec.ts`, `test_review_api_projection.py`) |
 | [F19](quantdinger-implementation-review.md#f19) | P2 | M1-03 / M5-03 | An identical calendar insert invalidates multiple symbols | Pending |
 
 ## Original stage verification record

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { apiFetchKey } from "../../src/api/context";
+import type { ExternalDeliveryView } from "../../src/api/generated";
 import { createNotificationApi } from "../../src/api/notificationTargets";
 import TargetSettings from "../../src/components/notifications/TargetSettings.vue";
 import DeliveryHistory from "../../src/components/notifications/DeliveryHistory.vue";
@@ -12,7 +13,7 @@ const subscription = { ...primary, enabled: true, categories: ["TRADE"], symbols
 const target = { ...subscription, targetId: id(1), revision: 8, available: true };
 const targets = { externalEnabled: true, destinations: [primary, backup], items: [target] };
 const failed = { ...primary, deliveryId: id(3), eventId: id(4), targetId: id(1), targetRevision: 8, revision: 5,
-  canRetry: true, status: "UNKNOWN", reasonCode: "TIMEOUT", attempts: [
+  canRetry: true, retryBlockReason: null, status: "UNKNOWN", reasonCode: "TIMEOUT", attempts: [
     { status: "UNKNOWN", number: 1, startedAt: "2026-09-14T10:12:00+08:00", reasonCode: "TIMEOUT" },
   ] };
 const success = { status: "SENT", reasonCode: "ACCEPTED" };
@@ -216,6 +217,53 @@ describe("delivery history", () => {
     expect(records).toHaveLength(2);
     expect(view.get("[role=alert]").text()).toContain("避免重复发送");
     expect(view.text()).not.toContain("已发送");
+  });
+  it.each([
+    ["EXPIRED", "提醒已过期"], ["ACKNOWLEDGED", "提醒已确认"], ["REVOKED", "提醒已撤销"],
+    ["ADMISSION_DENIED", "未获得明确投递许可"], ["ADMISSION_UNAVAILABLE", "暂时无法核验投递条件"],
+    ["GENERATION_UNAVAILABLE", "监控进程尚未就绪"], ["GENERATION_CHANGED", "监控进程已切换"],
+    ["STOPPING", "服务正在停止"],
+  ])("keeps the receipt but offers no retry once the event is %s", async (code, label) => {
+    const blocked = { ...failed, canRetry: false, retryBlockReason: code };
+    const { global, records } = requests({ ...history, items: [blocked] }, { ...history, items: [blocked] });
+    const view = mount(DeliveryHistory, { global, props });
+    await flushPromises();
+    expect(view.text()).toContain("结果未知 · 等待回执超时");
+    expect(view.text()).toContain("暂不可人工重试 · " + label);
+    expect(view.findAll("button").some(b => b.text() === "人工重试")).toBe(false);
+    await click(view, "刷新投递明细");
+    expect(view.text()).toContain("暂不可人工重试 · " + label);
+    expect(view.findAll("button").some(b => b.text() === "人工重试")).toBe(false);
+    expect(records.map(r => r.method)).toEqual(["GET", "GET"]);
+  });
+  it("offers the retry again only after a refresh reports the native permission restored", async () => {
+    const denied = { ...failed, canRetry: false, retryBlockReason: "ADMISSION_DENIED" };
+    const { global, records } = requests({ ...history, items: [denied] }, history);
+    const view = mount(DeliveryHistory, { global, props });
+    await flushPromises();
+    expect(view.text()).toContain("结果未知 · 等待回执超时");
+    expect(view.text()).toContain("暂不可人工重试 · 未获得明确投递许可");
+    expect(view.findAll("button").some(b => b.text() === "人工重试")).toBe(false);
+    await click(view, "刷新投递明细");
+    expect(view.text()).not.toContain("暂不可人工重试");
+    await click(view, "人工重试");
+    expect(view.findAll("button").some(b => b.text() === "已核对，确认重试")).toBe(true);
+    expect(records.map(r => r.method)).toEqual(["GET", "GET"]);
+  });
+  it("rejects a delivery that claims to be both retryable and blocked, or omits the block reason", async () => {
+    const signal = new AbortController().signal;
+    const contradictory = { ...history, items: [{ ...failed, retryBlockReason: "EXPIRED" }] };
+    const legacy = Object.fromEntries(Object.entries(failed).filter(([key]) => key !== "retryBlockReason"));
+    for (const page of [contradictory, { ...history, items: [legacy] },
+      { ...history, items: [{ ...failed, canRetry: false, retryBlockReason: "expired" }] }]) {
+      const client = createNotificationApi(vi.fn(async () => Response.json(page)));
+      await expect(client.history(failed.eventId, signal)).rejects.toMatchObject({ code: "INVALID_RESPONSE" });
+    }
+    const fetcher = vi.fn(async () => Response.json(failed));
+    const stale = { ...failed, canRetry: true, retryBlockReason: "EXPIRED" } as unknown as ExternalDeliveryView;
+    await expect(createNotificationApi(fetcher).retry(stale, signal))
+      .rejects.toMatchObject({ code: "INVALID_RESPONSE" });
+    expect(fetcher).not.toHaveBeenCalled();
   });
   it("discards late responses when the selected event changes", async () => {
     let release!: (response: Response) => void;

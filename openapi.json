@@ -23069,6 +23069,18 @@
             "title": "Reasoncode",
             "type": "string"
           },
+          "retryBlockReason": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Z][A-Z0-9_]{0,95}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retryblockreason"
+          },
           "revision": {
             "title": "Revision",
             "type": "integer"
@@ -23099,6 +23111,7 @@
           "status",
           "reasonCode",
           "canRetry",
+          "retryBlockReason",
           "attempts"
         ],
         "title": "ExternalDeliveryView",

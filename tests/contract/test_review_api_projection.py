@@ -18,8 +18,34 @@ BEFORE_IMPORT_FLAG = {
 }
 
 
-def supplement_projection(document):
+BEFORE_RETRY_REASON = {
+    1: (
+        "18ab8950ab283027abf1bc1cd5f70b0d53d97f93afcd14fa712e805274260197",
+        "655c2a64ffc8c74d9a36bdebe3d11ee23673b8f51227eb978e17b78ebea65e3a",
+    ),
+    2: (
+        "7952f55f8cde9a0af813044505d760fe33f8bba2e28974d67a0c6d71ce7f600d",
+        "4b6a3c785988cf379591fe1ccbc68bbe6ebb728293f7ea549944bd4c5d82763a",
+    ),
+}
+
+
+def retry_projection(document):
     result = deepcopy(document)
+    delivery = result["components"]["schemas"]["ExternalDeliveryView"]
+    assert delivery["properties"].pop("retryBlockReason") == {
+        "anyOf": [
+            {"pattern": "^[A-Z][A-Z0-9_]{0,95}$", "type": "string"},
+            {"type": "null"},
+        ],
+        "title": "Retryblockreason",
+    }
+    delivery["required"].remove("retryBlockReason")
+    return result
+
+
+def supplement_projection(document):
+    result = retry_projection(document)
     fields = result["components"]["schemas"]["ResearchCapabilities"]["properties"]
     assert fields.pop("allowSupplementImport") == {
         "default": True,
@@ -39,3 +65,9 @@ def profile_hashes(document, version):
 def test_import_flag_preserves_both_profiles(version):
     document = generator.build_openapi_document(monitor_contract_version=version)
     assert profile_hashes(supplement_projection(document), version) == BEFORE_IMPORT_FLAG[version]
+
+
+@pytest.mark.parametrize("version", [1, 2])
+def test_retry_reason_preserves_both_profiles(version):
+    document = generator.build_openapi_document(monitor_contract_version=version)
+    assert profile_hashes(retry_projection(document), version) == BEFORE_RETRY_REASON[version]
