@@ -157,3 +157,41 @@ it("keeps exact zoom through a study switch, emits real bar times, and releases 
   expect(chart.handlers.size).toBe(0);
   expect(chart.dispose).toHaveBeenCalledOnce();
 });
+
+// Keep after the listener test above: it asserts a single init/dispose of the shared mock.
+it("F12: breaks every pane across a missing trading day and a trailing gap", () => {
+  const closeDay2 = "2026-11-02T15:00:00+08:00";
+  const day3 = "2026-11-03T09:35:00+08:00";
+  const openDay4 = "2026-11-04T09:35:00+08:00";
+  const tail = "2026-11-04T09:40:00+08:00";
+  const flat = { ...bar, indicators: { MACD_DIF: "0", MACD_DEA: "0", MACD_HIST: "0" } };
+  const history: ChartSeriesView = {
+    ...five, asOf: openDay4,
+    items: [{ ...flat, time: closeDay2 }, { ...flat, time: openDay4 }],
+    // Shape returned once the server checks the verified calendar and completed buckets.
+    gaps: [{ time: tail, code: "MISSING_BAR" }, { time: day3, code: "MISSING_BAR" }],
+  };
+  const source = mapChartHistory(history);
+  expect(source.slots.map((slot) => [slot.time, slot.gap, slot.index])).toEqual([
+    [closeDay2, null, 0], [day3, "MISSING_BAR", 1], [openDay4, null, 1], [tail, "MISSING_BAR", 2],
+  ]);
+  expect(source.positions).toEqual([0, 2]);
+  const option = buildHistoryOption(source, studies, null);
+  expect(option.xAxis[0]?.data).toEqual([closeDay2, day3, openDay4, tail]);
+  const find = (name: string) => option.series.find((s) => s.name === name);
+  expect(find("DIF")).toMatchObject({ connectNulls: false, data: [0, null, 0, null] });
+  expect(find("DEA")?.data).toEqual([0, null, 0, null]);
+  expect(find("MACD 柱")?.data).toEqual([0, null, 0, null]);
+  expect(find("成交量")?.data).toEqual([1700, null, 1700, null]);
+  expect(find("K 线")?.data[3]).toEqual([null, null, null, null]);
+  expect(option.dataZoom[0]).toMatchObject({ start: 0, end: 100 });
+  expect(option.tooltip.formatter([{ dataIndex: 3 }])).toContain("缺失");
+  expect(option.tooltip.formatter([{ dataIndex: 2 }])).toContain("13.50123");
+
+  const wrapper = mount(PriceChart, { props: { history, stale: false, studies } });
+  const rendered = chart.setOption.mock.calls.at(-1)?.[0];
+  expect(rendered.xAxis[0].data).toEqual([closeDay2, day3, openDay4, tail]);
+  expect(rendered.series.find((s: { name: string }) => s.name === "DIF").data)
+    .toEqual([0, null, 0, null]);
+  wrapper.unmount();
+});

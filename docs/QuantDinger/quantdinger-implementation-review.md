@@ -5,7 +5,7 @@
 <!-- repair-progress -->
 ## Review fixes and independent verification
 
-**11/19 passed** · P1 8/8 · P2 3/11 · [Task list](quantdinger-development-tasks.md)
+**12/19 passed** · P1 8/8 · P2 4/11 · [Task list](quantdinger-development-tasks.md)
 
 These rows track offline verification from F01 through F19. The original records below retain the status and line numbers at `f090d3bf`. Substitute the finding ID in `git log --grep=F01` to locate each change and its tests. Live pilots require separate acceptance.
 
@@ -22,7 +22,7 @@ These rows track offline verification from F01 through F19. The original records
 | [F09](#f09) | P2 | M2N-03 / M2N-05 / M5-04 | Failed target disablement can replay events from the disabled interval | Persist close intent by target and revision in SQLite. Finish pending closes before reopening after shutdown or crash. Old and disabled-period events stayed suppressed and a fresh event was sent once. (90 passed, `test_target_close_restart.py`, `test_external_recovery.py`) |
 | [F10](#f10) | P2 | M1-02 / M1-06 | Symbols without active plans lack independent suspension proof | Without an active plan, request suspend_d under existing daily permissions. Full-day proof passed. Partial, mismatched and unproved gaps were blocked. Previously verified history remained readable. (124 passed, `test_research_market_access.py`, `test_verified_history.py`, `test_chart_history.py`) |
 | [F11](#f11) | P2 | M0-04 / M0-07 / M5-01 | A reduced TTL blocks refresh while allowing old evidence | Use the earlier of stored and configured expiry. After shortening to 300 seconds, at second 301 local reads flagged expiry, authorization refreshed once and old evidence was denied. Longer settings did not extend validity. (127 passed, `test_cache_sqlite.py`, `test_research_supplement_access.py`) |
-| [F12](#f12) | P2 | M1C-01 / M1C-04 / M1C-06 | Minute charts bridge missing sessions and omit trailing gaps | Pending |
+| [F12](#f12) | P2 | M1C-01 / M1C-04 / M1C-06 | Minute charts bridge missing sessions and omit trailing gaps | Use the exchange calendar and completed buckets to mark missing sessions and tails without marking breaks, closures or future buckets. Backend 33, frontend 46. (79 passed, `test_chart_history.py`, `test_chart_series.py`, `chartOptions.spec.ts`) |
 | [F13](#f13) | P2 | M1-02 / M1-04 / M2-05 | An imported board can contradict the symbol | Pending |
 | [F14](#f14) | P2 | M1-04 / M2-05 / M5-01 | The workspace lacks the advertised supplement-import fallback | Pending |
 | [F15](#f15) | P2 | M3-03 / M3-04 | Section B can describe a severe exit as alerts only | Pending |

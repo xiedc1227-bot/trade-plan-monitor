@@ -1,5 +1,6 @@
 """Local chart reads over verified daily or unversioned completed minute history."""
 
+from collections.abc import Callable
 from datetime import date, datetime, time
 from decimal import Decimal
 from itertools import pairwise
@@ -14,9 +15,17 @@ from trade_plan_monitor.market_data.indicators import IndicatorPoint, calculate_
 from trade_plan_monitor.market_data.models import MinuteBar
 from trade_plan_monitor.market_data.series_indicators import DAILY_FORMULA, daily_indicators
 from trade_plan_monitor.market_data.series_store import SeriesStore, is_current
-from trade_plan_monitor.market_data.sessions import SHANGHAI, expected_minute_ends
+from trade_plan_monitor.market_data.sessions import (
+    DEFAULT_DATA_GRACE,
+    SHANGHAI,
+    expected_minute_ends,
+)
 from trade_plan_monitor.market_data.verified_history import history_is_current
-from trade_plan_monitor.state.repositories import MarketHistoryLimitError, MarketHistoryRepository
+from trade_plan_monitor.state.repositories import (
+    MarketHistoryLimitError,
+    MarketHistoryRepository,
+    MarketReferenceRepository,
+)
 from trade_plan_monitor.state.research_repository import canonical_json, content_hash
 
 # Five-minute EMA/Wilder seeds must start at the first completed local bar.
@@ -100,27 +109,51 @@ def _item(bar: CertifiedDailyBar | MinuteBar | FiveMinuteBar, studies: dict) -> 
     }
 
 
-def _minute_gaps(ends: list[datetime], start: datetime, step: int) -> list[dict]:
-    """Mark each missing run inside observed sessions, never lunch or future minutes."""
-    if not ends:
-        return []
+def _minute_gaps(
+    ends: list[datetime],
+    start: datetime,
+    step: int,
+    *,
+    open_days: frozenset[date] = frozenset(),
+    until: datetime | None = None,
+) -> list[dict]:
+    """Mark each missing run inside sessions, never lunch, closed days or future minutes.
+
+    Days with local bars keep the legacy bound at the last local bar. Days that the
+    stored exchange calendar verifies as open are checked through ``until``, which
+    is the request end clamped to completed buckets. Without calendar rows, no day
+    without local bars is ever reported missing.
+    """
     observed = set(ends)
+    verified = open_days if until is not None else frozenset()
     gaps = []
-    for day in sorted({end.date() for end in ends}):
+    for day in sorted({end.date() for end in ends} | verified):
+        last = until if day in verified else ends[-1]
         missing = False
         for at in expected_minute_ends(day, is_open=True)[step - 1 :: step]:
-            if start <= at <= ends[-1]:
+            if start <= at <= last:
                 if at not in observed and not missing:
                     gaps.append(_gap("MISSING_BAR", at))
                 missing = at not in observed
     return gaps
 
 
+def _exchange(symbol: str) -> str | None:
+    return {"SH": "SSE", "SZ": "SZSE", "BJ": "BSE"}.get(symbol[-2:])
+
+
 class ChartHistory:
-    def __init__(self, sessions: sessionmaker[Session], cache: CacheManager):
+    def __init__(
+        self,
+        sessions: sessionmaker[Session],
+        cache: CacheManager,
+        *,
+        clock: Callable[[], datetime] | None = None,
+    ):
         self._sessions = sessions
         self._cache = cache
         self._store = SeriesStore(sessions, cache)
+        self._clock = clock or (lambda: datetime.now(SHANGHAI))
 
     async def read(
         self,
@@ -217,7 +250,16 @@ class ChartHistory:
 
     def _minute(self, symbol: str, interval: str, start: datetime, end: datetime) -> dict:
         five = interval == "FIVE_MINUTES"
+        # Only buckets that ended (plus ingestion grace) before now can be missing.
+        until = min(end, self._clock().astimezone(SHANGHAI) - DEFAULT_DATA_GRACE)
+        exchange = _exchange(symbol)
+        open_days: frozenset[date] = frozenset()
         with self._sessions() as session:
+            if exchange is not None and start <= until:
+                days = MarketReferenceRepository(session).list_trading_days(
+                    exchange, start.date(), until.date()
+                )
+                open_days = frozenset(day.cal_date for day in days if day.is_open)
             repository = MarketHistoryRepository(session)
             if five:
                 rows = repository.list_five_minute(
@@ -241,7 +283,13 @@ class ChartHistory:
             if start <= bar.bar_end <= end:
                 ends.append(bar.bar_end)
                 items.append(_item(bar, _five_indicators(points[index]) if points else {}))
-        gaps = _minute_gaps(ends, start, 5 if five else 1)
+        gaps = _minute_gaps(
+            ends,
+            start,
+            5 if five else 1,
+            open_days=open_days,
+            until=until if start <= until else None,
+        )
         if not items:
             gaps.append(_gap("NO_DATA_IN_RANGE"))
         if not five:

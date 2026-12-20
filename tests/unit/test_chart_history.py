@@ -15,13 +15,13 @@ from trade_plan_monitor.market_data import series_indicators
 from trade_plan_monitor.market_data.aggregation import FiveMinuteBar
 from trade_plan_monitor.market_data.chart_history import ChartHistory, ChartHistoryError
 from trade_plan_monitor.market_data.indicators import calculate_ta_v1
-from trade_plan_monitor.market_data.models import MinuteBar
+from trade_plan_monitor.market_data.models import MinuteBar, TradingDay
 from trade_plan_monitor.market_data.series_store import SeriesStore
 from trade_plan_monitor.market_data.sessions import SHANGHAI, expected_minute_ends
 from trade_plan_monitor.market_data.verified_history import rebuild_verified_history
 from trade_plan_monitor.state.models import FiveMinuteBar as FiveMinuteRow
 from trade_plan_monitor.state.models import MinuteBar as MinuteRow
-from trade_plan_monitor.state.repositories import MarketHistoryRepository
+from trade_plan_monitor.state.repositories import MarketHistoryRepository, MarketReferenceRepository
 from trade_plan_monitor.state.research_repository import ResearchRepository
 
 START = datetime(2024, 1, 1, 9, 30, tzinfo=SHANGHAI)
@@ -346,3 +346,160 @@ def test_one_minute_limit_only_counts_in_range_bars_and_skips_lunch(sessions):
         await cache.aclose()
 
     asyncio.run(run())
+
+
+# F12: November 2-4, 2026 are Monday-Wednesday sessions in the verified calendar.
+F12_DAYS = tuple(date(2026, 11, day) for day in (2, 3, 4))
+
+
+def _f12_at(day, hour, minute=0, second=0):
+    return datetime(2026, 11, day, hour, minute, second, tzinfo=SHANGHAI)
+
+
+def _f12_calendar(sessions, closed=()):
+    with sessions.begin() as session:
+        MarketReferenceRepository(session).upsert_trading_days(
+            [
+                TradingDay(
+                    exchange="SZSE",
+                    cal_date=day,
+                    is_open=day not in closed,
+                    previous_trade_date=day - timedelta(days=3 if index == 0 else 1),
+                )
+                for index, day in enumerate(F12_DAYS)
+            ]
+        )
+
+
+def _f12_five(sessions, *stamps):
+    with sessions.begin() as session:
+        session.execute(
+            insert(FiveMinuteRow),
+            [
+                {
+                    "symbol": SYMBOL,
+                    "bar_end": at.isoformat(),
+                    "formula_version": "ta-v1",
+                    "open_fen": 1000,
+                    "high_fen": 1000,
+                    "low_fen": 1000,
+                    "close_fen": 1000,
+                    "volume_shares": 200,
+                    "amount_yuan": "2000",
+                }
+                for at in stamps
+            ],
+        )
+
+
+def _f12_one(sessions, stamps):
+    with sessions.begin() as session:
+        session.execute(
+            insert(MinuteRow),
+            [
+                dict(
+                    symbol=SYMBOL,
+                    bar_end=at.isoformat(),
+                    received_at=at.isoformat(),
+                    open_fen=1000,
+                    high_fen=1000,
+                    low_fen=1000,
+                    close_fen=1000,
+                    volume_shares=1,
+                    amount_yuan="10",
+                )
+                for at in stamps
+            ],
+        )
+
+
+def _missing(result):
+    return [g["time"] for g in result["gaps"] if g["code"] == "MISSING_BAR"]
+
+
+def _read(sessions, now, interval, start, end):
+    async def run():
+        cache = _cache()
+        try:
+            return await ChartHistory(sessions, cache, clock=lambda: now).read(
+                SYMBOL, interval, start, end
+            )
+        finally:
+            await cache.aclose()
+
+    return asyncio.run(run())
+
+
+def test_f12_five_minute_marks_missing_trading_day_and_tail_from_calendar(sessions):
+    _f12_calendar(sessions)
+    _f12_five(sessions, _f12_at(2, 15), _f12_at(4, 9, 35))
+    later = _f12_at(5, 9)
+    result = _read(sessions, later, "FIVE_MINUTES", _f12_at(2, 15), _f12_at(4, 15))
+    assert [item["time"] for item in result["items"]] == [
+        "2026-11-02T15:00:00+08:00",
+        "2026-11-04T09:35:00+08:00",
+    ]
+    assert _missing(result) == ["2026-11-03T09:35:00+08:00", "2026-11-04T09:40:00+08:00"]
+    assert set(result) == {
+        "symbol", "interval", "asOf", "basisId", "formulaVersion", "seriesHash", "items", "gaps"
+    }
+    # A window starting on day 4 still reports the incomplete tail of that session.
+    tail = _read(sessions, later, "FIVE_MINUTES", _f12_at(4, 9, 30), _f12_at(4, 15))
+    assert _missing(tail) == ["2026-11-04T09:40:00+08:00"]
+    # The whole of day 2 before its only bar is missing as one run.
+    full = _read(sessions, later, "FIVE_MINUTES", _f12_at(2, 9, 30), _f12_at(4, 15))
+    assert _missing(full) == [
+        "2026-11-02T09:35:00+08:00",
+        "2026-11-03T09:35:00+08:00",
+        "2026-11-04T09:40:00+08:00",
+    ]
+
+
+def test_f12_future_and_unfinished_buckets_are_never_missing(sessions):
+    _f12_calendar(sessions)
+    _f12_five(sessions, _f12_at(2, 15), _f12_at(4, 9, 35))
+    start, end = _f12_at(2, 15), _f12_at(4, 15)
+    # 09:40 has not ended plus grace yet; the rest of day 4 is still in the future.
+    early = _read(sessions, _f12_at(4, 9, 40, 5), "FIVE_MINUTES", start, end)
+    assert _missing(early) == ["2026-11-03T09:35:00+08:00"]
+    done = _read(sessions, _f12_at(4, 9, 40, 12), "FIVE_MINUTES", start, end)
+    assert _missing(done) == ["2026-11-03T09:35:00+08:00", "2026-11-04T09:40:00+08:00"]
+    # A request entirely after now cannot invent gaps from calendar rows.
+    ahead = _read(sessions, _f12_at(2, 16), "FIVE_MINUTES", _f12_at(3, 9), _f12_at(3, 15))
+    assert ahead["items"] == []
+    assert [g["code"] for g in ahead["gaps"]] == ["NO_DATA_IN_RANGE"]
+
+
+def test_f12_closed_calendar_day_is_not_missing(sessions):
+    _f12_calendar(sessions, closed={F12_DAYS[1]})
+    _f12_five(sessions, _f12_at(2, 15), _f12_at(4, 9, 35))
+    result = _read(sessions, _f12_at(5, 9), "FIVE_MINUTES", _f12_at(2, 15), _f12_at(4, 9, 35))
+    assert _missing(result) == []
+
+
+def test_f12_without_calendar_keeps_legacy_observed_day_gaps(sessions):
+    _f12_five(sessions, _f12_at(2, 15), _f12_at(4, 9, 35))
+    later = _f12_at(5, 9)
+    result = _read(sessions, later, "FIVE_MINUTES", _f12_at(2, 15), _f12_at(4, 15))
+    assert _missing(result) == []
+    full = _read(sessions, later, "FIVE_MINUTES", _f12_at(2, 9, 30), _f12_at(4, 15))
+    assert _missing(full) == ["2026-11-02T09:35:00+08:00"]
+
+
+def test_f12_one_minute_whole_day_tail_and_lunch_from_calendar(sessions):
+    day2 = expected_minute_ends(F12_DAYS[0], is_open=True)
+    day4 = expected_minute_ends(F12_DAYS[2], is_open=True)
+    # Day 4 is complete through 13:01, so the lunch break sits between real bars.
+    _f12_one(sessions, [day2[-1], *[at for at in day4 if at <= _f12_at(4, 13, 1)]])
+    _f12_calendar(sessions)
+    later = _f12_at(5, 9)
+    result = _read(sessions, later, "ONE_MINUTE", _f12_at(2, 15), _f12_at(4, 15))
+    assert _missing(result) == ["2026-11-03T09:31:00+08:00", "2026-11-04T13:02:00+08:00"]
+    assert {"code": "INDICATORS_UNAVAILABLE", "time": None} in result["gaps"]
+    lunch = _read(sessions, later, "ONE_MINUTE", _f12_at(4, 11), _f12_at(4, 13, 1))
+    assert _missing(lunch) == []
+    # During lunch, the afternoon session has not produced a completed minute yet.
+    noon = _read(sessions, _f12_at(4, 12), "ONE_MINUTE", _f12_at(4, 11), _f12_at(4, 15))
+    assert _missing(noon) == []
+    afternoon = _read(sessions, _f12_at(4, 13, 3), "ONE_MINUTE", _f12_at(4, 11), _f12_at(4, 15))
+    assert _missing(afternoon) == ["2026-11-04T13:02:00+08:00"]
