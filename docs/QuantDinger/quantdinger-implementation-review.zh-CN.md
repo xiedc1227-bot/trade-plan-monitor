@@ -5,7 +5,7 @@
 <!-- repair-progress -->
 ## 复审修复与独立验收
 
-**7/19 已通过** · P1 7/8 · P2 0/11 · [任务清单](quantdinger-development-tasks.zh-CN.md)
+**8/19 已通过** · P1 8/8 · P2 0/11 · [任务清单](quantdinger-development-tasks.zh-CN.md)
 
 以下按 F01 至 F19 记录离线复验结果。下方原始记录保留 `f090d3bf` 评审时的状态和行号。每项可用 `git log --grep=F01` 替换编号追溯代码与测试。真实服务试点仍需单独验收。
 
@@ -18,7 +18,7 @@
 | [F05](#f05) | P1 | M2N-04 / M2N-05 / M5-03 | 最后一次外发检查会沿用已经失效的准入 | 在发送开始的写事务内复核来源、事件、目标、代次与租约。撤销先提交时未外发，网络传输期间不占写锁。 (243 项通过, `test_external_send_boundary.py`, `test_external_recovery.py`, `test_s3_notification_kill_restart.py`) |
 | [F06](#f06) | P1 | M2N-04 / M2N-08 | 邮件登录期间失效的提醒仍会交付正文 | 两种 SMTP 连接登录后再次核验租约与收件快照。失效时未交付正文，已交付后超时保留 UNKNOWN。 (268 项通过, `test_external_email_final_admission.py`, `test_post_login_authority.py`, `test_external_email.py`) |
 | [F07](#f07) | P1 | M1-04 / M2-01 / M2-03 | 导入摘要中的账号、成本和密钥样例可进入模型请求 | 按字段剔除账户及成本，凭据样例拒绝预览。嵌套、中文及转义测试均未泄漏，普通新闻保留且发送与预览一致。 (485 项通过, `test_cn_prompt.py`, `test_research_report_privacy.py`, `test_research_reports.py`) |
-| [F08](#f08) | P1 | M0-02 / M2-03 / M2-06 | 无依据价位和开空表述能出现在核验后的报告中 | 待验收 |
+| [F08](#f08) | P1 | M0-02 / M2-03 / M2-06 | 无依据价位和开空表述能出现在核验后的报告中 | 拒绝无依据价位或开空表述。按指标与证据引用复核数值，缺依据时降级，页面从快照显示数值、日期和引用。后端 654，前端 2199。 (2853 项通过, `test_report.py`, `test_report_numeric_authority.py`, `reportValues.spec.ts`) |
 | [F09](#f09) | P2 | M2N-03 / M2N-05 / M5-04 | 单个目标关闭写入失败后，恢复时可能补发关闭期事件 | 待验收 |
 | [F10](#f10) | P2 | M1-02 / M1-06 | 无启用计划的标的缺少独立停牌取证路径 | 待验收 |
 | [F11](#f11) | P2 | M0-04 / M0-07 / M5-01 | 缩短资料有效期后，补采与旧证据校验结果相反 | 待验收 |

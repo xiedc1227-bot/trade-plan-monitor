@@ -8,6 +8,8 @@ import { formatChartValue } from "../symbol/chartOptions";
 import { describeReasons, researchLabel } from "./researchLabels";
 import ResearchSnapshotFacts from "./ResearchSnapshotFacts.vue";
 import ResearchEvidence from "./ResearchEvidence.vue";
+import ReportText from "./ReportText.vue";
+import { reportFacts } from "./reportValues";
 
 const props = defineProps<{ report: StockReport }>();
 const { enhancedEnabled } = useChartCapabilities();
@@ -18,6 +20,11 @@ const locate = shallowRef<{ day: string } | null>(null);
 const prefix = useId();
 const observations = computed(() => snapshot.value.evidence.observations);
 const indices = computed(() => new Map(observations.value.map((item, i) => [item.evidenceId, i])));
+// Values shown in prose come from the frozen snapshot, never from the model's spelling.
+const facts = computed(() => reportFacts(snapshot.value));
+function claimFacts(refs: string[]) {
+  return facts.value.filter(fact => refs.includes(fact.evidenceId));
+}
 function revealEvidence(id: string) {
   const row = document.getElementById(prefix + "-" + indices.value.get(id));
   row?.focus({ preventScroll: true });
@@ -37,27 +44,33 @@ function revealEvidence(id: string) {
     </div>
     <p v-if="!report.directionalAllowed" class="warning">方向性结论已被限制，仅供观察。</p>
     <p v-if="warnings" class="warning">核验提示 · {{ warnings }}</p>
-    <p>{{ report.summary }}</p>
+    <p><ReportText :text="report.summary" :facts="facts" :indices="indices" @reveal="revealEvidence" /></p>
     <ResearchSnapshotFacts :snapshot="snapshot" />
     <div class="analysis">
       <div>
         <h4>技术面</h4>
-        <p>{{ report.analysis.technical || "暂无技术分析依据。" }}</p>
+        <p><ReportText :text="report.analysis.technical || '暂无技术分析依据。'" :facts="facts" :indices="indices"
+          @reveal="revealEvidence" /></p>
       </div>
       <div>
         <h4>财务与新闻</h4>
-        <p>{{ report.analysis.fundamental || "暂无财务分析依据。" }}</p>
-        <p>{{ report.analysis.sentiment || "暂无新闻分析依据。" }}</p>
+        <p><ReportText :text="report.analysis.fundamental || '暂无财务分析依据。'" :facts="facts" :indices="indices"
+          @reveal="revealEvidence" /></p>
+        <p><ReportText :text="report.analysis.sentiment || '暂无新闻分析依据。'" :facts="facts" :indices="indices"
+          @reveal="revealEvidence" /></p>
       </div>
       <div>
         <h4>风险与反证</h4>
         <p v-if="!report.risks.length">缺少可核验的风险分析。</p>
-        <p v-for="(risk, i) in report.risks" :key="i">{{ risk }}</p>
+        <p v-for="(risk, i) in report.risks" :key="i">
+          <ReportText :text="risk" :facts="facts" :indices="indices" @reveal="revealEvidence" />
+        </p>
       </div>
     </div>
     <div v-if="report.evidenceClaims.length" class="citations">
       <div v-for="(item, i) in report.evidenceClaims" :key="i" class="citation">
-        <span>{{ claims[item.kind] || "观点" }} · {{ item.text }}</span>
+        <span>{{ claims[item.kind] || "观点" }} · <ReportText :text="item.text" :facts="claimFacts(item.evidenceRefs)"
+          :indices="indices" @reveal="revealEvidence" /></span>
         <button v-for="ref in item.evidenceRefs" :key="ref" type="button" @click="revealEvidence(ref)">
           证据 {{ (indices.get(ref) ?? 0) + 1 }}
         </button>

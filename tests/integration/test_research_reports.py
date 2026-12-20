@@ -11,6 +11,7 @@ from time import perf_counter_ns
 from unittest.mock import patch
 from uuid import uuid4
 
+import httpx
 import pytest
 from research_report_fixture import (
     post,
@@ -128,6 +129,30 @@ def test_capabilities_and_exact_outbound_immutable_body(runtime, tmp_path, model
         for private in ("fixture-secret-value", "currentQty", "costFen", "brokerAccount"):
             assert private not in canonical_json([cap, view, report]) + caplog.text
         assert body["messages"][1]["content"] not in caplog.text
+
+
+@pytest.mark.parametrize(
+    "summary",
+    ["建议在 9.60 元止损，目标看至 12.80 元。", "若失守前低，可考虑新建空单。"],
+    ids=["priced-instruction", "short-entry"],
+)
+def test_trade_instruction_summary_fails_instead_of_being_saved(runtime, tmp_path, summary):
+    def handler(request):
+        response = respond(request)
+        body = response.json()
+        content = json.loads(body["choices"][0]["message"]["content"])
+        content["summary"] = summary
+        body["choices"][0]["message"]["content"] = json.dumps(content, ensure_ascii=False)
+        return httpx.Response(200, json=body)
+
+    with report_client(runtime, write_config(tmp_path), handler) as client:
+        job = wait_job(client, submit_report(client, preview(client, prepare(client))))
+        assert job["status"] == "FAILED", job
+        assert job["errorCode"] == "RESEARCH_RESPONSE_INVALID"
+        assert job["resultId"] is None
+        with runtime.research_sessions() as session:
+            kinds = {r.kind for r in session.scalars(select(ResearchDocument))}
+        assert "REPORT" not in kinds
 
 
 def test_invalid_references_are_dropped_and_raw_tendency_survives(runtime, tmp_path):

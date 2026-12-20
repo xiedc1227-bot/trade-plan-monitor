@@ -10,6 +10,7 @@ const names: Record<string, string> = {
   "confidence_capped:low": "结论强度较低，已限制置信度", "confidence_capped:medium": "已按中等结论强度限制置信度",
   "confidence_capped:none": "依据不足，已限制置信度", directional_decision_blocked: "方向性结论受限",
   missing_supported_thesis: "核心观点缺少有效引用", MODEL_UNAVAILABLE: "模型不可用",
+  unverified_report_value: "报告正文含无法核验的数值",
   invalid_evidence: "存在无效证据", no_required_metrics: "缺少必需指标",
   news_content_limited: "新闻内容有限", news_not_collected: "未采集新闻",
   price: "元", shares: "股", ratio: "比值", upward: "上行", downward: "下行", sideways: "横盘",

@@ -233,6 +233,26 @@ def test_empty_unbalanced_duplicate_and_downgraded_inputs_never_reach_preview():
     assert proposal_messages(report, position, candidates[1:])
 
 
+@pytest.mark.parametrize(
+    "prose",
+    [
+        {"summary": "建议在 9.60 元止损，目标看至 12.80 元。"},
+        {"summary": "若失守前低，可考虑新建空单。"},
+        {"analysis": {"technical": "9.60 元止损", "fundamental": "", "sentiment": ""}},
+        {"risks": ["跌破 11.25 元考虑止损。"]},
+        {"evidenceClaims": [{"kind": "thesis", "text": "目标价 15.88", "evidenceRefs": ["q"]}]},
+    ],
+)
+def test_stored_report_prose_with_trade_instruction_never_authorizes_actionable_rules(prose):
+    # Reports stored before the structured value gate may still carry instructions.
+    report, position, candidates = sample_inputs()
+    assert proposal_messages(report, position, candidates)
+    report.update(prose)
+    with pytest.raises(ValueError):
+        proposal_messages(report, position, candidates)
+    assert proposal_messages(report, position, candidates[1:])
+
+
 def test_official_close_boundary_of_one_severe_exit_and_ten_unique_reminders():
     report, position, candidates = sample_inputs()
     risk, reminder = candidates[:2]

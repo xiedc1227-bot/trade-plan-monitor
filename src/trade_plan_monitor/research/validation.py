@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from pydantic.alias_generators import to_camel
 
 from .ordinary_rules import ORDINARY_PURPOSES, entry_quantities
+from .report import instructs_trade
 
 PROPOSAL_SCHEMA_VERSION = "proposal-choices-v1"
 # Free-form notes could reintroduce an excluded price, order or date in words.
@@ -168,9 +169,12 @@ def plan_projection(report: dict, position: dict, candidates: list[dict]) -> dic
     excerpt = _ReportExcerpt.model_validate(report)
     holdings = _Position.model_validate(position)
     allowed = _allowed(candidates)
+    # A stored report whose prose states a stop, target, order or short entry never
+    # authorizes an actionable rule; only the structured candidates below can.
+    directional = excerpt.directional_allowed and not instructs_trade(report)
     for item in allowed.values():
         if item.purpose != "REMINDER" and (
-            not excerpt.directional_allowed
+            not directional
             or report.get("rawDecision", excerpt.decision) != excerpt.decision
             or (item.purpose == "SEVERE_EXIT" and item.quantity != holdings.current_qty)
         ):

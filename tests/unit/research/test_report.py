@@ -3,6 +3,7 @@
 import json
 from copy import deepcopy
 from datetime import datetime
+from decimal import Decimal
 from pathlib import Path
 from uuid import uuid4
 
@@ -317,3 +318,127 @@ def test_invalid_response_cannot_masquerade_as_a_successful_report(sample, chang
     ids = build_report_prompt(document, 100_000).evidence_ids
     with pytest.raises(ReportError, match="RESEARCH_RESPONSE_INVALID"):
         finalize_report(document, {**_reply(document, sample), **change}, ids)
+
+
+def _value(document, prefix):
+    return next(
+        str(item["value"])
+        for item in document["evidence"]["observations"]
+        if item["metric"].startswith(prefix)
+    )
+
+
+def _place(reply, field, text):
+    if field == "summary":
+        reply["summary"] = text
+    elif field == "risks":
+        reply["risks"] = [text]
+    elif field == "claim":
+        reply["evidence_claims"][0]["text"] = text
+    else:
+        reply["analysis"][field] = text
+    return reply
+
+
+@pytest.mark.parametrize("field", ["summary", "technical", "sentiment", "risks", "claim"])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "建议在 9.60 元止损，目标看至 12.80 元。",
+        "若失守前低，可考虑新建空单。",
+        "9.60 元止损。",
+        "跌破 9.60 元后考虑止损离场。",
+        "上看 12.8，可在 10.0 元附近建仓。",
+        "target: 12.8",
+        "可考虑沽空或建立空头头寸。",
+        "Consider opening a short position.",
+    ],
+    ids=[
+        "stop-target",
+        "short-order",
+        "number-first",
+        "distant",
+        "entry",
+        "en",
+        "synonym",
+        "en-short",
+    ],
+)
+def test_trade_instructions_and_short_entries_never_survive_verification(sample, field, text):
+    # The full-coverage sample cites only the close and would otherwise keep BUY/90.
+    document = _document(sample)
+    prompt = build_report_prompt(document, 100_000)
+    reply = _reply(document, sample)
+    result = finalize_report(document, deepcopy(reply), prompt.evidence_ids)
+    assert (result["rawDecision"], result["rawConfidence"]) == ("BUY", 90)
+    assert (result["decision"], result["directionalAllowed"]) == ("BUY", True)
+    with pytest.raises(ReportError, match="RESEARCH_RESPONSE_INVALID"):
+        finalize_report(document, _place(reply, field, text), prompt.evidence_ids)
+
+
+def test_cited_close_is_kept_but_an_untraceable_or_misquoted_price_is_downgraded(sample):
+    document = _document(sample)
+    prompt = build_report_prompt(document, 100_000)
+    close = _value(document, "quote.price")
+    reply = _place(
+        _reply(document, sample), "summary", f"最新收盘价为 {close} 元。近 20 日上涨 3%。"
+    )
+    result = finalize_report(document, reply, prompt.evidence_ids)
+    assert result["summary"] == reply["summary"]
+    assert (result["decision"], result["directionalAllowed"]) == ("BUY", True)
+    assert "unverified_report_value" not in result["gateReasons"]
+    wrong = str(Decimal(close) + Decimal("1.37"))
+    for text in (f"收盘价 {wrong} 元。", f"{wrong} 元仍是合理区间。", f"上方 ￥{wrong} 仍有空间。"):
+        changed = _place(_reply(document, sample), "technical", text)
+        result = finalize_report(document, changed, prompt.evidence_ids)
+        assert (result["rawDecision"], result["rawConfidence"]) == ("BUY", 90), text
+        assert (result["decision"], result["confidence"]) == ("HOLD", 35), text
+        assert not result["directionalAllowed"], text
+        assert "unverified_report_value" in result["gateReasons"], text
+        assert wrong not in json.dumps(result, ensure_ascii=False), text
+        assert result["analysis"] == {"technical": "", "fundamental": "", "sentiment": ""}
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["5.5045 为前高", "13.50123 元附近的支撑", "0.2 的 ATR", "5.5045元一线的强压力"],
+)
+def test_number_first_levels_are_checked_against_their_own_category(sample, with_levels, text):
+    prompt = build_report_prompt(with_levels, 100_000)
+    reply = _place(_reply(with_levels, sample), "technical", text)
+    with pytest.raises(ReportError, match="RESEARCH_RESPONSE_INVALID"):
+        finalize_report(with_levels, reply, prompt.evidence_ids)
+
+
+def test_number_first_exact_levels_remain_available(sample, with_levels):
+    prompt = build_report_prompt(with_levels, 100_000)
+    text = "5.50450 元附近的支撑与 13.50123 元一线的压力均来自冻结快照。"
+    reply = _place(_reply(with_levels, sample), "technical", text)
+    result = finalize_report(with_levels, reply, prompt.evidence_ids)
+    assert result["analysis"]["technical"] == text
+    assert "unverified_report_value" not in result["gateReasons"]
+
+
+def test_cross_indicator_quotes_are_rejected_or_dropped(sample, with_levels):
+    prompt = build_report_prompt(with_levels, 100_000)
+    observations = with_levels["evidence"]["observations"]
+    close = _value(with_levels, "quote.price")
+    low = _value(with_levels, "structure.prior_low.")
+    lows = {
+        Decimal(str(o["value"]))
+        for o in observations
+        if o["metric"].startswith("structure.prior_low.")
+    }
+    assert Decimal(close) not in lows
+    # A close quoted as a support level is a misquote of the level, not a nearby price.
+    reply = _place(_reply(with_levels, sample), "technical", f"支撑位 {close} 元")
+    with pytest.raises(ReportError, match="RESEARCH_RESPONSE_INVALID"):
+        finalize_report(with_levels, reply, prompt.evidence_ids)
+    # A real level quoted by a claim that only cites the close cannot keep the thesis.
+    reply = _place(_reply(with_levels, sample), "claim", f"前低 {low} 元构成支撑。")
+    result = finalize_report(with_levels, reply, prompt.evidence_ids)
+    assert "claim_0_dropped_unverified_value" in result["warnings"]
+    assert not any(c["kind"] == "thesis" for c in result["evidenceClaims"])
+    assert (result["decision"], result["directionalAllowed"]) == ("HOLD", False)
+    assert "missing_supported_thesis" in result["gateReasons"]
+    assert low not in json.dumps(result["evidenceClaims"], ensure_ascii=False)
