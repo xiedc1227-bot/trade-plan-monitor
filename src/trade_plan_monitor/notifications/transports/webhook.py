@@ -1,7 +1,9 @@
 """A generic, allowlisted Webhook and the shared bounded HTTPS exchange."""
 
 import asyncio
+import contextvars
 import json
+import logging
 from collections.abc import Callable
 
 import httpx
@@ -16,6 +18,40 @@ from trade_plan_monitor.notifications.transports import (
 
 _TIMEOUT = 5
 _MAX_RESPONSE_BYTES = 65_536
+
+# Low-level HTTP loggers whose DEBUG traces can carry request or echoed response data,
+# for example a ``Location`` header that repeats a token-bearing notification address.
+_TRANSPORT_LOGGERS = (
+    "httpx",
+    "httpcore.connection",
+    "httpcore.connection_pool",
+    "httpcore.http11",
+    "httpcore.http2",
+    "httpcore.proxy",
+    "httpcore.socks",
+    "hpack.hpack",
+    "hpack.table",
+)
+# True only inside one notification exchange. Tasks copy the context, so concurrent
+# non-notification HTTP traffic on the same loggers keeps its own diagnostics.
+_NOTIFICATION_EXCHANGE = contextvars.ContextVar("notification_exchange", default=False)
+
+
+class _NotificationExchangeLogFilter(logging.Filter):
+    """Drop transport records only while a notification exchange is in progress."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        return not _NOTIFICATION_EXCHANGE.get()
+
+
+def _install_log_filter() -> None:
+    for name in _TRANSPORT_LOGGERS:
+        logger = logging.getLogger(name)
+        if not any(isinstance(f, _NotificationExchangeLogFilter) for f in logger.filters):
+            logger.addFilter(_NotificationExchangeLogFilter())
+
+
+_install_log_filter()
 
 
 def _failure(code: int) -> TransportResult:
@@ -56,6 +92,20 @@ async def post_json(
     check: Callable[[dict], TransportResult] | None = None,
 ) -> TransportResult:
     """One verified request, no retries, redirects, environment proxies or client URL logs."""
+    # Low-level DEBUG traces (e.g. echoed ``Location`` headers) stay out of the logs
+    # for this call only; global levels and other modules' records are untouched.
+    scope = _NOTIFICATION_EXCHANGE.set(True)
+    try:
+        return await _exchange(url, payload, check)
+    finally:
+        _NOTIFICATION_EXCHANGE.reset(scope)
+
+
+async def _exchange(
+    url: str,
+    payload: dict,
+    check: Callable[[dict], TransportResult] | None,
+) -> TransportResult:
     try:
         request = httpx.Request(
             "POST",

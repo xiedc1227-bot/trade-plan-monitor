@@ -2,6 +2,7 @@
 
 import json
 
+import httpcore
 import httpx
 
 from trade_plan_monitor.config import NotificationConfiguration
@@ -51,3 +52,45 @@ def capture(monkeypatch, response):
 
     monkeypatch.setattr(httpx, "AsyncHTTPTransport", transport)
     return requests
+
+
+class _RecordingStream(httpcore.AsyncMockStream):
+    def __init__(self, buffer, written):
+        super().__init__(buffer)
+        self._written = written
+
+    async def write(self, buffer, timeout=None):
+        self._written.append(bytes(buffer))
+
+
+class _RecordingBackend(httpcore.AsyncMockBackend):
+    """In-memory network: the real httpx/httpcore stack runs, no socket is opened."""
+
+    def __init__(self, reply, written, hosts):
+        super().__init__([reply])
+        self._written = written
+        self._hosts = hosts
+
+    async def connect_tcp(self, host, port, *args, **kwargs):
+        self._hosts.append((host, port))
+        return _RecordingStream(list(self._buffer), self._written)
+
+
+def raw_reply(status, reason, headers):
+    lines = [f"HTTP/1.1 {status} {reason}", *(f"{k}: {v}" for k, v in headers), ""]
+    return ("\r\n".join(lines) + "\r\n").encode("ascii")
+
+
+def real_transport(monkeypatch, reply):
+    """Keep the real AsyncHTTPTransport and only swap its network backend."""
+    written, hosts = [], []
+    real = httpx.AsyncHTTPTransport
+
+    def transport(**kwargs):
+        assert kwargs == {"trust_env": False, "retries": 0}
+        built = real(**kwargs)
+        built._pool._network_backend = _RecordingBackend(reply, written, hosts)
+        return built
+
+    monkeypatch.setattr(httpx, "AsyncHTTPTransport", transport)
+    return written, hosts, real
