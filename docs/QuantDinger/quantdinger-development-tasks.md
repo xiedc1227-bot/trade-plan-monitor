@@ -5,7 +5,7 @@
 <!-- repair-progress -->
 ## Review fixes and independent verification
 
-**13/19 passed** · P1 8/8 · P2 5/11 · [Review report](quantdinger-implementation-review.md)
+**14/19 passed** · P1 8/8 · P2 6/11 · [Review report](quantdinger-implementation-review.md)
 
 These rows track offline verification from F01 through F19. The original records below retain the status and line numbers at `f090d3bf`. Substitute the finding ID in `git log --grep=F01` to locate each change and its tests. Live pilots require separate acceptance.
 
@@ -24,7 +24,7 @@ These rows track offline verification from F01 through F19. The original records
 | [F11](quantdinger-implementation-review.md#f11) | P2 | M0-04 / M0-07 / M5-01 | A reduced TTL blocks refresh while allowing old evidence | Use the earlier of stored and configured expiry. After shortening to 300 seconds, at second 301 local reads flagged expiry, authorization refreshed once and old evidence was denied. Longer settings did not extend validity. (127 passed, `test_cache_sqlite.py`, `test_research_supplement_access.py`) |
 | [F12](quantdinger-implementation-review.md#f12) | P2 | M1C-01 / M1C-04 / M1C-06 | Minute charts bridge missing sessions and omit trailing gaps | Use the exchange calendar and completed buckets to mark missing sessions and tails without marking breaks, closures or future buckets. Backend 33, frontend 46. (79 passed, `test_chart_history.py`, `test_chart_series.py`, `chartOptions.spec.ts`) |
 | [F13](quantdinger-implementation-review.md#f13) | P2 | M1-02 / M1-04 / M2-05 | An imported board can contradict the symbol | Use the security board mapping to reject conflicting supplements and flag unverified fields in the UI. Backend 161, frontend 35, plus 16 independent board combinations. (196 passed, `test_evidence.py`, `test_supplements.py`, `ResearchSnapshotFacts.spec.ts`) |
-| [F14](quantdinger-implementation-review.md#f14) | P2 | M1-04 / M2-05 / M5-01 | The workspace lacks the advertised supplement-import fallback | Pending |
+| [F14](quantdinger-implementation-review.md#f14) | P2 | M1-04 / M2-05 / M5-01 | The workspace lacks the advertised supplement-import fallback | Paste or select JSON, check symbol and version, and prepare locally on the same page after vendor denial. Configuration and 403 both lock import. Backend 46, frontend 55, contracts 20, plus 8 independent UI scenarios. (121 passed, `test_research_snapshots.py`, `researchSupplementImport.spec.ts`, `test_review_api_projection.py`) |
 | [F15](quantdinger-implementation-review.md#f15) | P2 | M3-03 / M3-04 | Section B can describe a severe exit as alerts only | Pending |
 | [F16](quantdinger-implementation-review.md#f16) | P2 | M2N-06 / M2N-07 / M2N-12 | Low-level debug logs can contain full notification URLs | Pending |
 | [F17](quantdinger-implementation-review.md#f17) | P2 | M2N-05 / M2N-08 | Temporary mail refusals are treated as permanent failures | Pending |

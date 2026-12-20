@@ -43315,6 +43315,11 @@
       "ResearchCapabilities": {
         "additionalProperties": false,
         "properties": {
+          "allowSupplementImport": {
+            "default": true,
+            "title": "Allowsupplementimport",
+            "type": "boolean"
+          },
           "enabled": {
             "title": "Enabled",
             "type": "boolean"

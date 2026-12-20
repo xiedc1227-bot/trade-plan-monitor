@@ -1,10 +1,11 @@
 import { computed, onScopeDispose, shallowRef, watch } from "vue";
 import { resolveApiFetch } from "../api/context";
 import type {
-  ResearchCapabilities, ResearchReportPreview, ResearchReportSummary,
+  ResearchReportPreview, ResearchReportSummary, SupplementIn,
 } from "../api/generated";
 import {
-  createResearchApi, researchId, researchSymbol, type FrozenSnapshot, type StockReport,
+  createResearchApi, researchId, researchSymbol, type FrozenSnapshot, type ResearchFeatureCapabilities,
+  type StockReport,
 } from "../api/research";
 import { ApiClientError } from "../api/transport";
 
@@ -57,7 +58,27 @@ const messages: Record<string, string> = {
   CLAUSE_TREATMENTS_DISABLED: "提取模型尚未接受条款处理。",
   NO_IMPORTABLE_RULES: "没有可带入的规则，请重新核对候选。",
   EXTRACTION_UNAVAILABLE: "没有满足输入上限和条款处理要求的提取模型。",
+  RESEARCH_IDENTITY_CONFLICT: "导入资料的标的或公司身份与当前标的不一致，请核对后重新导入。",
+  RESEARCH_IMPORT_DISABLED: "本机配置已关闭资料导入（research.allow_supplement_import），本次未导入任何资料。"
+    + "可改用“准备资料”，或由管理员开启该设置并重启服务后再导入。",
 };
+
+export const supplementImportDisabled = "本机配置已关闭资料导入（research.allow_supplement_import），不能提交导入资料。"
+  + "可改用“准备资料”，或由管理员开启该设置并重启服务后再导入。";
+
+function importDisabled(cause: unknown): boolean {
+  return cause instanceof ApiClientError && cause.status === 403
+    && cause.details.some(detail => detail.code === "RESEARCH_IMPORT_DISABLED");
+}
+
+function supplementRejected(cause: ApiClientError): string {
+  const paths = [...new Set(cause.details.map(detail => {
+    const location = Array.isArray(detail.location) ? detail.location.map(String) : [];
+    const start = location.indexOf("supplement");
+    return start < 0 ? "" : location.slice(start + 1).join(".");
+  }).filter(Boolean))].slice(0, 5);
+  return "导入资料未通过校验，请修正后重新导入" + (paths.length ? "：" + paths.join("、") : "") + "。";
+}
 
 export function researchMessage(code: string | null, fallback: string): string {
   if (!code || !/^[A-Z0-9_]{1,80}$/.test(code)) return fallback;
@@ -79,7 +100,7 @@ export function waitForResearchJob(signal: AbortSignal): Promise<void> {
 export function useResearchWorkspace() {
   const api = createResearchApi(resolveApiFetch());
   const symbol = shallowRef(savedSymbol());
-  const capabilities = shallowRef<ResearchCapabilities | null>(null);
+  const capabilities = shallowRef<ResearchFeatureCapabilities | null>(null);
   const models = computed(() => capabilities.value?.operations.filter(item => item.operation === "RESEARCH_REPORT") ?? []);
   const providerId = shallowRef("");
   const model = computed(() => models.value.find(item => item.providerId === providerId.value));
@@ -94,6 +115,8 @@ export function useResearchWorkspace() {
   const progress = shallowRef("");
   const loading = shallowRef(false);
   const enabled = computed(() => capabilities.value?.enabled === true);
+  // Absent (older server) counts as allowed; the server still rejects with 403 when switched off.
+  const importAllowed = computed(() => enabled.value && capabilities.value?.allowSupplementImport !== false);
   const canPreview = computed(() => enabled.value && !!snapshot.value && model.value?.available === true
     && !loading.value && !job.value);
   const canSubmit = computed(() => canPreview.value && !!preview.value && confirmed.value
@@ -322,7 +345,7 @@ export function useResearchWorkspace() {
 
   return {
     symbol, snapshot, report, history, cursor, preview, confirmed, job, loading, error, progress,
-    models, model, providerId, capabilities, enabled, canPreview, canSubmit,
+    models, model, providerId, capabilities, enabled, importAllowed, canPreview, canSubmit,
     selectSymbol, openReport, previewReport, submitReport,
     refreshModels: () => run("正在刷新模型…", async signal => {
       await readModels(signal);
@@ -334,11 +357,32 @@ export function useResearchWorkspace() {
     }),
     more: () => run("正在读取报告列表…", signal => readHistory(signal, cursor.value)),
     resume: () => job.value && run("正在查询任务…", signal => follow(job.value!, signal)),
-    prepare(allowFetch: boolean) {
+    prepare(allowFetch: boolean, supplement?: SupplementIn) {
       if (!symbol.value || !enabled.value || loading.value || job.value) return;
+      if (supplement && (supplement.symbol !== symbol.value || !importAllowed.value)) return;
       resetPreview();
       snapshot.value = null;
-      return run("正在准备资料…", signal => queue("snapshot", signal, { symbol: symbol.value, allowFetch }));
+      if (!supplement) {
+        return run("正在准备资料…", signal => queue("snapshot", signal, { symbol: symbol.value, allowFetch }));
+      }
+      // Imported material replaces vendor access for this run; it never triggers a fetch.
+      const request = { symbol: symbol.value, allowFetch: false, supplement };
+      return run("正在导入资料并准备…", async signal => {
+        try {
+          await queue("snapshot", signal, request);
+        } catch (cause) {
+          signal.throwIfAborted();
+          if (importDisabled(cause)) {
+            // The server switch may be newer than the capabilities read; reflect it locally.
+            retry = null;
+            if (capabilities.value) capabilities.value = { ...capabilities.value, allowSupplementImport: false };
+            error.value = messages.RESEARCH_IMPORT_DISABLED!;
+            return;
+          }
+          if (!(cause instanceof ApiClientError) || cause.code !== "VALIDATION_ERROR") throw cause;
+          error.value = supplementRejected(cause);
+        }
+      });
     },
   };
 }

@@ -4,16 +4,28 @@ import type { FrozenSnapshot } from "../../api/research";
 import { formatDisplayDateTime } from "../../formatters/dateTime";
 import { describeReasons } from "./researchLabels";
 
-const props = defineProps<{ snapshot: FrozenSnapshot }>();
+// `importDisabled` carries the explanation shown instead of the import offer when the switch is off.
+const props = defineProps<{ snapshot: FrozenSnapshot; importable?: boolean; importDisabled?: string | undefined }>();
+const emit = defineEmits<{ import: [] }>();
 const sources = computed(() => [...new Set(props.snapshot.evidence.observations.map(item => item.source))]);
+const offer = "，可改用导入资料";
 const newsLabels: Record<string, string> = {
   not_configured: "未接入", no_matches: "无匹配记录", headline_only: "仅有标题",
-  available: "有可用摘要", fetch_failed: "获取失败，可改用导入资料",
+  available: "有可用摘要", fetch_failed: "获取失败" + offer,
 };
 const issues: Record<string, string> = {
   SUPPLEMENT_MISSING: "暂无本地资料", SUPPLEMENT_EXPIRED: "已过期，未联网更新",
-  SUPPLEMENT_DENIED: "无权限，可改用导入资料", SUPPLEMENT_FETCH_FAILED: "获取失败，可改用导入资料",
+  SUPPLEMENT_DENIED: "无权限" + offer, SUPPLEMENT_FETCH_FAILED: "获取失败" + offer,
   BOARD_UNVERIFIED: "板块名称无法识别，未采用",
+};
+// Do not promise an import the server will refuse.
+const label = (text: string) => props.importDisabled ? text.replace(offer, "") : text;
+const admission: Record<string, string> = {
+  MISSING_TIMESTAMP: "缺少日期，未采用", DEFER_DATE_ONLY: "仅有收盘当日日期，次日起采用",
+  FUTURE_OBSERVATION: "晚于收盘时间，未采用", CONFLICTING_DATES: "日期互相矛盾，未采用",
+  UNIT_MISMATCH: "单位不符，未采用", MISSING_OR_INVALID_VALUE: "数值缺失或无效，未采用",
+  INVALID_PERIOD: "报告期无效，未采用", CONFLICTING_VALUES: "同期数值冲突，未采用", DUPLICATE: "重复，已忽略",
+  AMBIGUOUS_PERIOD: "报告期不明确，未采用", FOREIGN_SYMBOL: "标的不符，未采用", UNRELATED_NEWS: "相关性不足，未采用",
 };
 // Mirrors market_index.identity board-index-map-v1 for SH/SZ stock codes.
 function expectedBoard(symbol: string): string | null {
@@ -36,7 +48,12 @@ const boardLabel = computed(() => {
 });
 const supplementGaps = computed(() => (props.snapshot.diagnostics ?? [])
   .filter(item => item.code && Object.hasOwn(issues, item.code))
-  .map(item => `${item.field} · ${issues[item.code!]}`));
+  .map(item => `${item.field} · ${label(issues[item.code!]!)}`));
+const admissionNotes = computed(() => (props.snapshot.diagnostics ?? [])
+  .filter(item => item.code && Object.hasOwn(admission, item.code))
+  .map(item => `导入诊断 · ${item.field} · ${admission[item.code!]}`));
+const suggestImport = computed(() => props.snapshot.newsStatus === "fetch_failed"
+  || (props.snapshot.diagnostics ?? []).some(item => item.code === "SUPPLEMENT_DENIED" || item.code === "SUPPLEMENT_FETCH_FAILED"));
 const percent = new Intl.NumberFormat("zh-CN", { style: "percent", maximumFractionDigits: 1 });
 const rate = (value: unknown) => typeof value === "number" ? percent.format(value) : "—";
 </script>
@@ -55,8 +72,13 @@ const rate = (value: unknown) => typeof value === "number" ? percent.format(valu
       <span>冲突率 <b>{{ rate(snapshot.quality.conflictRatio) }}</b></span>
       <span>来源 {{ sources.join("、") || "无有效证据" }}</span>
     </div>
-    <div>新闻与公告 · {{ newsLabels[snapshot.newsStatus] ?? "未核对" }}</div>
+    <div>新闻与公告 · {{ newsLabels[snapshot.newsStatus] ? label(newsLabels[snapshot.newsStatus]!) : "未核对" }}</div>
     <div v-for="gap of supplementGaps" :key="gap" class="gaps">{{ gap }}</div>
+    <div v-for="note of admissionNotes" :key="note" class="gaps">{{ note }}</div>
+    <div v-if="suggestImport && importable && !importDisabled">
+      <button type="button" data-testid="suggest-import" @click="emit('import')">改用导入资料</button>
+    </div>
+    <div v-else-if="suggestImport && importDisabled" class="gaps" data-testid="import-unavailable">{{ importDisabled }}</div>
     <div v-if="snapshot.gaps.length" class="gaps">缺项 · {{ describeReasons(snapshot.gaps) }}</div>
     <div v-if="!snapshot.quality.directionalConclusionAllowed" class="gaps">本次证据只支持观察，不能得出方向性结论。</div>
   </div>

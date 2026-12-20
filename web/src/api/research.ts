@@ -33,6 +33,8 @@ export type FrozenSnapshot = Omit<ResearchSnapshotView, "levels"> & {
   levels: PriceLevel[];
 };
 export type StockReport = Omit<ResearchReport, "snapshot"> & { snapshot: FrozenSnapshot };
+/** Capabilities with the supplement import switch resolved; older servers default to allowed. */
+export type ResearchFeatureCapabilities = ResearchCapabilities & { allowSupplementImport: boolean };
 export type PlanPosition = { currentQty: number; coreQty: number; tacticalQty: number; maxQty: number };
 export type ResearchTransfer = {
   source: ResearchImportSource;
@@ -208,11 +210,14 @@ export function createResearchApi(fetcher: typeof fetch) {
   }
 
   return {
-    async capabilities(signal: AbortSignal): Promise<ResearchCapabilities> {
+    async capabilities(signal: AbortSignal): Promise<ResearchFeatureCapabilities> {
       const row = await call("capabilities", signal);
+      const flag: unknown = row.allowSupplementImport;
       if (typeof row.enabled !== "boolean" || !Array.isArray(row.operations)
-        || !row.operations.every(capability)) throw invalidResponse(200);
-      return { enabled: row.enabled, operations: row.operations };
+        || !row.operations.every(capability) || !(flag === undefined || typeof flag === "boolean"))
+        throw invalidResponse(200);
+      // Servers predating the switch omit it; the submit-time 403 still guards those.
+      return { enabled: row.enabled, operations: row.operations, allowSupplementImport: typeof flag === "boolean" ? flag : true };
     },
     prepare: (command: ResearchSnapshotCommand, key: string, signal: AbortSignal) => queue("snapshots", command, key, signal),
     submit: (command: ResearchReportCommand, key: string, signal: AbortSignal) => queue("reports", command, key, signal),

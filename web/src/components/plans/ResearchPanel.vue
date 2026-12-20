@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed, onMounted, shallowRef, useId, watch } from "vue";
-import type { ConfiguredAIRuntimeView, PlanVersionSummary } from "../../api/generated";
+import type { ConfiguredAIRuntimeView, PlanVersionSummary, SupplementIn } from "../../api/generated";
 import { researchSymbol, type ResearchTransfer } from "../../api/research";
-import { useResearchWorkspace } from "../../composables/useResearchWorkspace";
+import { supplementImportDisabled, useResearchWorkspace } from "../../composables/useResearchWorkspace";
 import { formatDisplayDateTime } from "../../formatters/dateTime";
 import { describeReasons, researchLabel } from "./researchLabels";
 import ResearchPreview from "./ResearchPreview.vue";
 import ResearchSnapshotFacts from "./ResearchSnapshotFacts.vue";
+import ResearchSupplementImport from "./ResearchSupplementImport.vue";
 import StockResearchReport from "./StockResearchReport.vue";
 import PlanInputForm from "./PlanInputForm.vue";
 
@@ -27,12 +28,15 @@ const emit = defineEmits<{
 const work = useResearchWorkspace();
 const {
   symbol, report, history, snapshot, preview, confirmed, models, model, providerId, progress,
-  cursor, loading, job, error, enabled, canPreview, canSubmit, capabilities,
+  cursor, loading, job, error, enabled, importAllowed, canPreview, canSubmit, capabilities,
 } = work;
 
 const expanded = shallowRef(!!symbol.value);
 const input = shallowRef(symbol.value);
 const allowFetch = shallowRef(false);
+const importOpen = shallowRef(false);
+// Bumping the revision remounts the import form, discarding pasted or chosen material.
+const draft = shallowRef(0);
 const listId = useId();
 const requested = computed(() => input.value.trim().toUpperCase());
 const candidates = computed(() => [...new Set(props.versions.map(plan => plan.symbol)
@@ -55,7 +59,21 @@ watch(expanded, initialize);
 watch(requested, () => {
   allowFetch.value = false;
   confirmed.value = false;
+  importOpen.value = false;
+  draft.value++;
 });
+// Three distinct states: switched off by configuration, busy with another task, or ready.
+const importState = computed(() => !importAllowed.value ? "disabled" : waiting.value ? "busy" : "ready");
+const importBlocked = computed(() => importState.value === "disabled" ? supplementImportDisabled
+  : importState.value === "busy" ? "正在处理当前任务，结束后可导入。" : "");
+async function importSupplement(data: SupplementIn) {
+  if (importState.value !== "ready") return;
+  const target = symbol.value;
+  await work.prepare(false, data);
+  if (symbol.value !== target) return;
+  draft.value++;
+  if (!error.value && snapshot.value) importOpen.value = false;
+}
 function select() {
   if (invalid.value || !requested.value) return;
   if (symbol.value && !active.value && !window.confirm("切换至 " + requested.value + "？已提交的任务将继续运行，旧预览将清除。")) {
@@ -104,8 +122,14 @@ function select() {
             <h3>1　准备资料</h3>
             <label><input v-model="allowFetch" :disabled="waiting" type="checkbox" /> 允许向供应商补取缺失的行情和已配置的公司、财务及公告资料</label>
             <button type="button" :disabled="waiting" @click="work.prepare(allowFetch)">准备资料</button>
+            <button type="button" :aria-expanded="importOpen" data-testid="toggle-import"
+              @click="importOpen = !importOpen">{{ importOpen ? "收起导入" : "导入资料" }}</button>
+            <span v-if="importState === 'disabled'" class="hint" data-testid="import-disabled">资料导入已由本机配置关闭</span>
           </div>
-          <ResearchSnapshotFacts v-if="snapshot" :snapshot="snapshot" />
+          <ResearchSupplementImport v-if="importOpen" :key="symbol + ':' + draft" :symbol="symbol"
+            :blocked="importBlocked" :disabled="importState === 'disabled'" @submit="importSupplement" />
+          <ResearchSnapshotFacts v-if="snapshot" :snapshot="snapshot" :importable="importState !== 'disabled'"
+            :import-disabled="importState === 'disabled' ? supplementImportDisabled : undefined" @import="importOpen = true" />
         </div>
         <div v-if="enabled && snapshot" class="step">
           <div class="row">

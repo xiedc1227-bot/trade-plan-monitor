@@ -78,6 +78,7 @@ class ReportLifecycle:
         return {
             "enabled": self.enabled,
             "operations": model_binding.capabilities(self._bindings(), config),
+            "allowSupplementImport": self.enabled and self._config.allow_supplement_import,
         }
 
     def _binding(

@@ -762,3 +762,12 @@ Submit the latest `extractionId`, `sourceText`, `planJson` and `dailyMapping`. T
 - Compatibility monitor v1 generated TypeScript SHA-256: `6bca7e9f40e63b107b95855773bec407a9baa3d14465bec888f7a308e293fe0c`
 - Canonical monitor v2 OpenAPI snapshot SHA-256: `9bb24e14762dd2f4d7327cbaa34e260f4b80e07d408c7a3977f597c45d13ae2b`
 - Canonical monitor v2 generated TypeScript SHA-256: `6a904373baafec8ca8538c57d2ed4bf52fad872f2d06b1be1981a6ea6260e280`
+
+### F14 — Local supplement import
+
+`GET /api/v1/research/capabilities` adds `allowSupplementImport`. A missing flag keeps older servers usable. A false value disables input and submission. `POST /api/v1/research/snapshots` checks the setting again and returns 403 `RESEARCH_IMPORT_DISABLED` when disabled. The panel checks the symbol and `research-supplement-v1`, then sends `supplement` with `allowFetch=false` even after a vendor refusal. `test_review_api_projection.py` verifies both prior profiles.
+
+- Compatibility monitor v1 OpenAPI snapshot SHA-256: `18ab8950ab283027abf1bc1cd5f70b0d53d97f93afcd14fa712e805274260197`
+- Compatibility monitor v1 generated TypeScript SHA-256: `655c2a64ffc8c74d9a36bdebe3d11ee23673b8f51227eb978e17b78ebea65e3a`
+- Canonical monitor v2 OpenAPI snapshot SHA-256: `7952f55f8cde9a0af813044505d760fe33f8bba2e28974d67a0c6d71ce7f600d`
+- Canonical monitor v2 generated TypeScript SHA-256: `4b6a3c785988cf379591fe1ccbc68bbe6ebb728293f7ea549944bd4c5d82763a`

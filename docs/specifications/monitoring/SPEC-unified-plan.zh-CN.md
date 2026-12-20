@@ -761,3 +761,12 @@ OpenAPI 快照 SHA-256：`cec49b90cfd87f8c1df3e334b8c3be0236d2b37a0726417e3ecc03
 - 兼容监控 v1 生成 TypeScript SHA-256：`6bca7e9f40e63b107b95855773bec407a9baa3d14465bec888f7a308e293fe0c`
 - 安装式监控 v2 OpenAPI 快照 SHA-256：`9bb24e14762dd2f4d7327cbaa34e260f4b80e07d408c7a3977f597c45d13ae2b`
 - 安装式监控 v2 生成 TypeScript SHA-256：`6a904373baafec8ca8538c57d2ed4bf52fad872f2d06b1be1981a6ea6260e280`
+
+### F14 — 本地补充资料导入
+
+`GET /api/v1/research/capabilities` 增加 `allowSupplementImport`，缺省时兼容旧服务。值为 false 时禁用输入与提交。`POST /api/v1/research/snapshots` 再次核对配置，禁用时返回 403 `RESEARCH_IMPORT_DISABLED`。面板核对标的与 `research-supplement-v1`，即使此前供应商拒绝访问，也只以 `allowFetch=false` 提交 `supplement`。`test_review_api_projection.py` 验证变更前的两个版本。
+
+- 兼容监控 v1 OpenAPI 快照 SHA-256：`18ab8950ab283027abf1bc1cd5f70b0d53d97f93afcd14fa712e805274260197`
+- 兼容监控 v1 生成 TypeScript SHA-256：`655c2a64ffc8c74d9a36bdebe3d11ee23673b8f51227eb978e17b78ebea65e3a`
+- 安装式监控 v2 OpenAPI 快照 SHA-256：`7952f55f8cde9a0af813044505d760fe33f8bba2e28974d67a0c6d71ce7f600d`
+- 安装式监控 v2 生成 TypeScript SHA-256：`4b6a3c785988cf379591fe1ccbc68bbe6ebb728293f7ea549944bd4c5d82763a`

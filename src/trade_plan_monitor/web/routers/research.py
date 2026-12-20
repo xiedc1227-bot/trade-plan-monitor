@@ -184,6 +184,8 @@ class ResearchModelCapability(ApiValue):
 class ResearchCapabilities(ApiValue):
     enabled: bool
     operations: list[ResearchModelCapability]
+    # Older servers omitted this flag; clients treat its absence as "import allowed".
+    allow_supplement_import: bool = True
 
 
 class _BoundCommand(ApiValue):
@@ -286,7 +288,7 @@ def _report_error(code: str, category: ApiErrorCode = ApiErrorCode.CONFLICT) -> 
 async def get_research_capabilities(request: Request) -> ResearchCapabilities:
     service = getattr(request.app.state, "report_service", None)
     if service is None:
-        return ResearchCapabilities(enabled=False, operations=[])
+        return ResearchCapabilities(enabled=False, operations=[], allow_supplement_import=False)
     return ResearchCapabilities.model_validate(await to_thread.run_sync(service.capabilities))
 
 

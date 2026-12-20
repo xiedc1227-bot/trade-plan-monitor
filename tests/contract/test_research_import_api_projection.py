@@ -1,11 +1,11 @@
 """Remove only the M4 fields, reproducing both complete M3 API profiles."""
 
 import json
-from copy import deepcopy
 from hashlib import sha256
 
 import pytest
 from scripts import generate_frontend_types as generator
+from tests.contract.test_review_api_projection import supplement_projection
 
 PREVIOUS = {
     1: (
@@ -20,7 +20,7 @@ PREVIOUS = {
 
 
 def research_import_projection(document):
-    result = deepcopy(document)
+    result = supplement_projection(document)
     schemas = result["components"]["schemas"]
     delta = {}
     for name in ("PlanDraftCommand", "PlanExtractionCommand"):

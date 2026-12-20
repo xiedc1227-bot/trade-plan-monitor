@@ -5803,6 +5803,7 @@ export type ResearchAnalysis = {
 };
 
 export type ResearchCapabilities = {
+  allowSupplementImport?: boolean;
   enabled: boolean;
   operations: Array<components["schemas"]["ResearchModelCapability"]>;
 };

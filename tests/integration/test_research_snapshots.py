@@ -288,6 +288,36 @@ def test_disabled_import_fails_before_fetch(runtime):
         assert runtime.calls == 0
 
 
+def test_capabilities_publish_the_supplement_import_switch(runtime):
+    with client_for(runtime) as client:
+        allowed = client.get(f"{API}/capabilities").json()
+        assert allowed["enabled"] is True
+        assert allowed["allowSupplementImport"] is True
+    runtime.research_configuration = ResearchConfiguration(
+        enabled=True, allow_supplement_import=False
+    )
+    with client_for(runtime) as client:
+        denied = client.get(f"{API}/capabilities").json()
+        assert denied["enabled"] is True
+        assert denied["allowSupplementImport"] is False
+        body = submit(
+            client,
+            status=403,
+            supplement={"symbol": SYMBOL, "schemaVersion": "research-supplement-v1"},
+        )
+        assert body["error"]["code"] == "FORBIDDEN"
+        assert [d["code"] for d in body["error"]["details"]] == ["RESEARCH_IMPORT_DISABLED"]
+        # Ordinary preparation remains available when only import is switched off.
+        job = wait_job(client, submit(client))
+        assert job["errorCode"] == "RESEARCH_HISTORY_MISSING"
+        assert runtime.calls == 0
+    runtime.research_configuration = ResearchConfiguration()
+    with client_for(runtime) as client:
+        closed = client.get(f"{API}/capabilities").json()
+        assert closed["enabled"] is False
+        assert closed["allowSupplementImport"] is False
+
+
 def test_recovery_outage_does_not_interrupt_monitor(runtime, monkeypatch, caplog):
     def broken(_self):
         raise SQLAlchemyError("private request text")
