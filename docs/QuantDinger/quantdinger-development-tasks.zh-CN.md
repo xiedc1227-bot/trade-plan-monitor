@@ -2,9 +2,9 @@
 
 [English](quantdinger-development-tasks.md)
 
-**56 项任务已完成 52 项，剩余 4 项。** M0 完成 9/9，M1、M1C、M2、M3、M4 各完成 6/6，M2N 完成 12/12。 M5 完成 1/5。2026-12-20（UTC+8）在 `feat/quantdinger-m0-infrastructure` 分支完成 M4 `0d2bb0bb4b51`，同日开始 M5。研究、建议、普通交易、增强图表、外发和新缓存默认关闭。
+**56 项任务已完成 53 项，剩余 3 项。** M0 完成 9/9，M1、M1C、M2、M3、M4 各完成 6/6，M2N 完成 12/12。 M5 完成 2/5。2026-12-20（UTC+8）在 `feat/quantdinger-m0-infrastructure` 分支完成 M4 `0d2bb0bb4b51`，同日开始 M5。研究、建议、普通交易、增强图表、外发和新缓存默认关闭。
 
-**后续顺序。** M5-01 已完成离线验收。下一项为 M5-02。真实行情与资料、模型和七类外部渠道尚未试点。
+**后续顺序。** M5-02 已完成离线验收。下一项为 M5-03。真实行情与资料、模型和七类外部渠道尚未试点。
 
 `P/` 代表 `src/trade_plan_monitor/`，`W/` 代表 `web/src/`，其余路径相对于 `trade-plan-monitor/`。`+` 为拟新增，`~` 为修改，`=` 为只读参考或既有回归。前置项为 `—` 时可直接开始。
 
@@ -18,10 +18,11 @@
   - 验收　分别记录权限、字段、单位、披露时点和覆盖范围。无权限或供应商故障可退回导入，失败与无新闻可区分。公司与财务资料按 24 小时、新闻按 15 分钟验证过期，过期不自动联网。SQLite 持久化 `fetchedAt`、`expiresAt`。用实际适配器和模拟供应商复测 R11 的 899 秒重启加 1 秒过期。历史可读且无外部请求。
   - 实测　补数、权限、快照、报告与草稿回归 235 项通过，恢复与 SDK 边界另 88 项通过。6 个接口使用模拟响应。新闻在第 899 秒重启、再过 1 秒失效，公司与财务资料在 86400 秒失效，历史读取外部请求 0 次。详见 [M5-01 数据源记录](../../docs/verification/option2-sources.zh-CN.md)。
 
-- [ ] **M5-02 · 逐批检查双版本接口与构建，最后全量复跑**
+- [x] **M5-02 · 逐批检查双版本接口与构建，最后全量复跑**
   - 前置　M4-06、M2N-12、M5-01
-  - 文件　`=scripts/generate_frontend_types.py` `~openapi.json` `~openapi.runtime-status.json` `~W/api/generated.ts` `~W/api/generated-runtime-status.ts`
+  - 文件　`=scripts/generate_frontend_types.py` `=openapi.json` `=openapi.runtime-status.json` `=W/api/generated.ts` `=W/api/generated-runtime-status.ts` `+tests/integration/test_option2_profiles.py` `=tests/integration/test_openapi_snapshot.py`
   - 验收　生成后执行 `--check` 无差异。生产 v2 和兼容 v1 均能读写约定资源。类型检查、单测和两版构建通过。每批随接口变更生成并独立检查，完整前置仅用于联合回归。
+  - 实测　重新生成后独立执行 `--check`，4 个文件无差异。契约检查 121 项、同库 v1 → v2 → v1 和 v2 → v1 → v2 互操作 2 项、前端单测 2181 项通过。类型检查、兼容与生产构建通过，未启用草稿和通知目标可跨版本读取。
 
 - [ ] **M5-03 · 联合验证并发、失效与故障恢复**
   - 前置　M5-02

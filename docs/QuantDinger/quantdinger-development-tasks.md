@@ -2,9 +2,9 @@
 
 [简体中文](quantdinger-development-tasks.zh-CN.md)
 
-**52 of 56 tasks completed, 4 remain.** M0 passed 9/9. M1, M1C, M2, M3 and M4 passed 6/6 each. M2N passed 12/12. M5 passed 1/5. Completed M4 `0d2bb0bb4b51` on `feat/quantdinger-m0-infrastructure` on 2026-12-20 (UTC+8). M5 started that day. Research, proposals, ordinary proposals, enhanced charts, external delivery and the new cache default off.
+**53 of 56 tasks completed, 3 remain.** M0 passed 9/9. M1, M1C, M2, M3 and M4 passed 6/6 each. M2N passed 12/12. M5 passed 2/5. Completed M4 `0d2bb0bb4b51` on `feat/quantdinger-m0-infrastructure` on 2026-12-20 (UTC+8). M5 started that day. Research, proposals, ordinary proposals, enhanced charts, external delivery and the new cache default off.
 
-**Next steps.** M5-01 passed offline verification. Next up is M5-02. Live market and supplemental data, model and seven-channel pilots remain pending.
+**Next steps.** M5-02 passed offline verification. Next up is M5-03. Live market and supplemental data, model and seven-channel pilots remain pending.
 
 `P/` expands to `src/trade_plan_monitor/` and `W/` to `web/src/`. Other paths are relative to `trade-plan-monitor/`. `+` means new, `~` edit, `=` reference or existing regression. A dependency of `—` means work can start immediately.
 
@@ -18,10 +18,11 @@ Deliver a standalone package, bilingual guides and channel-specific evidence.
   - Accept when　Record permission, field, unit, publication and coverage by source. Fall back to import on unavailable access or provider failure. Distinguish failure from no news. Test 24-hour company and financial expiry and 15-minute news expiry. Never fetch automatically on expiry. Persist `fetchedAt` and `expiresAt` in SQLite. Repeat R11 with actual adapters and fake providers. Restart at 899 seconds and expire 1 second later, preserving historical reads without external requests.
   - Verified　235 supplement, grant, snapshot, report and draft tests plus 88 recovery and SDK boundary checks passed. All 6 endpoints used mock responses. News expired 1 second after restart at second 899. Company and financial records expired at 86400 seconds. History issued 0 external requests. See the [M5-01 provider record](../../docs/verification/option2-sources.md).
 
-- [ ] **M5-02 · Check both contracts and builds per batch and repeat in full**
+- [x] **M5-02 · Check both contracts and builds per batch and repeat in full**
   - Requires　M4-06, M2N-12, M5-01
-  - Files　`=scripts/generate_frontend_types.py` `~openapi.json` `~openapi.runtime-status.json` `~W/api/generated.ts` `~W/api/generated-runtime-status.ts`
+  - Files　`=scripts/generate_frontend_types.py` `=openapi.json` `=openapi.runtime-status.json` `=W/api/generated.ts` `=W/api/generated-runtime-status.ts` `+tests/integration/test_option2_profiles.py` `=tests/integration/test_openapi_snapshot.py`
   - Accept when　Run `--check` after generation with no drift. Production v2 and compatibility v1 support agreed reads and writes. Pass type checks, unit tests and both builds. Generate with each batch’s API changes and check independently. Full dependencies apply only to integrated regression.
+  - Verified　A fresh `--check` after regeneration found no changes in all 4 files. Passed 121 contract checks, 2 shared database round trips (v1 → v2 → v1 and v2 → v1 → v2), 2181 frontend tests, type checking, compatibility and production builds. Disabled drafts and notification targets remained readable across versions.
 
 - [ ] **M5-03 · Verify concurrent operations, invalidation and recovery**
   - Requires　M5-02
