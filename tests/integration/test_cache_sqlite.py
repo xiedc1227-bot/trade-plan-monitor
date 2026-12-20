@@ -260,6 +260,156 @@ def test_tushare_news_reopens_for_only_one_second_and_history_survives(tmp_path,
         db.dispose()
 
 
+def _tushare_news_runtime(calls, cache_configuration):
+    from test_research_snapshots import Runtime
+
+    from trade_plan_monitor.config import ResearchConfiguration
+
+    class Source(Runtime):
+        research_configuration = ResearchConfiguration(
+            enabled=True,
+            auto_fetch_company_data=True,
+            tushare_supplements=("anns_d",),
+            supplement_scope="test-v1",
+        )
+
+        def check_supplement(self, source):
+            self.ensure_current()
+
+        async def fetch_supplement(self, source, symbol, day):
+            calls.append(source)
+            return [
+                {
+                    "ts_code": symbol,
+                    "ann_date": "20261030",
+                    "title": "公司公告",
+                    "rec_time": "2026-10-30 12:00:00",
+                }
+            ]
+
+    Source.cache_configuration = cache_configuration
+    return Source
+
+
+@pytest.mark.parametrize("cache_enabled", [False, True])
+def test_shortened_news_ttl_after_restart_expires_locally_and_refetches_only_when_allowed(
+    tmp_path, cache_enabled
+):
+    """F11: 900 s evidence, restart at 301 s with a 300 s lifetime."""
+    from datetime import timedelta
+
+    from test_research_snapshots import API, client_for, submit, wait_job
+
+    from trade_plan_monitor.research.supplement_store import verify_sources
+    from trade_plan_monitor.state.database import create_session_factory, upgrade_database
+
+    path = tmp_path / "shortened.sqlite"
+    calls = []
+
+    def prepare(client, fetch=False):
+        job = wait_job(client, submit(client, allowFetch=fetch))
+        assert job["status"] == "SUCCEEDED", job
+        return client.get(f"{API}/snapshots/{job['resultId']}").json()
+
+    db = create_sqlite_engine(path)
+    upgrade_database(db)
+    Source = _tushare_news_runtime(calls, CacheConfiguration(enabled=cache_enabled))
+    runtime = Source(create_session_factory(db))
+    with client_for(runtime) as client:
+        original = prepare(client, True)
+        ref = original["evidence"]["collection"]["supplementSources"][0]
+        assert ref["expiresAt"] == (runtime.now() + timedelta(seconds=900)).isoformat()
+    db.dispose()
+    assert calls == ["anns_d"]
+    calls.clear()
+
+    db = create_sqlite_engine(path)
+    try:
+        sessions = create_session_factory(db)
+        Source = _tushare_news_runtime(
+            calls, CacheConfiguration(enabled=cache_enabled, news_ttl_seconds=300)
+        )
+        runtime = Source(sessions)
+        runtime.instant += timedelta(seconds=301)
+        with client_for(runtime) as client:
+            manager = client.app.state.cache_manager
+            config = runtime.research_configuration
+            with sessions() as session, pytest.raises(StaleReadError):
+                verify_sources(session, original, config, runtime, manager)
+            expired = prepare(client)
+            assert expired["newsStatus"] == "not_configured"
+            assert {"field": "anns_d", "code": "SUPPLEMENT_EXPIRED"} in expired["diagnostics"]
+            assert not expired["evidence"]["collection"].get("supplementSources")
+            assert not calls and runtime.calls == 0
+            # The original remains available for historical review only.
+            assert client.get(f"{API}/snapshots/{original['snapshotId']}").json() == original
+            refreshed = prepare(client, True)
+            assert refreshed["newsStatus"] == "headline_only"
+            assert calls == ["anns_d"]
+            fresh = refreshed["evidence"]["collection"]["supplementSources"][0]
+            assert fresh["fetchedAt"] == runtime.now().isoformat()
+            assert fresh["expiresAt"] == (runtime.now() + timedelta(seconds=300)).isoformat()
+            with sessions() as session:
+                verify_sources(session, refreshed, config, runtime, manager)
+            with sessions() as session, pytest.raises(StaleReadError):
+                verify_sources(session, original, config, runtime, manager)
+    finally:
+        db.dispose()
+
+
+@pytest.mark.parametrize("cache_enabled", [False, True])
+def test_lengthened_news_ttl_never_extends_the_saved_deadline(tmp_path, cache_enabled):
+    from datetime import timedelta
+
+    from test_research_snapshots import API, client_for, submit, wait_job
+
+    from trade_plan_monitor.research.supplement_store import verify_sources
+    from trade_plan_monitor.state.database import create_session_factory, upgrade_database
+
+    path = tmp_path / "lengthened.sqlite"
+    calls = []
+
+    def prepare(client, fetch=False):
+        job = wait_job(client, submit(client, allowFetch=fetch))
+        assert job["status"] == "SUCCEEDED", job
+        return client.get(f"{API}/snapshots/{job['resultId']}").json()
+
+    db = create_sqlite_engine(path)
+    upgrade_database(db)
+    Source = _tushare_news_runtime(
+        calls, CacheConfiguration(enabled=cache_enabled, news_ttl_seconds=300)
+    )
+    runtime = Source(create_session_factory(db))
+    with client_for(runtime) as client:
+        original = prepare(client, True)
+        ref = original["evidence"]["collection"]["supplementSources"][0]
+        assert ref["expiresAt"] == (runtime.now() + timedelta(seconds=300)).isoformat()
+    db.dispose()
+    calls.clear()
+
+    db = create_sqlite_engine(path)
+    try:
+        sessions = create_session_factory(db)
+        Source = _tushare_news_runtime(calls, CacheConfiguration(enabled=cache_enabled))
+        runtime = Source(sessions)
+        runtime.instant += timedelta(seconds=299)
+        with client_for(runtime) as client:
+            manager = client.app.state.cache_manager
+            config = runtime.research_configuration
+            current = prepare(client)
+            assert current["evidence"]["collection"]["supplementSources"] == [ref]
+            with sessions() as session:
+                verify_sources(session, original, config, runtime, manager)
+            runtime.instant += timedelta(seconds=1)
+            expired = prepare(client)
+            assert {"field": "anns_d", "code": "SUPPLEMENT_EXPIRED"} in expired["diagnostics"]
+            with sessions() as session, pytest.raises(StaleReadError):
+                verify_sources(session, original, config, runtime, manager)
+            assert not calls
+    finally:
+        db.dispose()
+
+
 @pytest.mark.parametrize("endpoint", ["namechange", "daily_basic"])
 def test_tushare_expiry_permissions_and_late_publication(tmp_path, endpoint):
     from datetime import datetime, timedelta

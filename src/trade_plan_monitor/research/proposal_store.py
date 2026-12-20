@@ -141,9 +141,11 @@ class ProposalStore:
         *,
         ordinary_rules_enabled: bool = False,
         research_config=None,
+        cache=None,
     ):
         self.ordinary_rules_enabled = ordinary_rules_enabled
         self._research_config = research_config
+        self._cache = cache
         self.sessions = sessions
         self._access = access
         self._binding = binding
@@ -186,7 +188,7 @@ class ProposalStore:
             history, access.now()
         ):
             raise ConfirmationRequired
-        verify_sources(session, snapshot, self._research_config, access)
+        verify_sources(session, snapshot, self._research_config, access, self._cache)
         position = freeze_position(session, row.symbol, command, clock=access.now)
         if self.ordinary_rules_enabled:
             certified = DailySeries.model_validate(history["series"])

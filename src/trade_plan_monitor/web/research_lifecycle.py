@@ -64,6 +64,7 @@ class ReportLifecycle:
             self._binding,
             ordinary_rules_enabled=config.ordinary_rules_enabled,
             research_config=config,
+            cache=cache,
         )
         self.imports = ProposalImports(self.proposals, self.capabilities)
 
@@ -112,7 +113,7 @@ class ReportLifecycle:
             access.ensure_local_current()
             if snapshot["evidence"]["collection"].get("supplementSources"):
                 with self._sessions() as session:
-                    verify_sources(session, snapshot, self._config, access)
+                    verify_sources(session, snapshot, self._config, access, self._cache)
             if not history_is_current(history, access.now()):
                 raise ConfirmationRequired
 

@@ -35,11 +35,28 @@ def _scope(config, source):
     return content_hash(["tushare", config.supplement_scope, source])
 
 
-def _fresh(row, scope, now):
+def _lifetime(cache, source):
+    """Current configured bound in seconds, or None when no cache policy is supplied."""
+    return cache.supplement_ttl(_namespace(source)) if cache is not None else None
+
+
+def _deadline(row, lifetime):
+    """The earlier of the persisted expiry and the currently configured lifetime.
+
+    A shortened configuration takes effect for stored evidence immediately. A longer
+    one never extends the deadline saved at collection time.
+    """
+    expires = datetime.fromisoformat(row.expires)
+    if lifetime is None:
+        return expires
+    return min(expires, datetime.fromisoformat(row.fetched) + timedelta(seconds=lifetime))
+
+
+def _fresh(row, scope, now, lifetime=None):
     return (
         row is not None
         and row.scope == scope
-        and datetime.fromisoformat(row.fetched) <= now < datetime.fromisoformat(row.expires)
+        and datetime.fromisoformat(row.fetched) <= now < _deadline(row, lifetime)
     )
 
 
@@ -47,8 +64,12 @@ def _reference(source, digest, fetched, expires):
     return {"source": source, "digest": digest, "fetchedAt": fetched, "expiresAt": expires}
 
 
-def verify_sources(session, snapshot, config, access):
-    """Check the current rights, absolute lifetime and newest source revision on every use."""
+def verify_sources(session, snapshot, config, access, cache=None):
+    """Check the current rights, absolute lifetime and newest source revision on every use.
+
+    Pass the cache manager so the current lifetime configuration bounds the saved expiry,
+    exactly as collection and the read-through cache do.
+    """
     refs = snapshot["evidence"]["collection"].get("supplementSources", [])
     repo = ResearchRepository(session)
     for ref in refs:
@@ -56,7 +77,7 @@ def verify_sources(session, snapshot, config, access):
         scope = _scope(config, source)
         access.check_supplement(source)
         row = repo.latest_supplement(snapshot["symbol"], snapshot["tradeDate"], source)
-        if not _fresh(row, scope, access.now()) or ref != _reference(
+        if not _fresh(row, scope, access.now(), _lifetime(cache, source)) or ref != _reference(
             source, row.content_hash, row.fetched, row.expires
         ):
             raise StaleReadError("supplement changed or expired")
@@ -70,6 +91,7 @@ class SupplementBatch:
     refs: list[dict] = field(default_factory=list)
     diagnostics: list[dict[str, str]] = field(default_factory=list)
     pending: list[tuple[str, str | None, ResearchDocument]] = field(default_factory=list)
+    cache: object | None = None
 
     def publish(self, session, snapshot, config, access):
         repo = ResearchRepository(session)
@@ -78,7 +100,7 @@ class SupplementBatch:
             if (row.content_hash if row else None) != expected:
                 raise StaleReadError("late supplement")
             repo.append_document(document)
-        verify_sources(session, snapshot, config, access)
+        verify_sources(session, snapshot, config, access, self.cache)
 
     def add(self, source, symbol, day, rows, when, scope, previous, lifetime):
         sample = normalize(source, symbol, day, rows, fetched_at=when)
@@ -136,7 +158,7 @@ class SupplementStore:
                 raise StaleReadError("wrong supplement")
             return SupplementIn.model_validate(body["sample"])
 
-    async def _cached(self, row, symbol, day, source):
+    async def _cached(self, row, symbol, day, source, deadline):
         async def load():
             return await to_thread.run_sync(self._load, row, symbol, source)
 
@@ -153,13 +175,14 @@ class SupplementStore:
             key,
             load,
             fetched_at=datetime.fromisoformat(row.fetched).timestamp(),
-            expires_at=datetime.fromisoformat(row.expires).timestamp(),
+            expires_at=deadline.timestamp(),
         )
 
     async def collect(self, symbol, day, access, before_fetch=None):
-        batch = SupplementBatch()
+        batch = SupplementBatch(cache=self.cache)
         for source in self.config.tushare_supplements:
             scope = _scope(self.config, source)
+            lifetime = _lifetime(self.cache, source)
             try:
                 recheck = False
                 try:
@@ -173,8 +196,10 @@ class SupplementStore:
                         raise
                     recheck = True
                 row = await to_thread.run_sync(self._latest, symbol, day.isoformat(), source)
-                if not recheck and _fresh(row, scope, access.now()):
-                    batch.samples[source] = await self._cached(row, symbol, day.isoformat(), source)
+                if not recheck and _fresh(row, scope, access.now(), lifetime):
+                    batch.samples[source] = await self._cached(
+                        row, symbol, day.isoformat(), source, _deadline(row, lifetime)
+                    )
                     batch.refs.append(
                         _reference(source, row.content_hash, row.fetched, row.expires)
                     )
@@ -196,7 +221,7 @@ class SupplementStore:
                     access.now(),
                     scope,
                     row.content_hash if row else None,
-                    self.cache.supplement_ttl(_namespace(source)),
+                    lifetime,
                 )
             except (ResearchMarketError, SupplementError) as exc:
                 if exc.code in {"MARKET_ADMISSION_CHANGED", "RESEARCH_GENERATION_CHANGED"}:
