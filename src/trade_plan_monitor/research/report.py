@@ -41,7 +41,13 @@ def build_report_prompt(snapshot: dict, max_input_chars: int) -> ReportPrompt:
         raise ReportError("RESEARCH_INPUT_TOO_LONG") from None
     except KeyError, TypeError, ValueError:
         raise ReportError("RESEARCH_EVIDENCE_INVALID") from None
-    return ReportPrompt(prompt.system, prompt.evidence, prompt.omissions, research.evidence_ids)
+    # A withheld observation was never previewed, so it cannot support a claim.
+    return ReportPrompt(
+        prompt.system,
+        prompt.evidence,
+        prompt.omissions,
+        research.evidence_ids - prompt.withheld_ids,
+    )
 
 
 _SHORT_ENTRY = re.compile(

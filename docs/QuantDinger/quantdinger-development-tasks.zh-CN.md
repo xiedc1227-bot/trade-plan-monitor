@@ -5,7 +5,7 @@
 <!-- repair-progress -->
 ## 复审修复与独立验收
 
-**6/19 已通过** · P1 6/8 · P2 0/11 · [评审报告](quantdinger-implementation-review.zh-CN.md)
+**7/19 已通过** · P1 7/8 · P2 0/11 · [评审报告](quantdinger-implementation-review.zh-CN.md)
 
 以下按 F01 至 F19 记录离线复验结果。下方原始记录保留 `f090d3bf` 评审时的状态和行号。每项可用 `git log --grep=F01` 替换编号追溯代码与测试。真实服务试点仍需单独验收。
 
@@ -17,7 +17,7 @@
 | [F04](quantdinger-implementation-review.zh-CN.md#f04) | P1 | M1-03 / M5-03 | 生产复权因子更正没有传递到研究序列 | 生产观察器收到同源因子更正后阻止带入，重建前不显示旧图。缓存开关两组均返回 409，历史报告和旧图不变。 (38 项通过, `test_option2_cache.py`, `test_series_store.py`) |
 | [F05](quantdinger-implementation-review.zh-CN.md#f05) | P1 | M2N-04 / M2N-05 / M5-03 | 最后一次外发检查会沿用已经失效的准入 | 在发送开始的写事务内复核来源、事件、目标、代次与租约。撤销先提交时未外发，网络传输期间不占写锁。 (243 项通过, `test_external_send_boundary.py`, `test_external_recovery.py`, `test_s3_notification_kill_restart.py`) |
 | [F06](quantdinger-implementation-review.zh-CN.md#f06) | P1 | M2N-04 / M2N-08 | 邮件登录期间失效的提醒仍会交付正文 | 两种 SMTP 连接登录后再次核验租约与收件快照。失效时未交付正文，已交付后超时保留 UNKNOWN。 (268 项通过, `test_external_email_final_admission.py`, `test_post_login_authority.py`, `test_external_email.py`) |
-| [F07](quantdinger-implementation-review.zh-CN.md#f07) | P1 | M1-04 / M2-01 / M2-03 | 导入摘要中的账号、成本和密钥样例可进入模型请求 | 待验收 |
+| [F07](quantdinger-implementation-review.zh-CN.md#f07) | P1 | M1-04 / M2-01 / M2-03 | 导入摘要中的账号、成本和密钥样例可进入模型请求 | 按字段剔除账户及成本，凭据样例拒绝预览。嵌套、中文及转义测试均未泄漏，普通新闻保留且发送与预览一致。 (485 项通过, `test_cn_prompt.py`, `test_research_report_privacy.py`, `test_research_reports.py`) |
 | [F08](quantdinger-implementation-review.zh-CN.md#f08) | P1 | M0-02 / M2-03 / M2-06 | 无依据价位和开空表述能出现在核验后的报告中 | 待验收 |
 | [F09](quantdinger-implementation-review.zh-CN.md#f09) | P2 | M2N-03 / M2N-05 / M5-04 | 单个目标关闭写入失败后，恢复时可能补发关闭期事件 | 待验收 |
 | [F10](quantdinger-implementation-review.zh-CN.md#f10) | P2 | M1-02 / M1-06 | 无启用计划的标的缺少独立停牌取证路径 | 待验收 |

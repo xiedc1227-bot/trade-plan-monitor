@@ -5,7 +5,7 @@
 <!-- repair-progress -->
 ## Review fixes and independent verification
 
-**6/19 passed** · P1 6/8 · P2 0/11 · [Task list](quantdinger-development-tasks.md)
+**7/19 passed** · P1 7/8 · P2 0/11 · [Task list](quantdinger-development-tasks.md)
 
 These rows track offline verification from F01 through F19. The original records below retain the status and line numbers at `f090d3bf`. Substitute the finding ID in `git log --grep=F01` to locate each change and its tests. Live pilots require separate acceptance.
 
@@ -17,7 +17,7 @@ These rows track offline verification from F01 through F19. The original records
 | [F04](#f04) | P1 | M1-03 / M5-03 | Production factor corrections do not invalidate research series | A same-source correction through the production observer blocked transfer and hid the stale chart pending rebuild. Transfer returned 409 with cache on and off. Historical reports and charts stayed intact. (38 passed, `test_option2_cache.py`, `test_series_store.py`) |
 | [F05](#f05) | P1 | M2N-04 / M2N-05 / M5-03 | The final delivery check can use stale approval | Recheck source, event, target, generation and lease in the send-start transaction. Earlier revocation prevented delivery. Network I/O held no writer lock. (243 passed, `test_external_send_boundary.py`, `test_external_recovery.py`, `test_s3_notification_kill_restart.py`) |
 | [F06](#f06) | P1 | M2N-04 / M2N-08 | SMTP can deliver an alert invalidated during login | Both SMTP modes recheck lease and recipient after login. Invalidation stopped submission. A timeout after submission retained UNKNOWN. (268 passed, `test_external_email_final_admission.py`, `test_post_login_authority.py`, `test_external_email.py`) |
-| [F07](#f07) | P1 | M1-04 / M2-01 / M2-03 | Account, cost and key fields in imported text can reach the model | Pending |
+| [F07](#f07) | P1 | M1-04 / M2-01 / M2-03 | Account, cost and key fields in imported text can reach the model | Withhold account and cost fields and reject previews containing credentials. Nested, Chinese and escaped samples stayed private. Public news remained and outbound bytes matched the preview. (485 passed, `test_cn_prompt.py`, `test_research_report_privacy.py`, `test_research_reports.py`) |
 | [F08](#f08) | P1 | M0-02 / M2-03 / M2-06 | Unsupported prices and short-entry language survive report checks | Pending |
 | [F09](#f09) | P2 | M2N-03 / M2N-05 / M5-04 | Failed target disablement can replay events from the disabled interval | Pending |
 | [F10](#f10) | P2 | M1-02 / M1-06 | Symbols without active plans lack independent suspension proof | Pending |
