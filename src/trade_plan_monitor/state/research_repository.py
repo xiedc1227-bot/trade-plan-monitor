@@ -251,6 +251,70 @@ def stage_suspension_change(
         session.flush()
 
 
+def _observed_factor_patch(session: Session, symbol: str, factors) -> tuple | None:
+    """Compare a verified Tushare factor receipt with the effective published basis.
+
+    Only dates that the published same-source series actually carries are
+    comparable. Absent observations never imply a change, and an unreadable
+    series is left to the read path, which already refuses to serve it.
+    """
+    head = session.get(MarketSeriesHead, (symbol, "DAILY", "Tushare"), populate_existing=True)
+    if head is None or not factors:
+        return None
+    row = session.get(MarketSeries, head.series_hash)
+    if row is None or row.symbol != symbol or row.source != "Tushare":
+        return None
+    try:
+        body = json.loads(row.payload)
+        changes = json.loads(head.changes_json)
+    except ValueError:
+        return None
+    if (
+        not isinstance(body, dict)
+        or not isinstance(changes, dict)
+        or content_hash(body) != head.series_hash
+        or body.get("symbol") != symbol
+        or body.get("provider") != "Tushare"
+        or not isinstance(body.get("factors"), dict)
+    ):
+        return None
+    published = body["factors"]
+    effective = {**published, **changes.get("factors", {})}
+    patch = {}
+    for day, factor in factors.items():
+        if not isinstance(day, date) or not isinstance(factor, Decimal):
+            continue
+        stamp = day.isoformat()
+        if stamp not in published or not head.first_date <= stamp <= head.last_date:
+            continue
+        if not factor.is_finite() or factor <= 0:
+            continue
+        if Decimal(str(effective[stamp])) != factor:
+            patch[stamp] = _wire(factor)
+    return (head, changes, patch) if patch else None
+
+
+def observed_factors_changed(session: Session, symbol: str, factors) -> bool:
+    """Read-only probe so unchanged receipts never take the writer lock."""
+    return _observed_factor_patch(session, symbol, factors) is not None
+
+
+def stage_observed_factors(session: Session, symbol: str, factors) -> bool:
+    """Fence a verified factor change in the caller's write transaction.
+
+    Call after acquiring the writer lock. Equal values (including a differently
+    scaled decimal) are not a change and do not advance the source revision.
+    """
+    found = _observed_factor_patch(session, symbol, factors)
+    if found is None:
+        return False
+    head, changes, patch = found
+    changes.setdefault("factors", {}).update(patch)
+    _mark_dirty(head, changes)
+    session.flush()
+    return True
+
+
 def stage_market_changes(session: Session, *, bars=(), days=()) -> None:
     """Fence changed daily source rows and calendar evidence in the original write transaction."""
     by_symbol: dict[str, dict] = {}

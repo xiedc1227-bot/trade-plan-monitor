@@ -221,6 +221,10 @@ from trade_plan_monitor.state.repositories import (
     MarketHistoryRepository,
     MarketReferenceRepository,
 )
+from trade_plan_monitor.state.research_repository import (
+    observed_factors_changed,
+    stage_observed_factors,
+)
 
 _REFERENCE_DAYS = 366
 _DAILY_CALENDAR_MAX_DAYS = 3000
@@ -4694,15 +4698,23 @@ class ProductionMonitorPipeline:
             and state.coverage.generation == self.suspension_generation())
 
     def _accept_suspension_factors(self, symbol, start, end, factors, received):
-        """Actual factor normalization enlists guard invalidation before publishing its result."""
+        """Actual factor normalization enlists invalidation before publishing its result.
+
+        The same verified Tushare receipt also fences the published research
+        series: a changed factor on a date that series carries marks its head
+        dirty in this transaction, so no current read keeps the old basis.
+        """
         if not self._decision_commit_current():
             raise RecoveryAdmissionChangedError("factor source changed")
         exchange = {"SH": "SSE", "SZ": "SZSE", "BJ": "BSE"}[symbol[-2:]]
         with self._work() as work:
             guards = work.daily.list(symbol=symbol, kind="BUY_SUSPENSION")
-            if not guards:
+            if not guards and not observed_factors_changed(
+                    work.daily.session, symbol, factors):
                 return
             work.daily.lock_symbol(symbol)
+            # Re-read under the writer lock; a competing rebuild may have published.
+            stage_observed_factors(work.daily.session, symbol, factors)
             guards = work.daily.list(symbol=symbol, kind="BUY_SUSPENSION")
             today = work.references.list_trading_days(exchange, received.date(), received.date())
             anchor_day = (None if not today else received.date() if today[0].is_open

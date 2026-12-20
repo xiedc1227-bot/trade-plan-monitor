@@ -6,11 +6,14 @@ import tracemalloc
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from decimal import Decimal
+from functools import partial
 from hashlib import sha256
 from threading import Barrier, Event
 from time import perf_counter_ns
+from types import SimpleNamespace
 from unittest.mock import patch
 
+import pandas as pd
 import pytest
 from research_proposal_fixture import (
     OfflineModel,
@@ -31,8 +34,13 @@ from test_research_snapshots import runtime as runtime
 from trade_plan_monitor.cache import Namespace
 from trade_plan_monitor.cache.memory import MemoryStore
 from trade_plan_monitor.config import CacheConfiguration, ChartConfiguration
+from trade_plan_monitor.market_data.tushare import TushareMarketDataProvider
 from trade_plan_monitor.research.imports import ProposalImports
+from trade_plan_monitor.runtime.production import ProductionMonitorPipeline
+from trade_plan_monitor.runtime.recovery import RecoveryAdmissionChangedError
+from trade_plan_monitor.state.research_models import MarketSeriesHead
 from trade_plan_monitor.state.research_repository import ResearchRepository
+from trade_plan_monitor.state.unit_of_work import SqlAlchemyUnitOfWork
 
 
 @pytest.fixture
@@ -239,4 +247,129 @@ def test_delayed_proposal_cannot_revive_dirty_or_revised_inputs(runtime, history
         assert readers["report"]().json() == report
         assert readers["proposal"]().json() == late
         transfer(restarted, proposal, status=409)
+    assert runtime.calls == 1
+
+
+OBSERVED = tuple(DAY - timedelta(days=n) for n in (5, 4, 3))
+
+
+class FactorSDK:
+    """Only the SDK response is simulated; normalization stays in the real adapter."""
+
+    factors = ("1", "1", "1")
+
+    def __init__(self):
+        self.calls = 0
+
+    def adj_factor(self, **kwargs):
+        self.calls += 1
+        assert kwargs["ts_code"] == SYMBOL
+        return pd.DataFrame(
+            [
+                {"ts_code": SYMBOL, "trade_date": day.strftime("%Y%m%d"), "adj_factor": value}
+                for day, value in zip(OBSERVED, self.factors, strict=True)
+            ]
+        )
+
+
+def _production_observer(runtime, current=lambda: True):
+    """Real Tushare adapter wired to the production pipeline's factor observer."""
+    sdk = FactorSDK()
+    owner = SimpleNamespace(
+        _decision_commit_current=current,
+        _work=lambda: SqlAlchemyUnitOfWork(runtime.research_sessions),
+    )
+    provider = TushareMarketDataProvider(
+        sdk,
+        now=runtime.now,
+        is_open_on=lambda _: True,
+        adjustment_observer=partial(
+            ProductionMonitorPipeline._accept_suspension_factors, owner
+        ),
+    )
+
+    def observe(*factors):
+        sdk.factors = factors
+        return provider.daily_adjustment_factors(SYMBOL, OBSERVED[0], OBSERVED[-1])
+
+    return observe, sdk
+
+
+def _head(runtime):
+    with runtime.research_sessions() as session:
+        head = session.get(MarketSeriesHead, (SYMBOL, "DAILY", "Tushare"))
+        return head.source_revision, head.published_revision, head.dirty, head.series_hash
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+def test_production_factor_observation_invalidates_research_series(runtime, history, enabled):
+    """F04: a verified [1,1,1] -> [1,2,1] receipt must fence the published series."""
+    reopen, proposal = history
+    runtime.cache_configuration = CacheConfiguration(enabled=enabled)
+    with reopen() as client:
+        readers = _readers(client, proposal)
+        report = readers["report"]().json()
+        original = readers["chart"]().json()
+        published = _head(runtime)
+        assert published[2] is False and published[0] == published[1]
+
+        # Same values, differently scaled, are not a change and take no revision.
+        observe, sdk = _production_observer(runtime)
+        factors, _ = observe("1.000", "1", "1.0")
+        assert set(factors.values()) == {Decimal("1")}
+        assert _head(runtime) == published
+        assert readers["chart"]().json() == original
+        assert readers["proposal"]().json()["importable"]
+
+        # A source fence lost before commit rolls the staged invalidation back.
+        answers = iter((True, False))
+        stale, _ = _production_observer(runtime, current=lambda: next(answers))
+        with pytest.raises(RecoveryAdmissionChangedError):
+            stale("1", "2", "1")
+        assert _head(runtime) == published
+        assert readers["chart"]().json() == original
+
+        # The verified change is staged in the observer's own write transaction.
+        factors, _ = observe("1", "2", "1")
+        assert factors[OBSERVED[1]] == Decimal("2") and sdk.calls == 2
+        revision, current_revision, dirty, digest = _head(runtime)
+        assert dirty and revision == published[0] + 1
+        assert current_revision == published[1] and digest == published[3]
+
+        # Rebuild pending: no current chart and the old proposal cannot be carried over.
+        dirty_chart = readers["chart"]().json()
+        assert not dirty_chart["items"]
+        assert "SERIES_REFRESH_PENDING" in {gap["code"] for gap in dirty_chart["gaps"]}
+        late = readers["proposal"]().json()
+        assert not late["importable"] and late["sectionA"] == proposal["sectionA"]
+        assert "RESEARCH_INPUT_CHANGED" in late["reasonCodes"]
+        transfer(client, proposal, status=409)
+
+        # Repeating the same receipt while dirty does not advance the revision again.
+        observe("1", "2", "1")
+        assert _head(runtime)[0] == revision
+
+        # Local rebuild from the corrected factors, without another market fetch.
+        new = snapshot(client, wait_job(client, submit(client)))
+        assert new["seriesHash"] != original["seriesHash"]
+        assert new["sourceRevision"] == revision
+        current = readers["chart"]().json()
+        assert len(current["items"]) == len(original["items"])
+        assert current["items"][-1]["time"] == original["items"][-1]["time"]
+        assert (
+            current["items"][-1]["indicators"]["MA20"]
+            != original["items"][-1]["indicators"]["MA20"]
+        )
+        rebuilt = _head(runtime)
+        assert rebuilt[2] is False and rebuilt[0] == rebuilt[1] == revision
+
+        # The rebuilt basis already carries the observation; it is now the same data.
+        observe("1", "2", "1")
+        assert _head(runtime) == rebuilt
+
+        # History keeps its pinned values; the old proposal stays non-importable.
+        assert readers["report"]().json() == report
+        assert chart(client, snapshotId=report["snapshotId"]).json()["items"] == original["items"]
+        assert readers["proposal"]().json() == late
+        transfer(client, proposal, status=409)
     assert runtime.calls == 1
