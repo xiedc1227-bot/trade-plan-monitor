@@ -6,7 +6,7 @@ from decimal import Decimal
 from hashlib import sha256
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import literal_column, select
 from sqlalchemy.orm import Session
 
 from trade_plan_monitor.state.models import ActivePlan
@@ -139,9 +139,36 @@ class ResearchRepository:
         self.session.add(document)
         self.session.flush()
 
-    def report_page(
-        self, symbol: str, limit: int, cursor: str | None
-    ) -> list[ResearchDocument]:
+    def current_input(self, identifier: str, digest: str) -> dict:
+        """A new position, cap or selection supersedes earlier inputs for that symbol.
+
+        The documents are append-only. SQLite insertion order also orders two
+        confirmations in the same clock tick. Call after reserving the writer on
+        mutations so the current-leaf check and child append are indivisible.
+        """
+        row = ResearchDocument
+        document = self.get_document(identifier)
+        kinds = ("PLAN_INPUT", "CONFIRMED_INPUT")
+        if not document or document.kind not in kinds or document.content_hash != digest:
+            raise ValueError("unknown input revision")
+        latest = self.session.scalar(
+            select(row.document_id)
+            .where(row.symbol == document.symbol, row.kind.in_(kinds))
+            .order_by(literal_column("rowid").desc())
+            .limit(1)
+        )
+        payload = json.loads(document.payload)
+        if (
+            latest != identifier
+            or payload.get("inputId") != identifier
+            or document.schema_version != "plan-input-v1"
+            or document.parent_id != payload.get("parentInputId", payload.get("reportId"))
+            or (payload.get("status") == "CONFIRMED") != (document.kind == "CONFIRMED_INPUT")
+        ):
+            raise ValueError("superseded input")
+        return payload
+
+    def report_page(self, symbol: str, limit: int, cursor: str | None) -> list[ResearchDocument]:
         """Use a stable keyset so an intervening insertion cannot shift the next page."""
         row = ResearchDocument
         query = select(row).where(row.kind == "REPORT", row.symbol == symbol)

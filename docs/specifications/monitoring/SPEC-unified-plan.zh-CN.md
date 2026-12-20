@@ -731,3 +731,20 @@ OpenAPI 快照 SHA-256：`cec49b90cfd87f8c1df3e334b8c3be0236d2b37a0726417e3ecc03
 - 兼容监控 v1 生成 TypeScript SHA-256：`f949ea15e15f8c49b07c595bd71611964aded131373208be12b498a6f2790f2c`
 - 安装式监控 v2 OpenAPI 快照 SHA-256：`b9081f1ffd4f6e80c38132c3a329f081996fa2a0a18e497b2b0b8db02d414c66`
 - 安装式监控 v2 生成 TypeScript SHA-256：`6b5b4ed616d692f3d2a8c7c0bc1990cccb1d16fd56517dda2cd6d779037dd3c6`
+
+### M3-05 · 交易计划建议与带入准备
+
+`POST /api/v1/research/plan-inputs` 接受 `reportId`、`reportHash`、`PLAN_PROPOSAL` 绑定（`providerId`、`modelBindingHash`）、`templateVersion`（`cn-daily-plan-v1`）、`asOfTradeDate`、`positionSource`、`inventoryRevision`、`currentQty` 和 `maxQty`。`maxQty` 为不超过 9 位的正整数，须为 100 股的整数倍，可用上限最大为 999999900 股。`REGISTERED` 要求 `coreQty` 和当前模拟账本修订，零仓也适用。`MANUAL` 要求账本未登记且修订为 `null`。可选的 `tacticalQty` 必须等于当前持仓减核心仓。`costFen` 只在本机使用。查询日仅提供可卖量上下文。服务端冻结启用修订并返回 `PENDING`、`inputId`、`inputHash`、`position` 与 `candidates`。
+
+`POST /api/v1/research/plan-inputs/{inputId}/confirm` 要求当前 `inputHash`、`modelBindingHash`、非空 `selectedCandidates` 及 `excludedCandidateIds`。两组须覆盖全部候选，不得重复或交叠。每个入选 `candidateId` 须匹配其 `levelId`、顺序一致的 `evidenceRefs`、整数分 `priceFen` 和 `purpose`（`SEVERE_EXIT` 或 `REMINDER`）。只有一个修订可成功，返回 `CONFIRMED`、新 `inputId` 和 `inputHash`、实际 `requestBody` 与 `previewHash`。准备及确认均不调用模型。
+
+`POST /api/v1/research/proposals` 要求已确认的 `inputId`、`inputHash`、`previewHash`、`providerId` 和 `modelBindingHash`。返回 202 和 `jobId`。仅确认的候选进入请求。`GET /api/v1/research/jobs/{jobId}` 在成功后提供 `resultId`。将其作为 `proposalId` 调用 `GET /api/v1/research/proposals/{proposalId}`，读取 `proposalHash`、`sectionA`、`sectionB`、`rules`、`importable` 和 `reasonCodes`。模型未选规则或输入已失效时，结果仅供查看。
+
+`POST /api/v1/research/proposals/{proposalId}/prepare-import` 接受 `proposalHash` 与 `EXTRACT_PLAN` 绑定（`providerId`、`modelBindingHash`）。复核报告、行情、模拟账本、启用版本、规则、`canImport` 和 `maxInputChars` 后，返回 `importId`、只含 `sectionA` 的 `sourceText` 及其 UTF-8 字节的 `sourceHash`。此步骤仅记录来源，不执行提取、创建草稿、启用或交易。
+
+所有写入均要求 `Idempotency-Key`。同步成功返回 200。幂等键冲突、修订过期或输入未确认返回 409。参数无效、选择伪造或无可用规则返回 422。
+
+- 兼容监控 v1 OpenAPI 快照 SHA-256：`f43b8c1ae09ab41136d931fbfc83cff4a3f41791a2e10767cd131f6a51d40f0a`
+- 兼容监控 v1 生成 TypeScript SHA-256：`242808169028615ce4f73ba7a6d39d177a98a9dc11ff5ab87777b89aada684e2`
+- 安装式监控 v2 OpenAPI 快照 SHA-256：`85b9d90df42cd79edd5fad63529b761c1600afd01ee10ff910c0ac129b1afa40`
+- 安装式监控 v2 生成 TypeScript SHA-256：`46356c19e466a4fd1512d3c0adaf3bc088b42426bd77ba4a352f9c1fcf25fba9`

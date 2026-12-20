@@ -37079,6 +37079,132 @@
         "title": "PlanExtractionView",
         "type": "object"
       },
+      "PlanInputCommand": {
+        "additionalProperties": false,
+        "description": "The symbol comes from the report. No client-supplied activation or sellability.",
+        "properties": {
+          "asOfTradeDate": {
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+            "title": "Asoftradedate",
+            "type": "string"
+          },
+          "coreQty": {
+            "anyOf": [
+              {
+                "maximum": 9007199254740991.0,
+                "minimum": 0.0,
+                "multipleOf": 100.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Coreqty"
+          },
+          "costFen": {
+            "anyOf": [
+              {
+                "maximum": 9007199254740991.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Costfen"
+          },
+          "currentQty": {
+            "maximum": 9007199254740991.0,
+            "minimum": 0.0,
+            "multipleOf": 100.0,
+            "title": "Currentqty",
+            "type": "integer"
+          },
+          "inventoryRevision": {
+            "anyOf": [
+              {
+                "maximum": 9007199254740991.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inventoryrevision"
+          },
+          "maxQty": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 999999999.0,
+            "multipleOf": 100.0,
+            "title": "Maxqty",
+            "type": "integer"
+          },
+          "modelBindingHash": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Modelbindinghash",
+            "type": "string"
+          },
+          "positionSource": {
+            "enum": [
+              "REGISTERED",
+              "MANUAL"
+            ],
+            "title": "Positionsource",
+            "type": "string"
+          },
+          "providerId": {
+            "pattern": "^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$",
+            "title": "Providerid",
+            "type": "string"
+          },
+          "reportHash": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Reporthash",
+            "type": "string"
+          },
+          "reportId": {
+            "pattern": "^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$",
+            "title": "Reportid",
+            "type": "string"
+          },
+          "tacticalQty": {
+            "anyOf": [
+              {
+                "maximum": 9007199254740991.0,
+                "minimum": 0.0,
+                "multipleOf": 100.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tacticalqty"
+          },
+          "templateVersion": {
+            "const": "cn-daily-plan-v1",
+            "title": "Templateversion",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reportId",
+          "reportHash",
+          "providerId",
+          "modelBindingHash",
+          "asOfTradeDate",
+          "positionSource",
+          "inventoryRevision",
+          "currentQty",
+          "maxQty",
+          "templateVersion"
+        ],
+        "title": "PlanInputCommand",
+        "type": "object"
+      },
       "PlanMappingView": {
         "additionalProperties": false,
         "properties": {
@@ -42268,6 +42394,46 @@
         "title": "ResearchConditionEvidence",
         "type": "object"
       },
+      "ResearchConfirmation": {
+        "additionalProperties": false,
+        "properties": {
+          "excludedCandidateIds": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 11,
+            "title": "Excludedcandidateids",
+            "type": "array"
+          },
+          "inputHash": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Inputhash",
+            "type": "string"
+          },
+          "modelBindingHash": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Modelbindinghash",
+            "type": "string"
+          },
+          "selectedCandidates": {
+            "items": {
+              "$ref": "#/components/schemas/ResearchSelection"
+            },
+            "maxItems": 11,
+            "minItems": 1,
+            "title": "Selectedcandidates",
+            "type": "array"
+          }
+        },
+        "required": [
+          "inputHash",
+          "modelBindingHash",
+          "selectedCandidates",
+          "excludedCandidateIds"
+        ],
+        "title": "ResearchConfirmation",
+        "type": "object"
+      },
       "ResearchDeactivate": {
         "additionalProperties": false,
         "properties": {
@@ -42876,6 +43042,59 @@
         "title": "ResearchFactor",
         "type": "object"
       },
+      "ResearchImportCommand": {
+        "additionalProperties": false,
+        "properties": {
+          "modelBindingHash": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Modelbindinghash",
+            "type": "string"
+          },
+          "proposalHash": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Proposalhash",
+            "type": "string"
+          },
+          "providerId": {
+            "pattern": "^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$",
+            "title": "Providerid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "providerId",
+          "modelBindingHash",
+          "proposalHash"
+        ],
+        "title": "ResearchImportCommand",
+        "type": "object"
+      },
+      "ResearchImportSource": {
+        "additionalProperties": false,
+        "properties": {
+          "importId": {
+            "pattern": "^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$",
+            "title": "Importid",
+            "type": "string"
+          },
+          "sourceHash": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Sourcehash",
+            "type": "string"
+          },
+          "sourceText": {
+            "title": "Sourcetext",
+            "type": "string"
+          }
+        },
+        "required": [
+          "importId",
+          "sourceText",
+          "sourceHash"
+        ],
+        "title": "ResearchImportSource",
+        "type": "object"
+      },
       "ResearchJobView": {
         "additionalProperties": false,
         "properties": {
@@ -43353,6 +43572,156 @@
         "title": "ResearchOperationView",
         "type": "object"
       },
+      "ResearchPlanInput": {
+        "additionalProperties": false,
+        "properties": {
+          "candidates": {
+            "items": {
+              "additionalProperties": {
+                "$ref": "#/components/schemas/JsonValue"
+              },
+              "type": "object"
+            },
+            "title": "Candidates",
+            "type": "array"
+          },
+          "excludedCandidateIds": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Excludedcandidateids"
+          },
+          "inputHash": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Inputhash",
+            "type": "string"
+          },
+          "inputId": {
+            "pattern": "^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$",
+            "title": "Inputid",
+            "type": "string"
+          },
+          "modelBindingHash": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Modelbindinghash",
+            "type": "string"
+          },
+          "position": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "title": "Position",
+            "type": "object"
+          },
+          "previewHash": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previewhash"
+          },
+          "providerId": {
+            "pattern": "^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$",
+            "title": "Providerid",
+            "type": "string"
+          },
+          "reportHash": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Reporthash",
+            "type": "string"
+          },
+          "reportId": {
+            "pattern": "^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$",
+            "title": "Reportid",
+            "type": "string"
+          },
+          "requestBody": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/JsonValue"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requestbody"
+          },
+          "selectedCandidates": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ResearchSelection"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Selectedcandidates"
+          },
+          "status": {
+            "enum": [
+              "PENDING",
+              "CONFIRMED"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "symbol": {
+            "pattern": "^[0-9]{6}\\.(SH|SZ)$",
+            "title": "Symbol",
+            "type": "string"
+          },
+          "templateHash": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Templatehash",
+            "type": "string"
+          },
+          "templateVersion": {
+            "const": "cn-daily-plan-v1",
+            "title": "Templateversion",
+            "type": "string"
+          },
+          "tradeDate": {
+            "title": "Tradedate",
+            "type": "string"
+          }
+        },
+        "required": [
+          "inputId",
+          "inputHash",
+          "status",
+          "reportId",
+          "reportHash",
+          "providerId",
+          "modelBindingHash",
+          "templateVersion",
+          "templateHash",
+          "symbol",
+          "tradeDate",
+          "position",
+          "candidates"
+        ],
+        "title": "ResearchPlanInput",
+        "type": "object"
+      },
       "ResearchPreviewCommand": {
         "additionalProperties": false,
         "properties": {
@@ -43384,6 +43753,210 @@
           "snapshotHash"
         ],
         "title": "ResearchPreviewCommand",
+        "type": "object"
+      },
+      "ResearchProposal": {
+        "additionalProperties": false,
+        "properties": {
+          "asOf": {
+            "title": "Asof",
+            "type": "string"
+          },
+          "choices": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "title": "Choices",
+            "type": "object"
+          },
+          "createdAt": {
+            "title": "Createdat",
+            "type": "string"
+          },
+          "importable": {
+            "title": "Importable",
+            "type": "boolean"
+          },
+          "inputHash": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Inputhash",
+            "type": "string"
+          },
+          "inputId": {
+            "pattern": "^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$",
+            "title": "Inputid",
+            "type": "string"
+          },
+          "issues": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "modelBindingHash": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Modelbindinghash",
+            "type": "string"
+          },
+          "previewHash": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Previewhash",
+            "type": "string"
+          },
+          "proposalHash": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Proposalhash",
+            "type": "string"
+          },
+          "proposalId": {
+            "pattern": "^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$",
+            "title": "Proposalid",
+            "type": "string"
+          },
+          "providerId": {
+            "pattern": "^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$",
+            "title": "Providerid",
+            "type": "string"
+          },
+          "reasonCodes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Reasoncodes",
+            "type": "array"
+          },
+          "reportHash": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Reporthash",
+            "type": "string"
+          },
+          "reportId": {
+            "pattern": "^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$",
+            "title": "Reportid",
+            "type": "string"
+          },
+          "rules": {
+            "items": {
+              "additionalProperties": {
+                "$ref": "#/components/schemas/JsonValue"
+              },
+              "type": "object"
+            },
+            "title": "Rules",
+            "type": "array"
+          },
+          "sectionA": {
+            "title": "Sectiona",
+            "type": "string"
+          },
+          "sectionB": {
+            "title": "Sectionb",
+            "type": "string"
+          },
+          "seriesHash": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Serieshash",
+            "type": "string"
+          },
+          "symbol": {
+            "pattern": "^[0-9]{6}\\.(SH|SZ)$",
+            "title": "Symbol",
+            "type": "string"
+          },
+          "templateHash": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Templatehash",
+            "type": "string"
+          },
+          "templateVersion": {
+            "const": "cn-daily-plan-v1",
+            "title": "Templateversion",
+            "type": "string"
+          },
+          "tradeDate": {
+            "title": "Tradedate",
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "providerId",
+          "modelBindingHash",
+          "inputId",
+          "inputHash",
+          "previewHash",
+          "proposalId",
+          "proposalHash",
+          "reportId",
+          "reportHash",
+          "symbol",
+          "tradeDate",
+          "seriesHash",
+          "asOf",
+          "createdAt",
+          "model",
+          "templateVersion",
+          "templateHash",
+          "choices",
+          "sectionA",
+          "sectionB",
+          "rules",
+          "issues",
+          "warnings",
+          "importable",
+          "reasonCodes"
+        ],
+        "title": "ResearchProposal",
+        "type": "object"
+      },
+      "ResearchProposalCommand": {
+        "additionalProperties": false,
+        "properties": {
+          "inputHash": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Inputhash",
+            "type": "string"
+          },
+          "inputId": {
+            "pattern": "^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$",
+            "title": "Inputid",
+            "type": "string"
+          },
+          "modelBindingHash": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Modelbindinghash",
+            "type": "string"
+          },
+          "previewHash": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Previewhash",
+            "type": "string"
+          },
+          "providerId": {
+            "pattern": "^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$",
+            "title": "Providerid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "providerId",
+          "modelBindingHash",
+          "inputId",
+          "inputHash",
+          "previewHash"
+        ],
+        "title": "ResearchProposalCommand",
         "type": "object"
       },
       "ResearchReassessment": {
@@ -44024,6 +44597,55 @@
           "evidence"
         ],
         "title": "ResearchRuleEvidence",
+        "type": "object"
+      },
+      "ResearchSelection": {
+        "additionalProperties": false,
+        "properties": {
+          "candidateId": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Candidateid",
+            "type": "string"
+          },
+          "evidenceRefs": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 10,
+            "minItems": 2,
+            "title": "Evidencerefs",
+            "type": "array"
+          },
+          "levelId": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Levelid",
+            "type": "string"
+          },
+          "priceFen": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 99999999999.0,
+            "title": "Pricefen",
+            "type": "integer"
+          },
+          "purpose": {
+            "enum": [
+              "SEVERE_EXIT",
+              "REMINDER"
+            ],
+            "title": "Purpose",
+            "type": "string"
+          }
+        },
+        "required": [
+          "candidateId",
+          "levelId",
+          "evidenceRefs",
+          "priceFen",
+          "purpose"
+        ],
+        "title": "ResearchSelection",
         "type": "object"
       },
       "ResearchSignalReference": {
@@ -67527,6 +68149,789 @@
           }
         },
         "summary": "Get Research Job",
+        "tags": [
+          "research"
+        ]
+      }
+    },
+    "/api/v1/research/plan-inputs": {
+      "post": {
+        "operationId": "prepare_research_plan_input_api_v1_research_plan_inputs_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlanInputCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResearchPlanInput"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Method Not Allowed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Prepare Research Plan Input",
+        "tags": [
+          "research"
+        ]
+      }
+    },
+    "/api/v1/research/plan-inputs/{inputId}/confirm": {
+      "post": {
+        "operationId": "confirm_research_plan_input_api_v1_research_plan_inputs__inputId__confirm_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "inputId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Inputid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResearchConfirmation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResearchPlanInput"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Method Not Allowed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Confirm Research Plan Input",
+        "tags": [
+          "research"
+        ]
+      }
+    },
+    "/api/v1/research/proposals": {
+      "post": {
+        "operationId": "submit_research_proposal_api_v1_research_proposals_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResearchProposalCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResearchReceipt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Method Not Allowed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Submit Research Proposal",
+        "tags": [
+          "research"
+        ]
+      }
+    },
+    "/api/v1/research/proposals/{proposalId}": {
+      "get": {
+        "operationId": "get_research_proposal_api_v1_research_proposals__proposalId__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "proposalId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Proposalid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResearchProposal"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Method Not Allowed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Get Research Proposal",
+        "tags": [
+          "research"
+        ]
+      }
+    },
+    "/api/v1/research/proposals/{proposalId}/prepare-import": {
+      "post": {
+        "operationId": "prepare_research_import_api_v1_research_proposals__proposalId__prepare_import_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "proposalId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Proposalid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResearchImportCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResearchImportSource"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Method Not Allowed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Prepare Research Import",
         "tags": [
           "research"
         ]

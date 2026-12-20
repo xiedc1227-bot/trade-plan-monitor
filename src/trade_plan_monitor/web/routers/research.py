@@ -12,6 +12,8 @@ from trade_plan_monitor.cache import StaleReadError
 from trade_plan_monitor.market_data.verified_history import ResearchMarketError
 from trade_plan_monitor.research.job_store import RequestConflict
 from trade_plan_monitor.research.jobs import ResearchService
+from trade_plan_monitor.research.plan_inputs import PlanInputCommand
+from trade_plan_monitor.research.proposal_store import UnsupportedSelection
 from trade_plan_monitor.research.report import ReportError
 from trade_plan_monitor.research.report_store import ConfirmationRequired
 from trade_plan_monitor.research.supplements import SupplementIn
@@ -375,3 +377,191 @@ async def get_research_report(
         return ResearchReport.model_validate(data)
     except SQLAlchemyError, ValueError, KeyError, TypeError, StaleReadError:
         raise ApiError(ApiErrorCode.SERVICE_UNAVAILABLE) from None
+
+
+class ResearchSelection(ApiValue):
+    model_config = ConfigDict(validate_by_name=False, validate_by_alias=True)
+    candidate_id: str = Field(min_length=1, max_length=128)
+    level_id: str = Field(min_length=1, max_length=128)
+    evidence_refs: list[str] = Field(min_length=2, max_length=10)
+    price_fen: int = Field(gt=0, le=99_999_999_999)
+    purpose: Literal["SEVERE_EXIT", "REMINDER"]
+
+
+class ResearchConfirmation(ApiValue):
+    model_config = ConfigDict(validate_by_name=False, validate_by_alias=True)
+    input_hash: _Digest
+    model_binding_hash: _Digest
+    selected_candidates: list[ResearchSelection] = Field(min_length=1, max_length=11)
+    excluded_candidate_ids: list[str] = Field(max_length=11)
+
+
+class ResearchProposalCommand(_BoundCommand):
+    input_id: _Identifier
+    input_hash: _Digest
+    preview_hash: _Digest
+
+
+class ResearchImportCommand(_BoundCommand):
+    proposal_hash: _Digest
+
+
+class ResearchPlanInput(ApiValue):
+    input_id: _Identifier
+    input_hash: _Digest
+    status: Literal["PENDING", "CONFIRMED"]
+    report_id: _Identifier
+    report_hash: _Digest
+    provider_id: _Identifier
+    model_binding_hash: _Digest
+    template_version: Literal["cn-daily-plan-v1"]
+    template_hash: _Digest
+    symbol: _Symbol
+    trade_date: str
+    position: dict[str, JsonValue]
+    candidates: list[dict[str, JsonValue]]
+    selected_candidates: list[ResearchSelection] | None = None
+    excluded_candidate_ids: list[str] | None = None
+    request_body: dict[str, JsonValue] | None = None
+    preview_hash: _Digest | None = None
+
+
+class ResearchProposal(ResearchProposalCommand):
+    proposal_id: _Identifier
+    proposal_hash: _Digest
+    report_id: _Identifier
+    report_hash: _Digest
+    symbol: _Symbol
+    trade_date: str
+    series_hash: _Digest
+    as_of: str
+    created_at: str
+    model: str
+    template_version: Literal["cn-daily-plan-v1"]
+    template_hash: _Digest
+    choices: dict[str, JsonValue]
+    section_a: str
+    section_b: str
+    rules: list[dict[str, JsonValue]]
+    issues: list[str]
+    warnings: list[str]
+    importable: bool
+    reason_codes: list[str]
+
+
+class ResearchImportSource(ApiValue):
+    import_id: _Identifier
+    source_text: str
+    source_hash: _Digest
+
+
+async def _proposal_call(operation, *args):
+    try:
+        return await to_thread.run_sync(operation, *args)
+    except RequestConflict:
+        code, category = "RESEARCH_REQUEST_CONFLICT", ApiErrorCode.CONFLICT
+    except ConfirmationRequired, StaleReadError, ResearchMarketError:
+        code, category = "RESEARCH_INPUT_CHANGED", ApiErrorCode.CONFLICT
+    except UnsupportedSelection:
+        code, category = "RESEARCH_SELECTION_INVALID", ApiErrorCode.VALIDATION_ERROR
+    except SQLAlchemyError, ValueError, KeyError, TypeError:
+        code, category = "RESEARCH_DATA_UNAVAILABLE", ApiErrorCode.SERVICE_UNAVAILABLE
+    raise ApiError(
+        category,
+        details=(
+            ErrorDetail(
+                location=("research",),
+                code=code,
+                message="The proposal request could not be completed.",
+            ),
+        ),
+    )
+
+
+def _input_view(row: dict) -> ResearchPlanInput:
+    return ResearchPlanInput.model_validate(
+        {
+            field.alias: row[field.alias]
+            for field in ResearchPlanInput.model_fields.values()
+            if field.alias in row
+        }
+    )
+
+
+@router.post("/plan-inputs", response_model_exclude_unset=True)
+async def prepare_research_plan_input(
+    command: PlanInputCommand,
+    context: MutationContextDependency,
+    reports: Reports,
+    service: Service,
+) -> ResearchPlanInput:
+    row = await _proposal_call(
+        reports.proposals.prepare,
+        context.idempotency_key,
+        context.request_id,
+        command.model_dump(mode="json", by_alias=True),
+    )
+    return _input_view(row)
+
+
+@router.post("/plan-inputs/{inputId}/confirm", response_model_exclude_unset=True)
+async def confirm_research_plan_input(
+    input_id: Annotated[UUID, Path(alias="inputId")],
+    command: ResearchConfirmation,
+    context: MutationContextDependency,
+    reports: Reports,
+    service: Service,
+) -> ResearchPlanInput:
+    row = await _proposal_call(
+        reports.proposals.confirm,
+        context.idempotency_key,
+        context.request_id,
+        {"inputId": str(input_id), **command.model_dump(by_alias=True)},
+    )
+    return _input_view(row)
+
+
+@router.post("/proposals", status_code=202)
+async def submit_research_proposal(
+    command: ResearchProposalCommand,
+    context: MutationContextDependency,
+    reports: Reports,
+    service: Service,
+    response: Response,
+) -> ResearchReceipt:
+    identifier = await _proposal_call(
+        reports.proposals.enqueue,
+        context.idempotency_key,
+        context.request_id,
+        command.model_dump(by_alias=True),
+    )
+    service.wake()
+    response.headers["Location"] = f"/api/v1/research/jobs/{identifier}"
+    return ResearchReceipt(job_id=identifier)
+
+
+@router.get("/proposals/{proposalId}")
+async def get_research_proposal(
+    proposal_id: Annotated[UUID, Path(alias="proposalId")], reports: Reports
+) -> ResearchProposal:
+    body = await _proposal_call(reports.imports.get, str(proposal_id))
+    if body is None:
+        raise ApiError(ApiErrorCode.NOT_FOUND)
+    return ResearchProposal.model_validate(body)
+
+
+@router.post("/proposals/{proposalId}/prepare-import")
+async def prepare_research_import(
+    proposal_id: Annotated[UUID, Path(alias="proposalId")],
+    command: ResearchImportCommand,
+    context: MutationContextDependency,
+    reports: Reports,
+    service: Service,
+) -> ResearchImportSource:
+    body = await _proposal_call(
+        reports.imports.prepare,
+        context.idempotency_key,
+        context.request_id,
+        {"proposalId": str(proposal_id), **command.model_dump(by_alias=True)},
+    )
+    return ResearchImportSource.model_validate(body)

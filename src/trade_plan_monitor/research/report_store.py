@@ -23,6 +23,8 @@ PREVIEW = "REPORT_PREVIEW"
 REPORT = "REPORT"
 PREVIEW_SCHEMA = "report-preview-v1"
 REPORT_SCHEMA = "research-report-v1"
+PROPOSAL = "PROPOSAL"
+PROPOSAL_SCHEMA = "plan-proposal-v1"
 SUMMARY_FIELDS = (
     "reportId",
     "symbol",
@@ -46,12 +48,16 @@ def _now() -> str:
 
 
 def _save(session: Session, kind: str, body: dict) -> None:
-    preview = kind == PREVIEW
+    identifier, parent, schema = {
+        PREVIEW: ("previewId", "snapshotId", PREVIEW_SCHEMA),
+        REPORT: ("reportId", "previewId", REPORT_SCHEMA),
+        PROPOSAL: ("proposalId", "inputId", PROPOSAL_SCHEMA),
+    }[kind]
     document = ResearchDocument(
-        document_id=body["previewId" if preview else "reportId"],
+        document_id=body[identifier],
         kind=kind,
-        parent_id=body["snapshotId" if preview else "previewId"],
-        schema_version=PREVIEW_SCHEMA if preview else REPORT_SCHEMA,
+        parent_id=body[parent],
+        schema_version=schema,
         symbol=body["symbol"],
         as_of=body["asOf"],
         series_hash=body["seriesHash"],
@@ -167,7 +173,10 @@ class ReportStore:
 
     def recover(self) -> list[ResearchJob]:
         with self.sessions.begin() as session:
-            pending = (ResearchJob.kind == REPORT, ResearchJob.status.in_(("QUEUED", "RUNNING")))
+            pending = (
+                ResearchJob.kind.in_((REPORT, PROPOSAL)),
+                ResearchJob.status.in_(("QUEUED", "RUNNING")),
+            )
             session.execute(
                 update(ResearchJob)
                 .where(*pending, ResearchJob.dispatch_started_at.is_not(None))
@@ -217,35 +226,38 @@ class ReportStore:
                 update(ResearchJob)
                 .where(
                     ResearchJob.job_id == job_id,
-                    ResearchJob.kind == REPORT,
+                    ResearchJob.kind.in_((REPORT, PROPOSAL)),
                     ResearchJob.status.in_(("QUEUED", "RUNNING")),
                 )
                 .values(status=state, error_code=error, finished_at=_now())
             )
 
-    def complete(self, job_id: str, report: dict, usage: dict) -> None:
+    def complete(self, job_id: str, report: dict, usage: dict, kind: str = REPORT) -> None:
+        identifier, parent = (
+            ("proposalId", "inputId") if kind == PROPOSAL else ("reportId", "previewId")
+        )
         with self.sessions.begin() as session:
             result = session.execute(
                 update(ResearchJob)
                 .where(
                     ResearchJob.job_id == job_id,
-                    ResearchJob.kind == REPORT,
+                    ResearchJob.kind == kind,
                     ResearchJob.status == "RUNNING",
                     ResearchJob.dispatch_started_at.is_not(None),
-                    ResearchJob.request_document_id == report["previewId"],
+                    ResearchJob.request_document_id == report[parent],
                 )
                 .values(stage="EVIDENCE")
             )
             if result.rowcount != 1:
                 raise ValueError("missing dispatch")
-            _save(session, REPORT, report)
+            _save(session, kind, report)
             session.execute(
                 update(ResearchJob)
                 .where(ResearchJob.job_id == job_id)
                 .values(
                     status="SUCCEEDED",
                     stage="COMPLETE",
-                    result_id=report["reportId"],
+                    result_id=report[identifier],
                     usage=canonical_json(usage),
                     warnings_json=canonical_json(report["warnings"]),
                     finished_at=_now(),

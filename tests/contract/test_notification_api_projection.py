@@ -1,11 +1,11 @@
 """Verify the six notification operations and preserve both previous contracts."""
 
 import json
-from copy import deepcopy
 from hashlib import sha256
 
 import pytest
 from scripts import generate_frontend_types as generator
+from tests.contract.test_proposal_api_projection import proposal_projection
 
 NOTIFICATION_PATHS = {
     "/api/v1/notification-targets",
@@ -39,7 +39,7 @@ PREVIOUS = {
 
 
 def notification_projection(document):
-    result = deepcopy(document)
+    result = proposal_projection(document)
     schemas = result["components"]["schemas"]
     assert NOTIFICATION_PATHS <= result["paths"].keys() and SCHEMAS <= schemas.keys()
     delta = {

@@ -19,11 +19,14 @@ from trade_plan_monitor.market_data.series_store import SeriesStore
 from trade_plan_monitor.market_data.sessions import SHANGHAI
 from trade_plan_monitor.market_data.verified_history import ResearchMarketError, history_is_current
 from trade_plan_monitor.research import model_binding
+from trade_plan_monitor.research.imports import ProposalImports
 from trade_plan_monitor.research.job_store import SnapshotJobs
 from trade_plan_monitor.research.jobs import MarketAccess
+from trade_plan_monitor.research.proposal_store import ProposalStore
 from trade_plan_monitor.research.report import ReportError, build_report_prompt, finalize_report
 from trade_plan_monitor.research.report_store import (
     PREVIEW,
+    PROPOSAL,
     REPORT,
     REPORT_SCHEMA,
     ConfirmationRequired,
@@ -52,6 +55,8 @@ class ReportLifecycle:
         self._config = config
         self._ai = ai
         self.enabled = False
+        self.proposals = ProposalStore(sessions, access, self._binding)
+        self.imports = ProposalImports(self.proposals, self.capabilities)
 
     def _bindings(self) -> tuple[ConfiguredAIProviderBinding, ...]:
         if not self._ai or not hasattr(self._ai, "research_bindings"):
@@ -65,11 +70,16 @@ class ReportLifecycle:
             "operations": model_binding.capabilities(self._bindings(), config),
         }
 
-    def _binding(self, command: dict) -> ConfiguredAIProviderBinding:
+    def _binding(
+        self, command: dict, operation: str = "RESEARCH_REPORT"
+    ) -> ConfiguredAIProviderBinding:
+        if operation == "PLAN_PROPOSAL" and not self._config.proposal_enabled:
+            raise ConfirmationRequired
         for binding in self._bindings():
             if (
                 str(binding.config.provider_id) == command["providerId"]
-                and model_binding.model_binding_hash(binding) == command["modelBindingHash"]
+                and model_binding.model_binding_hash(binding, operation)
+                == command["modelBindingHash"]
                 and model_binding.is_available(binding)
             ):
                 return binding
@@ -165,7 +175,10 @@ class ReportLifecycle:
         # Resolve interrupted dispatches first, even if the model changed on restart.
         for job in await to_thread.run_sync(self._store.recover):
             try:
-                await self._verify_job(job)
+                if job.kind == PROPOSAL:
+                    await to_thread.run_sync(self.proposals.verify_job, job)
+                else:
+                    await self._verify_job(job)
             except ValueError, KeyError, TypeError, StaleReadError, ResearchMarketError:
                 await to_thread.run_sync(
                     self._store.finish, job.job_id, "RECONFIRM_REQUIRED", "RESEARCH_INPUT_CHANGED"
@@ -177,13 +190,31 @@ class ReportLifecycle:
             if not self._ai or not hasattr(self._ai, "research_slot"):
                 raise ConfirmationRequired
             async with self._ai.research_slot():
-                binding, preview, snapshot, guard = await self._verify_job(job)
-                await to_thread.run_sync(self._store.mark_dispatch, job, preview, snapshot, guard)
+                if job.kind == PROPOSAL:
+                    context = await to_thread.run_sync(self.proposals.verify_job, job, True)
+                    binding, preview = context.binding, context.frozen
+                else:
+                    binding, preview, snapshot, guard = await self._verify_job(job)
+                    await to_thread.run_sync(
+                        self._store.mark_dispatch, job, preview, snapshot, guard
+                    )
                 # SQLite committed the dispatch fence. Never hold its lock over transport.
                 dispatched = True
                 response = await model_binding.generate(
-                    binding, UUID(job.job_id), preview["requestBody"]
+                    binding,
+                    UUID(job.job_id),
+                    preview["requestBody"],
+                    "PLAN_PROPOSAL" if job.kind == PROPOSAL else "RESEARCH_REPORT",
                 )
+            usage = response.usage.model_dump(mode="json") if response.usage else {}
+            if job.kind == PROPOSAL:
+                proposal = await to_thread.run_sync(
+                    context.result, json.loads(job.request_json), response.content
+                )
+                await to_thread.run_sync(
+                    self._store.complete, job.job_id, proposal, usage, PROPOSAL
+                )
+                return
             values = await to_thread.run_sync(
                 finalize_report, snapshot, json.loads(response.content), preview["evidenceIds"]
             )
@@ -200,7 +231,6 @@ class ReportLifecycle:
                     for k in ("symbol", "snapshotId", "tradeDate", "asOf", "seriesHash")
                 },
             }
-            usage = response.usage.model_dump(mode="json") if response.usage else {}
             await to_thread.run_sync(self._store.complete, job.job_id, report, usage)
             return
         except AIProviderError as exc:

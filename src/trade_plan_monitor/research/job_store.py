@@ -82,7 +82,7 @@ class SnapshotJobs:
             )
 
     def claim(self, *, with_reports: bool = False) -> ResearchJob | None:
-        kinds = (KIND, "REPORT") if with_reports else (KIND,)
+        kinds = (KIND, "REPORT", "PROPOSAL") if with_reports else (KIND,)
         queued = (ResearchJob.kind.in_(kinds), ResearchJob.status == "QUEUED")
         next_job = (
             select(ResearchJob.job_id)
@@ -162,7 +162,7 @@ class SnapshotJobs:
     def job(self, job_id: str) -> dict | None:
         with self._sessions() as session:
             job = session.get(ResearchJob, job_id)
-            if job is None or job.kind not in {KIND, "REPORT"}:
+            if job is None or job.kind not in {KIND, "REPORT", "PROPOSAL"}:
                 return None
             return {
                 "jobId": job.job_id,

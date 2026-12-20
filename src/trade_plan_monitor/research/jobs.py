@@ -132,7 +132,7 @@ class ResearchService:
         self._changed.set()
 
     async def _execute(self, job: ResearchJob) -> None:
-        if job.kind == "REPORT" and self._reports:
+        if job.kind in ("REPORT", "PROPOSAL") and self._reports:
             await self._reports.execute(job)
             return
         try:

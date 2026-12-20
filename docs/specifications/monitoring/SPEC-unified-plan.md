@@ -732,3 +732,20 @@ All writes require `Idempotency-Key`. Existing objects require `expectedRevision
 - Compatibility monitor v1 generated TypeScript SHA-256: `f949ea15e15f8c49b07c595bd71611964aded131373208be12b498a6f2790f2c`
 - Canonical monitor v2 OpenAPI snapshot SHA-256: `b9081f1ffd4f6e80c38132c3a329f081996fa2a0a18e497b2b0b8db02d414c66`
 - Canonical monitor v2 generated TypeScript SHA-256: `6b5b4ed616d692f3d2a8c7c0bc1990cccb1d16fd56517dda2cd6d779037dd3c6`
+
+### M3-05 · Trading plan proposals and transfer preparation
+
+`POST /api/v1/research/plan-inputs` accepts `reportId`, `reportHash`, the `PLAN_PROPOSAL` binding (`providerId`, `modelBindingHash`), `templateVersion` (`cn-daily-plan-v1`), `asOfTradeDate`, `positionSource`, `inventoryRevision`, `currentQty` and `maxQty`. `maxQty` must be positive, at most 9 digits and a multiple of 100 shares. The largest allowed cap is 999999900 shares. `REGISTERED` requires `coreQty` and the current simulation revision, including when holdings are zero. `MANUAL` requires an unregistered ledger and a `null` revision. Optional `tacticalQty` must match the difference. `costFen` stays local. The date supplies sellability context only. The server freezes the activation revision and returns `PENDING`, `inputId`, `inputHash`, `position` and `candidates`.
+
+`POST /api/v1/research/plan-inputs/{inputId}/confirm` requires the current `inputHash`, `modelBindingHash`, nonempty `selectedCandidates` and `excludedCandidateIds`. The two sets must cover all candidates without overlap or duplicates. Each selected `candidateId` must match its `levelId`, ordered `evidenceRefs`, integer `priceFen` and `purpose` (`SEVERE_EXIT` or `REMINDER`). The sole winning revision returns `CONFIRMED`, new `inputId` and `inputHash`, exact `requestBody` and `previewHash`. Neither preparation nor confirmation calls a model.
+
+`POST /api/v1/research/proposals` requires confirmed `inputId`, `inputHash`, `previewHash`, `providerId` and `modelBindingHash`. It returns 202 and `jobId`. Only confirmed candidates enter the request. `GET /api/v1/research/jobs/{jobId}` supplies `resultId` on success. Use it as `proposalId` in `GET /api/v1/research/proposals/{proposalId}` to read `proposalHash`, `sectionA`, `sectionB`, `rules`, `importable` and `reasonCodes`. An empty model selection or stale input leaves the result read-only.
+
+`POST /api/v1/research/proposals/{proposalId}/prepare-import` accepts `proposalHash` and the `EXTRACT_PLAN` binding (`providerId`, `modelBindingHash`). Recheck the report, market data, simulation ledger, activation, rules, `canImport` and `maxInputChars`. Return `importId`, `sourceText` containing only `sectionA` and `sourceHash` over its UTF-8 bytes. This records provenance without extraction, draft creation, activation or trading.
+
+All writes require `Idempotency-Key`. Synchronous success returns 200. Conflicting keys, stale revisions or unconfirmed inputs return 409. Invalid input, forged selections or no eligible rules return 422.
+
+- Compatibility monitor v1 OpenAPI snapshot SHA-256: `f43b8c1ae09ab41136d931fbfc83cff4a3f41791a2e10767cd131f6a51d40f0a`
+- Compatibility monitor v1 generated TypeScript SHA-256: `242808169028615ce4f73ba7a6d39d177a98a9dc11ff5ab87777b89aada684e2`
+- Canonical monitor v2 OpenAPI snapshot SHA-256: `85b9d90df42cd79edd5fad63529b761c1600afd01ee10ff910c0ac129b1afa40`
+- Canonical monitor v2 generated TypeScript SHA-256: `46356c19e466a4fd1512d3c0adaf3bc088b42426bd77ba4a352f9c1fcf25fba9`

@@ -42,11 +42,12 @@ def model_binding_hash(
         schema_version = cn_prompt.REPORT_SCHEMA_VERSION
         system_hash = content_hash(cn_prompt._SYSTEM)
     elif op is AIProviderOperation.PLAN_PROPOSAL:
-        prompt_version, schema_version, system_hash = (
-            "cn-daily-plan-v1",
-            "proposal-choices-v1",
-            None,
-        )
+        from .candidates import TEMPLATE_HASH, TEMPLATE_VERSION
+        from .proposal import PROPOSAL_SCHEMA_VERSION, PROPOSAL_SYSTEM
+
+        prompt_version = TEMPLATE_VERSION
+        schema_version = PROPOSAL_SCHEMA_VERSION
+        system_hash = content_hash([PROPOSAL_SYSTEM, TEMPLATE_HASH])
     else:
         prompt_version = config.prompt_version
         schema_version = (
