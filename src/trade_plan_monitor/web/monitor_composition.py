@@ -1717,6 +1717,16 @@ def create_monitor_composition(
                 and not process_baseline.revoked.is_set()
             )
 
+        def delivery_admission_in_session(session, event, now) -> bool:
+            # The same runtime switches, with the source read in the caller's writer.
+            return (
+                not state.configuration_restart_required()
+                and current_delivery_admission.in_session(session, event, now)
+                and state.stock_delivery_admission_open()
+                and not process_baseline.revoked.is_set()
+            )
+
+        delivery_admission.in_session = delivery_admission_in_session
         dispatcher = NotificationDispatcher(
             session_factory,
             channels=(InAppChannel(),),
@@ -1932,6 +1942,16 @@ def create_monitor_composition(
     def external_check(event, now):
         generation = external_owner()
         return generation is not None and delivery_checks[generation](event, now)
+
+    def external_check_in_session(session, event, now):
+        # Used by the external send-start writer. It must see the same source
+        # version that the writer orders against revocations and new evaluations.
+        generation = external_owner()
+        return generation is not None and delivery_checks[generation].in_session(
+            session, event, now
+        )
+
+    external_check.in_session = external_check_in_session
 
     composition = MonitorWebComposition(
         runtime=runtime,

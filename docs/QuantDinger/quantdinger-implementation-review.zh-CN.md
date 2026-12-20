@@ -5,7 +5,7 @@
 <!-- repair-progress -->
 ## 复审修复与独立验收
 
-**4/19 已通过** · P1 4/8 · P2 0/11 · [任务清单](quantdinger-development-tasks.zh-CN.md)
+**5/19 已通过** · P1 5/8 · P2 0/11 · [任务清单](quantdinger-development-tasks.zh-CN.md)
 
 以下按 F01 至 F19 记录离线复验结果。下方原始记录保留 `f090d3bf` 评审时的状态和行号。每项可用 `git log --grep=F01` 替换编号追溯代码与测试。真实服务试点仍需单独验收。
 
@@ -15,7 +15,7 @@
 | [F02](#f02) | P1 | M4-01 / M4-02 / M4-03 | 工作台仍能按已失效的持仓上限保存草稿 | 按建议和输入标识撤销带入。修改持仓或上限、等待提取、账本修订后均无旧草稿请求，原文保留。类型检查通过。 (62 项通过, `researchPositionInvalidation.spec.ts`, `planInputForm.spec.ts`, `usePlanWorkspaceConcurrency.spec.ts`) |
 | [F03](#f03) | P1 | M0-07 / M1-03 / M5-03 | 首次发布时可能把已更正的日线标为当前 | 首次取数前捕获输入，发布写锁内检查日线、日历、停牌。旧结果被拒绝，回滚保留原值，三参数直接发布也复验通过。 (54 项通过, `test_series_store.py`, `test_research_snapshots.py`) |
 | [F04](#f04) | P1 | M1-03 / M5-03 | 生产复权因子更正没有传递到研究序列 | 生产观察器收到同源因子更正后阻止带入，重建前不显示旧图。缓存开关两组均返回 409，历史报告和旧图不变。 (38 项通过, `test_option2_cache.py`, `test_series_store.py`) |
-| [F05](#f05) | P1 | M2N-04 / M2N-05 / M5-03 | 最后一次外发检查会沿用已经失效的准入 | 待验收 |
+| [F05](#f05) | P1 | M2N-04 / M2N-05 / M5-03 | 最后一次外发检查会沿用已经失效的准入 | 在发送开始的写事务内复核来源、事件、目标、代次与租约。撤销先提交时未外发，网络传输期间不占写锁。 (243 项通过, `test_external_send_boundary.py`, `test_external_recovery.py`, `test_s3_notification_kill_restart.py`) |
 | [F06](#f06) | P1 | M2N-04 / M2N-08 | 邮件登录期间失效的提醒仍会交付正文 | 待验收 |
 | [F07](#f07) | P1 | M1-04 / M2-01 / M2-03 | 导入摘要中的账号、成本和密钥样例可进入模型请求 | 待验收 |
 | [F08](#f08) | P1 | M0-02 / M2-03 / M2-06 | 无依据价位和开空表述能出现在核验后的报告中 | 待验收 |

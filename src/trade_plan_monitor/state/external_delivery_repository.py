@@ -241,6 +241,16 @@ class ExternalStore:
         with self.sessions() as session:
             return read_daily(session.get(AlertEvent, str(event_id)))
 
+    @staticmethod
+    def read_event(session: Session, event_id: str) -> DailyAlertEvent | None:
+        """Read the event in a caller-owned transaction, e.g. the send-start writer."""
+        return read_daily(session.get(AlertEvent, str(event_id)))
+
+    @staticmethod
+    def bound(session: Session, delivery: Delivery) -> bool:
+        """Whether the stored target still matches this delivery's recipient snapshot."""
+        return _current(session, _job(session, delivery.delivery_id))
+
     def save(
         self,
         *,
@@ -472,6 +482,30 @@ class ExternalStore:
                     started_at=row.started_at,
                 )
             )
+            return _snapshot(Delivery, row)
+
+    def commence(
+        self,
+        delivery: Delivery,
+        now: datetime,
+        *,
+        guard: Callable[[Session], None],
+    ) -> Delivery:
+        """The send-start boundary, committed immediately before transport I/O.
+
+        Target edits, revocations and recovery need the same SQLite writer. Any of
+        them committed earlier is visible to ``guard`` and denies the send. Any later
+        one is ordered after this commit. Only this returned revision may finish.
+        The transaction closes before the caller awaits the network.
+        """
+        with self.sessions.begin() as session:
+            row = _owned(session, delivery, ("CLAIMED",))
+            attempt = session.get(History, (row.delivery_id, row.attempts))
+            if not row.started_at or not attempt or attempt.status != "IN_FLIGHT":
+                raise ExternalConflict
+            guard(session)
+            row.revision += 1
+            row.updated_at = _stamp(now)
             return _snapshot(Delivery, row)
 
     def abort_unsent(

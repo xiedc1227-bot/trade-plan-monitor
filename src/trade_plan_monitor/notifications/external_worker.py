@@ -123,8 +123,15 @@ class ExternalWorker:
             delivery, self.gate.clock(), guard=lambda: self.gate.check(delivery, generation)
         )
 
+    def _commence(self, delivery: Delivery, generation: UUID, event) -> Delivery:
+        return self.store.commence(
+            delivery,
+            self.gate.clock(),
+            guard=lambda session: self.gate.confirm(session, delivery, generation, event),
+        )
+
     async def dispatch(self, delivery: Delivery) -> None:
-        """Recheck after lease acquisition and again immediately before transport."""
+        """Recheck after lease acquisition, again last, then commit the send start."""
         marked = False
         try:
             try:
@@ -136,6 +143,12 @@ class ExternalWorker:
                 destination, event = await asyncio.to_thread(self.gate.check, delivery, generation)
                 message = render_external(event)
                 self.gate.owner(generation)
+                # The final joint admission and the send-start commit are one short
+                # writer transaction. Nothing below it awaits anything but transport.
+                async with self._writes:
+                    delivery = await asyncio.to_thread(
+                        self._commence, delivery, generation, event
+                    )
             except AdmissionBlocked as blocked:
                 release = self.store.abort_unsent if marked else self.store.defer
                 async with self._writes:

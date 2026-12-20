@@ -5,6 +5,8 @@ from collections.abc import Callable
 from datetime import datetime, timedelta
 from uuid import UUID
 
+from sqlalchemy.orm import Session
+
 from trade_plan_monitor.config import NotificationConfiguration
 from trade_plan_monitor.notifications.daily_models import DailyAlertEvent
 from trade_plan_monitor.notifications.external_models import Delivery, Target
@@ -81,44 +83,52 @@ class ExternalAdmission:
             raise AdmissionBlocked("DESTINATION_CHANGED", terminal=True)
         return resolved
 
-    def _invalidated(self, event: DailyAlertEvent, now: datetime) -> str | None:
+    def _invalidated(
+        self, event: DailyAlertEvent, now: datetime, session: Session | None = None
+    ) -> str | None:
         # These facts can only deny a send. Only the production callback can allow it.
         if event.acknowledged_at is not None:
             return "ACKNOWLEDGED"
         if now >= event.evaluated_at + timedelta(minutes=5):
             return "EXPIRED"
-        with self.store.sessions() as session:
-            active = session.get(ActivePlan, event.symbol)
-            if active and (
-                active.plan_version_id != event.plan_version_id
-                or active.revision != event.activation_revision
-            ):
-                return "REPLACED"
-            state = session.get(PlanActivationState, event.symbol)
-            if state and state.revision >= event.activation_revision and not state.plan_version_id:
-                return "REVOKED"
-            receipt = session.get(AlertDeliveryEligibility, str(event.event_id))
-            if receipt and receipt.status == "SUPPRESS":
-                return "REVOKED"
-            if receipt and receipt.status != "ELIGIBLE":
-                raise AdmissionBlocked("ADMISSION_DENIED")
-            record = session.get(DailyRecord, event.cause_id)
-            rule_id = event.rule_id
-            if record and record.symbol == event.symbol:
-                payload = json.loads(record.payload_json)
-                rule_id = rule_id or payload.get("rule_id")
-                status = payload.get("state", payload.get("status"))
-                if status in {"EXPIRED", "REVOKED", "INVALIDATED", "SIMULATED", "CANCELLED"}:
-                    return "EXPIRED" if status == "EXPIRED" else "REVOKED"
-            if (
-                event.signal_type == "BUY"
-                and rule_id
-                and session.get(
-                    OfficialCloseRuleWithdrawal,
-                    revocation_record_id(event.plan_version_id, rule_id),
-                )
-            ):
-                return "REVOKED"
+        if session is not None:
+            return self._durable_invalidation(session, event)
+        with self.store.sessions() as fresh:
+            return self._durable_invalidation(fresh, event)
+
+    @staticmethod
+    def _durable_invalidation(session: Session, event: DailyAlertEvent) -> str | None:
+        active = session.get(ActivePlan, event.symbol)
+        if active and (
+            active.plan_version_id != event.plan_version_id
+            or active.revision != event.activation_revision
+        ):
+            return "REPLACED"
+        state = session.get(PlanActivationState, event.symbol)
+        if state and state.revision >= event.activation_revision and not state.plan_version_id:
+            return "REVOKED"
+        receipt = session.get(AlertDeliveryEligibility, str(event.event_id))
+        if receipt and receipt.status == "SUPPRESS":
+            return "REVOKED"
+        if receipt and receipt.status != "ELIGIBLE":
+            raise AdmissionBlocked("ADMISSION_DENIED")
+        record = session.get(DailyRecord, event.cause_id)
+        rule_id = event.rule_id
+        if record and record.symbol == event.symbol:
+            payload = json.loads(record.payload_json)
+            rule_id = rule_id or payload.get("rule_id")
+            status = payload.get("state", payload.get("status"))
+            if status in {"EXPIRED", "REVOKED", "INVALIDATED", "SIMULATED", "CANCELLED"}:
+                return "EXPIRED" if status == "EXPIRED" else "REVOKED"
+        if (
+            event.signal_type == "BUY"
+            and rule_id
+            and session.get(
+                OfficialCloseRuleWithdrawal,
+                revocation_record_id(event.plan_version_id, rule_id),
+            )
+        ):
+            return "REVOKED"
         return None
 
     def _check_lease(self, delivery: Delivery, event: DailyAlertEvent) -> None:
@@ -161,13 +171,57 @@ class ExternalAdmission:
             invalid = self._invalidated(event, now)
             if invalid:
                 raise AdmissionBlocked(invalid, terminal=True)
-            approved = self._native(event, now)
             destination = self.recipient(target, generation)
             if delivery.started_at is not None:
                 self._check_lease(delivery, event)
+            # The native authority is read last. A source evaluation committed while
+            # the configuration or lease was read is therefore still observed here.
+            # Durable changes during this call are caught by ``confirm``.
+            approved = self._native(event, now)
             if approved is not True:
                 raise AdmissionBlocked("ADMISSION_DENIED")
             return destination, event
+        except AdmissionBlocked:
+            raise
+        except Exception:
+            raise AdmissionBlocked("ADMISSION_UNAVAILABLE") from None
+
+    def confirm(
+        self,
+        session: Session,
+        delivery: Delivery,
+        generation: UUID,
+        event: DailyAlertEvent,
+    ) -> None:
+        """Final joint admission inside the send-start writer transaction.
+
+        ``session`` holds the SQLite writer, so revocations, acknowledgements, target
+        edits and lease recovery either committed before this snapshot and deny the
+        send, or are ordered after the durable start boundary. The native authority's
+        optional ``in_session`` entry rereads the full source through this session.
+        It opens no other writer. The plain native and configuration callbacks already
+        ran outside the writer, so a re-entrant writer in them cannot deadlock here.
+        """
+        try:
+            self.owner(generation)
+            if not self.store.bound(session, delivery):
+                raise AdmissionBlocked("DESTINATION_CHANGED", terminal=True)
+            current = self.store.read_event(session, delivery.event_id)
+            if type(current) is not DailyAlertEvent:
+                raise AdmissionBlocked("ADMISSION_UNAVAILABLE")
+            now = self.clock()
+            invalid = self._invalidated(current, now, session)
+            if invalid:
+                raise AdmissionBlocked(invalid, terminal=True)
+            if current != event or not delivery.lease_until or now >= delivery.lease_until:
+                raise AdmissionBlocked("ADMISSION_UNAVAILABLE")
+            # A source evaluation committed after the last native read but before this
+            # writer is otherwise invisible. A native authority that can decide from
+            # this very snapshot does so here, ordered with every other writer.
+            in_session = getattr(self._native, "in_session", None)
+            if in_session is not None and in_session(session, current, now) is not True:
+                raise AdmissionBlocked("ADMISSION_DENIED")
+            self.owner(generation)
         except AdmissionBlocked:
             raise
         except Exception:
