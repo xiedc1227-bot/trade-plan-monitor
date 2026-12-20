@@ -38,6 +38,13 @@ class CacheManager:
     def enabled(self) -> bool:
         return self._config.enabled and not self._closed
 
+    def supplement_ttl(self, namespace: Namespace) -> int:
+        """Bound durable sample lifetime even when the optional memory cache is off."""
+        ttl = ttl_seconds(self._config, namespace)
+        if ttl is None:
+            raise ValueError("expected a supplement namespace")
+        return min(ttl, 900 if namespace == Namespace.NEWS else 86_400)
+
     def stats(self, namespace: Namespace) -> CacheStats:
         store = self._stores.get(namespace)
         try:

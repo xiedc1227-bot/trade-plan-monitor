@@ -133,7 +133,16 @@ def create_runtime_lifespan(
                     raise TypeError("monitor contract 2 requires an authoritative v2 read service")
             app.state.runtime_startup = await start()
             settings = cache_configuration or getattr(runtime, "cache_configuration", None)
-            app.state.cache_manager = CacheManager(settings or CacheConfiguration())
+            research = getattr(runtime, "research_configuration", None)
+            if research and research.auto_fetch_company_data:
+                access = getattr(runtime, "research_market_access", None)
+            else:
+                access = None
+            # Persisted supplement timestamps and in-memory expiry share one UTC clock.
+            app.state.cache_manager = CacheManager(
+                settings or CacheConfiguration(),
+                **({"clock": lambda: access.now().timestamp()} if access else {}),
+            )
             monitor_service_state = _bind_monitor_service_state(app, runtime)
             if ai_lifecycle_factory is not None:
                 ai_lifecycle = await to_thread.run_sync(ai_lifecycle_factory)

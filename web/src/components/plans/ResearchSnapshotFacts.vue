@@ -6,6 +6,17 @@ import { describeReasons } from "./researchLabels";
 
 const props = defineProps<{ snapshot: FrozenSnapshot }>();
 const sources = computed(() => [...new Set(props.snapshot.evidence.observations.map(item => item.source))]);
+const newsLabels: Record<string, string> = {
+  not_configured: "未接入", no_matches: "无匹配记录", headline_only: "仅有标题",
+  available: "有可用摘要", fetch_failed: "获取失败，可改用导入资料",
+};
+const issues: Record<string, string> = {
+  SUPPLEMENT_MISSING: "暂无本地资料", SUPPLEMENT_EXPIRED: "已过期，未联网更新",
+  SUPPLEMENT_DENIED: "无权限，可改用导入资料", SUPPLEMENT_FETCH_FAILED: "获取失败，可改用导入资料",
+};
+const supplementGaps = computed(() => (props.snapshot.diagnostics ?? [])
+  .filter(item => item.code && Object.hasOwn(issues, item.code))
+  .map(item => `${item.field} · ${issues[item.code!]}`));
 const percent = new Intl.NumberFormat("zh-CN", { style: "percent", maximumFractionDigits: 1 });
 const rate = (value: unknown) => typeof value === "number" ? percent.format(value) : "—";
 </script>
@@ -24,6 +35,8 @@ const rate = (value: unknown) => typeof value === "number" ? percent.format(valu
       <span>冲突率 <b>{{ rate(snapshot.quality.conflictRatio) }}</b></span>
       <span>来源 {{ sources.join("、") || "无有效证据" }}</span>
     </div>
+    <div>新闻与公告 · {{ newsLabels[snapshot.newsStatus] ?? "未核对" }}</div>
+    <div v-for="gap of supplementGaps" :key="gap" class="gaps">{{ gap }}</div>
     <div v-if="snapshot.gaps.length" class="gaps">缺项 · {{ describeReasons(snapshot.gaps) }}</div>
     <div v-if="!snapshot.quality.directionalConclusionAllowed" class="gaps">本次证据只支持观察，不能得出方向性结论。</div>
   </div>

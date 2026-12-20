@@ -29,6 +29,7 @@ from .plan_inputs import PlanInputCommand, freeze_position, ordinary_state
 from .proposal import parse_choices, proposal_messages
 from .render import render_proposal
 from .report_store import PROPOSAL, REPORT, REPORT_SCHEMA, ConfirmationRequired
+from .supplement_store import verify_sources
 
 PENDING = "PLAN_INPUT"
 CONFIRMED = "CONFIRMED_INPUT"
@@ -139,8 +140,10 @@ class ProposalStore:
         binding: Callable[[dict, str], ConfiguredAIProviderBinding],
         *,
         ordinary_rules_enabled: bool = False,
+        research_config=None,
     ):
         self.ordinary_rules_enabled = ordinary_rules_enabled
+        self._research_config = research_config
         self.sessions = sessions
         self._access = access
         self._binding = binding
@@ -183,6 +186,7 @@ class ProposalStore:
             history, access.now()
         ):
             raise ConfirmationRequired
+        verify_sources(session, snapshot, self._research_config, access)
         position = freeze_position(session, row.symbol, command, clock=access.now)
         if self.ordinary_rules_enabled:
             certified = DailySeries.model_validate(history["series"])

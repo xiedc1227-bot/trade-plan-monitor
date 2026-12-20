@@ -99,7 +99,7 @@ function select() {
         <div v-if="enabled" class="step">
           <div class="row">
             <h3>1　准备资料</h3>
-            <label><input v-model="allowFetch" :disabled="waiting" type="checkbox" /> 缺少本地行情时允许向供应商取数</label>
+            <label><input v-model="allowFetch" :disabled="waiting" type="checkbox" /> 允许向供应商补取缺失的行情和已配置的公司、财务及公告资料</label>
             <button type="button" :disabled="waiting" @click="work.prepare(allowFetch)">准备资料</button>
           </div>
           <ResearchSnapshotFacts v-if="snapshot" :snapshot="snapshot" />

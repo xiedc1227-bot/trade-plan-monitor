@@ -35,6 +35,8 @@ def test_legacy_yaml_preserves_settings_and_defaults_new_sections_off(tmp_path: 
         "ordinary_rules_enabled": False,
         "allow_supplement_import": True,
         "auto_fetch_company_data": False,
+        "tushare_supplements": (),
+        "supplement_scope": "",
         "max_concurrent_jobs": 1,
         "template_version": "cn-daily-plan-v1",
     }
@@ -46,7 +48,7 @@ def test_legacy_yaml_preserves_settings_and_defaults_new_sections_off(tmp_path: 
 def test_example_explicitly_declares_pilot_defaults() -> None:
     path = Path(__file__).parents[2] / "config" / "app.example.yaml"
     raw = yaml.safe_load(path.read_text(encoding="utf-8"))
-    defaults = ApplicationConfiguration().model_dump()
+    defaults = ApplicationConfiguration().model_dump(mode="json")
     for section in ("cache", "research", "charts", "notifications"):
         assert raw[section] == defaults[section]
 
@@ -175,3 +177,12 @@ def test_no_direct_destinations_or_credentials_in_validation_errors(
             schema.model_validate(fields)
         assert "hook-secret" not in str(error.value)
         assert "hook-secret" not in error.value.json()
+
+
+@pytest.mark.parametrize("endpoints", [["news"],["income","income"],["income"]])
+def test_optional_endpoint_grants_require_known_unique_names_and_scope(endpoints):
+    with pytest.raises(ValueError):
+        ApplicationConfiguration.model_validate({"research": {
+            "tushare_supplements": endpoints,
+            "supplement_scope": "" if endpoints == ["income"] else "fixture-v1",
+        }})

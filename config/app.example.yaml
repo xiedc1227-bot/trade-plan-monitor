@@ -49,7 +49,12 @@ research:
   proposal_enabled: false
   ordinary_rules_enabled: false
   allow_supplement_import: true
+  # Explicit preparation only. List only individually verified Tushare grants.
+  # Supported: stock_basic, namechange, daily_basic, fina_indicator, income, anns_d.
+  # Rotate the non-secret scope label on any account, grant or disclosure revision.
   auto_fetch_company_data: false
+  tushare_supplements: []
+  supplement_scope: ""
   max_concurrent_jobs: 1
   template_version: "cn-daily-plan-v1"
 

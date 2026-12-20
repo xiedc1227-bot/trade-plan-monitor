@@ -49,6 +49,7 @@ def build_evidence(
     supplement: SupplementIn | None,
     identity: dict[str, str],
     indicators: tuple[dict[str, Decimal | None], ...] | None = None,
+    provider_diagnostics: tuple[dict[str, str], ...] = (),
 ) -> dict:
     """Use the exact series revision's cached daily-ta-v2 result when supplied by the caller."""
     if retrieved_at.utcoffset() is None or retrieved_at < series.cutoff:
@@ -57,6 +58,13 @@ def build_evidence(
     anchor = series.bars[-1]
     closed = official_close(anchor.trade_date)
     admitted = admit_supplement(supplement, symbol=series.symbol, cutoff=closed, identity=identity)
+    admitted.diagnostics.extend(provider_diagnostics)
+    if any(
+        item["field"] == "anns_d"
+        and item["code"] in {"SUPPLEMENT_DENIED", "SUPPLEMENT_FETCH_FAILED"}
+        for item in provider_diagnostics
+    ):
+        admitted.news_status = "fetch_failed"
     if indicators is None:
         indicators = calculate_daily_ta_v2(series)
     if (

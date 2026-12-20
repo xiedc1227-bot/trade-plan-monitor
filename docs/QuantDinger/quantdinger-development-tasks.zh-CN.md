@@ -1,0 +1,43 @@
+# 方案二开发任务清单 · trade-plan-monitor
+
+[English](quantdinger-development-tasks.md)
+
+**56 项任务已完成 52 项，剩余 4 项。** M0 完成 9/9，M1、M1C、M2、M3、M4 各完成 6/6，M2N 完成 12/12。 M5 完成 1/5。2026-12-20（UTC+8）在 `feat/quantdinger-m0-infrastructure` 分支完成 M4 `0d2bb0bb4b51`，同日开始 M5。研究、建议、普通交易、增强图表、外发和新缓存默认关闭。
+
+**后续顺序。** M5-01 已完成离线验收。下一项为 M5-02。真实行情与资料、模型和七类外部渠道尚未试点。
+
+`P/` 代表 `src/trade_plan_monitor/`，`W/` 代表 `web/src/`，其余路径相对于 `trade-plan-monitor/`。`+` 为拟新增，`~` 为修改，`=` 为只读参考或既有回归。前置项为 `—` 时可直接开始。
+
+### M5 · 补充数据源、联合验收与回退
+
+交付可独立安装的版本、双语指南和分渠道测试证据。
+
+- [x] **M5-01 · 补充经验证的公司、财务和新闻适配器**
+  - 前置　M2-06
+  - 文件　`+P/research/providers/company.py` `+P/research/providers/news.py` `~P/research/supplements.py` `+tests/unit/research/test_providers.py` `=P/cache/policies.py` `~P/state/research_repository.py` `~tests/integration/test_cache_sqlite.py` `~P/config.py` `~P/runtime/request_control.py` `~P/market_data/tushare.py` `~P/web/research_market_access.py` `~P/research/jobs.py` `~P/research/job_store.py` `~P/research/evidence.py` `~P/research/proposal_store.py` `~P/web/research_lifecycle.py` `~W/components/plans/ResearchSnapshotFacts.vue` `~W/components/plans/ResearchPanel.vue` `~config/app.example.yaml` `~tests/unit/test_option2_config.py` `~P/cache/manager.py` `~P/state/runtime_recovery.py` `~P/web/lifespan.py` `~P/web/monitor_composition.py` `+P/research/providers/__init__.py` `+P/research/supplement_store.py` `+tests/integration/test_research_supplement_access.py` `+docs/verification/option2-sources.md` `+docs/verification/option2-sources.zh-CN.md` `=tests/integration/test_runtime_recovery_storage.py` `=tests/unit/test_request_recovery_admission.py` `=tests/integration/test_production_sdk_call_boundary.py` `=tests/unit/test_permission_reservation_ack.py`
+  - 验收　分别记录权限、字段、单位、披露时点和覆盖范围。无权限或供应商故障可退回导入，失败与无新闻可区分。公司与财务资料按 24 小时、新闻按 15 分钟验证过期，过期不自动联网。SQLite 持久化 `fetchedAt`、`expiresAt`。用实际适配器和模拟供应商复测 R11 的 899 秒重启加 1 秒过期。历史可读且无外部请求。
+  - 实测　补数、权限、快照、报告与草稿回归 235 项通过，恢复与 SDK 边界另 88 项通过。6 个接口使用模拟响应。新闻在第 899 秒重启、再过 1 秒失效，公司与财务资料在 86400 秒失效，历史读取外部请求 0 次。详见 [M5-01 数据源记录](../../docs/verification/option2-sources.zh-CN.md)。
+
+- [ ] **M5-02 · 逐批检查双版本接口与构建，最后全量复跑**
+  - 前置　M4-06、M2N-12、M5-01
+  - 文件　`=scripts/generate_frontend_types.py` `~openapi.json` `~openapi.runtime-status.json` `~W/api/generated.ts` `~W/api/generated-runtime-status.ts`
+  - 验收　生成后执行 `--check` 无差异。生产 v2 和兼容 v1 均能读写约定资源。类型检查、单测和两版构建通过。每批随接口变更生成并独立检查，完整前置仅用于联合回归。
+
+- [ ] **M5-03 · 联合验证并发、失效与故障恢复**
+  - 前置　M5-02
+  - 文件　`+tests/integration/test_option2_isolation.py` `+web/tests/e2e/option2-isolation.spec.ts` `=tests/integration/test_s3_notification_kill_restart.py` `+tests/integration/test_option2_cache.py`
+  - 验收　模拟并行补数、出图、模型超时、重启及一个通知目标失败。监控仍推进，站内有且仅有原提醒，旧建议不可保存，已成功目标不重发。对图表、报告和建议重复 V13–V15 的冷读、热读和修订对照，核对调用次数与输出。各批试点前按 V17 先验证本批并发、关闭隔离、故障和恢复，未交付模块不参与联调。
+
+> **检查点 · V05、V06、V07、V08、V11、V12、V13、V14、V15、V17**　检查日志、审计和模拟请求。对照旧版确认监控、站内提醒和整单模拟交易无回归。
+
+- [ ] **M5-04 · 演练逐批关闭、兼容构建启动与重新升级**
+  - 前置　M5-03
+  - 文件　`~tests/integration/test_option2_migration.py` `=tests/integration/test_sqlite_backup.py` `=P/state/backup.py` `=P/state/database.py` `=P/web/plan_service.py` `=P/web/monitor_composition.py` `+docs/operations/option2.md` `+docs/operations/option2.zh-CN.md`
+  - 验收　每批验证在线备份与独立关闭。按 `7.6` 在隔离副本从 0031 升级至 0032、0033，补写草稿、模拟交易、投递回执后，依次验证同版本关闭、兼容构建双入口启动、重新升级。比对写入后数量、主键、内容哈希、来源及去重，重复发送 0 次。禁止旧 0031 程序直接启动、改迁移标记或用旧备份覆盖新写入。
+
+- [ ] **M5-05 · 发布说明与分项验收记录**
+  - 前置　M5-04
+  - 文件　`~README.md` `~README.zh-CN.md` `+docs/verification/option2.md` `+docs/verification/option2.zh-CN.md`
+  - 验收　逐项记录 V01–V17、版本、命令、结果、截图和未验证项。真实行情、模型和渠道测试分开授权与记录。试点止于未启用草稿。分别归档试点与全量验收，逐项关联 R01–R11 的证据。
+
+> **检查点 · V01–V17**　发布前逐项核对验收证据。未验证的供应商或渠道保持关闭，不影响已验收的独立功能。

@@ -32,6 +32,7 @@ from trade_plan_monitor.research.report_store import (
     ConfirmationRequired,
     ReportStore,
 )
+from trade_plan_monitor.research.supplement_store import verify_sources
 from trade_plan_monitor.state.research_models import ResearchJob
 from trade_plan_monitor.state.research_repository import content_hash
 
@@ -47,6 +48,7 @@ class ReportLifecycle:
         access: Callable[[], MarketAccess | None],
         ai,
     ):
+        self._sessions = sessions
         self._store = ReportStore(sessions)
         self._snapshots = SnapshotJobs(sessions)
         self._series = SeriesStore(sessions, cache)
@@ -56,7 +58,11 @@ class ReportLifecycle:
         self._ai = ai
         self.enabled = False
         self.proposals = ProposalStore(
-            sessions, access, self._binding, ordinary_rules_enabled=config.ordinary_rules_enabled
+            sessions,
+            access,
+            self._binding,
+            ordinary_rules_enabled=config.ordinary_rules_enabled,
+            research_config=config,
         )
         self.imports = ProposalImports(self.proposals, self.capabilities)
 
@@ -103,6 +109,9 @@ class ReportLifecycle:
             # or the last official close may have changed while waiting for it.
             self._binding(command)
             access.ensure_local_current()
+            if snapshot["evidence"]["collection"].get("supplementSources"):
+                with self._sessions() as session:
+                    verify_sources(session, snapshot, self._config, access)
             if not history_is_current(history, access.now()):
                 raise ConfirmationRequired
 

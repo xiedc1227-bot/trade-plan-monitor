@@ -272,6 +272,11 @@ class ResearchConfiguration(_ConfigurationModel):
     ordinary_rules_enabled: bool = False
     allow_supplement_import: bool = True
     auto_fetch_company_data: bool = False
+    tushare_supplements: tuple[
+        Literal["stock_basic", "namechange", "daily_basic", "fina_indicator", "income", "anns_d"],
+        ...,
+    ] = Field(default=(), max_length=6)
+    supplement_scope: str = Field(default="", pattern=r"^[A-Za-z0-9_.-]{0,64}$", repr=False)
     max_concurrent_jobs: int = Field(default=1, gt=0)
     template_version: Literal["cn-daily-plan-v1"] = "cn-daily-plan-v1"
 
@@ -279,6 +284,19 @@ class ResearchConfiguration(_ConfigurationModel):
     @classmethod
     def require_research(cls, value: bool, info: ValidationInfo) -> bool:
         return value and info.data.get("enabled", False)
+
+    @field_validator("tushare_supplements", mode="before")
+    @classmethod
+    def normalize_sources(cls, value: object) -> object:
+        return tuple(value) if isinstance(value, list) else value
+
+    @model_validator(mode="after")
+    def check_supplement_grants(self) -> Self:
+        if len(set(self.tushare_supplements)) != len(self.tushare_supplements):
+            raise ValueError("duplicate supplement endpoint")
+        if self.tushare_supplements and not self.supplement_scope:
+            raise ValueError("supplement endpoints require a non-secret access revision")
+        return self
 
     @field_validator("ordinary_rules_enabled")
     @classmethod

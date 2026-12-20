@@ -26,7 +26,8 @@ from trade_plan_monitor.market_data.verified_history import (
 from trade_plan_monitor.research.evidence import build_evidence
 from trade_plan_monitor.research.job_store import SCHEMA, SnapshotJobs
 from trade_plan_monitor.research.levels import official_close
-from trade_plan_monitor.research.supplements import SupplementError, SupplementIn
+from trade_plan_monitor.research.supplement_store import SupplementBatch, SupplementStore
+from trade_plan_monitor.research.supplements import SupplementError, SupplementIn, combine_sources
 from trade_plan_monitor.state.research_models import ResearchJob
 from trade_plan_monitor.state.research_repository import canonical_json, content_hash
 
@@ -63,6 +64,7 @@ class ResearchService:
         self._reports = reports
         self._store = SeriesStore(sessions, cache)
         self._jobs = SnapshotJobs(sessions)
+        self._supplements = SupplementStore(sessions, config, cache)
         self._changed = asyncio.Event()
         self._running: set[asyncio.Task] = set()
         self._supervisor: asyncio.Task | None = None
@@ -229,6 +231,23 @@ class ResearchService:
             raise ResearchMarketError("RESEARCH_IDENTITY_CONFLICT")
         digest = history["seriesHash"]
         indicators = await daily_indicators(self._sessions, self._cache, series, revision, digest)
+        batch = SupplementBatch()
+        if supplement is None and self._config.auto_fetch_company_data:
+
+            async def before_fetch():
+                nonlocal fetched
+                if not fetched:
+                    await to_thread.run_sync(self._jobs.mark_fetch, job.job_id)
+                    fetched = True
+                guard()
+
+            batch = await self._supplements.collect(
+                symbol,
+                series.bars[-1].trade_date,
+                access,
+                before_fetch if request["allowFetch"] is True else None,
+            )
+            supplement = combine_sources(symbol, batch.samples)
         retrieved = access.now()
         data = await to_thread.run_sync(
             partial(
@@ -238,8 +257,11 @@ class ResearchService:
                 supplement=supplement,
                 identity=history.get("identity") or {},
                 indicators=indicators,
+                provider_diagnostics=tuple(batch.diagnostics),
             )
         )
+        if batch.refs:
+            data["evidence"]["collection"]["supplementSources"] = batch.refs
         body = {
             "snapshotId": str(uuid4()),
             "schemaVersion": SCHEMA,
@@ -254,4 +276,9 @@ class ResearchService:
             **data,
         }
         guard()
-        await to_thread.run_sync(self._jobs.complete, job.job_id, body, guard)
+        complete = self._jobs.complete
+        if batch.refs:
+            complete = partial(
+                complete, publish=lambda session: batch.publish(session, body, self._config, access)
+            )
+        await to_thread.run_sync(complete, job.job_id, body, guard)

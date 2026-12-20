@@ -6,6 +6,7 @@ import re
 import threading
 from dataclasses import dataclass
 from datetime import datetime
+from hashlib import sha256
 from os.path import normcase
 from pathlib import Path
 
@@ -15,7 +16,17 @@ from sqlalchemy.orm import Session, sessionmaker
 from trade_plan_monitor.runtime.clock import _canonical_shanghai
 from trade_plan_monitor.state.models import ProviderRecoveryCheckpoint
 
-_OPERATIONS = frozenset(
+_SUPPLEMENTS = frozenset(
+    {
+        "stock_basic",
+        "namechange",
+        "daily_basic",
+        "fina_indicator",
+        "income",
+        "anns_d",
+    }
+)
+_OPERATIONS = _SUPPLEMENTS | frozenset(
     {
         "probe_capabilities",
         "realtime_minutes",
@@ -74,7 +85,7 @@ def _validate(checkpoints: tuple[RecoveryCheckpoint, ...]) -> None:
 
 
 class ProviderRecoveryRepository:
-    """One explicitly configured provider namespace, containing at most 75 rows.
+    """Bounded per-provider checkpoints, including isolated research grant denials.
 
     The identity is a digest of stable endpoint/profile settings, never of credentials.
     The runtime must join its old owner before replacing a bound controller.
@@ -92,6 +103,9 @@ class ProviderRecoveryRepository:
             raise ValueError("provider_identity must be a stable nonsecret SHA-256 digest")
         self._session_factory = session_factory
         self._provider_identity = provider_identity
+        # Earlier 0033 builds reject unknown operation names. Keep their admission
+        # namespace readable when a new optional endpoint is denied.
+        self._research_identity = sha256(("supplements:" + provider_identity).encode()).hexdigest()
         engine = session_factory.kw["bind"]
         database = engine.url.database
         database_key = (
@@ -114,18 +128,27 @@ class ProviderRecoveryRepository:
             if _OWNERS.get(self._owner_key) is owner:
                 del _OWNERS[self._owner_key]
 
+    def _identity(self, kind: str, scope: str) -> str:
+        if kind == "permission" and scope in _SUPPLEMENTS:
+            return self._research_identity
+        return self._provider_identity
+
     def load(self) -> tuple[RecoveryCheckpoint, ...]:
         try:
             with self._session_factory() as session:
                 rows = session.scalars(
                     select(ProviderRecoveryCheckpoint)
                     .where(
-                        ProviderRecoveryCheckpoint.provider_identity == self._provider_identity,
+                        ProviderRecoveryCheckpoint.provider_identity.in_(
+                            (self._provider_identity, self._research_identity)
+                        ),
                     )
-                    .limit(76)
+                    .limit(len(_OPERATIONS) + 64 + 2)
                 ).all()
                 if any(
-                    row.schema_version != 1 or row.reason_code != _REASONS.get(row.kind)
+                    row.schema_version != 1
+                    or row.reason_code != _REASONS.get(row.kind)
+                    or row.provider_identity != self._identity(row.kind, row.scope_key)
                     for row in rows
                 ):
                     raise ValueError
@@ -156,12 +179,14 @@ class ProviderRecoveryRepository:
             with self._session_factory.begin() as session:
                 session.execute(
                     delete(ProviderRecoveryCheckpoint).where(
-                        ProviderRecoveryCheckpoint.provider_identity == self._provider_identity,
+                        ProviderRecoveryCheckpoint.provider_identity.in_(
+                            (self._provider_identity, self._research_identity)
+                        ),
                     )
                 )
                 session.add_all(
                     ProviderRecoveryCheckpoint(
-                        provider_identity=self._provider_identity,
+                        provider_identity=self._identity(item.kind, item.scope_key),
                         kind=item.kind,
                         scope_key=item.scope_key,
                         schema_version=1,

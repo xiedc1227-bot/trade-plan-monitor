@@ -6,7 +6,7 @@ from decimal import Decimal
 from hashlib import sha256
 from uuid import UUID
 
-from sqlalchemy import literal_column, select
+from sqlalchemy import func, literal_column, select
 from sqlalchemy.orm import Session
 
 from trade_plan_monitor.state.models import ActivePlan
@@ -138,6 +138,28 @@ class ResearchRepository:
                 raise ValueError("superseded input")
         self.session.add(document)
         self.session.flush()
+
+    def latest_supplement(self, symbol: str, trade_date: str, source: str):
+        """Read the last committed sample header without loading the evidence body."""
+        doc = ResearchDocument
+        return self.session.execute(
+            select(
+                doc.document_id,
+                doc.content_hash,
+                func.json_extract(doc.payload, "$.accessScope").label("scope"),
+                func.json_extract(doc.payload, "$.fetchedAt").label("fetched"),
+                func.json_extract(doc.payload, "$.expiresAt").label("expires"),
+                func.json_extract(doc.payload, "$.disclosures").label("disclosures"),
+            )
+            .where(
+                doc.kind == "SNAPSHOT",
+                doc.symbol == symbol,
+                doc.as_of == trade_date,
+                doc.schema_version == f"tushare-{source}-v1",
+            )
+            .order_by(literal_column("rowid").desc())
+            .limit(1)
+        ).first()
 
     def current_input(self, identifier: str, digest: str) -> dict:
         """A new position, cap or selection supersedes earlier inputs for that symbol.

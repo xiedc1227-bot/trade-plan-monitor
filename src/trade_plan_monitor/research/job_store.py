@@ -122,7 +122,13 @@ class SnapshotJobs:
                 .values(status="FAILED", error_code=code, finished_at=_now())
             )
 
-    def complete(self, job_id: str, body: dict, guard: Callable[[], None]) -> None:
+    def complete(
+        self,
+        job_id: str,
+        body: dict,
+        guard: Callable[[], None],
+        publish: Callable[[Session], None] | None = None,
+    ) -> None:
         """Take the SQLite writer before the last head check and publish both rows together."""
         document = ResearchDocument(
             document_id=body["snapshotId"],
@@ -145,6 +151,8 @@ class SnapshotJobs:
                 session, body["symbol"], body["sourceRevision"], body["seriesHash"]
             ):
                 raise StaleReadError("source revision changed")
+            if publish:
+                publish(session)
             ResearchRepository(session).append_document(document)
             session.execute(
                 update(ResearchJob)
@@ -176,7 +184,7 @@ class SnapshotJobs:
     def snapshot(self, identifier: str) -> dict | None:
         with self._sessions() as session:
             document = ResearchRepository(session).get_document(identifier)
-            if document is None or document.kind != KIND:
+            if document is None or document.kind != KIND or document.schema_version != SCHEMA:
                 return None
             body = json.loads(document.payload)
             if body.get("snapshotId") != identifier or body.get("asOf") != document.as_of:

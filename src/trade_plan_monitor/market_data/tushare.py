@@ -827,6 +827,17 @@ class TushareMarketDataProvider:
 
         return self._daily_bars(symbol, start, end, strict_response=False)
 
+    def research_rows(self, source: str, symbol: str, trade_date: date) -> list[dict]:
+        """Expose only the fixed, per-symbol supplement methods to the request controller."""
+        from trade_plan_monitor.research.providers import queries
+
+        symbol = self._validated_symbol(symbol)
+        query = queries(source, symbol, trade_date)[source]
+        frame = self._fetch_frame(source, **query)
+        if len(frame) > 1000:
+            raise TushareProviderError(TushareErrorCode.INVALID_RESPONSE, source)
+        return frame.astype(object).where(frame.notna(), None).to_dict(orient="records")
+
     def daily_adjustment_factors(self, symbol: str, start: date, end: date):
         """Normalize same-provider factors with receipt proof; no raw-price fallback."""
         symbol = self._validated_symbol(symbol)

@@ -185,3 +185,171 @@ def test_clear_and_bypass_preserve_simulation_inventory_and_alert_deduplication(
         assert chain.evaluate(series=series, price=3970).event_ids == ()
         assert inventory(chain) == before
         assert delivery_keys() == original
+
+
+@pytest.mark.parametrize("cache_enabled", [False, True])
+def test_tushare_news_reopens_for_only_one_second_and_history_survives(tmp_path, cache_enabled):
+    from datetime import timedelta
+
+    from test_research_snapshots import API, Runtime, client_for, submit, wait_job
+
+    from trade_plan_monitor.config import ResearchConfiguration
+    from trade_plan_monitor.state.database import create_session_factory, upgrade_database
+
+    path = tmp_path / "tushare.sqlite"
+    calls = []
+
+    class Source(Runtime):
+        cache_configuration = CacheConfiguration(enabled=cache_enabled)
+        research_configuration = ResearchConfiguration(
+            enabled=True,
+            auto_fetch_company_data=True,
+            tushare_supplements=("anns_d",),
+            supplement_scope="test-v1",
+        )
+
+        def check_supplement(self, source):
+            self.ensure_current()
+
+        async def fetch_supplement(self, source, symbol, day):
+            calls.append(source)
+            return [
+                {
+                    "ts_code": symbol,
+                    "ann_date": "20261030",
+                    "title": "公司公告",
+                    "rec_time": "2026-10-30 12:00:00",
+                }
+            ]
+
+    def prepare(client, fetch=False):
+        job = wait_job(client, submit(client, allowFetch=fetch))
+        assert job["status"] == "SUCCEEDED", job
+        return client.get(f"{API}/snapshots/{job['resultId']}").json()
+
+    db = create_sqlite_engine(path)
+    upgrade_database(db)
+    runtime = Source(create_session_factory(db))
+    with client_for(runtime) as client:
+        original = prepare(client, True)
+        assert original["newsStatus"] == "headline_only"
+        ref = original["evidence"]["collection"]["supplementSources"][0]
+        assert ref["fetchedAt"] == runtime.now().isoformat()
+        assert ref["expiresAt"] == (runtime.now() + timedelta(seconds=900)).isoformat()
+    db.dispose()
+    assert calls == ["anns_d"]
+    calls.clear()
+    db = create_sqlite_engine(path)
+    try:
+        runtime = Source(create_session_factory(db))
+        runtime.instant += timedelta(seconds=899)
+        with client_for(runtime) as client:
+            for _ in range(2):
+                current = prepare(client)
+                assert current["evidence"]["collection"]["supplementSources"] == [ref]
+            assert client.app.state.cache_manager.stats(Namespace.NEWS).hit == int(cache_enabled)
+            runtime.instant += timedelta(seconds=1)
+            expired = prepare(client)
+            assert expired["newsStatus"] == "not_configured"
+            assert {"field": "anns_d", "code": "SUPPLEMENT_EXPIRED"} in expired["diagnostics"]
+            assert client.get(f"{API}/snapshots/{original['snapshotId']}").json() == original
+            assert not calls and runtime.calls == 0
+            assert prepare(client, True)["newsStatus"] == "headline_only"
+            assert calls == ["anns_d"]
+    finally:
+        db.dispose()
+
+
+@pytest.mark.parametrize("endpoint", ["namechange", "daily_basic"])
+def test_tushare_expiry_permissions_and_late_publication(tmp_path, endpoint):
+    from datetime import datetime, timedelta
+    from zoneinfo import ZoneInfo
+
+    from trade_plan_monitor.config import ResearchConfiguration
+    from trade_plan_monitor.research.supplement_store import SupplementStore, verify_sources
+    from trade_plan_monitor.state.database import create_session_factory, upgrade_database
+
+    path = tmp_path / "supplements.sqlite"
+    db = create_sqlite_engine(path)
+    upgrade_database(db)
+    sessions = create_session_factory(db)
+    now = datetime(2026, 11, 2, 16, tzinfo=ZoneInfo("Asia/Shanghai"))
+    day = now.date()
+    calls = []
+    config = ResearchConfiguration(
+        enabled=True,
+        auto_fetch_company_data=True,
+        tushare_supplements=(endpoint,),
+        supplement_scope="one",
+    )
+
+    class Source:
+        def now(self):
+            return now
+
+        def check_supplement(self, name):
+            assert name == endpoint
+
+        async def fetch_supplement(self, name, symbol, day):
+            return [
+                {
+                    "ts_code": symbol,
+                    "trade_date": "20261030",
+                    "total_mv": 1000,
+                    "pe": 12,
+                    "pb": 2,
+                    "name": "示例公司",
+                    "start_date": "20180101",
+                    "end_date": None,
+                    "ann_date": "20171228",
+                }
+            ]
+
+    access = Source()
+
+    async def mark():
+        calls.append(endpoint)
+
+    async def run():
+        nonlocal now
+        manager = CacheManager(CacheConfiguration(enabled=True), clock=lambda: now.timestamp())
+        store = SupplementStore(sessions, config, manager)
+        try:
+            first = await store.collect(SYMBOL, day, access, mark)
+            second = await store.collect(SYMBOL, day, access, mark)
+            snap = {
+                "symbol": SYMBOL,
+                "tradeDate": day.isoformat(),
+                "evidence": {"collection": {"supplementSources": first.refs}},
+            }
+            with sessions.begin() as session:
+                first.publish(session, snap, config, access)
+            with pytest.raises(StaleReadError), sessions.begin() as session:
+                second.publish(session, snap, config, access)
+            now += timedelta(seconds=86399)
+            assert (await store.collect(SYMBOL, day, access)).refs == first.refs
+            other = config.model_copy(update={"supplement_scope": "two"})
+            assert not (
+                await SupplementStore(sessions, other, manager).collect(SYMBOL, day, access)
+            ).refs
+            with sessions() as session, pytest.raises(StaleReadError):
+                verify_sources(session, snap, other, access)
+            now += timedelta(seconds=1)
+            assert not (await store.collect(SYMBOL, day, access)).samples
+            with sessions() as session, pytest.raises(StaleReadError):
+                verify_sources(session, snap, config, access)
+            assert len(calls) == 2
+            current = await store.collect(SYMBOL, day, access, mark)
+            assert current.refs != first.refs
+            snap2 = {**snap, "evidence": {"collection": {"supplementSources": current.refs}}}
+            with sessions.begin() as session:
+                current.publish(session, snap2, config, access)
+            with sessions() as session, pytest.raises(StaleReadError):
+                verify_sources(session, snap, config, access)
+        finally:
+            await manager.aclose()
+
+    try:
+        asyncio.run(run())
+    finally:
+        db.dispose()

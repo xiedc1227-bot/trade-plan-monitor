@@ -366,3 +366,20 @@ def admit_supplement(
     if "news" in supplement.model_fields_set:
         _news(supplement.news, cutoff, result)
     return result
+
+
+def combine_sources(symbol: str, samples: dict[str, SupplementIn]) -> SupplementIn | None:
+    """Keep a dated name ahead of current metadata. Empty news and absent news differ."""
+    if not samples:
+        return None
+    combined = {"schemaVersion": "research-supplement-v1", "symbol": symbol}
+    financials = []
+    for source, item in samples.items():
+        item.require_symbol(symbol)
+        if item.company and (source == "namechange" or "company" not in combined):
+            combined["company"] = item.company
+        financials.extend(item.financials)
+        if source == "anns_d":
+            combined["news"] = item.news
+    combined["financials"] = financials
+    return SupplementIn.model_validate(combined)

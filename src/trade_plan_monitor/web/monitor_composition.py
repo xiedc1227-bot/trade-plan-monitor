@@ -1434,7 +1434,9 @@ class _ProductionRuntimeState:
             self._revoke_configuration()
             return False
         # Disabling research stops the next physical request without revoking monitoring.
-        return not research or observed.research.enabled
+        return not research or (
+            observed.research.enabled and observed.research == self._configuration.research
+        )
 
     def _revoke_configuration(self) -> None:
         """Publish revocation now; leave the visible latch to the owning loop."""
@@ -1864,7 +1866,13 @@ def create_monitor_composition(
                 now=clock.now, is_open_on=state.is_open_on,
             )
 
+        settings = state._configuration.research if state._configuration else None
         return ResearchMarketAccess(
+            supplement_grants=(
+                settings.tushare_supplements
+                if settings and settings.auto_fetch_company_data
+                else ()
+            ),
             controller=controller,
             now=clock.now,
             check_generation=check_generation,

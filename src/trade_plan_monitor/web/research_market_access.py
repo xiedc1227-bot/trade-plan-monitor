@@ -38,6 +38,7 @@ class ResearchMarketAccess:
     verify_configuration: Callable[[bool], None]
     provider_factory: Callable[[], TushareMarketDataProvider]
     work: Callable[[], SqlAlchemyUnitOfWork]
+    supplement_grants: tuple[str, ...] = ()
 
     def ensure_local_current(self) -> None:
         """Fence local reads and rebuilds without requiring provider credentials or grants."""
@@ -62,6 +63,7 @@ class ResearchMarketAccess:
         call: Callable[[TushareMarketDataProvider], T],
         *,
         research: bool = True,
+        recheck: bool = False,
     ) -> T:
         def checked():
             # The controller can queue or retry a request. Recheck every physical attempt.
@@ -75,18 +77,50 @@ class ResearchMarketAccess:
 
         self.check_admission(research)
         try:
-            result = await self.controller.execute(
-                operation,
-                checked,
-                work_key=key,
-                priority=RequestPriority.BACKGROUND if research else RequestPriority.RECOVERY,
-            )
+            if recheck:
+                # The permission probe is shared per endpoint, not per security.
+                owner, result = await self.controller.recheck_permission(
+                    operation, lambda: (key, checked()), work_key=key,
+                    priority=RequestPriority.BACKGROUND,
+                )
+                if owner != key:
+                    raise ResearchMarketError("SUPPLEMENT_RECHECK_SHARED")
+            else:
+                result = await self.controller.execute(
+                    operation,
+                    checked,
+                    work_key=key,
+                    priority=RequestPriority.BACKGROUND if research else RequestPriority.RECOVERY,
+                )
         except RequestControlError as exc:
             raise ResearchMarketError(f"{operation.name}_{exc.code.value}") from None
         except RequestNotStartedError:
             raise ResearchMarketError("MARKET_ADMISSION_CHANGED") from None
         self.check_admission(research)
         return result
+
+    def check_supplement(self, source: str) -> None:
+        if source not in self.supplement_grants:
+            raise ResearchMarketError("SUPPLEMENT_BLOCKED_PERMISSION")
+        self._check_io(True)
+        if self.controller.is_permission_blocked(TushareOperation(source)):
+            raise ResearchMarketError("SUPPLEMENT_BLOCKED_PERMISSION")
+
+    def supplement_recheck_due(self, source: str) -> bool:
+        if source not in self.supplement_grants:
+            return False
+        due = self.controller.permission_retry_at(TushareOperation(source))
+        return due is not None and self.now() >= due
+
+    async def fetch_supplement(self, source: str, symbol: str, day: date) -> list[dict]:
+        recheck = self.supplement_recheck_due(source)
+        if not recheck:
+            self.check_supplement(source)
+        return await self._request(
+            TushareOperation(source), f"{source}:{symbol}:{day.isoformat()}",
+            lambda provider: provider.research_rows(source, symbol, day),
+            recheck=recheck,
+        )
 
     async def _calendar(
         self, exchange: str, start: date, end: date, *, research: bool,
