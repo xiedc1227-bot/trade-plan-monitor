@@ -5,7 +5,7 @@ import re
 from collections.abc import Callable
 from dataclasses import asdict, fields
 from datetime import datetime, timedelta
-from uuid import uuid4
+from uuid import NAMESPACE_URL, uuid4, uuid5
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import func, select, update
@@ -23,7 +23,7 @@ from trade_plan_monitor.state.external_delivery_models import (
 from trade_plan_monitor.state.external_delivery_models import (
     NotificationTarget as Subscription,
 )
-from trade_plan_monitor.state.models import AlertEvent, RequestIdempotency
+from trade_plan_monitor.state.models import AlertEvent, AuditLog, RequestIdempotency
 from trade_plan_monitor.state.repositories import (
     IdempotencyInProgressError,
     IdempotencyKeyReuseError,
@@ -33,7 +33,19 @@ from trade_plan_monitor.state.repositories import (
 _READY = ("PENDING", "RETRY_WAIT", "HOLD")
 _RETRY_SECONDS = (30, 60, 300)
 _SHANGHAI = ZoneInfo("Asia/Shanghai")
+_CLOSE_INTENT = "EXTERNAL_TARGET_CLOSE"
 Guard = Callable[[], None]
+
+
+def _close_intent_id(target_id: str, revision: int) -> str:
+    # Deterministic per (target, revision): the write is idempotent and the lookup
+    # is a primary-key read, never a scan of the audit history.
+    return str(
+        uuid5(
+            NAMESPACE_URL,
+            f"trade-plan-monitor:external-target-close:v1:{target_id}:{int(revision)}",
+        )
+    )
 
 
 class ExternalConflict(ValueError):
@@ -363,6 +375,49 @@ class ExternalStore:
             destination_revision=destination_revision,
             now=now,
         )
+
+    def request_close(self, target: Target, now: datetime) -> None:
+        """Durably record the intent to close exactly this target revision.
+
+        Commits on its own, before the deactivation is attempted, so a failed close
+        survives a crash. Only the target id and its revision are stored, never a
+        recipient. Completion needs no cleanup: the close itself, or any later edit,
+        advances the revision and retires the intent.
+        """
+        key = _close_intent_id(target.target_id, target.revision)
+        with self.sessions.begin() as session:
+            if session.get(AuditLog, key) is not None:
+                return
+            session.add(
+                AuditLog(
+                    id=key,
+                    action="EXTERNAL_TARGET_CLOSE_REQUESTED",
+                    entity_type=_CLOSE_INTENT,
+                    entity_id=target.target_id,
+                    before_hash=None,
+                    after_hash=None,
+                    details_json=json.dumps({"revision": int(target.revision)}),
+                    created_at=_stamp(now),
+                )
+            )
+
+    def pending_closes(self) -> dict[str, int]:
+        """Active targets whose current revision still carries an unfinished close.
+
+        One primary-key lookup per active target. Historical intents for superseded
+        revisions are never read.
+        """
+        with self.sessions() as session:
+            active = session.execute(
+                select(Subscription.target_id, Subscription.revision).where(
+                    Subscription.active.is_(True)
+                )
+            ).all()
+            return {
+                target_id: revision
+                for target_id, revision in active
+                if session.get(AuditLog, _close_intent_id(target_id, revision)) is not None
+            }
 
     def scan(self, target: Target, now: datetime, limit: int = 100) -> int:
         return scan_target(self.sessions, target, _stamp(now), limit)

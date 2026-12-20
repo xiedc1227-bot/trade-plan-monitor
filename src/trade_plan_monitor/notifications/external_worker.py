@@ -32,6 +32,12 @@ class ExternalWorker:
         self._active: dict[str, asyncio.Task] = {}
         self._sending: set[asyncio.Task] = set()
         self._closing_interval = False
+        # Targets whose individual close did not commit, keyed to the revision that
+        # must be closed. Until it does, the old cursor and pending work must never be
+        # scanned or reopened. Mirrored durably by ``store.request_close`` so that a
+        # crash before ``stop`` cannot forget it. A later revision is a new epoch.
+        self._closing: dict[str, int] = {}
+        self._intents_loaded = False
         # SQLite has one writer. A guard also needs a separate native reader.
         # Queue only local transitions here, never the independent network calls.
         self._writes = asyncio.Lock()
@@ -73,7 +79,15 @@ class ExternalWorker:
             or (destination and target.channel != destination.channel)
         ):
             if target.active:
+                self._closing[target.target_id] = target.revision
+                try:
+                    # Its own commit, before the close. Survives a failed close and a crash.
+                    self.store.request_close(target, now)
+                except Exception:
+                    # The in-memory record still blocks this process. Close anyway.
+                    _LOG.warning("External target close intent not recorded")
                 self.store.reconcile(target, now, active=False)
+            self._closing.pop(target.target_id, None)
             return
         if destination is None:
             # No identity proof. Leave the cursor and pending attempts intact.
@@ -100,6 +114,36 @@ class ExternalWorker:
                 self.store.reconcile(target, self.gate.clock(), active=False)
         self._closing_interval = False
 
+    def _restore_closing(self) -> None:
+        """Take back durable unfinished closes once per worker, before any scan."""
+        if self._intents_loaded:
+            return
+        for target_id, revision in self.store.pending_closes().items():
+            self._closing.setdefault(target_id, revision)
+        self._intents_loaded = True
+
+    def _close_pending(self) -> None:
+        """Finish closes that failed earlier, one target at a time.
+
+        Only the recorded revision is closed, and only while it is still active. A
+        completed close or a later edit has already advanced the revision, and that
+        newer target must not be closed by a stale intent. A later reactivation goes
+        through ``save``, which suppresses unsent work and rebuilds the cursor at the
+        highest event sequence, so nothing queued before or during the close interval
+        can be delivered.
+        """
+        for target_id, revision in tuple(self._closing.items()):
+            try:
+                target = self.store.target(target_id)
+                if target.active and target.revision == revision:
+                    self.store.reconcile(target, self.gate.clock(), active=False)
+                self._closing.pop(target_id, None)
+            except ExternalNotFound:
+                self._closing.pop(target_id, None)
+            except Exception:
+                # Keep it pending. Other targets proceed independently.
+                _LOG.warning("External target close deferred")
+
     def prepare(self) -> list[Delivery]:
         config = self.gate.configuration()
         if not config.external_enabled:
@@ -108,13 +152,20 @@ class ExternalWorker:
         now = self.gate.clock()
         self.store.recover(now, startup=not self._recovered)
         self._recovered = True
+        # A close that failed in an earlier process is unfinished here too. If it
+        # cannot be read, fail closed: nothing below may scan or dispatch.
+        self._restore_closing()
         if self._closing_interval:
             # A transient writer failure cannot silently reopen the old cursor.
             # Retry the unfinished close before considering any later re-enable.
             self._close_interval()
             if not config.external_enabled:
                 return []
+        # Unfinished per-target closes come before any scan or re-enable.
+        self._close_pending()
         for target in self.store.targets():
+            if target.target_id in self._closing:
+                continue
             try:
                 self.gate.owner()
                 self._sync(target, config, now)
@@ -124,7 +175,8 @@ class ExternalWorker:
                 break
             except Exception:
                 _LOG.warning("External target scan deferred")
-        return self.store.due(now)
+        # Work bound to a target whose close is unfinished must not be dispatched.
+        return [d for d in self.store.due(now) if d.target_id not in self._closing]
 
     def _claim(self, delivery: Delivery, generation: UUID) -> Delivery:
         return self.store.claim(
@@ -256,6 +308,19 @@ class ExternalWorker:
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
         if owned:
+            # A target close that failed during a scan must commit before exit,
+            # even though the global switch stays on. Durable intents from an earlier
+            # process are included, even if this worker never scanned.
+            try:
+                await asyncio.to_thread(self._restore_closing)
+            except Exception:
+                _LOG.warning("External target close intents unavailable at shutdown")
+            if self._closing:
+                await asyncio.to_thread(self._close_pending)
+                if self._closing:
+                    _LOG.warning(
+                        "External target shutdown close incomplete. Check before enabling."
+                    )
             try:
                 if (
                     self._closing_interval

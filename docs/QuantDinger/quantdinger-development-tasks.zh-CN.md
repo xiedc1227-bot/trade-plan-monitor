@@ -5,7 +5,7 @@
 <!-- repair-progress -->
 ## 复审修复与独立验收
 
-**8/19 已通过** · P1 8/8 · P2 0/11 · [评审报告](quantdinger-implementation-review.zh-CN.md)
+**9/19 已通过** · P1 8/8 · P2 1/11 · [评审报告](quantdinger-implementation-review.zh-CN.md)
 
 以下按 F01 至 F19 记录离线复验结果。下方原始记录保留 `f090d3bf` 评审时的状态和行号。每项可用 `git log --grep=F01` 替换编号追溯代码与测试。真实服务试点仍需单独验收。
 
@@ -19,7 +19,7 @@
 | [F06](quantdinger-implementation-review.zh-CN.md#f06) | P1 | M2N-04 / M2N-08 | 邮件登录期间失效的提醒仍会交付正文 | 两种 SMTP 连接登录后再次核验租约与收件快照。失效时未交付正文，已交付后超时保留 UNKNOWN。 (268 项通过, `test_external_email_final_admission.py`, `test_post_login_authority.py`, `test_external_email.py`) |
 | [F07](quantdinger-implementation-review.zh-CN.md#f07) | P1 | M1-04 / M2-01 / M2-03 | 导入摘要中的账号、成本和密钥样例可进入模型请求 | 按字段剔除账户及成本，凭据样例拒绝预览。嵌套、中文及转义测试均未泄漏，普通新闻保留且发送与预览一致。 (485 项通过, `test_cn_prompt.py`, `test_research_report_privacy.py`, `test_research_reports.py`) |
 | [F08](quantdinger-implementation-review.zh-CN.md#f08) | P1 | M0-02 / M2-03 / M2-06 | 无依据价位和开空表述能出现在核验后的报告中 | 拒绝无依据价位或开空表述。按指标与证据引用复核数值，缺依据时降级，页面从快照显示数值、日期和引用。后端 654，前端 2199。 (2853 项通过, `test_report.py`, `test_report_numeric_authority.py`, `reportValues.spec.ts`) |
-| [F09](quantdinger-implementation-review.zh-CN.md#f09) | P2 | M2N-03 / M2N-05 / M5-04 | 单个目标关闭写入失败后，恢复时可能补发关闭期事件 | 待验收 |
+| [F09](quantdinger-implementation-review.zh-CN.md#f09) | P2 | M2N-03 / M2N-05 / M5-04 | 单个目标关闭写入失败后，恢复时可能补发关闭期事件 | 按目标和修订在 SQLite 记录关闭意图。停机及异常重启先完成关闭，再重建游标。旧事件及关闭期事件未投递，新事件仅投递一次。 (90 项通过, `test_target_close_restart.py`, `test_external_recovery.py`) |
 | [F10](quantdinger-implementation-review.zh-CN.md#f10) | P2 | M1-02 / M1-06 | 无启用计划的标的缺少独立停牌取证路径 | 待验收 |
 | [F11](quantdinger-implementation-review.zh-CN.md#f11) | P2 | M0-04 / M0-07 / M5-01 | 缩短资料有效期后，补采与旧证据校验结果相反 | 待验收 |
 | [F12](quantdinger-implementation-review.zh-CN.md#f12) | P2 | M1C-01 / M1C-04 / M1C-06 | 分钟图跨缺失交易日连线，尾部缺口也会漏标 | 待验收 |

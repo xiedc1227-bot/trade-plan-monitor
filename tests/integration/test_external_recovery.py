@@ -6,7 +6,7 @@ from datetime import timedelta
 import pytest
 from external_fixture import append_event
 from notification_fixture import case as case
-from sqlalchemy import select
+from sqlalchemy import select, text
 
 from trade_plan_monitor.notifications.transports import ACCEPTED, TransportResult
 from trade_plan_monitor.state.models import DeliveryAttempt
@@ -224,6 +224,82 @@ def test_removing_alias_closes_the_subscription_interval(case):
     assert not case.worker.prepare()
     assert case.store.delivery(item.delivery_id).status == "SUPPRESSED"
     fresh = append_event(case.store.sessions)
+    [due] = case.worker.prepare()
+    assert due.event_id == str(fresh.event_id)
+    assert send(case, due).status == "SENT" and len(case.calls) == 1
+
+
+def _fail_target_close(sessions):
+    # A real SQLite writer failure on the deactivation of any target.
+    with sessions.begin() as session:
+        session.execute(
+            text(
+                "CREATE TRIGGER fail_target_close BEFORE UPDATE OF active"
+                " ON notification_targets WHEN OLD.active = 1 AND NEW.active = 0"
+                " BEGIN SELECT RAISE(ABORT, 'injected close failure'); END"
+            )
+        )
+
+
+def _restore_target_close(sessions):
+    with sessions.begin() as session:
+        session.execute(text("DROP TRIGGER fail_target_close"))
+
+
+def test_failed_alias_close_is_finished_on_shutdown_before_restart(case):
+    item = case.enqueue()
+    home = case.subscribe("home")
+    original = case.config
+    _fail_target_close(case.store.sessions)
+    case.config = original.model_copy(
+        update={"destinations": {"home": original.destinations["home"]}}
+    )
+    # The single close attempt fails. Its pending work must not be dispatched.
+    assert not case.worker.prepare()
+    assert case.store.target(item.target_id).active
+    _restore_target_close(case.store.sessions)
+    during = append_event(case.store.sessions, now=case.now)
+    # Normal shutdown before any further scan, global switch still on.
+    asyncio.run(case.worker.stop())
+    assert not case.store.target(item.target_id).active
+    assert case.store.target(home.target_id).active
+
+    case.config = original
+    case.restart()
+    case.now += timedelta(seconds=31)
+    due = case.worker.prepare()
+    assert [(d.target_id, d.event_id) for d in due] == [(home.target_id, str(during.event_id))]
+    assert case.store.delivery(item.delivery_id).status == "SUPPRESSED"
+    assert all(d.target_id != item.target_id for d in case.store.deliveries(str(during.event_id)))
+    assert send(case, due[0]).status == "SENT"
+    assert [call[0] for call in case.calls] == ["home"]
+
+    fresh = append_event(case.store.sessions, "RISK_EXIT", now=case.now)
+    desk = [d for d in case.worker.prepare() if d.target_id == item.target_id]
+    assert [d.event_id for d in desk] == [str(fresh.event_id)]
+    assert send(case, desk[0]).status == "SENT"
+    sent = [call for call in case.calls if call[0] == "desk"]
+    assert len(sent) == 1 and str(fresh.event_id) in sent[0][2]
+    assert item.event_id not in sent[0][2] and str(during.event_id) not in sent[0][2]
+    case.restart()
+    assert all(d.target_id != item.target_id for d in case.worker.prepare())
+
+
+def test_failed_alias_close_is_retried_before_the_next_scan(case):
+    item = case.enqueue()
+    original = case.config
+    _fail_target_close(case.store.sessions)
+    case.config = original.model_copy(update={"destinations": {}})
+    assert not case.worker.prepare()
+    assert case.store.target(item.target_id).active
+    _restore_target_close(case.store.sessions)
+    during = append_event(case.store.sessions, now=case.now)
+    case.config = original
+    case.now += timedelta(seconds=31)
+    assert not case.worker.prepare()
+    assert case.store.delivery(item.delivery_id).status == "SUPPRESSED"
+    assert not case.store.deliveries(str(during.event_id))
+    fresh = append_event(case.store.sessions, now=case.now)
     [due] = case.worker.prepare()
     assert due.event_id == str(fresh.event_id)
     assert send(case, due).status == "SENT" and len(case.calls) == 1

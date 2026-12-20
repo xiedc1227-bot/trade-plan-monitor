@@ -5,7 +5,7 @@
 <!-- repair-progress -->
 ## Review fixes and independent verification
 
-**8/19 passed** · P1 8/8 · P2 0/11 · [Review report](quantdinger-implementation-review.md)
+**9/19 passed** · P1 8/8 · P2 1/11 · [Review report](quantdinger-implementation-review.md)
 
 These rows track offline verification from F01 through F19. The original records below retain the status and line numbers at `f090d3bf`. Substitute the finding ID in `git log --grep=F01` to locate each change and its tests. Live pilots require separate acceptance.
 
@@ -19,7 +19,7 @@ These rows track offline verification from F01 through F19. The original records
 | [F06](quantdinger-implementation-review.md#f06) | P1 | M2N-04 / M2N-08 | SMTP can deliver an alert invalidated during login | Both SMTP modes recheck lease and recipient after login. Invalidation stopped submission. A timeout after submission retained UNKNOWN. (268 passed, `test_external_email_final_admission.py`, `test_post_login_authority.py`, `test_external_email.py`) |
 | [F07](quantdinger-implementation-review.md#f07) | P1 | M1-04 / M2-01 / M2-03 | Account, cost and key fields in imported text can reach the model | Withhold account and cost fields and reject previews containing credentials. Nested, Chinese and escaped samples stayed private. Public news remained and outbound bytes matched the preview. (485 passed, `test_cn_prompt.py`, `test_research_report_privacy.py`, `test_research_reports.py`) |
 | [F08](quantdinger-implementation-review.md#f08) | P1 | M0-02 / M2-03 / M2-06 | Unsupported prices and short-entry language survive report checks | Reject unsupported levels and short entries. Check values by metric and evidence reference, downgrade unsupported claims and render values, dates and citations from the snapshot. Backend 654, frontend 2199. (2853 passed, `test_report.py`, `test_report_numeric_authority.py`, `reportValues.spec.ts`) |
-| [F09](quantdinger-implementation-review.md#f09) | P2 | M2N-03 / M2N-05 / M5-04 | Failed target disablement can replay events from the disabled interval | Pending |
+| [F09](quantdinger-implementation-review.md#f09) | P2 | M2N-03 / M2N-05 / M5-04 | Failed target disablement can replay events from the disabled interval | Persist close intent by target and revision in SQLite. Finish pending closes before reopening after shutdown or crash. Old and disabled-period events stayed suppressed and a fresh event was sent once. (90 passed, `test_target_close_restart.py`, `test_external_recovery.py`) |
 | [F10](quantdinger-implementation-review.md#f10) | P2 | M1-02 / M1-06 | Symbols without active plans lack independent suspension proof | Pending |
 | [F11](quantdinger-implementation-review.md#f11) | P2 | M0-04 / M0-07 / M5-01 | A reduced TTL blocks refresh while allowing old evidence | Pending |
 | [F12](quantdinger-implementation-review.md#f12) | P2 | M1C-01 / M1C-04 / M1C-06 | Minute charts bridge missing sessions and omit trailing gaps | Pending |
