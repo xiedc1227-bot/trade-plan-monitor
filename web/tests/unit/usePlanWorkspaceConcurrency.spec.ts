@@ -6,6 +6,7 @@ import type { DailyMapping, PlanVersionView } from "../../src/api/generated";
 import { apiFetchKey } from "../../src/api/context";
 import { usePlanWorkspace } from "../../src/composables/usePlanWorkspace";
 import type { Json } from "../../src/components/plans/planSchema";
+import { extractionFixture, planFixture, sectionA, transferFixture } from "./researchImportFixture";
 
 // UI wire fixtures test actual clients/ownership, not production source proof.
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -72,7 +73,7 @@ function harness(intercept: (call: Call) => Response | Promise<Response> | undef
         mapping: call.body.mapping ?? mapping(call.body.candidateJson), issues: [] } });
     if (call.url.endsWith("/plan-drafts")) {
       const raw = JSON.parse(call.body.planJson);
-      return json({ ...version(3), planId: raw.plan_id, version: raw.version,
+      return json({ ...version(3), planId: raw.plan_id, symbol: raw.symbol, version: raw.version,
         planJson: call.body.planJson, sourceText: call.body.sourceText,
         contentHash: call.body.dailyMapping.candidate_content_hash, sourceHash: hash(call.body.sourceText),
         dailyMapping: call.body.dailyMapping });
@@ -448,5 +449,153 @@ it("saves the v14 extraction as a draft for review without granting authority", 
   expect(work.error.value).toBe("");
   expect(work.saved.value?.status).toBe("DRAFT");
   expect(calls.filter(c => c.url.endsWith("/plan-drafts")).map(c => c.body.extractionId)).toEqual([id(8)]);
+  for (const call of calls.filter(c => /plan-(extractions|drafts)$/.test(c.url))) {
+    expect(call.body).not.toHaveProperty("researchImportId");
+  }
   expect(calls.some(c => /plan-review-confirmations|plan-activations$/.test(c.url))).toBe(false);
+});
+
+describe("workspace research imports", () => {
+  const transfer = transferFixture(runtime.providerId);
+  const submit = { providerId: runtime.providerId, expectedRevision: 0, sourceText: sectionA };
+  async function start(plan = planFixture(), previewWait?: Promise<Response>) {
+    let source = sectionA;
+    const state = harness(call => {
+      if (call.url.endsWith("/ai-runtime")) return json({ ...runtime, alternativeProviders: [{ ...runtime, providerId: id(12) }] });
+      if (call.url.endsWith("/plan-extractions")) {
+        source = call.body.sourceText;
+        return extractionReceipt();
+      }
+      if (call.url.endsWith("/plan-extractions/" + id(8))) {
+        return json(extractionFixture(runtime.providerId, source, plan).extraction);
+      }
+      if (call.url.endsWith("/plan-review-previews")) return previewWait;
+      if (call.url.includes("/plan-activation-states/")) return json({ ...active, symbol: plan.symbol });
+    });
+    await state.work.load();
+    await state.work.importSource(transfer);
+    expect(state.work.source.value).toBe(sectionA);
+    return state;
+  }
+
+  it("keeps existing work when the prepared A or its original UTF-8 digest cannot be verified", async () => {
+    const { work, calls } = harness();
+    await work.load();
+    work.editSource("手工录入内容");
+    for (const source of [
+      { ...transfer.source, sourceText: sectionA + transfer.proposal.sectionB },
+      { ...transfer.source, sourceHash: hash(sectionA + "\n") },
+    ]) {
+      await work.importSource({ ...transfer, source });
+      expect(work.error.value).toContain("无法核对");
+      expect(work.source.value).toBe("手工录入内容");
+      expect(work.researchSource.value).toBeNull();
+    }
+    expect(calls.filter(call => call.method === "POST")).toEqual([]);
+  });
+
+  it("invalidates a transfer even after switching back and returns to the original manual API after clearing", async () => {
+    const { work, calls } = await start();
+    work.selectProvider(id(12));
+    work.selectProvider(runtime.providerId);
+    await work.extract(submit);
+    expect(work.researchSource.value?.stale).toBe(true);
+    expect(calls.some(call => call.method === "POST")).toBe(false);
+    const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
+    work.discardSource();
+    expect(work.source.value).toBe(sectionA);
+    work.discardSource();
+    confirm.mockRestore();
+    expect(work.researchSource.value).toBeNull();
+    expect(work.source.value).toBe("");
+    await work.extract(submit);
+    expect(work.saved.value?.status).toBe("DRAFT");
+    for (const call of calls.filter(c => /plan-(extractions|drafts)$/.test(c.url))) {
+      expect(call.body).not.toHaveProperty("researchImportId");
+    }
+  });
+
+  it("blocks automatic and explicit saves after mismatch and does not let field edits bypass comparison", async () => {
+    const plan = planFixture();
+    plan.risk_branches[0]!.condition.comparator = "LTE";
+    const { work, calls } = await start(plan);
+    await work.extract(submit);
+    expect(work.researchReview.value?.blocks[0]?.path).toBe("risk_branches[0].condition.comparator");
+    await work.save();
+    work.edit(planFixture());
+    await work.refreshPreview();
+    await work.save();
+    expect(calls.some(c => c.url.endsWith("/plan-drafts"))).toBe(false);
+  });
+
+  it("drops late previews when the editor has moved to a new source", async () => {
+    const pending = deferred<Response>();
+    const { work, calls } = await start(planFixture(), pending.promise);
+    const operation = work.extract(submit);
+    await vi.waitFor(() => expect(calls.some(c => c.url.endsWith("/plan-review-previews"))).toBe(true));
+    work.editSource("更新的原文");
+    pending.resolve(json(extractionFixture().preview));
+    await operation;
+    expect(work.source.value).toBe("更新的原文");
+    expect(work.candidate.value).toBeNull();
+    expect(work.researchReview.value).toBeNull();
+    expect(calls.some(c => c.url.endsWith("/plan-drafts"))).toBe(false);
+  });
+
+  it("recovers missing extraction and draft receipts only on explicit retries with the same keys", async () => {
+    let extracts = 0, saves = 0;
+    const { work, calls } = harness(call => {
+      if (call.url.endsWith("/plan-extractions")) {
+        if (!extracts++) throw new Error("lost extraction receipt");
+        return extractionReceipt();
+      }
+      if (call.url.endsWith("/plan-extractions/" + id(8))) return json(extractionFixture(runtime.providerId).extraction);
+      if (call.url.includes("/plan-activation-states/")) return json({ ...active, symbol: transfer.proposal.symbol });
+      if (call.url.endsWith("/plan-drafts") && !saves++) throw new Error("lost draft receipt");
+    });
+    await work.load();
+    await work.importSource(transfer);
+    await work.extract(submit);
+    expect(work.error.value).toContain("未确认带入提取回执");
+    expect([extracts, saves]).toEqual([1, 0]);
+    await work.extract(submit);
+    expect(work.error.value).toContain("未确认草稿保存回执");
+    expect([extracts, saves]).toEqual([2, 1]);
+    expect(work.saved.value).toBeNull();
+    await work.save();
+    expect(work.saved.value?.status).toBe("DRAFT");
+    for (const path of ["/plan-extractions", "/plan-drafts"]) {
+      const posts = calls.filter(call => call.url.endsWith(path));
+      expect(posts).toHaveLength(2);
+      expect(posts[0]!.key).toBeTruthy();
+      expect(posts[1]!.key).toBe(posts[0]!.key);
+      expect(posts[1]!.body).toEqual(posts[0]!.body);
+    }
+  });
+
+  it("requires re-extraction and current human acknowledgement, then submits one bound inactive draft", async () => {
+    const { work, calls } = await start();
+    const edited = sectionA + "\n";
+    work.editSource(edited);
+    await work.extract({ ...submit, sourceText: edited });
+    const first = work.researchReview.value!;
+    expect(first).toMatchObject({ edited: true, blocks: [] });
+    await work.save();
+    expect(work.saved.value).toBeNull();
+    work.editSource(edited + "\n");
+    expect(work.researchReview.value).toBeNull();
+    await work.extract({ ...submit, sourceText: work.source.value });
+    await work.save(first);
+    expect(work.saved.value).toBeNull();
+    await work.save(work.researchReview.value!);
+    expect(work.error.value).toBe("");
+    expect(work.saved.value?.status).toBe("DRAFT");
+    expect(calls.filter(c => c.url.endsWith("/plan-drafts"))).toHaveLength(1);
+    for (const call of calls.filter(c => /plan-(extractions|drafts)$/.test(c.url))) {
+      expect(call.body.researchImportId).toBe(transfer.source.importId);
+      expect(call.body.sourceText).not.toContain(transfer.proposal.sectionB);
+    }
+    await work.extract({ ...submit, sourceText: work.source.value });
+    expect(calls.filter(c => c.url.endsWith("/plan-extractions"))).toHaveLength(2);
+  });
 });

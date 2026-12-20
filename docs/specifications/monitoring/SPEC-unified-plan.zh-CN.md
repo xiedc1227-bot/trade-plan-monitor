@@ -748,3 +748,16 @@ OpenAPI 快照 SHA-256：`cec49b90cfd87f8c1df3e334b8c3be0236d2b37a0726417e3ecc03
 - 兼容监控 v1 生成 TypeScript SHA-256：`242808169028615ce4f73ba7a6d39d177a98a9dc11ff5ab87777b89aada684e2`
 - 安装式监控 v2 OpenAPI 快照 SHA-256：`85b9d90df42cd79edd5fad63529b761c1600afd01ee10ff910c0ac129b1afa40`
 - 安装式监控 v2 生成 TypeScript SHA-256：`46356c19e466a4fd1512d3c0adaf3bc088b42426bd77ba4a352f9c1fcf25fba9`
+
+### M4-04 · 工作台带入和未启用草稿
+
+`GET /api/v1/research/proposals/{proposalId}` 增加 `requiredInputChars`。它计入 A 段和完整 `plan-extract-v14` 提示词。按所选提取模型的 `canImport`、`reasonCodes`、`modelBindingHash` 和 `maxInputChars` 判断是否允许带入。`ResearchSelection.purpose` 增加 `A1`、`A2`、`REDUCE`、`ORDINARY_EXIT`。普通交易须开启 `research.ordinary_rules_enabled`，默认关闭，依赖 `research.proposal_enabled`。
+
+`POST /api/v1/plan-extractions` 和 `POST /api/v1/plan-drafts` 接受可选 UUID `researchImportId`，取自准备带入回执的 `importId`。手工粘贴可省略此字段。提取的 `expectedRevision` 仍为 0，保存使用标的启用修订。两次写入使用独立的 `Idempotency-Key`。同键同请求重放原回执，异请求返回 409。发送前复核来源、条款开关和模型绑定。`GET /api/v1/plan-extractions/{operation_id}` 可在重启后读取已持久化的成功结果。中断任务返回 `CANCELLED`，不会自动重发。
+
+保存须提交最新 `extractionId`、`sourceText`、`planJson` 和 `dailyMapping`。服务端在同一事务内核对原始与提交摘要、规则、模拟持仓登记状态及修订、启用版本和模型绑定，写入来源及 `DRAFT`。来源过期或不匹配返回 409。编辑后须重新提取和核对。不会自动审核、启用、登记持仓或记录模拟成交。
+
+- 兼容监控 v1 OpenAPI 快照 SHA-256：`0047bb8347e7f870a6ddbdcccd9f646a73ae2cb0cba224d4a653d16f8901697e`
+- 兼容监控 v1 生成 TypeScript SHA-256：`6bca7e9f40e63b107b95855773bec407a9baa3d14465bec888f7a308e293fe0c`
+- 安装式监控 v2 OpenAPI 快照 SHA-256：`9bb24e14762dd2f4d7327cbaa34e260f4b80e07d408c7a3977f597c45d13ae2b`
+- 安装式监控 v2 生成 TypeScript SHA-256：`6a904373baafec8ca8538c57d2ed4bf52fad872f2d06b1be1981a6ea6260e280`

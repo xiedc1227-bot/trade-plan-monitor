@@ -423,6 +423,7 @@ class PlanVersionPage(ApiValue):
 
 
 class PlanDraftCommand(ApiValue):
+    research_import_id: UUID | None = Field(default=None, strict=False)
     base_plan_version_id: UUID | None = Field(default=None, strict=False)
     extraction_id: UUID | None = Field(default=None, strict=False)
     plan_json: PlanDocument
@@ -451,6 +452,7 @@ class PlanDraftCommand(ApiValue):
 
 
 class PlanExtractionCommand(ApiValue):
+    research_import_id: UUID | None = Field(default=None, strict=False)
     provider_id: UUID = Field(strict=False)
     source_text: ExtractionSourceText
     expected_revision: NonNegativeSafeInteger

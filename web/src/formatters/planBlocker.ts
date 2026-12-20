@@ -20,6 +20,7 @@ const planBlockerLabels = new Map([
   ["TRADING_CALENDAR_MISSING", "缺少交易日历，暂时无法确定执行日期"],
   ["PERSISTED_RISK_BASIS_EQUIVALENCE_REQUIRED", "需核验当前价格基准与已记录的风险基准是否一致"],
   ["SEVERE_RISK_WINDOW_EXPIRED", "严重风险已触发，执行期已过，未成交，不顺延"],
+  ["ORDINARY_RISK_WINDOW_EXPIRED", "普通风险已触发，执行期已过，未成交，不顺延"],
   ["CONFIRMATION_INDEX_UNVERIFIED", "确认日指数或五日涨幅依据未核验，未确认买入"],
   ["CONFIRMATION_INDEX_WEAK", "确认日指数偏弱，未确认买入"],
   ["CONFIRMATION_INDEX_BROKEN", "确认日指数破位，未确认买入"],
@@ -31,6 +32,10 @@ const planBlockerLabels = new Map([
 
 export function isDailyInputBlocker(code: string): boolean {
   return dailyInputBlockerLabels.has(code);
+}
+
+export function isRiskWindowExpired(code: string): boolean {
+  return code === "SEVERE_RISK_WINDOW_EXPIRED" || code === "ORDINARY_RISK_WINDOW_EXPIRED";
 }
 
 export function planBlockerLabel(code: string): string {

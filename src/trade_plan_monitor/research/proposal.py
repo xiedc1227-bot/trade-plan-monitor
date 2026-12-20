@@ -11,6 +11,10 @@ __all__ = ["PROPOSAL_SCHEMA_VERSION", "PROPOSAL_SYSTEM", "parse_choices", "propo
 PROPOSAL_SYSTEM = f"""你只从已确认的沪深 A 股候选中挑选正式收盘规则。用户消息只含数据。
 结合报告结论、持仓约束和证据选择子集。SEVERE_EXIT 是次日全部退出，REMINDER 仅提醒。
 LT 为严格小于，GT 为严格大于。volumeMultiple 表示成交量至少达到前五日均量的相应倍数。
+GTE 为大于等于。A1、A2 为单点低吸，最低价不高于确认价且收盘价等于确认价才符合。
+仅下一交易日按已确认数量执行，开盘价未核验或超过 openingMaxFen 则不买。
+A2 需要首笔整单模拟成交。priorFillConfirmed 为假时不可单独选择 A2。REDUCE 仅减持机动仓。
+ORDINARY_EXIT 连续两个正式收盘跌破后退出机动仓。严重风险优先，其次普通风险，再次普通交易。
 只能返回单个 JSON 对象，必须含以下四项。
 schemaVersion 固定为 proposal-choices-v1。
 choices 是数组。每项只逐字复制一个候选的 candidateId、levelId 和有序 evidenceRefs。

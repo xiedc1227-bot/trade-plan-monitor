@@ -1,19 +1,25 @@
 <script setup lang="ts">
 import { computed, onMounted, shallowRef, useId, watch } from "vue";
 import type { ConfiguredAIRuntimeView, PlanVersionSummary } from "../../api/generated";
-import { researchSymbol } from "../../api/research";
+import { researchSymbol, type ResearchTransfer } from "../../api/research";
 import { useResearchWorkspace } from "../../composables/useResearchWorkspace";
 import { formatDisplayDateTime } from "../../formatters/dateTime";
 import { describeReasons, researchLabel } from "./researchLabels";
 import ResearchPreview from "./ResearchPreview.vue";
 import ResearchSnapshotFacts from "./ResearchSnapshotFacts.vue";
 import StockResearchReport from "./StockResearchReport.vue";
+import PlanInputForm from "./PlanInputForm.vue";
 
 const props = defineProps<{
   providers: readonly ConfiguredAIRuntimeView[];
   versions: readonly PlanVersionSummary[];
   currentSymbol?: string | undefined;
+  extractorId?: string | null | undefined;
+  existingSource?: string | undefined;
+  sourceBusy?: boolean | undefined;
+  sourceOwner?: number | string | undefined;
 }>();
+const emit = defineEmits<{ importSource: [data: ResearchTransfer] }>();
 
 const work = useResearchWorkspace();
 const {
@@ -68,7 +74,7 @@ function select() {
         <span aria-hidden="true">{{ expanded ? "收起 −" : "展开 +" }}</span>
       </button>
     </h2>
-    <section v-if="expanded" :id="listId + '-panel'" class="body" aria-label="AI 个股投研">
+    <section v-show="expanded" :id="listId + '-panel'" class="body" aria-label="AI 个股投研">
       <form @submit.prevent="select">
         <label class="field">股票代码
           <input v-model="input" :list="listId" autocomplete="off" placeholder="如 001234.SZ" :aria-invalid="invalid" />
@@ -79,7 +85,7 @@ function select() {
         </button>
         <span class="hint">{{ invalid ? "请输入六位代码和 .SH 或 .SZ 后缀。" : "可输入新标的或选择已有计划。投研不修改计划和持仓。" }}</span>
       </form>
-      <p v-if="!loading && !capabilities" role="alert">暂时无法读取模型配置，仍可查看历史报告。
+      <p v-if="expanded && !loading && !capabilities" role="alert">暂时无法读取模型配置，仍可查看历史报告。
         <button type="button" @click="work.refreshModels">重新读取</button>
       </p>
       <p v-else-if="capabilities && !enabled" class="hint">研究功能已关闭，可查询历史报告。</p>
@@ -134,6 +140,10 @@ function select() {
         </nav>
         <StockResearchReport v-if="report" :key="report.reportId" :report="report" />
       </template>
+      <PlanInputForm v-if="report" v-show="active" :key="report.reportId" :report="report"
+        :active="active && !waiting && expanded" :capabilities="capabilities" :names="names"
+        :extractor-id="extractorId" :existing-source="existingSource" :source-busy="sourceBusy" :source-owner="sourceOwner"
+        @refresh-models="work.refreshModels" @import-source="emit('importSource', $event)" />
     </section>
   </div>
 </template>

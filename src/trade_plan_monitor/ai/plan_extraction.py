@@ -298,7 +298,7 @@ _SOURCE_REVIEW_CONTRACT = {
 
 def provider_output_schema(
     model, *, allow_proposals=False, route_stop=False, daily_entry=False, open_ceiling=False,
-    index_gate=False, buy_lifecycle=False, minute_observation=False,
+    index_gate=False, buy_lifecycle=False, minute_observation=False, ordinary=False,
 ):
     """Describe the binding origins advertised by this plan extraction prompt."""
     generator = {
@@ -306,10 +306,12 @@ def provider_output_schema(
         (False, True): DailyEntryProviderSchema,
         (True, True): DailyEntryAndRouteStopProviderSchema,
     }.get((route_stop, daily_entry))
-    if open_ceiling or index_gate or buy_lifecycle or minute_observation:
+    if open_ceiling or index_gate or buy_lifecycle or minute_observation or ordinary:
         generator = partial(
             generator or Schema5To9ProviderSchema,
-            include_open_ceiling=open_ceiling, include_confirmation_index_gate=index_gate,
+            include_open_ceiling=open_ceiling or ordinary,
+            include_confirmation_index_gate=index_gate,
+            include_ordinary=ordinary,
             include_buy_lifecycle=buy_lifecycle,
             include_minute_observation=minute_observation,
         )
@@ -322,14 +324,14 @@ def provider_output_schema(
 
 def _prompt_schema(
     model, *, allow_proposals=False, route_stop=False, daily_entry=False, open_ceiling=False,
-    index_gate=False, buy_lifecycle=False, minute_observation=False,
+    index_gate=False, buy_lifecycle=False, minute_observation=False, ordinary=False,
 ):
     from trade_plan_monitor.ai.prompt_encoding import schema_outline
 
     return schema_outline(provider_output_schema(
         model, allow_proposals=allow_proposals, route_stop=route_stop,
         daily_entry=daily_entry, open_ceiling=open_ceiling, index_gate=index_gate,
-        buy_lifecycle=buy_lifecycle, minute_observation=minute_observation,
+        buy_lifecycle=buy_lifecycle, minute_observation=minute_observation, ordinary=ordinary,
     ))
 
 
@@ -370,12 +372,14 @@ def _current_plan_prompt(source, *, allow_proposals):
         confirmation_index_declarations,
         declared_confirmation_index_gates,
     )
+    from trade_plan_monitor.ai.source_ordinary_plan import declares_ordinary_plan
     from trade_plan_monitor.ai.source_route_stop import route_stop_declarations
 
     # Named types avoid repeated JSON Schema syntax; the full parser remains authoritative.
     route_stop = allow_proposals and bool(route_stop_declarations(source))
     daily_entry = allow_proposals and bool(daily_entry_declarations(source))
     open_ceiling = daily_entry and execution_open_declaration(source) is not None
+    ordinary = allow_proposals and declares_ordinary_plan(source)
     index_gate = False
     if allow_proposals:
         try:
@@ -406,7 +410,18 @@ def _current_plan_prompt(source, *, allow_proposals):
     schema = _prompt_schema(CurrentPlanExtractionOutput, allow_proposals=allow_proposals,
                             route_stop=route_stop, daily_entry=daily_entry,
                             open_ceiling=open_ceiling, index_gate=index_gate,
-                            buy_lifecycle=buy_lifecycle, minute_observation=minute_observation)
+                            buy_lifecycle=buy_lifecycle, minute_observation=minute_observation,
+                            ordinary=ordinary)
+    if ordinary:
+        schema += (
+            "\nThe source is a complete Schema 5 path = JSON declaration block. Reconstruct "
+            "the exact tree without omission or inference. Bind each declared path to its "
+            "own clause as SOURCE (booleans SOURCE_SEMANTIC), unit JSON. A parent ALL and "
+            "its .type both need bindings. Preserve each BUY execution_open_max_fen, the "
+            "dependency and every explicit risk execution_window. Use the name from "
+            "position.allocation_evidence and plan_id cn-pending (assigned locally), "
+            "version 1, null metadata fields, levels and zones, no undeclared options."
+        )
     if minute_observation:
         schema += (
             "\nUse MINUTE_PRICE_THRESHOLD only in alert_rules for an explicit one-minute "

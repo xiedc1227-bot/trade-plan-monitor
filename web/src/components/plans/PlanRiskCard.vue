@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import type { DailyEvaluationApiView, DailyObsoleteRiskApiView, DailyRiskApiView } from "../../api/generated";
-import { isDailyInputBlocker, planBlockerLabel } from "../../formatters/planBlocker";
+import { isDailyInputBlocker, isRiskWindowExpired, planBlockerLabel } from "../../formatters/planBlocker";
 
 const props = defineProps<{
   risk: DailyRiskApiView | DailyObsoleteRiskApiView;
@@ -14,10 +14,9 @@ const statusLabels = {
   PENDING: "等待下一收盘确认", OBSERVATION: "继续观察，停止新增",
   CONFIRMED: "已确认", FULFILLED: "风险退出已完成",
 };
-const expiredCode = "SEVERE_RISK_WINDOW_EXPIRED";
 const details = computed(() => "blockers" in props.risk ? props.risk : null);
-const expired = computed(() => props.risk.status === "CLEAR" && details.value?.blockers.includes(expiredCode));
-const blockers = computed(() => details.value?.blockers.filter(code => code !== expiredCode).map(planBlockerLabel) ?? []);
+const expired = computed(() => props.risk.status === "CLEAR" && details.value?.blockers.some(isRiskWindowExpired));
+const blockers = computed(() => details.value?.blockers.filter(code => !isRiskWindowExpired(code)).map(planBlockerLabel) ?? []);
 
 // CLEAR describes an obligation. It can also survive a missing close or an expired execution window.
 const evaluatedClose = computed(() => {

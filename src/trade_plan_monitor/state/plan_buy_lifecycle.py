@@ -2,13 +2,18 @@
 
 from sqlalchemy import func, select
 
+from trade_plan_monitor.domain.unified_plan_models import capped_pullback
 from trade_plan_monitor.state.daily_models import DailyRecord
 
 BUY_LOCKED_AFTER_RISK_EXIT = "BUY_LOCKED_AFTER_RISK_EXIT"
 
 
+def locks_after_risk_exit(plan):
+    return getattr(plan, "buy_lifecycle", None) is not None or capped_pullback(plan)
+
+
 def risk_exit_buy_locked(repo, plan, plan_version_id, now):
-    if getattr(plan, "buy_lifecycle", None) is None:
+    if not locks_after_risk_exit(plan):
         return False
     payload = DailyRecord.payload_json
     return repo.session.scalar(select(DailyRecord.id).where(

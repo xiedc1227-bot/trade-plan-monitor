@@ -245,13 +245,21 @@ async def _research_lifespan(app: FastAPI, runtime: RuntimeLifecycle) -> AsyncIt
         if not config.enabled:
             yield
             return
+        from trade_plan_monitor.research.import_extractions import ImportExtractions
+
         service = ResearchService(sessions, config, app.state.cache_manager, access, reports)
+        imports = ImportExtractions(reports.imports, sessions)
         try:
+            await to_thread.run_sync(imports.recover)
             await service.start()
         except SQLAlchemyError:
             logging.getLogger(__name__).warning("Research queue recovery unavailable")
             yield
             return
+        for name in ("plan_extraction_service", "plan_operation_service"):
+            bind = getattr(getattr(app.state, name, None), "bind_research_imports", None)
+            if bind:
+                bind(imports)
         reports.enabled = True
         app.state.research_service = service
         try:

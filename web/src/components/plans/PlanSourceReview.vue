@@ -1,17 +1,28 @@
 <script setup lang="ts">
-import { computed, reactive, watch } from "vue";
+import { computed, reactive, shallowRef, watch } from "vue";
+import type { ResearchReview } from "../../composables/compareResearchRules";
 import type { DailyMapping, DailyReviewPreview, PlanVersionView, SourceObligationView } from "../../api/generated";
 import type { ReadinessBuySuspension } from "../../api/generated-runtime-status";
 import { fieldLabels, type Json } from "./planSchema";
 const props = defineProps<{ preview: DailyReviewPreview | null; saved: PlanVersionView | null;
   mapping: DailyMapping | null; values: Record<string, Json>; busy: boolean; activeVersionId?: string | null;
   canConfirmReview?: boolean; sourceOwnerKey?: string | number;
+  imported?: boolean; importStale?: boolean; researchReview?: ResearchReview | null;
   guardObligations?: readonly SourceObligationView[]; predecessorGuard?: ReadinessBuySuspension | null }>();
 const emit = defineEmits<{ supplement: [items: { path: string; reason: string }[], clauses: { id: string; reason: string; paths: string[] }[]];
   exclude: [clauseId: string, text: string];
   loadGuardObligations: []; registerGuard: [obligationId: string, reason: string];
   registerReplacement: [input: { excerpt: string; reason: string; strategyStart: string; retire: boolean; acknowledge: boolean }];
-  save: []; confirm: []; activate: []; deactivate: [] }>();
+  save: [acknowledged?: ResearchReview]; revealField: [path: string]; confirm: []; activate: []; deactivate: [] }>();
+const acknowledged = shallowRef(false);
+watch(() => props.researchReview, () => { acknowledged.value = false; }, { flush: "sync" });
+const blocked = computed(() => props.imported && (props.importStale || !props.researchReview ||
+  props.researchReview.blocks.length > 0 || (props.researchReview.edited && !acknowledged.value)));
+function save() {
+  if (blocked.value) return;
+  if (props.researchReview?.edited) emit("save", props.researchReview);
+  else emit("save");
+}
 const guardForm = reactive({ obligationId: "", reason: "", excerpt: "", strategyStart: "", retire: false, acknowledge: false });
 const isSuspension = computed(() => props.values.schema_version === 10);
 const registeredIntent = computed(() => props.preview?.buySuspensionReplacementIntent);
@@ -45,6 +56,33 @@ const canConfirm = computed(() => props.canConfirmReview === true && props.saved
 <template>
   <section class="daily-review" aria-labelledby="daily-review-title">
     <h2 id="daily-review-title">来源、人工补充与当前审核</h2>
+    <section v-if="researchReview" class="daily-review__comparison" aria-labelledby="research-comparison-title">
+      <h3 id="research-comparison-title">提取结果核对</h3>
+      <p>建议原文 SHA-256 <code>{{ researchReview.originalHash }}</code></p>
+      <p>本次提取 SHA-256 <code>{{ researchReview.submittedHash }}</code></p>
+      <template v-if="researchReview.edited">
+        <h4>人工编辑 · 原文与规则差异</h4>
+        <ul><li v-for="difference in researchReview.changes" :key="difference.path">
+          {{ difference.path }}　<del>{{ difference.expected }}</del> → <ins>{{ difference.actual }}</ins>
+        </li></ul>
+      </template>
+      <template v-if="researchReview.blocks.length">
+        <p role="alert">提取结果未通过核对，已停止保存。请检查以下差异，重新提交提取。</p>
+        <ul><li v-for="(difference, index) in researchReview.blocks" :key="index">
+          <button v-if="difference.path in values" type="button" @click="emit('revealField', difference.path)">
+            定位 {{ difference.path }}
+          </button>
+          <code v-else>{{ difference.path }}</code>
+          　预期 {{ difference.expected }}，实际 {{ difference.actual }}
+        </li></ul>
+      </template>
+      <label v-else-if="researchReview.edited && !importStale">
+        <input v-model="acknowledged" type="checkbox" :disabled="busy" />
+        已核对人工编辑后的原文、规则差异和提取结果，仅保存未启用草稿
+      </label>
+      <p v-else-if="!researchReview.edited">建议原文、提取结果和预览中的规则一致。</p>
+    </section>
+    <p v-else-if="imported && !busy" role="alert">当前带入内容未经核对。请从原文重新提取。</p>
     <p>基本面由用户在生成计划时审核，不参与条件监控。补充只定义拟定交易政策。模拟仓位仅由期初初始化和明确模拟交易更新。任何语义修改都需重新审核。</p>
     <div v-if="evidenceMapping" class="daily-review__source">
       <h3>逐句原文</h3>
@@ -117,7 +155,7 @@ const canConfirm = computed(() => props.canConfirmReview === true && props.saved
       <ul><li v-for="issue in issues" :key="issue.issue_id">{{ issue.path }}：{{ issue.reason }}</li></ul>
     </div>
     <div class="daily-review__actions">
-      <button type="button" :disabled="busy || !mapping" @click="emit('save')">保存待审核版本</button>
+      <button type="button" :disabled="busy || !mapping || blocked" @click="save">保存待审核版本</button>
       <button type="button" :disabled="busy || !canConfirm" @click="emit('confirm')">确认当前完整审核</button>
       <button type="button" :disabled="busy || saved?.status !== 'DRAFT' || !saved?.canActivate" @click="emit('activate')">启用当前审核绑定</button>
       <button v-if="saved && activeVersionId === saved.id" type="button" :disabled="busy" @click="emit('deactivate')">停用当前计划</button>
@@ -132,6 +170,10 @@ const canConfirm = computed(() => props.canConfirmReview === true && props.saved
 <style scoped>
 .daily-review, .daily-review__source, .daily-review__row { display: grid; gap: var(--space-3); }
 .daily-review__row { min-width: 0; overflow-wrap: anywhere; padding: var(--space-4); border-bottom: var(--border-technical); }
+.daily-review__comparison { min-width: 0; overflow-wrap: anywhere; padding: var(--space-4); border: var(--border-technical); }
+.daily-review__comparison code { font: inherit; font-family: var(--font-numeric); }
+.daily-review__comparison li { margin-block: var(--space-2); }
+.daily-review__comparison [role="alert"] { color: var(--color-signal-risk-vermilion); }
 textarea, select, input:not([type="checkbox"]) { box-sizing: border-box; max-width: 100%; width: 100%; }
 .daily-review__actions { display: flex; flex-wrap: wrap; gap: var(--space-3); }
 label:has(input[type="checkbox"]) { min-height: 44px; display: flex; align-items: center; gap: var(--space-2); }

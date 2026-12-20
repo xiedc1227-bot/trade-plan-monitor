@@ -15,45 +15,10 @@ import { usePlanWorkspaceOwner, type WorkspaceOperation } from "./usePlanWorkspa
 import { useSourceCoverage, type SourceCoverageContext } from "./useSourceCoverage";
 import { summaryBinding } from "../components/plans/sourceCoveragePresentation";
 import type { Json, Schema } from "../components/plans/planSchema";
+import type { ResearchTransfer } from "../api/research";
+import { compareResearchRules, sameJson, semanticValues, sourceDigest, type ResearchReview } from "./compareResearchRules";
 
-export function semanticValues(value: Json, path = ""): Record<string, Json> {
-  if (Array.isArray(value)) return value.length ? Object.assign({}, ...value.map((v, i) => semanticValues(v, `${path}[${i}]`))) : { [path]: [] };
-  if (value !== null && typeof value === "object") {
-    const result: Record<string, Json> = {};
-    if (value.type === "ALL" || value.type === "ANY") result[path] = value.type;
-    for (const [key, child] of Object.entries(value)) {
-      if (!path && ["plan_id", "version", "name", "metadata"].includes(key)) continue;
-      Object.assign(result, semanticValues(child, path ? `${path}.${key}` : key));
-    }
-    return result;
-  }
-  return value === null ? {} : { [path]: value };
-}
-
-/** Compare complete JSON values; this does not recompute a server semantic hash. */
-function sameJson(left: unknown, right: unknown): boolean {
-  const pending: [unknown, unknown][] = [[left, right]];
-  try {
-    while (pending.length) {
-      const [a, b] = pending.pop()!;
-      if (a === null || b === null || typeof a !== "object" || typeof b !== "object") {
-        if (typeof a === "number" && !Number.isFinite(a) || typeof b === "number" && !Number.isFinite(b) ||
-          !["string", "number", "boolean"].includes(typeof a) && a !== null || !Object.is(a, b)) return false;
-        continue;
-      }
-      if (Array.isArray(a) !== Array.isArray(b)) return false;
-      if (!Array.isArray(a) && ![Object.prototype, null].includes(Object.getPrototypeOf(a)) ||
-        !Array.isArray(b) && ![Object.prototype, null].includes(Object.getPrototypeOf(b))) return false;
-      const keys = Object.keys(a), other = Object.keys(b);
-      if (keys.length !== other.length || Array.isArray(a) && a.length !== (b as unknown[]).length) return false;
-      for (const key of keys) {
-        if (!Object.hasOwn(b, key)) return false;
-        pending.push([(a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key]]);
-      }
-    }
-    return true;
-  } catch { return false; }
-}
+export { semanticValues };
 
 export function usePlanWorkspace() {
   const versions = shallowRef<PlanVersionSummary[]>([]);
@@ -63,7 +28,11 @@ export function usePlanWorkspace() {
   const owner = usePlanWorkspaceOwner();
   const extractionGeneration = shallowRef<number | null>(null);
   const fetcher = resolveApiFetch();
-  const drafting = usePlanDrafting({ api: createAIPlanApi(fetcher) });
+  // Only a lost POST receipt warrants the same key. Once a receipt arrives,
+  // use its operation ID for polling, and never resubmit in the background.
+  let unconfirmed: { command: PlanExtractionCommand; key: string } | null = null;
+  const drafting = usePlanDrafting({ api: createAIPlanApi(fetcher),
+    createIdempotencyKey: () => unconfirmed?.key ?? crypto.randomUUID() });
   const extraction = computed(() => extractionGeneration.value === owner.generation.value &&
     !drafting.submitting.value ? drafting.extraction.value : null);
   const historyOnly = shallowRef(false);
@@ -71,6 +40,14 @@ export function usePlanWorkspace() {
   const candidate = shallowRef<Json>(null);
   const source = shallowRef("");
   const provider = shallowRef<ConfiguredAIRuntimeView | null>(null);
+  const transfer = shallowRef<ResearchTransfer | null>(null);
+  const transferStale = shallowRef(false);
+  const researchReview = shallowRef<ResearchReview | null>(null);
+  const researchSource = computed(() => transfer.value && ({
+    symbol: transfer.value.proposal.symbol,
+    edited: transfer.value.source.sourceText !== source.value,
+    stale: transferStale.value,
+  }));
   const fixedSchema = shallowRef<Schema>({});
   const operationSchemas = shallowRef<Record<string, Schema>>({});
   const linkedSchema = shallowRef<Schema>({});
@@ -167,6 +144,46 @@ export function usePlanWorkspace() {
   }
   let previewSequence = 0;
   const copy = <T,>(value: T): T => JSON.parse(JSON.stringify(value));
+  function resetCandidate() {
+    unconfirmed = null;
+    candidate.value = null; mapping.value = null; preview.value = null;
+    saved.value = null; baseVersion.value = null; activated.value = null;
+    extractionId.value = null; extractionGeneration.value = null; extractionStatus.value = "";
+    historyOnly.value = false; researchReview.value = null;
+  }
+  function selectProvider(id: string) {
+    const next = providers.value.find(p => p.providerId === id && p.configured && p.enabled);
+    if (!next || next === provider.value || busy.value) return;
+    provider.value = next;
+    if (transfer.value && !transferStale.value) {
+      owner.invalidate(); resetCandidate(); transferStale.value = true;
+      notice.value = "提取模型已切换，请重新确认并带入建议。";
+    }
+  }
+  async function importSource(input: ResearchTransfer) {
+    const incoming = copy(input);
+    await action(async operation => {
+      const { proposal, source: original } = incoming;
+      const digest = await sourceDigest(original.sourceText);
+      if (!owner.current(operation)) return;
+      const selected = provider.value;
+      if (!selected?.enabled || !selected.configured || selected.providerId !== incoming.providerId ||
+          !original.importId || !proposal.importable || !proposal.rules.length || !original.sourceText ||
+          Array.from(original.sourceText).length > selected.maxInputChars ||
+          original.sourceText !== proposal.sectionA || digest !== original.sourceHash) {
+        throw new Error("无法核对建议原文或提取模型，请重新确认带入。");
+      }
+      owner.invalidate(); resetCandidate();
+      transfer.value = incoming; transferStale.value = false;
+      source.value = original.sourceText; dirty.value = true;
+      notice.value = "已带入 A 段。请核对原文和提取模型，再提交提取。";
+    });
+  }
+  function discardSource() {
+    if (busy.value || !transfer.value || !window.confirm("清空带入的原文及未保存的修改，改为手工粘贴？")) return;
+    owner.invalidate(); resetCandidate(); transfer.value = null; transferStale.value = false;
+    source.value = ""; dirty.value = false; error.value = ""; notice.value = "";
+  }
   function snapshot() {
     return { candidateJson: JSON.stringify(candidate.value), sourceText: source.value,
       mapping: copy(mapping.value), base: copy(baseVersion.value), version: copy(saved.value),
@@ -187,11 +204,9 @@ export function usePlanWorkspace() {
   async function load(versionId?: string) {
     const operation = owner.beginLoad();
     if (!operation) return;
-    candidate.value = null; source.value = ""; mapping.value = null; preview.value = null;
-    saved.value = null; baseVersion.value = null; activated.value = null;
+    resetCandidate(); source.value = ""; transfer.value = null; transferStale.value = false;
     operationSchemas.value = {};
-    extractionId.value = null; extractionGeneration.value = null;
-    historyOnly.value = false; dirty.value = false;
+    dirty.value = false;
     error.value = ""; notice.value = "";
     try {
       const loadApi = createConditionPlanApi(fetcher, operation.signal);
@@ -244,6 +259,10 @@ export function usePlanWorkspace() {
   function applyPreview(checked: DailyReviewPreview) {
     preview.value = checked; candidate.value = JSON.parse(checked.candidateJson) as Json;
     mapping.value = checked.review.mapping; saved.value = null; activated.value = null;
+    const review = researchReview.value;
+    if (transfer.value && extraction.value && review) {
+      researchReview.value = compareResearchRules(transfer.value, source.value, review.submittedHash, extraction.value, checked);
+    }
   }
   async function refreshPreview(operation?: WorkspaceOperation) {
     if (candidate.value === null || controller.signal.aborted) return;
@@ -258,7 +277,10 @@ export function usePlanWorkspace() {
   async function consumeExtraction(operation: WorkspaceOperation, sourceText: string) {
     if (!owner.current(operation)) return;
     const result = copy(drafting.extraction.value);
-    if (drafting.errorMessage.value) throw new Error(drafting.errorMessage.value);
+    if (drafting.errorMessage.value) {
+      if (transfer.value && !result) throw new Error("未确认带入提取回执。请用相同原文重试，若配置或持仓已变化，请重新准备建议。");
+      throw new Error(drafting.errorMessage.value);
+    }
     if (result?.status !== "SUCCEEDED") {
       if (drafting.stoppedMessage.value) { notice.value = drafting.stoppedMessage.value; return; }
       throw new Error("提取未通过校验，未创建可执行计划");
@@ -272,6 +294,17 @@ export function usePlanWorkspace() {
     baseVersion.value = null;
     applyPreview(checked);
     dirty.value = true;
+    if (transfer.value) {
+      const digest = await sourceDigest(sourceText);
+      if (!owner.current(operation)) return;
+      const review = compareResearchRules(transfer.value, sourceText, digest, result, checked);
+      researchReview.value = review;
+      if (review.blocks.length || review.edited) {
+        notice.value = review.blocks.length ? "提取结果有差异，已停止保存。请查看下方的提取结果核对。"
+          : "原文经人工编辑，请核对两份摘要和差异，再保存未启用草稿。";
+        return;
+      }
+    }
     if (result.promptVersion === "plan-extract-v14") {
       await saveDraft(operation);
       if (owner.current(operation)) notice.value = "已保存提取草稿，请核对审核摘要。";
@@ -281,18 +314,27 @@ export function usePlanWorkspace() {
   }
   async function extract(command: PlanExtractionCommand) {
     if (busy.value) return;
-    const submitted = copy(command);
+    const current = transfer.value;
+    const submitted: PlanExtractionCommand = { providerId: command.providerId,
+      sourceText: command.sourceText, expectedRevision: command.expectedRevision,
+      ...(current ? { researchImportId: current.source.importId } : {}) };
+    if (current && (transferStale.value || submitted.sourceText !== source.value ||
+        submitted.providerId !== current.providerId || submitted.providerId !== provider.value?.providerId ||
+        submitted.expectedRevision !== (provider.value.revision ?? 0))) {
+      error.value = "带入来源或提取模型已变化，请重新确认带入。"; return;
+    }
     owner.invalidate();
     await action(async operation => {
-      extractionGeneration.value = null; extractionId.value = null; extractionStatus.value = "";
-      source.value = submitted.sourceText; candidate.value = null; mapping.value = null;
-      preview.value = null; saved.value = null; baseVersion.value = null; activated.value = null;
-      historyOnly.value = false; dirty.value = true;
+      const previous = unconfirmed;
+      resetCandidate(); source.value = submitted.sourceText; dirty.value = true;
+      if (current) unconfirmed = previous && sameJson(previous.command, submitted)
+        ? previous : { command: submitted, key: crypto.randomUUID() };
       const pending = drafting.submitExtraction(submitted);
       const started = drafting.submitting.value;
       // The helper retains its previous receipt until the new POST is accepted.
       if (started) extractionGeneration.value = operation.generation;
       await pending;
+      if (started && owner.current(operation) && drafting.extraction.value) unconfirmed = null;
       if (started) await consumeExtraction(operation, submitted.sourceText);
     });
   }
@@ -301,10 +343,22 @@ export function usePlanWorkspace() {
     const sourceText = source.value;
     await action(async operation => { await drafting.retryExtraction(); await consumeExtraction(operation, sourceText); });
   }
-  function edit(value: Json) { owner.invalidate(); dirty.value = true; candidate.value = value; preview.value = null; saved.value = null; activated.value = null; }
+  function edit(value: Json) {
+    owner.invalidate(); dirty.value = true; candidate.value = value;
+    preview.value = null; saved.value = null; activated.value = null;
+    if (transfer.value) {
+      researchReview.value = null;
+      notice.value = "候选参数已变化。请在带入原文中做相应修改，重新提取并核对。";
+    }
+  }
   function editSource(value: string) {
     if (value === source.value) return;
     owner.invalidate();
+    if (transfer.value) {
+      resetCandidate(); source.value = value; dirty.value = true;
+      notice.value = "请重新提取当前原文，核对差异后再保存。";
+      return;
+    }
     dirty.value = true; source.value = value; extractionId.value = null; mapping.value = null; preview.value = null; saved.value = null; activated.value = null;
     notice.value = "原文已修改，请重新检查来源、保存并审核当前内容。";
   }
@@ -319,9 +373,8 @@ export function usePlanWorkspace() {
       const localOffset = clauseText.indexOf(text);
       if (localOffset < 0 || clauseText !== clause.excerpt) throw new Error("排除范围必须与此句原文完全一致");
       const start = clause.start + Array.from(clauseText.slice(0, localOffset)).length;
-      const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(initial.sourceText));
+      const source_hash = await sourceDigest(initial.sourceText);
       if (!owner.current(operation)) return;
-      const source_hash = Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, "0")).join("");
       const body = { candidateJson: initial.candidateJson, sourceText: initial.sourceText, mapping: initial.mapping,
         scopeSelections: [{ start, end: start + Array.from(text).length, excerpt: text, source_hash,
           origin: "HUMAN_SCOPE_SELECTION", reason: "FUNDAMENTALS_REVIEWED_AT_PLAN_GENERATION" }] };
@@ -460,27 +513,58 @@ export function usePlanWorkspace() {
         acknowledge_unverified_predecessor: submitted.acknowledge, strategy_effective_from: submitted.strategyStart, authority_granted: false });
     });
   }
-  async function saveDraft(operation: WorkspaceOperation) {
+  async function saveDraft(operation: WorkspaceOperation, acknowledged?: ResearchReview) {
     const body = snapshot();
     if (body.historyOnly) throw new Error("历史计划只能查看，请从原文重新提取并审核");
     if (body.candidateJson === "null" || !body.mapping) throw new Error("先检查候选参数和来源");
     let raw = JSON.parse(body.candidateJson) as Record<string, Json>;
+    const current = transfer.value;
+    if (current) {
+      const digest = await sourceDigest(body.sourceText);
+      if (!owner.current(operation)) return;
+      const result = extraction.value, checked = preview.value, review = researchReview.value;
+      if (!result || !checked || !review || transferStale.value || body.extractionId !== result.id ||
+          provider.value?.providerId !== current.providerId || !sameJson(raw, JSON.parse(checked.candidateJson)) ||
+          !sameJson(body.mapping, checked.review.mapping) || review.blocks.length ||
+          !sameJson(review, compareResearchRules(current, body.sourceText, digest, result, checked))) {
+        throw new Error("提取结果或来源存在差异，请重新提取并核对。");
+      }
+      if (review.edited && acknowledged !== review) throw new Error("请明确核对本次人工编辑和提取差异。");
+    }
     const base = body.base;
     if (base && raw.plan_id === base.planId && typeof raw.version === "number" && raw.version <= base.version) {
       raw = { ...raw, version: base.version + 1 };
     }
     const state = await reads.getPlanActivationState(String(raw.symbol));
     if (!owner.current(operation)) return;
-    const result = await request<PlanVersionView>("/api/v1/plan-drafts", { planJson: JSON.stringify(raw), sourceText: body.sourceText,
-      dailyMapping: body.mapping, expectedRevision: state.revision, extractionId: body.extractionId, basePlanVersionId: base?.id ?? null });
+    let result: PlanVersionView;
+    try {
+      result = await api.saveDraft({ planJson: JSON.stringify(raw), sourceText: body.sourceText,
+        dailyMapping: body.mapping, expectedRevision: state.revision, extractionId: body.extractionId,
+        basePlanVersionId: base?.id ?? null, ...(current ? { researchImportId: current.source.importId } : {}) });
+    } catch (cause) {
+      if (current && cause instanceof ApiClientError && cause.code === "NETWORK_ERROR") {
+        throw new Error("未确认草稿保存回执。请保留当前内容，点击“保存待审核版本”重试，无须再次提取。");
+      }
+      throw cause;
+    }
     if (!owner.current(operation)) return;
-    candidate.value = JSON.parse(result.planJson) as Json;
+    const returned = JSON.parse(result.planJson) as Json;
+    if (current) {
+      transferStale.value = true;
+      if (result.status !== "DRAFT" || result.canActivate || result.reviewId || result.symbol !== raw.symbol ||
+          result.sourceText !== body.sourceText || result.sourceHash !== researchReview.value?.submittedHash ||
+          !sameJson(raw, returned) || !sameJson(body.mapping, result.dailyMapping)) {
+        throw new Error("未能核实本次未启用草稿的保存回执，请先在版本列表确认保存结果。");
+      }
+    }
+    candidate.value = returned;
     saved.value = result; baseVersion.value = result; activated.value = state;
     dirty.value = false;
     await refreshVersions(operation);
     if (owner.current(operation)) notice.value = "候选已保存。审核与启用是两次独立操作。";
   }
-  async function save() { await action(saveDraft); }
+  async function save(acknowledged?: ResearchReview) { await action(operation => saveDraft(operation, acknowledged)); }
   async function confirmVersion(operation: WorkspaceOperation,
     initial: NonNullable<ReturnType<typeof confirmationSnapshot>>) {
     const actual = confirmationSnapshot();
@@ -583,6 +667,7 @@ export function usePlanWorkspace() {
   }
   return { extraction, retryExtraction, stopWaiting, versions, providers, historyOnly, dirty, extractionStatus, openVersion, candidate, source, provider, schema, definitions, mapping, preview, saved, activated, busy, error, notice,
     ownerGeneration: owner.generation, operationSchemas, sourceCoverage, canConfirmSourceReview, refreshSourceCoverage, replacement,
+    researchSource, researchReview, selectProvider, importSource, discardSource,
     aiReviewRows, canApproveAndActivate, approveAndActivate,
     buySuspensionObligations, buySuspensionPredecessor, loadBuySuspensionObligations, registerBuySuspensionClarification, registerBuySuspensionReplacement,
     values, request, action, load, extract, edit, editSource, refreshPreview, exclude, supplement, save, confirm, activate, deactivate };

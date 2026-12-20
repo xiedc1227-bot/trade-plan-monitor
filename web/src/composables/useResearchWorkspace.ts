@@ -51,6 +51,12 @@ const messages: Record<string, string> = {
   RESEARCH_INPUT_CHANGED: "模型或资料已变更，请重新准备资料并预览。",
   MODEL_UNAVAILABLE: "模型不可用，请核对模型配置。",
   RECONFIRM_REQUIRED: "模型或资料已变更，请重新预览并确认。",
+  PROPOSAL_DISABLED: "交易计划建议功能已关闭。",
+  RESEARCH_SELECTION_INVALID: "所选候选不符合规则或超出模型输入上限，请调整后重新预览。",
+  EXTRACTION_V14_REQUIRED: "提取模型需要使用 plan-extract-v14。",
+  CLAUSE_TREATMENTS_DISABLED: "提取模型尚未接受条款处理。",
+  NO_IMPORTABLE_RULES: "没有可带入的规则，请重新核对候选。",
+  EXTRACTION_UNAVAILABLE: "没有满足输入上限和条款处理要求的提取模型。",
 };
 
 export function researchMessage(code: string | null, fallback: string): string {
@@ -58,7 +64,7 @@ export function researchMessage(code: string | null, fallback: string): string {
   return messages[code] ?? fallback + "（" + code + "）";
 }
 
-function pause(signal: AbortSignal): Promise<void> {
+export function waitForResearchJob(signal: AbortSignal): Promise<void> {
   return new Promise(resolve => {
     const done = () => {
       clearTimeout(timer);
@@ -173,7 +179,7 @@ export function useResearchWorkspace() {
       if (state.status === "QUEUED" || state.status === "RUNNING") {
         progress.value = state.status === "QUEUED" ? "任务已排队" :
           task.kind === "report" ? "正在生成并核对报告…" : "正在核验日线和资料…";
-        await pause(signal);
+        await waitForResearchJob(signal);
         signal.throwIfAborted();
         continue;
       }

@@ -61,8 +61,12 @@ def operation_hash(operation: str, command: object) -> str:
     model_dump = getattr(command, "model_dump", None)
     if not callable(model_dump):
         raise TypeError("command must be an API value")
+    data = model_dump(mode="json", by_alias=True)
+    # Keep manual draft receipts written before research imports replayable.
+    if operation == "SAVE_PLAN_DRAFT" and data.get("researchImportId") is None:
+        data.pop("researchImportId", None)
     payload = {
-        "command": model_dump(mode="json", by_alias=True),
+        "command": data,
         "operation": operation,
     }
     encoded = json.dumps(

@@ -1,12 +1,184 @@
-"""Offline standard-v14 rehearsal. Not a dispatch, import or execution path.
-
-Keep this separate from the close-only proof. Full v14 support for opening caps
-on *both* entries and a complete draft round trip are still required in M4-06.
-"""
+"""Fixed quantities, supported levels and standard-v14 daily rule declarations."""
 
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Literal
+
+from trade_plan_monitor.ai.source_ordinary_plan import ordinary_plan_id, ordinary_source
+from trade_plan_monitor.domain.unified_plan_models import first_tactical_quantity
+from trade_plan_monitor.domain.unified_plan_validation import UnifiedPlanDraft
+
+ORDINARY_PURPOSES = frozenset({"A1", "A2", "REDUCE", "ORDINARY_EXIT"})
+_WINDOW = "NEXT_EXCHANGE_SESSION_ONLY"
+
+
+def entry_quantities(position: dict) -> dict[str, int]:
+    """Only a verified empty history or one completed A1 permits new entries."""
+    state = position.get("ordinary", {})
+    held = position["tacticalQty"]
+    capacity = position["maxQty"] - position["coreQty"]
+    remaining = capacity - held
+    if (
+        state.get("riskExited") is not False
+        or state.get("entryAllowed") is not True
+        or remaining < 100
+    ):
+        return {}
+    first = first_tactical_quantity(capacity)
+    if held == 0 and state.get("firstFill") == "NONE":
+        return {"A1": first, **({"A2": remaining - first} if remaining > first else {})}
+    if held == first and state.get("firstFill") == "COMPLETE":
+        return {"A2": remaining}
+    return {}
+
+
+def ordinary_candidates(levels: list[dict], decision: str, position: dict) -> list[dict]:
+    """Assign distinct, sorted levels. Never invent an extra endpoint for a buy zone."""
+    lows = [item for item in levels if item["structure"] == "prior_low"]
+    highs = [item for item in levels if item["structure"] == "prior_high"]
+    entries = entry_quantities(position) if decision == "BUY" and lows else {}
+    buy = lows.pop() if entries else None
+    tactical = position["tacticalQty"]
+    rules = []
+    if lows and position["currentQty"]:
+        rules.append({**lows.pop(0), "purpose": "SEVERE_EXIT", "quantity": position["currentQty"]})
+    if lows and tactical:
+        rules.append({**lows.pop(0), "purpose": "ORDINARY_EXIT", "quantity": tactical})
+    for purpose, quantity in entries.items():
+        rules.append(
+            {
+                **buy,
+                "purpose": purpose,
+                "quantity": quantity,
+                "direction": "GTE",
+                "openingMaxFen": buy["priceFen"],
+                "requiresFirstFill": purpose == "A2",
+                "priorFillConfirmed": purpose == "A2" and "A1" not in entries,
+            }
+        )
+    if tactical and highs:
+        rules.append(
+            {
+                **highs[0],
+                "purpose": "REDUCE",
+                "quantity": tactical,
+                "direction": "GTE",
+                "volumeMultiple": None,
+            }
+        )
+    return rules if any(rule["purpose"] in ORDINARY_PURPOSES for rule in rules) else []
+
+
+def _price(rule: dict, field: str, comparison: str) -> dict:
+    return {
+        "type": "DAILY_PRICE_COMPARE",
+        "field": field,
+        "offset": 0,
+        "comparator": comparison,
+        "reference": {
+            "mode": "FIXED",
+            "unit": "FEN",
+            "value": str(rule["priceFen"]),
+            "as_of": None,
+            "source": "计划原文",
+        },
+    }
+
+
+def _trade(rule: dict) -> dict:
+    buy = rule["purpose"] in ("A1", "A2")
+    signal = {"mode": "ONCE_PER_RULE"}
+    condition = _price(rule, "close", "GTE")
+    if buy:
+        condition = {
+            "type": "ALL",
+            "conditions": [_price(rule, "low", "LTE"), condition, _price(rule, "close", "LTE")],
+        }
+        if rule["requiresFirstFill"] and not rule["priorFillConfirmed"]:
+            signal = {"mode": "AFTER_RULE_COMPLETED", "prior_rule_id": "A1"}
+    return {
+        "status": "ENABLED",
+        "side": "BUY" if buy else "SELL",
+        "rule_id": rule["purpose"],
+        "quantity": rule["quantity"],
+        "bucket": "TACTICAL",
+        "condition": condition,
+        "confirmation": {"kind": "OFFICIAL_DAILY_CLOSE"},
+        "execution_window": _WINDOW,
+        "zone": None,
+        "validity": {"mode": "PLAN_ACTIVE"},
+        "invalidation": "RISK_OR_REVIEWED_INVALIDATION",
+        "independent_signal": signal,
+        **({"execution_open_max_fen": rule["openingMaxFen"]} if buy else {}),
+    }
+
+
+def _risk(rule: dict, core: int) -> dict:
+    severe = rule["purpose"] == "SEVERE_EXIT"
+    return {
+        "kind": "SEVERE_TECHNICAL" if severe else "ORDINARY_TECHNICAL",
+        "priority": 2 if severe else 3,
+        "rule_id": rule["purpose"],
+        "involves_core": severe,
+        "target_core_qty": 0 if severe else core,
+        "target_tactical_qty": 0,
+        "execution_window": _WINDOW,
+        "scope_evidence": "严重风险全部退出" if severe else "普通风险保留核心仓",
+        "condition": _price(rule, "close", "LT") if severe else None,
+        "evidence_mode": "STRUCTURE_AND_DETERIORATION" if severe else "TWO_OFFICIAL_CLOSES",
+        "suspension_confirmation_policy": None if severe else "RESTART_ADJACENT_PAIR",
+        **({} if severe else {"risk_line_fen": rule["priceFen"], "risk_comparison": "LT"}),
+    }
+
+
+def ordinary_draft(report: dict, position: dict, rules: list[dict]) -> UnifiedPlanDraft:
+    """Rebuild expected policy leaves locally for rendering, transfer and draft saving."""
+    from .validation import plan_projection
+
+    plan_projection(report, position, rules)
+    symbol, day = report["symbol"], report["tradeDate"]
+    name = report["snapshot"]["identity"]["name"]
+    core, tactical = position["coreQty"], position["tacticalQty"]
+    draft = UnifiedPlanDraft.model_validate(
+        {
+            "plan_id": "cn-pending",
+            "version": 1,
+            "symbol": symbol,
+            "name": name,
+            "market": {"SZ": "SZSE", "SH": "SSE"}[symbol[-2:]],
+            "metadata": {},
+            "activation": {"mode": "FROM_TRADING_DAY", "trading_day": day},
+            "levels": None,
+            "position": {
+                "max_qty": position["maxQty"],
+                "core_target_qty": core,
+                "tactical_target_qty": tactical,
+                "allocation_provenance": "EXISTING_CONFIRMED",
+                "allocation_evidence": f"正式收盘持仓 {name} 核心仓{core}股 机动仓{tactical}股",
+            },
+            "trading_rules": {},
+            "monitoring": {
+                "indicator_formula_version": "daily-ta-v2",
+                "price_basis": "QFQ",
+                "source_requirement": "ONE_VERIFIED_PROVIDER",
+                "comparability_requirement": "CURRENT_QUOTE_BASIS",
+                "macd_min_observations": 500,
+            },
+            "ordinary_rules": [_trade(r) for r in rules if r["purpose"] in {"A1", "A2", "REDUCE"}],
+            "alert_rules": [],
+            "risk_branches": [
+                _risk(r, core) for r in rules if r["purpose"] in {"SEVERE_EXIT", "ORDINARY_EXIT"}
+            ],
+            "execution_policy": {
+                "same_signal": "ONE_PLANNED_QUANTITY",
+                "risk_priority": "SEVERE_THEN_ORDINARY",
+                "ordinary_conflict": "BLOCK_BOTH",
+            },
+        }
+    )
+    if draft.to_executable() is None:
+        raise ValueError("incomplete ordinary plan")
+    return draft.model_copy(update={"plan_id": ordinary_plan_id(ordinary_source(draft))})
 
 
 @dataclass(frozen=True)
@@ -120,7 +292,7 @@ def build_ordinary_rules(data: OrdinaryInput) -> tuple[OrdinaryRule, ...]:
         and data.entry_allowed is True
         and remaining >= 100
     ):
-        first = max(100, capacity // 200 * 100)
+        first = first_tactical_quantity(capacity)
         if tactical == 0 and data.first_attempts == ():
             rules.append(OrdinaryRule("A1", first, data.lower, data.upper))
             if remaining > first:

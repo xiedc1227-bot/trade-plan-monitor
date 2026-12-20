@@ -385,7 +385,7 @@ class ResearchSelection(ApiValue):
     level_id: str = Field(min_length=1, max_length=128)
     evidence_refs: list[str] = Field(min_length=2, max_length=10)
     price_fen: int = Field(gt=0, le=99_999_999_999)
-    purpose: Literal["SEVERE_EXIT", "REMINDER"]
+    purpose: Literal["SEVERE_EXIT", "REMINDER", "A1", "A2", "REDUCE", "ORDINARY_EXIT"]
 
 
 class ResearchConfirmation(ApiValue):
@@ -440,6 +440,7 @@ class ResearchProposal(ResearchProposalCommand):
     template_version: Literal["cn-daily-plan-v1"]
     template_hash: _Digest
     choices: dict[str, JsonValue]
+    required_input_chars: int = Field(ge=0)
     section_a: str
     section_b: str
     rules: list[dict[str, JsonValue]]

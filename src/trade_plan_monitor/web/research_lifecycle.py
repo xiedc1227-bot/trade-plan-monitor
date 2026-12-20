@@ -55,7 +55,9 @@ class ReportLifecycle:
         self._config = config
         self._ai = ai
         self.enabled = False
-        self.proposals = ProposalStore(sessions, access, self._binding)
+        self.proposals = ProposalStore(
+            sessions, access, self._binding, ordinary_rules_enabled=config.ordinary_rules_enabled
+        )
         self.imports = ProposalImports(self.proposals, self.capabilities)
 
     def _bindings(self) -> tuple[ConfiguredAIProviderBinding, ...]:

@@ -36804,6 +36804,18 @@
             "title": "Planjson",
             "type": "string"
           },
+          "researchImportId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Researchimportid"
+          },
           "reviewIssues": {
             "default": [],
             "items": {
@@ -36841,6 +36853,18 @@
             "format": "uuid",
             "title": "Providerid",
             "type": "string"
+          },
+          "researchImportId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Researchimportid"
           },
           "sourceText": {
             "maxLength": 200000,
@@ -43840,6 +43864,11 @@
             "title": "Reportid",
             "type": "string"
           },
+          "requiredInputChars": {
+            "minimum": 0.0,
+            "title": "Requiredinputchars",
+            "type": "integer"
+          },
           "rules": {
             "items": {
               "additionalProperties": {
@@ -43909,6 +43938,7 @@
           "templateVersion",
           "templateHash",
           "choices",
+          "requiredInputChars",
           "sectionA",
           "sectionB",
           "rules",
@@ -44632,7 +44662,11 @@
           "purpose": {
             "enum": [
               "SEVERE_EXIT",
-              "REMINDER"
+              "REMINDER",
+              "A1",
+              "A2",
+              "REDUCE",
+              "ORDINARY_EXIT"
             ],
             "title": "Purpose",
             "type": "string"

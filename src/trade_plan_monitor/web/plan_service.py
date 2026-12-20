@@ -184,6 +184,10 @@ class PersistentPlanWebLifecycle:
         self._source_coverage_cursor = SourceCoverageCursorCodec()
         self._calendar_lock = asyncio.Lock()
         self._buy_suspension_current = None
+        self._research_imports = None
+
+    def bind_research_imports(self, service):
+        self._research_imports = service
 
     def bind_buy_suspension_current(self, current):
         """Bind only the owning lifespan's runtime reader, never request data."""
@@ -513,6 +517,7 @@ class PersistentPlanWebLifecycle:
         self._session_factory = create_session_factory(engine)
 
     def _stop_sync(self) -> None:
+        self._research_imports = None
         engine = self._engine
         self._session_factory = None
         self._engine = None
@@ -685,6 +690,11 @@ class PersistentPlanWebLifecycle:
                 current_revision = 0 if activation is None else activation.revision
                 if command.expected_revision != current_revision:
                     raise RevisionConflictError(current_revision)
+                from trade_plan_monitor.web.research_imports import draft_import
+
+                trace = draft_import(
+                    self._research_imports, work.daily.session, command, source_text, plan
+                )
                 # Candidates are review-only: saving an edit cannot silently replace
                 # the active version or inherit an older version's review binding.
                 try:
@@ -701,6 +711,9 @@ class PersistentPlanWebLifecycle:
                     )
                 except ValueError as error:
                     raise PlanSaveBlockedError("Daily source mapping is invalid") from error
+                if trace is not None:
+                    trace.plan_version_id = identity
+                    work.daily.session.flush()
                 source = read_source_coverage(work, identity)
                 if source is None:
                     raise SourceCoverageIntegrityError()
@@ -716,6 +729,8 @@ class PersistentPlanWebLifecycle:
 
         with self._unit_of_work() as work:
             record_daily_extraction(work, result, clock=self._clock)
+            if self._research_imports is not None:
+                self._research_imports.complete(work.daily.session, result)
             work.commit()
 
     def _confirm_plan_review_sync(

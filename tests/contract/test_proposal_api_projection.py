@@ -1,11 +1,11 @@
 """Pin M3 proposal contracts independently and reproduce both M2N profiles exactly."""
 
 import json
-from copy import deepcopy
 from hashlib import sha256
 
 import pytest
 from scripts import generate_frontend_types as generator
+from tests.contract.test_research_import_api_projection import research_import_projection
 
 PROPOSAL_PATHS = {
     "/api/v1/research/plan-inputs",
@@ -37,7 +37,7 @@ PREVIOUS = {
 
 
 def proposal_projection(document):
-    result = deepcopy(document)
+    result = research_import_projection(document)
     schemas = result["components"]["schemas"]
     assert PROPOSAL_PATHS <= result["paths"].keys() and SCHEMAS <= schemas.keys()
     delta = {

@@ -11,6 +11,7 @@ from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.orm import Session, sessionmaker
 
 from trade_plan_monitor.ai.composition import ConfiguredAIProviderBinding
+from trade_plan_monitor.market_data.daily_data import DailySeries
 from trade_plan_monitor.market_data.series_store import is_current
 from trade_plan_monitor.market_data.verified_history import history_is_current
 from trade_plan_monitor.state.research_models import MarketSeries, ResearchDocument, ResearchJob
@@ -24,7 +25,7 @@ from . import model_binding
 from .candidates import TEMPLATE_HASH, TEMPLATE_VERSION, build_candidates
 from .job_store import RequestConflict
 from .jobs import MarketAccess
-from .plan_inputs import PlanInputCommand, freeze_position
+from .plan_inputs import PlanInputCommand, freeze_position, ordinary_state
 from .proposal import parse_choices, proposal_messages
 from .render import render_proposal
 from .report_store import PROPOSAL, REPORT, REPORT_SCHEMA, ConfirmationRequired
@@ -136,7 +137,10 @@ class ProposalStore:
         sessions: sessionmaker[Session],
         access: Callable[[], MarketAccess | None],
         binding: Callable[[dict, str], ConfiguredAIProviderBinding],
+        *,
+        ordinary_rules_enabled: bool = False,
     ):
+        self.ordinary_rules_enabled = ordinary_rules_enabled
         self.sessions = sessions
         self._access = access
         self._binding = binding
@@ -179,7 +183,13 @@ class ProposalStore:
             history, access.now()
         ):
             raise ConfirmationRequired
-        return report, freeze_position(session, row.symbol, command, clock=access.now)
+        position = freeze_position(session, row.symbol, command, clock=access.now)
+        if self.ordinary_rules_enabled:
+            certified = DailySeries.model_validate(history["series"])
+            if certified.symbol != row.symbol or certified.basis_id != snapshot["basisId"]:
+                raise ConfirmationRequired
+            position["ordinary"] = ordinary_state(session, position, certified, clock=access.now)
+        return report, position
 
     def prepare(self, key: str, request_id: str, data: dict) -> dict:
         command = PlanInputCommand.model_validate(data)

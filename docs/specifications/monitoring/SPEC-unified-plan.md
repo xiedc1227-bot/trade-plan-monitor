@@ -749,3 +749,16 @@ All writes require `Idempotency-Key`. Synchronous success returns 200. Conflicti
 - Compatibility monitor v1 generated TypeScript SHA-256: `242808169028615ce4f73ba7a6d39d177a98a9dc11ff5ab87777b89aada684e2`
 - Canonical monitor v2 OpenAPI snapshot SHA-256: `85b9d90df42cd79edd5fad63529b761c1600afd01ee10ff910c0ac129b1afa40`
 - Canonical monitor v2 generated TypeScript SHA-256: `46356c19e466a4fd1512d3c0adaf3bc088b42426bd77ba4a352f9c1fcf25fba9`
+
+### M4-04 · Workbench transfer and inactive drafts
+
+`GET /api/v1/research/proposals/{proposalId}` adds `requiredInputChars`, which counts section A and the entire `plan-extract-v14` prompt. Gate transfer on the chosen extractor’s `canImport`, `reasonCodes`, `modelBindingHash` and `maxInputChars`. `ResearchSelection.purpose` adds `A1`, `A2`, `REDUCE` and `ORDINARY_EXIT`. Ordinary proposals require `research.ordinary_rules_enabled`. It defaults off and depends on `research.proposal_enabled`.
+
+`POST /api/v1/plan-extractions` and `POST /api/v1/plan-drafts` accept an optional UUID `researchImportId` from the preparation receipt’s `importId`. Manual paste may omit it. Extraction still uses `expectedRevision` 0. Draft saving uses the symbol’s activation revision. Use a separate `Idempotency-Key` per write. Identical retries return the receipt. Reusing a key for another request returns 409. Recheck the source, clause setting and model binding before dispatch. `GET /api/v1/plan-extractions/{operation_id}` can recover a persisted success after restart. Interrupted operations return `CANCELLED` without automatic resubmission.
+
+Submit the latest `extractionId`, `sourceText`, `planJson` and `dailyMapping`. The server verifies original and submitted digests, rules, simulation registration and revision, active version and model binding in the transaction that records provenance and the `DRAFT`. Stale or mismatched provenance returns 409. Editing requires a fresh extraction and review. Saving never confirms review, activates the plan, registers holdings or records a simulated fill.
+
+- Compatibility monitor v1 OpenAPI snapshot SHA-256: `0047bb8347e7f870a6ddbdcccd9f646a73ae2cb0cba224d4a653d16f8901697e`
+- Compatibility monitor v1 generated TypeScript SHA-256: `6bca7e9f40e63b107b95855773bec407a9baa3d14465bec888f7a308e293fe0c`
+- Canonical monitor v2 OpenAPI snapshot SHA-256: `9bb24e14762dd2f4d7327cbaa34e260f4b80e07d408c7a3977f597c45d13ae2b`
+- Canonical monitor v2 generated TypeScript SHA-256: `6a904373baafec8ca8538c57d2ed4bf52fad872f2d06b1be1981a6ea6260e280`

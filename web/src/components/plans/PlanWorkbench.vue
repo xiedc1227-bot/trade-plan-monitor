@@ -133,11 +133,14 @@ watch(work.ownerGeneration, () => { coverageNotice.value = ""; }, { flush: "sync
   <article class="plan-workbench" :aria-busy="busy">
     <header><h1>计划工作台</h1><p>买卖规则按日线或5分钟确认，条件组可混合两种周期。1 分钟价格观察只提醒。提醒不改变持仓，请在交易软件整笔成交后同步。</p></header>
     <p v-if="error" role="alert">{{ error }}</p><button v-if="error && extraction && ['QUEUED', 'RUNNING'].includes(extraction.status)" type="button" :disabled="busy" @click="work.retryExtraction">重新查询提取状态</button><p v-if="notice" role="status">{{ notice }}</p>
-    <ResearchPanel :providers="providers" :versions="versions" :current-symbol="saved?.symbol" />
+    <ResearchPanel :providers="providers" :versions="versions" :current-symbol="saved?.symbol"
+      :extractor-id="provider?.providerId ?? null" :existing-source="source" :source-busy="busy"
+      :source-owner="work.ownerGeneration.value" @import-source="work.importSource" />
     <PlanVersionList :versions="versions" :current-id="saved?.id ?? null" :busy="busy"
       :load-error="!!error" @open="work.openVersion" />
     <section v-if="historyOnly" aria-label="历史计划"><h2>历史版本仅供查看</h2><p>此版本不属于当前条件计划，请从原文重新提取、审核并明确启用。</p><pre>{{ JSON.stringify(candidate, null, 2) }}</pre></section>
     <PlanSourceExtraction :extraction="extraction" :initial-source-text="source" :initial-provider-id="provider?.providerId ?? null"
+      :research-source="work.researchSource.value" @provider-change="work.selectProvider" @discard-source="work.discardSource"
       :providers="providers" :runtime-loading="busy && !providers.length" :submitting="busy"
       @source-change="work.editSource" @submit-extraction="work.extract" @stop-waiting="work.stopWaiting" />
     <PlanReplacementPreview v-if="!historyOnly && saved && (work.replacement.loading.value || work.replacement.preview.value)"
@@ -166,6 +169,8 @@ watch(work.ownerGeneration, () => { coverageNotice.value = ""; }, { flush: "sync
       <button type="button" :disabled="busy" @click="work.action(work.refreshPreview)">检查当前参数与来源</button>
     </section>
     <PlanSourceReview v-if="candidate && !historyOnly" :preview="preview" :saved="saved" :mapping="mapping" :values="values" :busy="busy || work.replacement.loading.value"
+      :research-review="work.researchReview.value" :imported="!!work.researchSource.value"
+      :import-stale="work.researchSource.value?.stale ?? false" @reveal-field="revealField"
       :can-confirm-review="work.canConfirmSourceReview.value" :source-owner-key="work.ownerGeneration.value"
       :active-version-id="activated?.active ? activated.planVersionId : null"
       :guard-obligations="work.buySuspensionObligations.value" :predecessor-guard="work.buySuspensionPredecessor.value"

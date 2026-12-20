@@ -593,6 +593,20 @@ def build_daily_review(draft, mapping, source_text):
     route_declarations = route_stop_declarations(source_text)
     a1_declarations = daily_entry_declarations(source_text)
     opening_declaration = execution_open_declaration(source_text) if a1_declarations else None
+    opening_declarations = (opening_declaration,) if opening_declaration else ()
+    from trade_plan_monitor.ai.source_ordinary_plan import (
+        declares_ordinary_plan,
+        matches_ordinary_plan,
+    )
+
+    if declares_ordinary_plan(source_text):
+        from trade_plan_monitor.ai.source_obligations import declarations
+
+        if not matches_ordinary_plan(draft, source_text):
+            raise MappingValidationError("ordinary declarations differ from draft", "draft")
+        opening_declarations = tuple(
+            row for row in declarations(source_text) if row.path.endswith(".execution_open_max_fen")
+        )
     index_declarations = confirmation_index_declarations(source_text)
     index_error = "index gate requires its exact source path and value"
     try:
@@ -646,11 +660,8 @@ def build_daily_review(draft, mapping, source_text):
             raise MappingValidationError(
                 "daily route requires its exact source path and value", diagnostic_path + ".value"
             )
-        if binding.path == A1_EXECUTION_OPEN_PATH and (
-            opening_declaration is None or not supports_exact_declaration_binding(
-                binding, (opening_declaration,), clauses,
-            )
-        ):
+        if (binding.path.endswith(".execution_open_max_fen")
+                and not supports_exact_declaration_binding(binding, opening_declarations, clauses)):
             raise MappingValidationError(
                 "A1 opening ceiling requires its exact source path and value",
                 diagnostic_path + ".value",

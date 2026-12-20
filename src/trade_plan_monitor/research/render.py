@@ -1,11 +1,13 @@
-"""Deterministic A/B rendering for official-close reminders and severe exits only."""
+"""Deterministic A/B rendering with separate official-close and standard v14 proofs."""
 
 import re
 
 from trade_plan_monitor.ai.source_close_plan import close_plan_proof, declared_position
+from trade_plan_monitor.ai.source_ordinary_plan import matches_ordinary_plan, ordinary_source
 from trade_plan_monitor.market_index.identity import Board, resolve_board_reference
 
 from .candidates import TEMPLATE_TEXT
+from .ordinary_rules import ORDINARY_PURPOSES, ordinary_draft
 from .validation import plan_projection, validate_choices
 
 # The same versioned resource is hashed into the confirmation and renders both sections.
@@ -113,6 +115,15 @@ def _section_a(report: dict, position: dict, rules: list[dict]) -> tuple[str, li
         or _BOARD[resolve_board_reference(symbol).board] != board
     ):
         return _EMPTY, ["正式收盘日期、证券名称或板块缺失或不匹配。"]
+    if any(item["purpose"] in ORDINARY_PURPOSES for item in rules):
+        try:
+            draft = ordinary_draft(report, position, rules)
+            source = ordinary_source(draft)
+            if matches_ordinary_plan(draft, source):
+                return source, []
+        except ValueError:
+            pass
+        return _EMPTY, ["普通交易的仓位、价格或依赖关系未通过标准 v14 校验。"]
     source = _FORMATS["section_a"].format(
         name=name,
         symbol=symbol,
@@ -133,10 +144,28 @@ def _section_b(
     for rule in rules:
         if rule["purpose"] == "SEVERE_EXIT":
             action = "严重风险退出"
+        elif rule["purpose"] == "ORDINARY_EXIT":
+            action = "连续两个正式收盘跌破风险线后退出机动仓并保留核心仓"
+        elif rule["purpose"] == "REDUCE":
+            action = f"收盘达到{_yuan(rule['priceFen'])}后减仓{rule['quantity']}股"
+        elif rule["purpose"] in ("A1", "A2"):
+            action = (
+                f"{rule['purpose']} 低吸{rule['quantity']}股，收盘价为{_yuan(rule['priceFen'])}，"
+                f"开盘价不得高于{_yuan(rule['openingMaxFen'])}"
+            )
+            if rule["requiresFirstFill"]:
+                action += (
+                    "，首笔已整单模拟成交" if rule["priorFillConfirmed"] else "，须首笔整单模拟成交"
+                )
         else:
             action = "放量突破提醒" if rule["volumeMultiple"] else "下方提醒"
         details.append(f"规则{rule['number']}为{action}")
     summary = "，".join(details) + "。" if details else ""
+    if any(item["purpose"] in ORDINARY_PURPOSES for item in rules):
+        # Close-only notes cannot describe a plan that also grants trade authority.
+        if note != "仅供人工核对":
+            note = ""
+        summary += "正式收盘确认，仅下一交易日有效。严重风险优先于普通风险，退出后本版禁买。"
     if issues:
         summary = "".join(issues)
     pending = f"{deferred} 条未采用的候选" if deferred else "无"

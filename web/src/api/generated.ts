@@ -5077,6 +5077,7 @@ export type PlanDraftCommand = {
   extractionId?: (string) | (null);
   mapping?: (components["schemas"]["PlanMappingView"]) | (null);
   planJson: string;
+  researchImportId?: (string) | (null);
   reviewIssues?: Array<components["schemas"]["DraftReviewIssue"]>;
   sourceText: string;
 };
@@ -5084,6 +5085,7 @@ export type PlanDraftCommand = {
 export type PlanExtractionCommand = {
   expectedRevision: number;
   providerId: string;
+  researchImportId?: (string) | (null);
   sourceText: string;
 };
 
@@ -6038,6 +6040,7 @@ export type ResearchProposal = {
   reasonCodes: Array<string>;
   reportHash: string;
   reportId: string;
+  requiredInputChars: number;
   rules: Array<{
       [key: string]: components["schemas"]["JsonValue"];
     }>;
@@ -6180,7 +6183,7 @@ export type ResearchSelection = {
   evidenceRefs: Array<string>;
   levelId: string;
   priceFen: number;
-  purpose: "SEVERE_EXIT" | "REMINDER";
+  purpose: "SEVERE_EXIT" | "REMINDER" | "A1" | "A2" | "REDUCE" | "ORDINARY_EXIT";
 };
 
 export type ResearchSignalReference = {

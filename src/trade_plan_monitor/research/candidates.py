@@ -5,6 +5,7 @@ from hashlib import sha256
 from importlib.resources import files
 
 from trade_plan_monitor.research.adapter import restore_research
+from trade_plan_monitor.research.ordinary_rules import ordinary_candidates
 from trade_plan_monitor.state.research_repository import content_hash
 
 TEMPLATE_VERSION = "cn-daily-plan-v1"
@@ -153,19 +154,29 @@ def build_candidates(report: dict, snapshot: dict, position: dict) -> list[dict]
 
     # A voluntarily cautious report may still protect an existing holding. A
     # quality downgrade, including unsupported theses, has no sell authority.
-    can_exit = (
-        position["currentQty"] > 0
-        and report["directionalAllowed"] is True
+    directional = (
+        report["directionalAllowed"] is True
         and quality.directional_conclusion_allowed
         and report["decision"] in {"BUY", "SELL", "HOLD"}
         and report["decision"] == report["rawDecision"]
     )
+    if directional and "ordinary" in position:
+        ordinary = ordinary_candidates(
+            [levels[p] for p in sorted(levels)], report["decision"], position
+        )
+        if ordinary:
+            return [_identified(snapshot, item) for item in ordinary]
+    can_exit = position["currentQty"] > 0 and directional
     result = []
     for price in sorted(levels):
         item = levels[price]
         exit_all = can_exit and not result and item["direction"] == "LT"
         item["purpose"] = "SEVERE_EXIT" if exit_all else "REMINDER"
         item["quantity"] = position["currentQty"] if exit_all else 0
-        digest = content_hash([snapshot["snapshotId"], TEMPLATE_HASH, item])
-        result.append({"candidateId": "c_" + digest[:24], **item})
+        result.append(_identified(snapshot, item))
     return result
+
+
+def _identified(snapshot: dict, item: dict) -> dict:
+    digest = content_hash([snapshot["snapshotId"], TEMPLATE_HASH, item])
+    return {"candidateId": "c_" + digest[:24], **item}

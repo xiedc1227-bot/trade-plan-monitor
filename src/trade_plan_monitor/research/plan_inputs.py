@@ -9,10 +9,13 @@ from pydantic.alias_generators import to_camel
 from sqlalchemy.orm import Session
 
 from trade_plan_monitor.domain.daily_plan_models import PositiveWholeQty, WholeQty
+from trade_plan_monitor.domain.unified_plan_models import first_tactical_quantity
+from trade_plan_monitor.market_data.daily_data import DailySeries
 from trade_plan_monitor.research.report_store import ConfirmationRequired
 from trade_plan_monitor.state.daily_accounting import DailyAccounting
 from trade_plan_monitor.state.daily_repository import DailyRepository
 from trade_plan_monitor.state.daily_state_models import DailyInventoryView
+from trade_plan_monitor.state.entry_route_attempts import first_tactical_fill, version_entry_history
 from trade_plan_monitor.state.events import MonitorEventLog
 from trade_plan_monitor.state.repositories import PlanRepository, RepositoryError
 
@@ -80,6 +83,39 @@ def _read_only_id() -> str:
 
 def _now() -> datetime:
     return datetime.now(UTC)
+
+
+def ordinary_state(
+    session: Session, position: dict, series: DailySeries, *, clock: Callable[[], datetime] = _now
+) -> dict:
+    """Bind an A1 fill to its signal, simulation and active version, never quantity alone."""
+    bars = series.bars
+    # Do not infer exchange limits from a board percentage. Reject any down-close,
+    # new intraday low or breakout, even when no provider limit is available.
+    eligible = (
+        len(bars) >= 21
+        and bars[-1].close >= bars[-2].close
+        and bars[-1].low >= bars[-2].low
+        and bars[-1].high <= max(bar.high for bar in bars[-21:-1])
+    )
+    signals, fills, exited = version_entry_history(
+        DailyRepository(session, clock=clock, id_factory=None),
+        series.symbol,
+        position["activePlanVersionId"],
+    )
+    status = "UNKNOWN"
+    planned = first_tactical_quantity(position["maxQty"] - position["coreQty"])
+    if not signals and not fills and not position["tacticalQty"]:
+        status = "NONE"
+    elif (
+        len(signals) == 1
+        and position["positionSource"] == "REGISTERED"
+        and position["tacticalQty"] == planned
+        and first_tactical_fill(signals, fills, planned)
+        and fills[0]["inventory_revision"] == position["inventoryRevision"]
+    ):
+        status = "COMPLETE"
+    return {"firstFill": status, "riskExited": exited, "entryAllowed": eligible}
 
 
 def freeze_position(

@@ -1,4 +1,6 @@
 import type {
+  DailyInventoryApiView, PlanInputCommand, ResearchConfirmation, ResearchImportCommand,
+  ResearchImportSource, ResearchPlanInput, ResearchProposal, ResearchProposalCommand, ResearchSelection,
   ResearchCapabilities, ResearchJobView, ResearchModelCapability, ResearchPreviewCommand,
   ResearchReceipt, ResearchReport, ResearchReportCommand, ResearchReportPage, ResearchReportPreview,
   ResearchReportSummary, ResearchSnapshotCommand, ResearchSnapshotView,
@@ -31,6 +33,34 @@ export type FrozenSnapshot = Omit<ResearchSnapshotView, "levels"> & {
   levels: PriceLevel[];
 };
 export type StockReport = Omit<ResearchReport, "snapshot"> & { snapshot: FrozenSnapshot };
+export type PlanPosition = { currentQty: number; coreQty: number; tacticalQty: number; maxQty: number };
+export type ResearchTransfer = {
+  source: ResearchImportSource;
+  proposal: ResearchProposal;
+  providerId: string;
+  modelBindingHash: string;
+  position?: PlanPosition;
+};
+export type PlanCandidate = ResearchSelection & {
+  quantity: number;
+  direction: string;
+  support: { name: string; valueYuan: string; evidenceClass?: string };
+  rationale: string;
+  tradeDate?: string;
+  volumeMultiple?: string | null;
+  openingMaxFen?: number;
+  priorFillConfirmed?: boolean;
+  requiresFirstFill?: boolean;
+  rawPriceFen: string;
+  roundingDeltaFen: string;
+};
+export type ProposalInput = Omit<ResearchPlanInput, "candidates" | "position"> & {
+  candidates: PlanCandidate[];
+  position: PlanPosition;
+};
+export type PlanProposal = Omit<ResearchProposal, "rules"> & {
+  rules: (PlanCandidate & ResearchProposal["rules"][number] & { number: number })[];
+};
 
 function record(value: unknown): value is RecordValue {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -42,6 +72,72 @@ function strings(value: unknown): value is string[] {
 
 function matches(value: unknown, pattern: RegExp): value is string {
   return typeof value === "string" && pattern.test(value);
+}
+
+function quantity(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
+function candidate(value: unknown): boolean {
+  return record(value) && typeof value.candidateId === "string" && !!value.candidateId
+    && typeof value.levelId === "string" && strings(value.evidenceRefs) && value.evidenceRefs.length >= 2
+    && new Set(value.evidenceRefs).size === value.evidenceRefs.length
+    && typeof value.purpose === "string" && quantity(value.priceFen) && value.priceFen > 0
+    && quantity(value.quantity) && typeof value.direction === "string" && typeof value.rationale === "string"
+    && record(value.support) && typeof value.support.name === "string" && typeof value.support.valueYuan === "string"
+    && typeof value.rawPriceFen === "string" && typeof value.roundingDeltaFen === "string"
+    && (!(value.purpose === "A1" || value.purpose === "A2") || (value.openingMaxFen === value.priceFen
+      && value.requiresFirstFill === (value.purpose === "A2") && typeof value.priorFillConfirmed === "boolean"));
+}
+
+function samePosition(value: unknown, position: PlanPosition) {
+  return record(value) && value.currentQty === position.currentQty && value.maxQty === position.maxQty
+    && value.coreQty === position.coreQty && value.tacticalQty === position.tacticalQty;
+}
+
+function planInput(row: RecordValue, expected: Pick<PlanInputCommand, "providerId" | "modelBindingHash"
+  | "reportId" | "reportHash" | "templateVersion">, position: PlanPosition, symbol: string, tradeDate: string): row is ProposalInput {
+  return matches(row.inputId, researchId) && matches(row.inputHash, digest) && matches(row.templateHash, digest)
+    && row.symbol === symbol && row.tradeDate === tradeDate && row.templateVersion === expected.templateVersion
+    && row.reportId === expected.reportId && row.reportHash === expected.reportHash
+    && row.providerId === expected.providerId && row.modelBindingHash === expected.modelBindingHash
+    && samePosition(row.position, position)
+    && Array.isArray(row.candidates) && row.candidates.every(candidate)
+    && new Set(row.candidates.map(c => c.candidateId)).size === row.candidates.length;
+}
+
+function matchesSelection(row: unknown, choice: ResearchSelection) {
+  return record(row) && row.candidateId === choice.candidateId && row.levelId === choice.levelId
+    && row.priceFen === choice.priceFen && row.purpose === choice.purpose
+    && strings(row.evidenceRefs) && JSON.stringify(row.evidenceRefs) === JSON.stringify(choice.evidenceRefs);
+}
+
+function matchesTerms(row: unknown, choice: PlanCandidate) {
+  return record(row) && matchesSelection(row, choice) && row.direction === choice.direction
+    && row.quantity === choice.quantity && row.volumeMultiple === choice.volumeMultiple
+    && row.openingMaxFen === choice.openingMaxFen && row.requiresFirstFill === choice.requiresFirstFill
+    && row.priorFillConfirmed === choice.priorFillConfirmed;
+}
+
+function proposalRequest(body: unknown, model: string, input: ProposalInput, command: ResearchConfirmation) {
+  if (!outboundRequest(body, model) || !record(body) || !Array.isArray(body.messages)) return false;
+  try {
+    const user: unknown = JSON.parse(body.messages[1].content);
+    if (!record(user) || !record(user.position) || !samePosition(user.position, input.position)
+      || Object.keys(user.position).length !== 4 || !Array.isArray(user.candidates)
+      || user.candidates.length !== command.selectedCandidates.length) return false;
+    const byId = new Map(input.candidates.map(c => [c.candidateId, c]));
+    return user.candidates.every((row, i) => {
+      const candidate = byId.get(command.selectedCandidates[i]!.candidateId);
+      return !!candidate && matchesTerms(row, candidate);
+    });
+  } catch { return false; }
+}
+
+function outboundRequest(value: unknown, model: string) {
+  return record(value) && value.model === model && Array.isArray(value.messages) && value.messages.length === 2
+    && value.messages.every((msg, i) => record(msg) && msg.role === (i ? "user" : "system")
+      && typeof msg.content === "string" && msg.content.length);
 }
 
 function capability(row: unknown): row is ResearchModelCapability {
@@ -140,9 +236,7 @@ export function createResearchApi(fetcher: typeof fetch) {
       if (row.symbol !== symbol || row.snapshotId !== command.snapshotId || row.snapshotHash !== command.snapshotHash
         || row.providerId !== command.providerId || row.modelBindingHash !== command.modelBindingHash
         || !matches(row.previewId, researchId) || !matches(row.previewHash, digest) || !strings(row.omissions)
-        || !record(row.requestBody) || row.requestBody.model !== model || !Array.isArray(row.requestBody.messages)
-        || row.requestBody.messages.length !== 2 || !row.requestBody.messages.every((msg, i) => record(msg)
-          && msg.role === (i ? "user" : "system") && typeof msg.content === "string" && msg.content.length))
+        || !outboundRequest(row.requestBody, model))
         throw invalidResponse(200);
       return row as ResearchReportPreview;
     },
@@ -159,6 +253,59 @@ export function createResearchApi(fetcher: typeof fetch) {
       const row = await call("reports/" + id, signal);
       if (!validReport(row, symbol) || row.reportId !== id) throw invalidResponse(200);
       return row;
+    },
+    async inventory(symbol: string, asOfTradeDate: string, signal: AbortSignal): Promise<DailyInventoryApiView | null> {
+      const params = new URLSearchParams({ symbol, asOfTradeDate });
+      const { body, status } = await requestJson(fetcher, "/api/v1/simulation-position-inventory?" + params,
+        { signal, headers: { Accept: "application/json" } });
+      if (status !== 200 || !record(body) || body.symbol !== symbol) throw invalidResponse(status);
+      if (body.status === "UNSUPPORTED") return null;
+      const row = body.snapshot;
+      if (body.status !== "CURRENT" || !record(row) || row.symbol !== symbol || !quantity(row.revision)
+        || typeof row.known !== "boolean" || (row.known && (!quantity(row.totalQty) || !quantity(row.coreQty)
+          || !quantity(row.tacticalQty) || row.totalQty !== row.coreQty + row.tacticalQty))
+        || ![row.sellableCore, row.sellableTactical].every(v => v === null || quantity(v))) throw invalidResponse(status);
+      return row as DailyInventoryApiView;
+    },
+    async planInput(command: PlanInputCommand & PlanPosition, report: StockReport, signal: AbortSignal) {
+      const row = await call("plan-inputs", signal, { body: command, key: crypto.randomUUID() });
+      if (!planInput(row, command, command, report.symbol, report.tradeDate) || row.status !== "PENDING")
+        throw invalidResponse(200);
+      return row;
+    },
+    async confirmInput(input: ProposalInput, command: ResearchConfirmation, model: string, key: string, signal: AbortSignal) {
+      const row = await call("plan-inputs/" + input.inputId + "/confirm", signal, { body: command, key });
+      if (!planInput(row, input, input.position, input.symbol, input.tradeDate) || row.status !== "CONFIRMED"
+        || row.inputId === input.inputId || row.inputHash === input.inputHash || row.templateHash !== input.templateHash
+        || !matches(row.previewHash, digest) || !proposalRequest(row.requestBody, model, input, command)
+        || row.candidates.length !== input.candidates.length || !row.candidates.every((c, i) => matchesTerms(c, input.candidates[i]!))
+        || !Array.isArray(row.selectedCandidates) || row.selectedCandidates.length !== command.selectedCandidates.length
+        || !row.selectedCandidates.every((c, i) => matchesSelection(c, command.selectedCandidates[i]!))
+        || !strings(row.excludedCandidateIds)
+        || JSON.stringify([...row.excludedCandidateIds].sort()) !== JSON.stringify([...command.excludedCandidateIds].sort()))
+        throw invalidResponse(200);
+      return row;
+    },
+    submitProposal: (command: ResearchProposalCommand, key: string, signal: AbortSignal) => queue("proposals", command, key, signal),
+    async proposal(id: string, report: StockReport, signal: AbortSignal): Promise<PlanProposal> {
+      if (!researchId.test(id)) throw invalidResponse(0);
+      const row = await call("proposals/" + id, signal);
+      if (row.proposalId !== id || !matches(row.proposalHash, digest) || !matches(row.inputId, researchId)
+        || !matches(row.inputHash, digest) || !matches(row.previewHash, digest) || !matches(row.templateHash, digest)
+        || row.reportId !== report.reportId || row.reportHash !== report.reportHash || row.symbol !== report.symbol
+        || row.tradeDate !== report.tradeDate || row.seriesHash !== report.seriesHash || row.asOf !== report.asOf
+        || row.templateVersion !== "cn-daily-plan-v1" || !matches(row.providerId, researchId) || !quantity(row.requiredInputChars)
+        || !matches(row.modelBindingHash, digest) || typeof row.model !== "string" || typeof row.importable !== "boolean"
+        || typeof row.sectionA !== "string" || typeof row.sectionB !== "string" || !strings(row.reasonCodes)
+        || !strings(row.warnings) || !strings(row.issues) || !Array.isArray(row.rules)
+        || !row.rules.every((rule, i) => candidate(rule) && rule.number === i + 1)) throw invalidResponse(200);
+      return row as PlanProposal;
+    },
+    async prepareImport(proposal: ResearchProposal, command: ResearchImportCommand, signal: AbortSignal): Promise<ResearchImportSource> {
+      const row = await call("proposals/" + proposal.proposalId + "/prepare-import", signal, { body: command, key: crypto.randomUUID() });
+      if (!matches(row.importId, researchId) || !matches(row.sourceHash, digest) || row.sourceText !== proposal.sectionA)
+        throw invalidResponse(200);
+      return { importId: row.importId, sourceHash: row.sourceHash, sourceText: row.sourceText };
     },
   };
 }

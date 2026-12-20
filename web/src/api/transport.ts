@@ -109,7 +109,9 @@ export async function requestJson(
     response, response.ok ? maxResponseBytes : Math.min(maxResponseBytes, MAX_RESPONSE_BYTES),
     {
       editorContract: input === "/api/v1/plan-editor-schema",
-      reportPreview: input === "/api/v1/research/report-previews" && init?.method === "POST" && response.status === 200,
+      generationPreview: init?.method === "POST" && response.status === 200 && typeof input === "string" &&
+        (input === "/api/v1/research/report-previews" ||
+          /^\/api\/v1\/research\/plan-inputs\/[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}\/confirm$/.test(input)),
       maxNodes: chart && response.ok ? 300_000 : MAX_JSON_NODES,
     },
   );
@@ -137,7 +139,7 @@ function networkError(): ApiClientError {
 
 interface JsonPolicy {
   editorContract: boolean;
-  reportPreview: boolean;
+  generationPreview: boolean;
   maxNodes: number;
 }
 
@@ -194,8 +196,8 @@ async function readJson(response: Response, maxResponseBytes: number, policy: Js
   }
 }
 
-function validateAndFreezeJson(value: unknown, status: number, { editorContract, reportPreview, maxNodes }: JsonPolicy): unknown {
-  const outbound = reportPreview && isRecord(value) ? value.requestBody : null;
+function validateAndFreezeJson(value: unknown, status: number, { editorContract, generationPreview, maxNodes }: JsonPolicy): unknown {
+  const outbound = generationPreview && isRecord(value) ? value.requestBody : null;
   const pending: Array<{ depth: number; value: unknown; path: string }> = [{ depth: 0, value, path: "" }];
   const containers: object[] = [];
   let scheduledNodes = 1;

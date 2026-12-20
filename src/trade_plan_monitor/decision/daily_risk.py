@@ -21,6 +21,7 @@ from trade_plan_monitor.domain.risk_scope import risk_identity, scope_contains, 
 
 EntryRouteIndex = Annotated[int, Field(strict=True, ge=0, le=1)]
 SEVERE_RISK_WINDOW_EXPIRED = "SEVERE_RISK_WINDOW_EXPIRED"
+ORDINARY_RISK_WINDOW_EXPIRED = "ORDINARY_RISK_WINDOW_EXPIRED"
 _SHANGHAI = ZoneInfo("Asia/Shanghai")
 
 
@@ -108,7 +109,12 @@ def _session_ended(day, now):
     )
 
 
-def _severe_session(confirmed, sessions, predecessors, now, *, scheduled=None):
+def _window_expiry(risk):
+    return (ORDINARY_RISK_WINDOW_EXPIRED if risk["kind"] == "ORDINARY_TECHNICAL"
+            else SEVERE_RISK_WINDOW_EXPIRED)
+
+
+def _risk_session(confirmed, sessions, predecessors, now, *, scheduled=None):
     """A later known session proves expiry, but only an adjacent one can grant execution."""
     if scheduled is not None:
         day = date.fromisoformat(scheduled)
@@ -124,20 +130,20 @@ def _severe_session(confirmed, sessions, predecessors, now, *, scheduled=None):
     return day, False
 
 
-def _advance_severe_window(old, sessions, predecessors, evaluated_at):
+def _advance_risk_window(old, sessions, predecessors, evaluated_at):
     """Release an unfilled one-session cause without consuming the next close."""
     if not old or old.get("execution_window") is None or old["status"] != "CONFIRMED":
         return old
     confirmed = date.fromisoformat(old["confirmed_trade_date"])
     day = old["earliest_execution_date"]
-    execution, expired = _severe_session(
+    execution, expired = _risk_session(
         confirmed, sessions, predecessors, evaluated_at, scheduled=day)
     if expired:
         # Fence the previous confirmation against historical prefixes and restarts.
         # The close of the execution session may itself produce a new cause.
         cutoff = datetime.combine(confirmed, time(15), _SHANGHAI)
         return {**old, "status": "CLEAR", "cause_cutover_date": str(confirmed),
-                "cause_cutover_at": cutoff.isoformat(), "blockers": [SEVERE_RISK_WINDOW_EXPIRED]}
+                "cause_cutover_at": cutoff.isoformat(), "blockers": [_window_expiry(old)]}
     if day is None and execution is not None:
         return {**old, "earliest_execution_date": str(execution), "blockers": []}
     return old
@@ -169,7 +175,7 @@ def advance_daily_risks(
         evaluated_at = datetime.combine(close_date, time(15), _SHANGHAI)
     by_kind = {risk_identity(r): r for r in previous}
     for branch in sorted(plan.risk_branches, key=lambda b: b.priority):
-        old = _advance_severe_window(
+        old = _advance_risk_window(
             by_kind.get(risk_identity(branch)), session_dates, session_predecessors, evaluated_at)
         route_stop = getattr(branch, "route_stop", None)
         last_route_close = (None if route_stop is None or old is None
@@ -218,8 +224,8 @@ def advance_daily_risks(
             state["rule_id"] = branch.rule_id
         if state["status"] == "CLEAR" and getattr(branch, "execution_window", None):
             state["execution_window"] = branch.execution_window
-            if old and SEVERE_RISK_WINDOW_EXPIRED in old["blockers"]:
-                state["blockers"] = [SEVERE_RISK_WINDOW_EXPIRED]
+            if old and _window_expiry(old) in old["blockers"]:
+                state["blockers"] = [_window_expiry(old)]
         if getattr(branch, "holding_scope", None) is not None:
             state["holding_scope"] = branch.holding_scope.model_dump(mode="json")
         if last_route_close is not None:
@@ -289,7 +295,7 @@ def advance_daily_risks(
                 if quantitative else all(found))
             if confirmed:
                 if state.get("execution_window"):
-                    execution, expired = _severe_session(
+                    execution, expired = _risk_session(
                         close_date, session_dates, session_predecessors, evaluated_at)
                     if expired:
                         # Replaying old bars must never create an actionable expired birth.
@@ -367,6 +373,18 @@ def advance_daily_risks(
                         )
                     else:
                         execution = next_session(close_date, session_dates)
+                        if state.get("execution_window"):
+                            execution, expired = _risk_session(
+                                close_date, session_dates, session_predecessors, evaluated_at)
+                            if expired:
+                                cutoff = datetime.combine(close_date, time(15), _SHANGHAI)
+                                state.update(status="CLEAR", cause_cutover_date=str(close_date),
+                                             cause_cutover_at=cutoff.isoformat(),
+                                             blockers=[ORDINARY_RISK_WINDOW_EXPIRED])
+                                results.append(state)
+                                continue
+                            state["blockers"] = (["TRADING_CALENDAR_MISSING"]
+                                                 if execution is None else [])
                         state.update(
                             status="CONFIRMED",
                             confirmed_trade_date=str(close_date),
@@ -376,6 +394,8 @@ def advance_daily_risks(
                     state["blockers"] = ["NEXT_OFFICIAL_CLOSE_UNVERIFIED"]
             elif state["status"] in {"CLEAR", "OBSERVATION"} and below:
                 second = next_session(close_date, session_dates)
+                if state.get("execution_window"):
+                    state["blockers"] = [] if second else ["TRADING_CALENDAR_MISSING"]
                 state.update(
                     status="PENDING",
                     breach_trade_date=str(close_date),
@@ -467,7 +487,7 @@ def risk_execution(risks, *, plan, inventory, evaluated_at, tradable, lots=None)
             continue
         if risk.get("entry_route_index") is not None or risk.get("execution_window"):
             if start < day or clock >= time(15):
-                blockers.append(SEVERE_RISK_WINDOW_EXPIRED if risk.get("execution_window")
+                blockers.append(_window_expiry(risk) if risk.get("execution_window")
                                 else "ROUTE_STOP_WINDOW_EXPIRED")
                 continue
             if not (time(9, 30) <= clock < time(11, 30) or time(13) <= clock < time(15)):

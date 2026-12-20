@@ -5,6 +5,7 @@ from uuid import UUID
 
 from trade_plan_monitor.ai.composition import ConfiguredAIProviderBinding
 from trade_plan_monitor.ai.openai_compatible import completion_parameters, completion_url
+from trade_plan_monitor.ai.prompts import PLAN_EXTRACTION_PROMPT_V14
 from trade_plan_monitor.ai.provider import (
     AIProviderError,
     AIProviderErrorCode,
@@ -51,7 +52,9 @@ def model_binding_hash(
     else:
         prompt_version = config.prompt_version
         schema_version = (
-            "official-close-v1" if prompt_version == "plan-extract-v14" else prompt_version
+            ("official-close-v1", "schema5-ordinary-v1")
+            if prompt_version == PLAN_EXTRACTION_PROMPT_V14
+            else prompt_version
         )
         system_hash = None
     return content_hash(
@@ -98,7 +101,7 @@ def capabilities(
             if op is not AIProviderOperation.RESEARCH_REPORT and not research.proposal_enabled:
                 reasons.append("PROPOSAL_DISABLED")
             if extraction:
-                if config.prompt_version != "plan-extract-v14":
+                if config.prompt_version != PLAN_EXTRACTION_PROMPT_V14:
                     reasons.append("EXTRACTION_V14_REQUIRED")
                 if not binding.accept_ai_clause_treatments:
                     reasons.append("CLAUSE_TREATMENTS_DISABLED")
