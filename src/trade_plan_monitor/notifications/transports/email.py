@@ -3,6 +3,7 @@
 import asyncio
 import smtplib
 import ssl
+from collections.abc import Callable
 from contextlib import suppress
 from email.message import EmailMessage
 from html import escape
@@ -12,6 +13,14 @@ from trade_plan_monitor.notifications.target_secrets import ResolvedDestination
 from trade_plan_monitor.notifications.transports import ACCEPTED, REJECTED, TransportResult
 
 _TIMEOUT = 5
+
+
+class _Denied(Exception):
+    """Carries a pre-DATA admission denial past the transport error mapping."""
+
+    def __init__(self, error: Exception):
+        super().__init__()
+        self.error = error
 
 
 def _compose(sender: str, recipient: str, text: str) -> EmailMessage:
@@ -24,7 +33,12 @@ def _compose(sender: str, recipient: str, text: str) -> EmailMessage:
     return mail
 
 
-def _deliver(destination: ResolvedDestination, message: str, stopped: Event) -> TransportResult:
+def _deliver(
+    destination: ResolvedDestination,
+    message: str,
+    stopped: Event,
+    admit: Callable[[], None] | None = None,
+) -> TransportResult:
     fields = destination.credentials
     connection = None
     sending = False
@@ -44,6 +58,15 @@ def _deliver(destination: ResolvedDestination, message: str, stopped: Event) -> 
         connection.login(fields["username"], fields["password"])
         if stopped.is_set():
             raise asyncio.CancelledError
+        if admit is not None:
+            # The handshake and login may have outlived the send-start admission.
+            # Nothing has been submitted yet, so a denial here is definitely unsent.
+            try:
+                admit()
+            except Exception as error:
+                raise _Denied(error) from None
+            if stopped.is_set():
+                raise asyncio.CancelledError
         sending = True
         refused = connection.send_message(
             mail, from_addr=fields["sender"], to_addrs=[fields["recipient"]]
@@ -51,6 +74,8 @@ def _deliver(destination: ResolvedDestination, message: str, stopped: Event) -> 
         if refused:
             return TransportResult("FAILED", "RECIPIENT_REJECTED")
         return ACCEPTED
+    except _Denied as denied:
+        raise denied.error from None
     except smtplib.SMTPAuthenticationError:
         return TransportResult("FAILED", "AUTH_FAILED")
     except smtplib.SMTPRecipientsRefused:
@@ -78,11 +103,17 @@ def _deliver(destination: ResolvedDestination, message: str, stopped: Event) -> 
                 connection.close()
 
 
-async def send(destination: ResolvedDestination, message: str) -> TransportResult:
+async def send(
+    destination: ResolvedDestination,
+    message: str,
+    *,
+    admit: Callable[[], None] | None = None,
+) -> TransportResult:
     # Cancelling to_thread does not stop a running login. Fence DATA after
     # cancellation so a late login cannot deliver a message after shutdown.
+    # ``admit`` runs after login, before DATA. Its exception is re-raised unchanged.
     stopped = Event()
     try:
-        return await asyncio.to_thread(_deliver, destination, message, stopped)
+        return await asyncio.to_thread(_deliver, destination, message, stopped, admit)
     finally:
         stopped.set()

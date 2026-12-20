@@ -13,7 +13,11 @@ from trade_plan_monitor.notifications.external_models import Delivery, Target
 from trade_plan_monitor.notifications.external_render import external_category
 from trade_plan_monitor.notifications.target_secrets import ResolvedDestination, resolve_destination
 from trade_plan_monitor.state.daily_models import DailyRecord
-from trade_plan_monitor.state.external_delivery_repository import ExternalStore
+from trade_plan_monitor.state.external_delivery_repository import (
+    ExternalConflict,
+    ExternalNotFound,
+    ExternalStore,
+)
 from trade_plan_monitor.state.models import (
     ActivePlan,
     AlertDeliveryEligibility,
@@ -224,5 +228,46 @@ class ExternalAdmission:
             self.owner(generation)
         except AdmissionBlocked:
             raise
+        except Exception:
+            raise AdmissionBlocked("ADMISSION_UNAVAILABLE") from None
+
+    def deliverable(
+        self,
+        delivery: Delivery,
+        generation: UUID,
+        event: DailyAlertEvent,
+        destination: ResolvedDestination,
+    ) -> None:
+        """Last admission once a transport session is set up, before any content leaves.
+
+        A slow handshake or login can outlive an acknowledgement, a target edit,
+        disabling external delivery or an owner change. ``delivery`` is the snapshot
+        committed by ``commence`` and ``destination`` the recipient it was bound to.
+        A denial here means the message was definitely never submitted.
+
+        The same boundary as the send start: first the full ordinary admission,
+        including the plain native callback and configuration, outside any writer.
+        Then one short writer transaction confirms this very lease and revision and
+        runs ``confirm`` on that snapshot. No network I/O happens while it is held.
+        """
+        try:
+            resolved, current = self.check(delivery, generation)
+            if (
+                not matches(delivery, resolved)
+                or not matches(delivery, destination)
+                or resolved.credential_ref != destination.credential_ref
+            ):
+                raise AdmissionBlocked("DESTINATION_CHANGED", terminal=True)
+            if current != event:
+                raise AdmissionBlocked("ADMISSION_UNAVAILABLE")
+            self.store.admit(
+                delivery,
+                guard=lambda session: self.confirm(session, delivery, generation, event),
+            )
+        except AdmissionBlocked:
+            raise
+        except (ExternalConflict, ExternalNotFound):
+            # Recovered, edited or otherwise no longer this lease's revision.
+            raise AdmissionBlocked("LEASE_EXPIRED") from None
         except Exception:
             raise AdmissionBlocked("ADMISSION_UNAVAILABLE") from None

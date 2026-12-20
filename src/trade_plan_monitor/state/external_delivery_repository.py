@@ -508,6 +508,32 @@ class ExternalStore:
             row.updated_at = _stamp(now)
             return _snapshot(Delivery, row)
 
+    def admit(
+        self,
+        delivery: Delivery,
+        *,
+        guard: Callable[[Session], None],
+    ) -> None:
+        """Final pre-content admission for exactly this committed send-start lease.
+
+        Runs after transport setup, before any content is submitted. The lease, its
+        revision and the ``guard`` are checked in one short writer transaction, so a
+        recovery, revocation or target edit is either visible here or ordered after
+        it. Nothing is written: the revision stays the one ``finish`` must present.
+        The transaction closes before the caller resumes transport I/O.
+        """
+        with self.sessions.begin() as session:
+            row = _owned(session, delivery, ("CLAIMED",))
+            attempt = session.get(History, (row.delivery_id, row.attempts))
+            if (
+                not row.started_at
+                or not attempt
+                or attempt.status != "IN_FLIGHT"
+                or _snapshot(Delivery, row) != delivery
+            ):
+                raise ExternalConflict
+            guard(session)
+
     def abort_unsent(
         self,
         delivery: Delivery,

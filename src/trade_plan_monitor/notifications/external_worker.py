@@ -2,6 +2,8 @@
 
 import asyncio
 import logging
+from collections.abc import Callable
+from functools import partial
 from uuid import UUID
 
 from trade_plan_monitor.notifications.external_admission import (
@@ -40,11 +42,22 @@ class ExternalWorker:
         self._wake.set()
 
     async def transmit(
-        self, destination: ResolvedDestination, message: str
+        self,
+        destination: ResolvedDestination,
+        message: str,
+        admit: Callable[[], None] | None = None,
     ) -> registry.TransportResult:
+        """``admit`` reaches only the built-in transports. Custom senders keep two arguments.
+
+        ``AdmissionBlocked`` from ``admit`` means nothing was submitted and is re-raised.
+        """
         try:
             async with asyncio.timeout(self._timeout):
+                if admit is not None and self._send is registry.send:
+                    return await registry.send(destination, message, admit=admit)
                 return await self._send(destination, message)
+        except AdmissionBlocked:
+            raise
         except TimeoutError:
             return registry.TransportResult("UNKNOWN", "TIMEOUT")
         except Exception:
@@ -158,8 +171,21 @@ class ExternalWorker:
                 return
             task = asyncio.current_task()
             self._sending.add(task)
+            # Bound to the committed send-start snapshot and its original recipient.
+            admit = partial(self.gate.deliverable, delivery, generation, event, destination)
             try:
-                result = await self.transmit(destination, message)
+                result = await self.transmit(destination, message, admit)
+            except AdmissionBlocked as blocked:
+                # Denied after connection setup, before any content was submitted.
+                async with self._writes:
+                    await asyncio.to_thread(
+                        self.store.abort_unsent,
+                        delivery,
+                        self.gate.clock(),
+                        blocked.status,
+                        blocked.reason,
+                    )
+                return
             finally:
                 self._sending.discard(task)
             async with self._writes:

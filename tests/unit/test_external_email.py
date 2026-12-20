@@ -157,3 +157,82 @@ def test_stop_while_waiting_for_login_prevents_late_send(monkeypatch):
 
     asyncio.run(scenario())
     assert actions == ["close"]
+
+
+class _Refused(Exception):
+    pass
+
+
+@pytest.mark.parametrize("decision", ["allow", "deny"])
+@pytest.mark.parametrize("port", [465, 587])
+def test_final_admission_runs_after_login_and_before_data(monkeypatch, decision, port):
+    events = []
+    thread = threading.get_ident()
+
+    class Session:
+        def __init__(self, *_args, **_kwargs):
+            events.append("connect")
+
+        def starttls(self, *, context):
+            events.append("starttls")
+
+        def login(self, *_args):
+            events.append("login")
+
+        def send_message(self, *_args, **_kwargs):
+            events.append("send")
+            return {}
+
+        def close(self):
+            events.append("close")
+
+    def admit():
+        assert threading.get_ident() != thread
+        events.append("admit")
+        if decision == "deny":
+            raise _Refused("private@example.org")
+
+    def prohibited(*args, **kwargs):
+        pytest.fail("unexpected SMTP transport")
+
+    monkeypatch.setattr(smtplib, "SMTP_SSL", Session if port == 465 else prohibited)
+    monkeypatch.setattr(smtplib, "SMTP", Session if port == 587 else prohibited)
+    dest = verified(monkeypatch, "EMAIL", port=port, **_FIELDS)
+    setup = ["connect"] if port == 465 else ["connect", "starttls"]
+    if decision == "deny":
+        # The denial crosses the worker thread unchanged, never as a transport result.
+        with pytest.raises(_Refused):
+            asyncio.run(send(dest, "test", admit=admit))
+        assert events == [*setup, "login", "admit", "close"]
+    else:
+        result = asyncio.run(send(dest, "test", admit=admit))
+        assert (result.status, result.reason_code) == ("SENT", "ACCEPTED")
+        assert events == [*setup, "login", "admit", "send", "close"]
+
+
+@pytest.mark.parametrize("port", [465, 587])
+def test_final_admission_skipped_when_login_fails(monkeypatch, port):
+    calls = []
+
+    class Session:
+        def __init__(self, *_args, **_kwargs):
+            pass
+
+        def starttls(self, *, context):
+            pass
+
+        def login(self, *_args):
+            raise smtplib.SMTPAuthenticationError(535, b"synthetic-password")
+
+        def send_message(self, *_args, **_kwargs):
+            pytest.fail("no DATA after a failed login")
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(smtplib, "SMTP_SSL", Session)
+    monkeypatch.setattr(smtplib, "SMTP", Session)
+    dest = verified(monkeypatch, "EMAIL", port=port, **_FIELDS)
+    result = asyncio.run(send(dest, "test", admit=lambda: calls.append("admit")))
+    assert (result.status, result.reason_code) == ("FAILED", "AUTH_FAILED")
+    assert calls == []
