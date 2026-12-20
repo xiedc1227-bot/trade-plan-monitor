@@ -1,5 +1,6 @@
 import json
 from datetime import datetime
+from functools import partial
 from pathlib import Path
 
 import pytest
@@ -229,3 +230,128 @@ def test_array_limits_are_reflected_in_the_public_contract(source):
     source["financials"] = [source["financials"][0]] * 101
     with pytest.raises(ValidationError):
         SupplementIn.model_validate(source)
+
+
+# F13: one stock per closed board in board-index-map-v1.
+_BOARD_SYMBOLS = {
+    "沪市主板": "600519.SH",
+    "深市主板": "001234.SZ",
+    "创业板": "300001.SZ",
+    "科创板": "688001.SH",
+}
+_BOARD_PAIRS = [(label, symbol) for label in _BOARD_SYMBOLS for symbol in _BOARD_SYMBOLS.values()]
+
+
+def _company_only(symbol, board, as_of="2026-11-05"):
+    company = {"name": "示例股份", "board": board, "source": "fixture"}
+    if as_of:
+        company["asOf"] = as_of
+    return admit_supplement(
+        SupplementIn.model_validate(
+            {"schemaVersion": "research-supplement-v1", "symbol": symbol, "company": company}
+        ),
+        symbol=symbol,
+        cutoff=_CUTOFF,
+        identity={},
+    )
+
+
+@pytest.mark.parametrize(("label", "symbol"), _BOARD_PAIRS)
+def test_imported_board_must_match_the_code_mapping_for_every_pair(label, symbol):
+    if _BOARD_SYMBOLS[label] == symbol:
+        result = _company_only(symbol, label)
+        assert result.identity["board"] == result.company["board"] == label
+        assert not result.diagnostics
+    else:
+        with pytest.raises(SupplementError, match="RESEARCH_IDENTITY_CONFLICT"):
+            _company_only(symbol, label)
+        # A contradiction is never deferred just because the record is undated.
+        with pytest.raises(SupplementError, match="RESEARCH_IDENTITY_CONFLICT"):
+            _company_only(symbol, label, as_of=None)
+
+
+def test_shenzhen_main_board_marked_star_market_is_rejected():
+    with pytest.raises(SupplementError, match="RESEARCH_IDENTITY_CONFLICT"):
+        _company_only("001234.SZ", "科创板")
+
+
+@pytest.mark.parametrize(
+    ("symbol", "alias", "canonical"),
+    [
+        ("600519.SH", "主板", "沪市主板"),
+        ("600519.SH", "上交所主板", "沪市主板"),
+        ("600519.SH", "上海证券交易所主板", "沪市主板"),
+        ("600519.SH", "SSE_MAIN", "沪市主板"),
+        ("001234.SZ", "主板", "深市主板"),
+        ("001234.SZ", "深交所主板", "深市主板"),
+        ("001234.SZ", "深圳 主板", "深市主板"),
+        ("001234.SZ", "szse_main", "深市主板"),
+        ("300001.SZ", "深交所创业板", "创业板"),
+        ("300001.SZ", "CHINEXT", "创业板"),
+        ("688001.SH", "上交所科创板", "科创板"),
+        ("688001.SH", "STAR_MARKET", "科创板"),
+    ],
+)
+def test_board_aliases_are_normalized_to_the_mapped_display_name(symbol, alias, canonical):
+    result = _company_only(symbol, alias)
+    assert result.identity["board"] == result.company["board"] == canonical
+
+
+@pytest.mark.parametrize(
+    ("symbol", "alias"),
+    [
+        ("688001.SH", "主板"),
+        ("300001.SZ", "主板"),
+        ("600519.SH", "深交所主板"),
+        ("001234.SZ", "上交所主板"),
+        ("001234.SZ", "STAR_MARKET"),
+        ("001234.SZ", "上交所科创板"),
+        ("600519.SH", "深交所创业板"),
+        ("001234.SZ", "北交所"),
+    ],
+)
+def test_board_aliases_that_contradict_the_code_are_rejected(symbol, alias):
+    with pytest.raises(SupplementError, match="RESEARCH_IDENTITY_CONFLICT"):
+        _company_only(symbol, alias)
+
+
+@pytest.mark.parametrize("symbol", list(_BOARD_SYMBOLS.values()))
+@pytest.mark.parametrize("unknown", ["新三板", "别的板块", "A"])
+def test_unknown_board_is_reported_as_a_gap_and_never_displayed(symbol, unknown):
+    result = _company_only(symbol, unknown)
+    assert "board" not in result.identity and "board" not in result.company
+    assert result.identity["name"] == "示例股份"
+    assert result.diagnostics == [{"field": "company.board", "code": "BOARD_UNVERIFIED"}]
+
+
+@pytest.mark.parametrize(("label", "symbol"), _BOARD_PAIRS)
+def test_supplied_identity_board_is_checked_against_the_code(label, symbol):
+    load = partial(admit_supplement, None, symbol=symbol, cutoff=_CUTOFF)
+    if _BOARD_SYMBOLS[label] == symbol:
+        assert load(identity={"board": label}).identity["board"] == label
+    else:
+        with pytest.raises(SupplementError, match="RESEARCH_IDENTITY_CONFLICT"):
+            load(identity={"board": label})
+
+
+def test_supplied_identity_alias_matches_an_imported_canonical_board():
+    result = admit_supplement(
+        SupplementIn.model_validate(
+            {
+                "schemaVersion": "research-supplement-v1",
+                "symbol": "001234.SZ",
+                "company": {
+                    "name": "示例股份",
+                    "board": "深市主板",
+                    "source": "fixture",
+                    "asOf": "2026-11-05",
+                },
+            }
+        ),
+        symbol="001234.SZ",
+        cutoff=_CUTOFF,
+        identity={"board": "主板"},
+    )
+    assert result.identity["board"] == "深市主板"
+    with pytest.raises(SupplementError, match="RESEARCH_IDENTITY_CONFLICT"):
+        admit_supplement(None, symbol="001234.SZ", cutoff=_CUTOFF, identity={"board": "新三板"})

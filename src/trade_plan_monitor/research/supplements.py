@@ -12,6 +12,11 @@ from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Fie
 from pydantic.alias_generators import to_camel
 
 from trade_plan_monitor.market_data.sessions import SHANGHAI
+from trade_plan_monitor.market_index.identity import (
+    BOARD_LABELS,
+    board_for_label,
+    resolve_board_reference,
+)
 
 
 class SupplementError(ValueError):
@@ -321,6 +326,20 @@ def _news(entries: tuple[NewsIn, ...], cutoff: datetime, result: AdmittedSupplem
         result.news_status = "headline_only"
 
 
+def _checked_board(symbol: str, label: str, *, required: bool = True) -> str | None:
+    """Return the canonical board label, fail on contradictions, ``None`` if unknown."""
+    try:
+        expected = resolve_board_reference(symbol).board
+        board = board_for_label(symbol, label)
+    except ValueError:
+        raise SupplementError("RESEARCH_IDENTITY_CONFLICT") from None
+    if board is None and not required:
+        return None
+    if board != expected:
+        raise SupplementError("RESEARCH_IDENTITY_CONFLICT")
+    return BOARD_LABELS[expected]
+
+
 def admit_supplement(
     supplement: SupplementIn | None,
     *,
@@ -344,18 +363,24 @@ def admit_supplement(
             if not isinstance(text, str):
                 raise SupplementError("RESEARCH_IDENTITY_CONFLICT")
             info[key] = text.strip()
+    if "board" in info:
+        # A caller-verified identity must already agree with the closed code mapping.
+        info["board"] = _checked_board(symbol, info["board"])
     result = AdmittedSupplement(identity=info)
     if supplement is None:
         return result
     supplement.require_symbol(symbol)
     if company := supplement.company:
-        details = {
-            "name": company.name,
-            "board": company.board,
-            "exchange": company.exchange or exchange,
-        }
+        board = _checked_board(symbol, company.board, required=False)
+        details = {"name": company.name}
+        if board is not None:
+            details["board"] = board
+        details["exchange"] = company.exchange or exchange
         if any(key in info and info[key] != value for key, value in details.items()):
             raise SupplementError("RESEARCH_IDENTITY_CONFLICT")
+        if board is None:
+            # Unknown labels cannot be checked against the code, so never display them.
+            result.reject("company.board", "BOARD_UNVERIFIED")
         stamp = _available(company.as_of, cutoff, "company.asOf", result)
         if stamp:
             info.update(details)

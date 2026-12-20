@@ -5,7 +5,7 @@
 <!-- repair-progress -->
 ## 复审修复与独立验收
 
-**12/19 已通过** · P1 8/8 · P2 4/11 · [评审报告](quantdinger-implementation-review.zh-CN.md)
+**13/19 已通过** · P1 8/8 · P2 5/11 · [评审报告](quantdinger-implementation-review.zh-CN.md)
 
 以下按 F01 至 F19 记录离线复验结果。下方原始记录保留 `f090d3bf` 评审时的状态和行号。每项可用 `git log --grep=F01` 替换编号追溯代码与测试。真实服务试点仍需单独验收。
 
@@ -23,7 +23,7 @@
 | [F10](quantdinger-implementation-review.zh-CN.md#f10) | P2 | M1-02 / M1-06 | 无启用计划的标的缺少独立停牌取证路径 | 无启用计划时，按已有日线权限查询 suspend_d。整日证明通过，盘中、错标的和无证明均被拦截。旧版已核实历史仍可读取。 (124 项通过, `test_research_market_access.py`, `test_verified_history.py`, `test_chart_history.py`) |
 | [F11](quantdinger-implementation-review.zh-CN.md#f11) | P2 | M0-04 / M0-07 / M5-01 | 缩短资料有效期后，补采与旧证据校验结果相反 | 取持久化截止与当前配置截止的较早值。缩短到 300 秒后，第 301 秒本地提示过期，授权补采一次，旧证据被拒绝。调长不延寿。 (127 项通过, `test_cache_sqlite.py`, `test_research_supplement_access.py`) |
 | [F12](quantdinger-implementation-review.zh-CN.md#f12) | P2 | M1C-01 / M1C-04 / M1C-06 | 分钟图跨缺失交易日连线，尾部缺口也会漏标 | 按开市日历和已完成分钟桶标注整日与尾部缺口，午休、休市和未来时段无误报。后端 33，前端 46。 (79 项通过, `test_chart_history.py`, `test_chart_series.py`, `chartOptions.spec.ts`) |
-| [F13](quantdinger-implementation-review.zh-CN.md#f13) | P2 | M1-02 / M1-04 / M2-05 | 手工导入可将深市主板标为科创板 | 待验收 |
+| [F13](quantdinger-implementation-review.zh-CN.md#f13) | P2 | M1-02 / M1-04 / M2-05 | 手工导入可将深市主板标为科创板 | 复用证券板块映射，拒绝补充资料中的冲突，界面标出无法核验的字段。后端 161，前端 35，另核验 16 组板块组合。 (196 项通过, `test_evidence.py`, `test_supplements.py`, `ResearchSnapshotFacts.spec.ts`) |
 | [F14](quantdinger-implementation-review.zh-CN.md#f14) | P2 | M1-04 / M2-05 / M5-01 | 供应商失败后，工作台缺少提示中所说的资料导入入口 | 待验收 |
 | [F15](quantdinger-implementation-review.zh-CN.md#f15) | P2 | M3-03 / M3-04 | B 段可将严重风险退出描述为仅有提醒 | 待验收 |
 | [F16](quantdinger-implementation-review.zh-CN.md#f16) | P2 | M2N-06 / M2N-07 / M2N-12 | 底层调试日志可能记录完整通知地址 | 待验收 |

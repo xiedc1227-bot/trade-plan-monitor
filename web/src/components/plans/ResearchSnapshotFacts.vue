@@ -13,7 +13,27 @@ const newsLabels: Record<string, string> = {
 const issues: Record<string, string> = {
   SUPPLEMENT_MISSING: "暂无本地资料", SUPPLEMENT_EXPIRED: "已过期，未联网更新",
   SUPPLEMENT_DENIED: "无权限，可改用导入资料", SUPPLEMENT_FETCH_FAILED: "获取失败，可改用导入资料",
+  BOARD_UNVERIFIED: "板块名称无法识别，未采用",
 };
+// Mirrors market_index.identity board-index-map-v1 for SH/SZ stock codes.
+function expectedBoard(symbol: string): string | null {
+  const match = /^([0-9]{6})\.(SH|SZ)$/.exec(symbol);
+  if (!match) return null;
+  const code = match[1]!;
+  if (match[2] === "SH") return /^68[89]/.test(code) ? "科创板" : "沪市主板";
+  return /^30[01]/.test(code) ? "创业板" : "深市主板";
+}
+const exchangeLabel = computed(() => {
+  const expected = props.snapshot.symbol.endsWith(".SH") ? "SSE" : "SZSE";
+  const actual = props.snapshot.identity.exchange;
+  if (actual && actual !== expected) return "交易所与代码不符";
+  return expected === "SSE" ? "上交所" : "深交所";
+});
+const boardLabel = computed(() => {
+  const board = props.snapshot.identity.board;
+  if (!board) return "板块待核验";
+  return board === expectedBoard(props.snapshot.symbol) ? board : "板块与代码不符，待核验";
+});
 const supplementGaps = computed(() => (props.snapshot.diagnostics ?? [])
   .filter(item => item.code && Object.hasOwn(issues, item.code))
   .map(item => `${item.field} · ${issues[item.code!]}`));
@@ -25,7 +45,7 @@ const rate = (value: unknown) => typeof value === "number" ? percent.format(valu
   <div class="facts">
     <div class="identity">
       <strong>{{ snapshot.symbol }} · {{ snapshot.identity.name || "名称待核验" }}</strong>
-      <span>{{ snapshot.identity.exchange === "SSE" ? "上交所" : "深交所" }} · {{ snapshot.identity.board || "板块待核验" }}</span>
+      <span>{{ exchangeLabel }} · {{ boardLabel }}</span>
       <span>正式收盘 {{ formatDisplayDateTime(snapshot.asOf) }}</span>
       <span>采集 {{ formatDisplayDateTime(snapshot.retrievedAt) }}（上海）</span>
     </div>

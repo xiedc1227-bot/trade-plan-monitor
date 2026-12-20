@@ -8,6 +8,7 @@ import pytest
 from trade_plan_monitor.market_data.daily_data import CertifiedDailyBar, DailySeries
 from trade_plan_monitor.market_data.daily_indicators import calculate_daily_ta_v2
 from trade_plan_monitor.market_data.sessions import SHANGHAI
+from trade_plan_monitor.market_index.identity import BOARD_LABELS, resolve_board_reference
 from trade_plan_monitor.research.evidence import build_evidence
 from trade_plan_monitor.research.supplements import SupplementError, SupplementIn
 
@@ -185,6 +186,34 @@ def test_complete_supplement_reaches_eight_metrics_and_undated_identity_stays_un
     assert "company.name" not in _by_metric(_build(series, identity=identity))
     with pytest.raises(SupplementError, match="RESEARCH_TIME_INVALID"):
         _build(series, retrieved_at=_FRIDAY - timedelta(minutes=1))
+
+
+def test_imported_board_conflict_blocks_and_unknown_board_stays_a_gap():
+    series = _series()
+
+    def company(board):
+        return SupplementIn.model_validate(
+            {
+                "schemaVersion": "research-supplement-v1",
+                "symbol": series.symbol,
+                "company": {
+                    "name": "示例股份",
+                    "board": board,
+                    "source": "fixture",
+                    "asOf": "2025-01-02",
+                },
+            }
+        )
+
+    expected = BOARD_LABELS[resolve_board_reference(series.symbol).board]
+    wrong = "科创板" if expected != "科创板" else "深市主板"
+    with pytest.raises(SupplementError, match="RESEARCH_IDENTITY_CONFLICT"):
+        _build(series, supplement=company(wrong))
+    unknown = _build(series, supplement=company("新三板"))
+    assert "board" not in unknown["identity"] and "identity.board" in unknown["gaps"]
+    assert {"field": "company.board", "code": "BOARD_UNVERIFIED"} in unknown["diagnostics"]
+    matched = _build(series, supplement=company(expected))
+    assert matched["identity"]["board"] == expected and "identity.board" not in matched["gaps"]
 
 
 def test_conflicting_financials_are_omitted_but_still_count_for_the_quality_gate():
