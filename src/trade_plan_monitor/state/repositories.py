@@ -1146,6 +1146,7 @@ class PlanRepository:
                 if target is None or target.plan_hash != plan_sha256(plan):
                     raise PlanVersionNotFoundError("Plan version was not found")
                 self._reject_invalidated_plan_version(target)
+                self._require_carried_first_fill(plan, target.id)
                 if plan.schema_version in {5, 6, 7, 8, 9, 10}:
                     self._require_source_review(target.id)
                 unresolved_close = self._session.scalar(
@@ -1419,6 +1420,19 @@ class PlanRepository:
             raise RepositoryError("Plan deactivation could not be persisted") from None
         return after
 
+    def _require_carried_first_fill(self, plan, version_id: str) -> None:
+        """A half-position A2 version needs the earlier A1 receipt to still be current."""
+        from trade_plan_monitor.domain.unified_plan_models import carried_second_entry
+
+        if carried_second_entry(plan) is None:
+            return
+        from trade_plan_monitor.state.daily_repository import DailyRepository
+        from trade_plan_monitor.state.entry_route_attempts import carried_first_fill
+
+        repository = DailyRepository(self._session, clock=self._clock, id_factory=None)
+        if carried_first_fill(repository, plan, version_id) is None:
+            raise PlanActivationBlockedError("A2_FIRST_FILL_UNVERIFIED")
+
     def _lock_plan_activation_writer(self, symbol: str) -> None:
         self._session.execute(
             update(PlanActivationState)
@@ -1523,13 +1537,28 @@ class PlanRepository:
         )
         self._session.flush()
 
-    def _append_draft_audit(self, version: PlanVersion) -> None:
-        details = {
+    def _append_draft_audit(
+        self,
+        version: PlanVersion,
+        *,
+        carried_first_fill: Mapping[str, object] | None = None,
+        carried: bool = False,
+    ) -> None:
+        """Append PLAN_DRAFT_SAVED; a carried half-position A2 also freezes its A1 binding.
+
+        ``carried`` records ``carriedFirstFill`` even when the binding is None,
+        so an unverifiable first fill stays frozen as unverifiable.
+        """
+        details: dict[str, object] = {
             "planId": version.plan_id,
             "planVersionId": version.id,
             "symbol": version.symbol,
             "version": version.version,
         }
+        if carried:
+            details["carriedFirstFill"] = (
+                None if carried_first_fill is None else dict(carried_first_fill)
+            )
         self._session.add(
             AuditLog(
                 id=self._id_factory(),

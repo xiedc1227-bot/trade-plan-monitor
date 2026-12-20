@@ -261,6 +261,17 @@ def capped_pullback(plan):
     return all(rule.side == "BUY" or rule.execution_open_max_fen is None for rule in rules)
 
 
+def carried_second_entry(plan):
+    """A capped half-position A2 continues an earlier version's completed A1.
+
+    Its ONCE_PER_RULE occurrence never proves that first fill by itself.
+    """
+    if not capped_pullback(plan):
+        return None
+    first = plan.ordinary_rules[0]
+    return first if first.rule_id == "A2" else None
+
+
 def check_daily_entry_routes(plan):
     for risk in plan.risk_branches:
         if (risk.kind == "ORDINARY_TECHNICAL" and getattr(risk, "execution_window", None)

@@ -8,11 +8,12 @@ from sqlalchemy import func, literal_column, select
 
 from trade_plan_monitor.decision.unified_lifecycle import check_execution
 from trade_plan_monitor.domain.plan_codec import load_plan_json
-from trade_plan_monitor.domain.unified_plan_models import UnifiedTradePlan
+from trade_plan_monitor.domain.unified_plan_models import UnifiedTradePlan, carried_second_entry
 from trade_plan_monitor.market_data.daily_data import DailyExecutionQuote
 from trade_plan_monitor.state.daily_accounting import SIMULATION_VERSION, DailyAccounting
 from trade_plan_monitor.state.daily_models import DailyRecord
 from trade_plan_monitor.state.daily_repository import canonical, daily_hash
+from trade_plan_monitor.state.entry_route_attempts import read_entry_route_attempts
 from trade_plan_monitor.state.models import AuditLog, TradingCalendar
 from trade_plan_monitor.state.p3_accounting import capital_storage_ready
 from trade_plan_monitor.state.p3_capital_repository import CapitalRepository
@@ -221,11 +222,15 @@ def _register(work, command, details, plan, cause, active, now):
     _require(quote.symbol == details.symbol and quote.quote_at.date() == when.date()
              and 7 * quote.price_fen <= 10 * command.actual_price_fen <= 13 * quote.price_fen,
              _NO_PROOF)
+    carried = {}
+    if carried_second_entry(plan) is not None:
+        # Recheck the earlier version's A1 receipt before a manual half-position A2 entry.
+        carried = {"entry_attempts": read_entry_route_attempts(repo, plan, details.id)}
     checked = check_execution(
         plan, historical, inventory=inventory, quote_fen=quote.price_fen, evaluated_at=when,
         tradable=quote.tradable and quote.special_state_verified and quote.liquidity_available,
         risk_blocked=False, risk_known=snapshot["risk_input_known"],
-        session_open=snapshot.get("session_open"),
+        session_open=snapshot.get("session_open"), **carried,
     )
     _require(checked["executable_qty"] == command.quantity, _NO_PROOF)
     before = journal_before(work, cause["id"])

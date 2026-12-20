@@ -15,6 +15,7 @@ from research_proposal_fixture import (
     transfer,
 )
 from research_report_fixture import post, report_client
+from sqlalchemy import delete
 from test_research_snapshots import API, payload, wait_job
 from test_research_snapshots import runtime as runtime
 from tests.integration.test_a1_execution_session_open import _opening
@@ -46,6 +47,7 @@ from trade_plan_monitor.research.ordinary_rules import (
     ordinary_draft,
 )
 from trade_plan_monitor.research.plan_inputs import ordinary_state
+from trade_plan_monitor.state.daily_models import DailyRecord
 
 
 def extraction_response(draft) -> str:
@@ -310,6 +312,150 @@ def test_both_open_caps_and_fill_dependency_survive_restart(tmp_path):
         receipt = restarted.simulate(second, actual_price_fen=1920)
         assert receipt["inventory"]["totalQty"] == 1800
         restarted.simulate(second, quantity=600, status=409)
+
+
+def _activate_half(chain, *, status=200):
+    """Review and activate the half-position draft as the replacing plan version."""
+    chain.plan = _approved_plan(600, "COMPLETE")
+    assert [(r.rule_id, r.independent_signal.mode) for r in chain.plan.ordinary_rules] == [
+        ("A2", "ONCE_PER_RULE"),
+        ("REDUCE", "ONCE_PER_RULE"),
+    ]
+    original = chain.post
+
+    def final(path, data, **kwargs):
+        if path == "plan-activations":
+            kwargs["status"] = status
+        return original(path, data, **kwargs)
+
+    chain.post = final
+    try:
+        return chain.activate(activation_revision=1)
+    finally:
+        del chain.post
+
+
+def _half_second(snapshot, version_id):
+    return [
+        s
+        for s in snapshot["signals"]
+        if s["rule_id"] == "A2" and s["plan_version_id"] == version_id
+    ]
+
+
+def _reverse_first(chain, receipt):
+    version_id = chain.version["id"]
+    response = chain.client.get(f"/api/v1/trade-reconciliations/{version_id}")
+    assert response.status_code == 200, response.text
+    (entry,) = response.json()
+    assert entry["action"] == "REVERSE" and entry["blocker"] is None
+    assert entry["simulationId"] == receipt["simulationId"]
+    result = chain.post(
+        "trade-reconciliations",
+        {
+            "planVersionId": version_id,
+            "causeId": entry["causeId"],
+            "expectedCauseRevision": entry["causeRevision"],
+            "expectedInventoryRevision": entry["inventoryRevision"],
+            "quantity": entry["quantity"],
+            "action": "REVERSE",
+            "simulationId": entry["simulationId"],
+            "reason": "误点确认，交易软件未成交",
+        },
+    )
+    assert result["inventory"]["tacticalQty"] == 0
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "VALID",
+        "REVERSED",
+        "RECEIPT_MISSING_AT_CLOSE",
+        "RECEIPT_MISSING_AT_OPEN",
+        "FIRST_INVALIDATED_AT_OPEN",
+    ],
+)
+def test_half_position_a2_requires_current_cross_version_first_fill(tmp_path, case):
+    """F01: a ONCE_PER_RULE half-position A2 still rechecks the earlier A1 receipt."""
+    chain = _chain(tmp_path)
+    bars = {START: BULLISH, BREAKOUT: BULLISH}
+    with chain.client:
+        calendar = _start(chain)
+        assert [s["rule_id"] for s in _close(chain, calendar, START, bars)["signals"]] == ["A1"]
+        (ready,) = _open(chain, calendar, BREAKOUT, START, bars)["signals"]
+        assert ready["rule_id"] == "A1" and ready["executable_qty"] == 600
+        receipt = chain.simulate(ready, actual_price_fen=1920)
+        assert receipt["inventory"]["tacticalQty"] == 600
+        revision = receipt["inventory"]["revision"]
+        original = chain.version["id"]
+        if case == "REVERSED":
+            _reverse_first(chain, receipt)
+            _activate_half(chain, status=409)
+            with chain.plans._unit_of_work() as work:
+                assert work.daily.get(ready["signal_id"])["payload"]["state"] == "INVALIDATED"
+                assert work.plans.get_active(SYMBOL).plan_version_id == original
+                buys = [
+                    row["id"]
+                    for row in work.daily.list(symbol=SYMBOL, kind="SIMULATION")
+                    if row["payload"]["side"] == "BUY"
+                ]
+                assert buys == [receipt["simulationId"]]
+            return
+        _activate_half(chain)
+        half = chain.version["id"]
+        assert half != original
+
+        def drop_receipt():
+            with chain.plans._unit_of_work() as work:
+                work.daily.session.execute(
+                    delete(DailyRecord).where(DailyRecord.id == receipt["simulationId"])
+                )
+                work.commit()
+
+        if case == "RECEIPT_MISSING_AT_CLOSE":
+            drop_receipt()
+        closed = _close(chain, calendar, BREAKOUT, bars)
+        if case == "RECEIPT_MISSING_AT_CLOSE":
+            assert not _half_second(closed, half)
+            return
+        (confirmed,) = _half_second(closed, half)
+        assert confirmed["planned_qty"] == 600
+        if case == "RECEIPT_MISSING_AT_OPEN":
+            drop_receipt()
+        elif case == "FIRST_INVALIDATED_AT_OPEN":
+            with chain.plans._unit_of_work() as work:
+                row = work.daily.get(ready["signal_id"])
+                work.daily.save(
+                    row["id"],
+                    kind="SIGNAL",
+                    symbol=SYMBOL,
+                    lineage=row["lineage"],
+                    expected_revision=row["revision"],
+                    payload={
+                        **row["payload"],
+                        "state": "INVALIDATED",
+                        "simulated_qty": 0,
+                        "executable_qty": 0,
+                        "blockers": ["INVALIDATED"],
+                    },
+                )
+                work.commit()
+        (second,) = _half_second(_open(chain, calendar, DAY_1, BREAKOUT, bars), half)
+        if case == "VALID":
+            assert second["state"] == "READY" and second["executable_qty"] == 600
+            filled = chain.simulate(second, actual_price_fen=1920)
+            assert filled["inventory"]["totalQty"] == 1800
+            chain.simulate(second, quantity=600, status=409)
+            return
+        assert not second["executable_qty"] and second["state"] != "READY"
+        assert "ENTRY_ROUTE_UNVERIFIED" in second["blockers"]
+        chain.simulate(second, quantity=600, status=409)
+        inventory = chain.client.get(
+            "/api/v1/simulation-position-inventory",
+            params={"symbol": SYMBOL, "asOfTradeDate": str(DAY_1)},
+        ).json()["snapshot"]
+        assert inventory["totalQty"] == 1200 and inventory["revision"] == revision
 
 
 @pytest.mark.parametrize(

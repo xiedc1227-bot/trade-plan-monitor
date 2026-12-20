@@ -2,6 +2,38 @@
 
 [English](quantdinger-development-tasks.md)
 
+<!-- repair-progress -->
+## 复审修复与独立验收
+
+**1/19 已通过** · P1 1/8 · P2 0/11 · [评审报告](quantdinger-implementation-review.zh-CN.md)
+
+以下按 F01 至 F19 记录离线复验结果。下方原始记录保留 `f090d3bf` 评审时的状态和行号。每项可用 `git log --grep=F01` 替换编号追溯代码与测试。真实服务试点仍需单独验收。
+
+| 编号 | 等级 | 任务 | 问题 | 复验结果与回归测试 |
+|---|---|---|---|---|
+| [F01](quantdinger-implementation-review.zh-CN.md#f01) | P1 | M3-06 / M4-06 | 首笔成交冲正后，第二笔仍能模拟成交 | 保存草稿时绑定首笔回执、来源版本和持仓修订。启用、信号和成交均复核。冲正或替换回执后启用返回 409，正常跨版成交通过。旧草稿缺少绑定时需重新生成。 (184 项通过, `test_carried_fill_binding.py`, `test_research_ordinary_flow.py`, `test_tushare_session_open.py`) |
+| [F02](quantdinger-implementation-review.zh-CN.md#f02) | P1 | M4-01 / M4-02 / M4-03 | 工作台仍能按已失效的持仓上限保存草稿 | 待验收 |
+| [F03](quantdinger-implementation-review.zh-CN.md#f03) | P1 | M0-07 / M1-03 / M5-03 | 首次发布时可能把已更正的日线标为当前 | 待验收 |
+| [F04](quantdinger-implementation-review.zh-CN.md#f04) | P1 | M1-03 / M5-03 | 生产复权因子更正没有传递到研究序列 | 待验收 |
+| [F05](quantdinger-implementation-review.zh-CN.md#f05) | P1 | M2N-04 / M2N-05 / M5-03 | 最后一次外发检查会沿用已经失效的准入 | 待验收 |
+| [F06](quantdinger-implementation-review.zh-CN.md#f06) | P1 | M2N-04 / M2N-08 | 邮件登录期间失效的提醒仍会交付正文 | 待验收 |
+| [F07](quantdinger-implementation-review.zh-CN.md#f07) | P1 | M1-04 / M2-01 / M2-03 | 导入摘要中的账号、成本和密钥样例可进入模型请求 | 待验收 |
+| [F08](quantdinger-implementation-review.zh-CN.md#f08) | P1 | M0-02 / M2-03 / M2-06 | 无依据价位和开空表述能出现在核验后的报告中 | 待验收 |
+| [F09](quantdinger-implementation-review.zh-CN.md#f09) | P2 | M2N-03 / M2N-05 / M5-04 | 单个目标关闭写入失败后，恢复时可能补发关闭期事件 | 待验收 |
+| [F10](quantdinger-implementation-review.zh-CN.md#f10) | P2 | M1-02 / M1-06 | 无启用计划的标的缺少独立停牌取证路径 | 待验收 |
+| [F11](quantdinger-implementation-review.zh-CN.md#f11) | P2 | M0-04 / M0-07 / M5-01 | 缩短资料有效期后，补采与旧证据校验结果相反 | 待验收 |
+| [F12](quantdinger-implementation-review.zh-CN.md#f12) | P2 | M1C-01 / M1C-04 / M1C-06 | 分钟图跨缺失交易日连线，尾部缺口也会漏标 | 待验收 |
+| [F13](quantdinger-implementation-review.zh-CN.md#f13) | P2 | M1-02 / M1-04 / M2-05 | 手工导入可将深市主板标为科创板 | 待验收 |
+| [F14](quantdinger-implementation-review.zh-CN.md#f14) | P2 | M1-04 / M2-05 / M5-01 | 供应商失败后，工作台缺少提示中所说的资料导入入口 | 待验收 |
+| [F15](quantdinger-implementation-review.zh-CN.md#f15) | P2 | M3-03 / M3-04 | B 段可将严重风险退出描述为仅有提醒 | 待验收 |
+| [F16](quantdinger-implementation-review.zh-CN.md#f16) | P2 | M2N-06 / M2N-07 / M2N-12 | 底层调试日志可能记录完整通知地址 | 待验收 |
+| [F17](quantdinger-implementation-review.zh-CN.md#f17) | P2 | M2N-05 / M2N-08 | 邮件临时拒绝被归为永久失败 | 待验收 |
+| [F18](quantdinger-implementation-review.zh-CN.md#f18) | P2 | M2N-09 / M2N-11 | 过期事件始终显示可人工重试 | 待验收 |
+| [F19](quantdinger-implementation-review.zh-CN.md#f19) | P2 | M1-03 / M5-03 | 首次写入相同日历会让同市场多个标的失效 | 待验收 |
+
+## 原始阶段验收记录
+<!-- /repair-progress -->
+
 **56 项开发任务全部完成，离线验收通过。** M0 完成 9/9，M1、M1C、M2、M3、M4 各完成 6/6，M2N 完成 12/12，M5 完成 5/5。2026-12-20（UTC+8）在 `feat/quantdinger-m0-infrastructure` 分支完成 M4 `0d2bb0bb4b51` 和 M5 联合验收，验收版本 `08df9e4165e0`。研究、建议、普通交易、增强图表、外发和新缓存默认关闭。
 
 **验收范围。** M5-05 已归档。全量离线验收记录见[M5 报告](../../docs/verification/option2.zh-CN.md)。真实行情与资料、模型和七类外部渠道尚未试点。

@@ -96,6 +96,8 @@ def _trade(rule: dict) -> dict:
         }
         if rule["requiresFirstFill"] and not rule["priorFillConfirmed"]:
             signal = {"mode": "AFTER_RULE_COMPLETED", "prior_rule_id": "A1"}
+        # A confirmed half-position A2 keeps ONCE_PER_RULE; activation, signals and fills
+        # still bind it to the earlier version's current A1 receipt (carried_first_fill).
     return {
         "status": "ENABLED",
         "side": "BUY" if buy else "SELL",

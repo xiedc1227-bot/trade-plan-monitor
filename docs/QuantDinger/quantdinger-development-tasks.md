@@ -2,6 +2,38 @@
 
 [简体中文](quantdinger-development-tasks.zh-CN.md)
 
+<!-- repair-progress -->
+## Review fixes and independent verification
+
+**1/19 passed** · P1 1/8 · P2 0/11 · [Review report](quantdinger-implementation-review.md)
+
+These rows track offline verification from F01 through F19. The original records below retain the status and line numbers at `f090d3bf`. Substitute the finding ID in `git log --grep=F01` to locate each change and its tests. Live pilots require separate acceptance.
+
+| ID | Priority | Tasks | Finding | Result and regression tests |
+|---|---|---|---|---|
+| [F01](quantdinger-implementation-review.md#f01) | P1 | M3-06 / M4-06 | A reversed first fill still unlocks the second buy | Drafts bind the receipt, source version and inventory revision. Activation, signals and fills recheck the binding. Reversal or replacement returned 409 at activation. Valid cross-version fills passed. Regenerate older drafts that lack a binding. (184 passed, `test_carried_fill_binding.py`, `test_research_ordinary_flow.py`, `test_tushare_session_open.py`) |
+| [F02](quantdinger-implementation-review.md#f02) | P1 | M4-01 / M4-02 / M4-03 | The workspace can save an obsolete position cap | Pending |
+| [F03](quantdinger-implementation-review.md#f03) | P1 | M0-07 / M1-03 / M5-03 | Initial publication can mark superseded bars current | Pending |
+| [F04](quantdinger-implementation-review.md#f04) | P1 | M1-03 / M5-03 | Production factor corrections do not invalidate research series | Pending |
+| [F05](quantdinger-implementation-review.md#f05) | P1 | M2N-04 / M2N-05 / M5-03 | The final delivery check can use stale approval | Pending |
+| [F06](quantdinger-implementation-review.md#f06) | P1 | M2N-04 / M2N-08 | SMTP can deliver an alert invalidated during login | Pending |
+| [F07](quantdinger-implementation-review.md#f07) | P1 | M1-04 / M2-01 / M2-03 | Account, cost and key fields in imported text can reach the model | Pending |
+| [F08](quantdinger-implementation-review.md#f08) | P1 | M0-02 / M2-03 / M2-06 | Unsupported prices and short-entry language survive report checks | Pending |
+| [F09](quantdinger-implementation-review.md#f09) | P2 | M2N-03 / M2N-05 / M5-04 | Failed target disablement can replay events from the disabled interval | Pending |
+| [F10](quantdinger-implementation-review.md#f10) | P2 | M1-02 / M1-06 | Symbols without active plans lack independent suspension proof | Pending |
+| [F11](quantdinger-implementation-review.md#f11) | P2 | M0-04 / M0-07 / M5-01 | A reduced TTL blocks refresh while allowing old evidence | Pending |
+| [F12](quantdinger-implementation-review.md#f12) | P2 | M1C-01 / M1C-04 / M1C-06 | Minute charts bridge missing sessions and omit trailing gaps | Pending |
+| [F13](quantdinger-implementation-review.md#f13) | P2 | M1-02 / M1-04 / M2-05 | An imported board can contradict the symbol | Pending |
+| [F14](quantdinger-implementation-review.md#f14) | P2 | M1-04 / M2-05 / M5-01 | The workspace lacks the advertised supplement-import fallback | Pending |
+| [F15](quantdinger-implementation-review.md#f15) | P2 | M3-03 / M3-04 | Section B can describe a severe exit as alerts only | Pending |
+| [F16](quantdinger-implementation-review.md#f16) | P2 | M2N-06 / M2N-07 / M2N-12 | Low-level debug logs can contain full notification URLs | Pending |
+| [F17](quantdinger-implementation-review.md#f17) | P2 | M2N-05 / M2N-08 | Temporary mail refusals are treated as permanent failures | Pending |
+| [F18](quantdinger-implementation-review.md#f18) | P2 | M2N-09 / M2N-11 | Expired events continue to offer manual retry | Pending |
+| [F19](quantdinger-implementation-review.md#f19) | P2 | M1-03 / M5-03 | An identical calendar insert invalidates multiple symbols | Pending |
+
+## Original stage verification record
+<!-- /repair-progress -->
+
 **All 56 development tasks completed and verified offline.** M0 passed 9/9. M1, M1C, M2, M3 and M4 passed 6/6 each. M2N passed 12/12. M5 passed 5/5. Completed M4 `0d2bb0bb4b51` on `feat/quantdinger-m0-infrastructure` on 2026-12-20 (UTC+8). M5 integrated checks passed that day on `08df9e4165e0`. Research, proposals, ordinary proposals, enhanced charts, external delivery and the new cache default off.
 
 **Scope.** M5-05 recorded offline results. See the [M5 report](../../docs/verification/option2.md) for integrated offline results. Live market and supplemental data, model and seven-channel pilots remain pending.

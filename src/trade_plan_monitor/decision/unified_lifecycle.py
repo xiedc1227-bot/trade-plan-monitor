@@ -31,6 +31,7 @@ from trade_plan_monitor.domain.unified_plan_models import (
     OncePerRule,
     UnifiedResetPolicy,
     capped_pullback,
+    carried_second_entry,
     condition_leaves,
 )
 from trade_plan_monitor.state.daily_repository import daily_hash
@@ -71,6 +72,23 @@ def _verified_first_fill(plan, attempts, version_id, review_id):
             and prior.get("state") == "SIMULATED" and prior.get("side") == "BUY"
             and prior.get("bucket") == "TACTICAL" and prior.get("execution_date")
             and prior.get("simulated_qty") == prior.get("planned_qty") == first.quantity):
+        return prior
+    return None
+
+
+def _verified_carried_fill(plan, attempts, version_id):
+    """A half-position A2 needs the earlier version's still-current, receipted A1 fill."""
+    rule = carried_second_entry(plan)
+    if rule is None or not attempts or len(attempts) != 1:
+        return None
+    prior = attempts[0]
+    if (prior.get("plan_version_id") and prior.get("plan_version_id") != version_id
+            and prior.get("rule_id") == "A1" and prior.get("state") == "SIMULATED"
+            and prior.get("side") == "BUY" and prior.get("bucket") == "TACTICAL"
+            and prior.get("execution_date") and prior.get("carried_simulation_id")
+            and type(prior.get("carried_inventory_revision")) is int
+            and prior.get("simulated_qty") == prior.get("planned_qty")
+            == plan.position.tactical_target_qty):
         return prior
     return None
 
@@ -214,6 +232,10 @@ def confirm_signal(
                 and signal["state"] == "SIMULATED"
                 and signal["simulated_qty"] == signal["planned_qty"]), None)
         if predecessor is None or (versioned and predecessor["review_id"] != review_id):
+            return None
+    elif rule.side == "BUY" and rule == carried_second_entry(plan):
+        predecessor = _verified_carried_fill(plan, entry_attempts, plan_version_id)
+        if predecessor is None:
             return None
     if daily and series is None or not daily and (target is None or not bars):
         return None
@@ -443,6 +465,12 @@ def check_execution(
         if isinstance(rule.independent_signal, AfterRuleCompleted):
             prior = _verified_first_fill(plan, entry_attempts, version, signal["review_id"])
             if prior is None or prior["execution_date"] > signal["confirmed_trade_date"]:
+                blockers.append("ENTRY_ROUTE_UNVERIFIED")
+        elif rule == carried_second_entry(plan):
+            # ONCE_PER_RULE here only names the occurrence; the first fill stays required.
+            prior = _verified_carried_fill(plan, entry_attempts, version)
+            if (prior is None or prior["execution_date"] > signal["confirmed_trade_date"]
+                    or inventory.get("revision") != prior["carried_inventory_revision"]):
                 blockers.append("ENTRY_ROUTE_UNVERIFIED")
     if (max_open_fen is not None and signal["side"] == "BUY" and in_execution_session
             and state not in {"SIMULATED", "INVALIDATED", "EXPIRED"}):

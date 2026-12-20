@@ -47,6 +47,7 @@ from trade_plan_monitor.domain.plan_models import (
 from trade_plan_monitor.domain.unified_plan_models import (
     MinutePriceThreshold,
     UnifiedTradePlan,
+    capped_pullback,
     condition_leaves,
     daily_history_limit,
     plan_condition_leaves,
@@ -4963,6 +4964,14 @@ class ProductionMonitorPipeline:
             attempts = read_entry_route_attempts(work.daily, plan, active.plan_version_id)
             if not route_attempts_are_owned(plan, first, active.plan_version_id, attempts):
                 return None
+        elif capped_pullback(plan):
+            # Capped A1 / half-position A2 occurrences are keyed by the active version.
+            rows = (work.daily.get(_signal_occurrence_id(plan, rule, active.plan_version_id))
+                    for rule in plan.ordinary_rules
+                    if rule.side == "BUY"
+                    and getattr(rule, "execution_open_max_fen", None) is not None)
+            attempts = tuple(row["payload"] for row in rows
+                             if row is not None and row["kind"] == "SIGNAL")
         else:
             row = work.daily.get(_signal_occurrence_id(plan, first))
             attempts = (row["payload"],) if row is not None and row["kind"] == "SIGNAL" else ()
