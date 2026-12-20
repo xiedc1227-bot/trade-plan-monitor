@@ -4,7 +4,7 @@ import asyncio
 import json
 import logging
 from collections.abc import Callable
-from datetime import datetime
+from datetime import datetime, timedelta
 from functools import partial
 from typing import Protocol
 from uuid import uuid4
@@ -32,6 +32,8 @@ from trade_plan_monitor.state.research_models import ResearchJob
 from trade_plan_monitor.state.research_repository import canonical_json, content_hash
 
 _LOG = logging.getLogger(__name__)
+# Covers the 800-day fetch calendar plus a margin for a request crossing midnight.
+_INPUT_WINDOW = timedelta(days=807)
 
 
 class MarketAccess(Protocol):
@@ -176,6 +178,14 @@ class ResearchService:
         if access is None:
             raise ResearchMarketError("MARKET_ADMISSION_CHANGED")
         revision = await to_thread.run_sync(self._store.revision, symbol)
+        # Without a head, a concurrent raw correction has no revision to advance.
+        # Record the committed inputs now; publication rechecks them under the writer lock.
+        inputs = None
+        if not revision:
+            inputs = await to_thread.run_sync(
+                self._store.source_inputs, symbol, access.now().date() - _INPUT_WINDOW
+            )
+            revision = inputs.revision
         history = await self._store.current(symbol)
         previous_hash = history["seriesHash"] if history else None
         fetched = False
@@ -221,6 +231,7 @@ class ResearchService:
                     history,
                     guard=guard,
                     expected_hash=previous_hash,
+                    inputs=inputs,
                 )
             )
             history = {**history, "seriesHash": digest}

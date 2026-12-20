@@ -5,7 +5,7 @@
 <!-- repair-progress -->
 ## Review fixes and independent verification
 
-**2/19 passed** · P1 2/8 · P2 0/11 · [Task list](quantdinger-development-tasks.md)
+**3/19 passed** · P1 3/8 · P2 0/11 · [Task list](quantdinger-development-tasks.md)
 
 These rows track offline verification from F01 through F19. The original records below retain the status and line numbers at `f090d3bf`. Substitute the finding ID in `git log --grep=F01` to locate each change and its tests. Live pilots require separate acceptance.
 
@@ -13,7 +13,7 @@ These rows track offline verification from F01 through F19. The original records
 |---|---|---|---|---|
 | [F01](#f01) | P1 | M3-06 / M4-06 | A reversed first fill still unlocks the second buy | Drafts bind the receipt, source version and inventory revision. Activation, signals and fills recheck the binding. Reversal or replacement returned 409 at activation. Valid cross-version fills passed. Regenerate older drafts that lack a binding. (184 passed, `test_carried_fill_binding.py`, `test_research_ordinary_flow.py`, `test_tushare_session_open.py`) |
 | [F02](#f02) | P1 | M4-01 / M4-02 / M4-03 | The workspace can save an obsolete position cap | Revoke transfers by proposal and input ID. Position or cap edits, pending extraction and ledger changes issued no stale draft requests. The source was retained. Type checks passed. (62 passed, `researchPositionInvalidation.spec.ts`, `planInputForm.spec.ts`, `usePlanWorkspaceConcurrency.spec.ts`) |
-| [F03](#f03) | P1 | M0-07 / M1-03 / M5-03 | Initial publication can mark superseded bars current | Pending |
+| [F03](#f03) | P1 | M0-07 / M1-03 / M5-03 | Initial publication can mark superseded bars current | Capture inputs before the first fetch and check bars, calendar and suspensions under the publication lock. Stale results were rejected, rollback preserved the original and direct three-argument publication passed. (54 passed, `test_series_store.py`, `test_research_snapshots.py`) |
 | [F04](#f04) | P1 | M1-03 / M5-03 | Production factor corrections do not invalidate research series | Pending |
 | [F05](#f05) | P1 | M2N-04 / M2N-05 / M5-03 | The final delivery check can use stale approval | Pending |
 | [F06](#f06) | P1 | M2N-04 / M2N-08 | SMTP can deliver an alert invalidated during login | Pending |

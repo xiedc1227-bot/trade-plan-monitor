@@ -5,7 +5,7 @@
 <!-- repair-progress -->
 ## 复审修复与独立验收
 
-**2/19 已通过** · P1 2/8 · P2 0/11 · [任务清单](quantdinger-development-tasks.zh-CN.md)
+**3/19 已通过** · P1 3/8 · P2 0/11 · [任务清单](quantdinger-development-tasks.zh-CN.md)
 
 以下按 F01 至 F19 记录离线复验结果。下方原始记录保留 `f090d3bf` 评审时的状态和行号。每项可用 `git log --grep=F01` 替换编号追溯代码与测试。真实服务试点仍需单独验收。
 
@@ -13,7 +13,7 @@
 |---|---|---|---|---|
 | [F01](#f01) | P1 | M3-06 / M4-06 | 首笔成交冲正后，第二笔仍能模拟成交 | 保存草稿时绑定首笔回执、来源版本和持仓修订。启用、信号和成交均复核。冲正或替换回执后启用返回 409，正常跨版成交通过。旧草稿缺少绑定时需重新生成。 (184 项通过, `test_carried_fill_binding.py`, `test_research_ordinary_flow.py`, `test_tushare_session_open.py`) |
 | [F02](#f02) | P1 | M4-01 / M4-02 / M4-03 | 工作台仍能按已失效的持仓上限保存草稿 | 按建议和输入标识撤销带入。修改持仓或上限、等待提取、账本修订后均无旧草稿请求，原文保留。类型检查通过。 (62 项通过, `researchPositionInvalidation.spec.ts`, `planInputForm.spec.ts`, `usePlanWorkspaceConcurrency.spec.ts`) |
-| [F03](#f03) | P1 | M0-07 / M1-03 / M5-03 | 首次发布时可能把已更正的日线标为当前 | 待验收 |
+| [F03](#f03) | P1 | M0-07 / M1-03 / M5-03 | 首次发布时可能把已更正的日线标为当前 | 首次取数前捕获输入，发布写锁内检查日线、日历、停牌。旧结果被拒绝，回滚保留原值，三参数直接发布也复验通过。 (54 项通过, `test_series_store.py`, `test_research_snapshots.py`) |
 | [F04](#f04) | P1 | M1-03 / M5-03 | 生产复权因子更正没有传递到研究序列 | 待验收 |
 | [F05](#f05) | P1 | M2N-04 / M2N-05 / M5-03 | 最后一次外发检查会沿用已经失效的准入 | 待验收 |
 | [F06](#f06) | P1 | M2N-04 / M2N-08 | 邮件登录期间失效的提醒仍会交付正文 | 待验收 |

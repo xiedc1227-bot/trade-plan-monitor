@@ -3,7 +3,9 @@
 import asyncio
 import json
 from collections.abc import Callable
-from datetime import UTC, datetime
+from dataclasses import dataclass
+from datetime import UTC, date, datetime
+from decimal import Decimal
 
 from anyio import to_thread
 from sqlalchemy import select
@@ -12,6 +14,9 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from trade_plan_monitor.cache import CacheKey, CacheManager, Namespace, StaleReadError
 from trade_plan_monitor.market_data.verified_history import rebuild_verified_history
+from trade_plan_monitor.state.daily_models import DailyRecord
+from trade_plan_monitor.state.models import ActivePlan, TradingCalendar
+from trade_plan_monitor.state.models import DailyBar as DailyBarRow
 from trade_plan_monitor.state.research_models import MarketSeries, MarketSeriesHead
 from trade_plan_monitor.state.research_repository import (
     canonical_json,
@@ -22,6 +27,160 @@ from trade_plan_monitor.state.research_repository import (
 
 def _identity(symbol: str) -> tuple[str, str, str]:
     return symbol, "DAILY", "Tushare"
+
+
+@dataclass(frozen=True, slots=True)
+class SourceInputs:
+    """The source revision, plus committed raw rows while no head can fence a first fetch.
+
+    ``stage_market_changes`` and ``stage_suspension_change`` only advance existing
+    heads. Before the first publication a concurrent correction has nothing to
+    increment, so publication rechecks these rows under the writer lock instead.
+    """
+
+    revision: int
+    since: date
+    rows: dict | None = None
+
+
+def _source_rows(session: Session, symbol: str, since: date) -> dict:
+    """Committed official bars, exchange calendar and suspension facts, keyed by identity."""
+    exchange = "SSE" if symbol.endswith(".SH") else "SZSE"
+    rows: dict[tuple[str, str], tuple[str | None, object]] = {}
+    bars = select(DailyBarRow).where(
+        DailyBarRow.symbol == symbol,
+        DailyBarRow.is_official.is_(True),
+        DailyBarRow.trade_date >= since,
+    )
+    for bar in session.scalars(bars.execution_options(populate_existing=True)):
+        stamp = bar.trade_date.isoformat()
+        rows["bar", stamp] = (
+            stamp,
+            (
+                bar.open_fen,
+                bar.high_fen,
+                bar.low_fen,
+                bar.close_fen,
+                bar.volume_shares,
+                bar.amount_yuan,
+                bar.received_at,
+            ),
+        )
+    days = select(TradingCalendar).where(
+        TradingCalendar.exchange == exchange,
+        TradingCalendar.cal_date >= since,
+    )
+    for day in session.scalars(days.execution_options(populate_existing=True)):
+        stamp = day.cal_date.isoformat()
+        previous = day.previous_trade_date
+        rows["calendar", stamp] = (
+            stamp,
+            (bool(day.is_open), previous.isoformat() if previous else None),
+        )
+    facts = select(DailyRecord).where(DailyRecord.symbol == symbol, DailyRecord.kind == "FACT")
+    for record in session.scalars(facts.execution_options(populate_existing=True)):
+        try:
+            payload = json.loads(record.payload_json)
+        except ValueError:
+            payload = None
+        if isinstance(payload, dict) and payload.get("kind") != "FULL_SESSION_SUSPENSION":
+            continue
+        stamp = payload.get("trade_date") if isinstance(payload, dict) else None
+        # An unreadable or undated fact is compared regardless of the series range.
+        rows["suspension", record.id] = (
+            stamp if isinstance(stamp, str) else None,
+            (record.revision, record.payload_json),
+        )
+    return rows
+
+
+def _within(rows: dict, first: str, last: str) -> dict:
+    return {
+        key: value
+        for key, (stamp, value) in rows.items()
+        if stamp is None or first <= stamp <= last
+    }
+
+
+def _bar_values(row) -> tuple:
+    return (
+        row["open_fen"],
+        row["high_fen"],
+        row["low_fen"],
+        row["close_fen"],
+        row["volume_shares"],
+        Decimal(str(row["amount_yuan"])),
+    )
+
+
+def _contradicts_committed(session: Session, symbol: str, body: dict) -> bool:
+    """Semantically compare an uncaptured first publication with committed raw evidence.
+
+    Rows the payload agrees with, including same-value rewrites, never conflict. Only
+    official bars, the exchange calendar and the active plan's valid full-session
+    suspension facts inside the published range are read.
+    """
+    first = date.fromisoformat(body["calendar"][0]["cal_date"])
+    last = date.fromisoformat(body["calendarThrough"])
+    sessions = set(body["sessionDates"])
+    raw = {row["trade_date"]: _bar_values(row) for row in body["raw"]}
+    bars = select(DailyBarRow).where(
+        DailyBarRow.symbol == symbol,
+        DailyBarRow.is_official.is_(True),
+        DailyBarRow.trade_date >= first,
+        DailyBarRow.trade_date <= last,
+    )
+    for bar in session.scalars(bars.execution_options(populate_existing=True)):
+        stamp = bar.trade_date.isoformat()
+        if stamp in raw:
+            committed = (
+                bar.open_fen,
+                bar.high_fen,
+                bar.low_fen,
+                bar.close_fen,
+                bar.volume_shares,
+                Decimal(bar.amount_yuan),
+            )
+            if raw[stamp] != committed:
+                return True
+        elif stamp in sessions:
+            # The payload treats this session as suspended, yet an official bar exists.
+            return True
+    calendar = {
+        row["cal_date"]: (bool(row["is_open"]), row["previous_trade_date"])
+        for row in body["calendar"]
+    }
+    days = select(TradingCalendar).where(
+        TradingCalendar.exchange == ("SSE" if symbol.endswith(".SH") else "SZSE"),
+        TradingCalendar.cal_date >= first,
+        TradingCalendar.cal_date <= last,
+    )
+    for day in session.scalars(days.execution_options(populate_existing=True)):
+        previous = day.previous_trade_date
+        value = (bool(day.is_open), previous.isoformat() if previous else None)
+        if calendar.get(day.cal_date.isoformat()) != value:
+            return True
+    # Mirror the fetch: only the active plan's unreviewed FULL_SESSION_SUSPENSION facts count.
+    suspended = set()
+    active = session.get(ActivePlan, symbol, populate_existing=True)
+    if active is not None:
+        facts = select(DailyRecord).where(
+            DailyRecord.symbol == symbol, DailyRecord.kind == "FACT"
+        )
+        for record in session.scalars(facts.execution_options(populate_existing=True)):
+            try:
+                payload = json.loads(record.payload_json)
+            except ValueError:
+                continue
+            if (
+                isinstance(payload, dict)
+                and payload.get("kind") == "FULL_SESSION_SUSPENSION"
+                and payload.get("plan_version_id") == active.plan_version_id
+                and "reviewed_fact_target" not in payload
+                and payload.get("trade_date") in sessions
+            ):
+                suspended.add(payload["trade_date"])
+    return suspended != set(body["suspendedDates"])
 
 
 def is_current(session: Session, symbol: str, revision: int, series_hash: str) -> bool:
@@ -76,6 +235,14 @@ class SeriesStore:
             head = session.get(MarketSeriesHead, _identity(symbol))
             return head.source_revision if head else 0
 
+    def source_inputs(self, symbol: str, since: date) -> SourceInputs:
+        """Capture the revision, and the raw rows a missing head cannot fence, before fetching."""
+        with self._sessions() as session:
+            head = session.get(MarketSeriesHead, _identity(symbol))
+            if head is not None:
+                return SourceInputs(head.source_revision, since)
+            return SourceInputs(0, since, _source_rows(session, symbol, since))
+
     def pending(self, symbol: str) -> dict | None:
         """Overlay committed corrections without mutating a pinned report or its basis."""
         with self._sessions() as session:
@@ -117,6 +284,7 @@ class SeriesStore:
         *,
         guard: Callable[[], None] | None = None,
         expected_hash: str | None = None,
+        inputs: SourceInputs | None = None,
     ) -> str:
         """Validate outside the write transaction, then fence against a lost rebuild."""
         if payload.get("symbol") != symbol:
@@ -149,6 +317,18 @@ class SeriesStore:
             )
             head = session.get(MarketSeriesHead, identity)
             if revision != (head.source_revision if head else 0):
+                raise StaleReadError("market source changed")
+            if head is None and inputs is not None and inputs.rows is not None:
+                # No head existed to increment, so compare committed raw inputs directly.
+                # Reads here follow the writer lock, so no correction can commit in between.
+                first = max(body["calendar"][0]["cal_date"], inputs.since.isoformat())
+                last = body["calendarThrough"]
+                current = _source_rows(session, symbol, inputs.since)
+                if _within(inputs.rows, first, last) != _within(current, first, last):
+                    raise StaleReadError("market source changed")
+            elif head is None and _contradicts_committed(session, symbol, body):
+                # Without a captured fence, a correction committed after the caller's
+                # revision read is only visible as a semantic difference from raw rows.
                 raise StaleReadError("market source changed")
             if head is None:
                 head = MarketSeriesHead(symbol=symbol, interval=identity[1], source=identity[2])
