@@ -17,6 +17,20 @@ RESEARCH_NOTES = (
     "仅保留观察提醒",
     "依据不足，暂不选择",
 )
+# Scoped notes describe the selection, so each one is only true for one action mix.
+# The unscoped notes ("" and manual review) remain valid for every selection.
+_EMPTY, _REMINDERS, _EXITS, _MIXED = "EMPTY", "REMINDERS", "EXITS", "MIXED"
+_NOTE_SCOPE = {
+    "仅演示严重风险与观察提醒": _MIXED,
+    "仅保留观察提醒": _REMINDERS,
+    "依据不足，暂不选择": _EMPTY,
+}
+_SCOPE_NOTE = {
+    _EMPTY: "依据不足，暂不选择",
+    _REMINDERS: "仅保留观察提醒",
+    _EXITS: "仅供人工核对",
+    _MIXED: "仅演示严重风险与观察提醒",
+}
 _Id = Annotated[str, Field(pattern=r"^[a-zA-Z0-9_.:-]{1,128}$")]
 _Shares = Annotated[int, Field(ge=0, le=999_999_999, multiple_of=100)]
 
@@ -199,6 +213,31 @@ def plan_projection(report: dict, position: dict, candidates: list[dict]) -> dic
             item.model_dump(by_alias=True, exclude_unset=True) for item in allowed.values()
         ],
     }
+
+
+def _selection_scope(purposes: set[str]) -> str:
+    reminders = "REMINDER" in purposes
+    exits = bool(purposes - {"REMINDER"})
+    if reminders and exits:
+        return _MIXED
+    if exits:
+        return _EXITS
+    return _REMINDERS if reminders else _EMPTY
+
+
+def consistent_note(note: str, rules: list[dict]) -> str:
+    """Keep a whitelisted note only when it matches the actual selected actions.
+
+    A conflicting scoped note is replaced locally by the note for the real
+    selection, so section B never calls a severe exit a reminder-only plan.
+    """
+    if note not in RESEARCH_NOTES:
+        raise ValueError("unsupported model note")
+    scope = _selection_scope({rule["purpose"] for rule in rules})
+    expected = _NOTE_SCOPE.get(note)
+    if expected is None or expected == scope:
+        return note
+    return _SCOPE_NOTE[scope]
 
 
 def validate_choices(value: object, candidates: list[dict]) -> dict:

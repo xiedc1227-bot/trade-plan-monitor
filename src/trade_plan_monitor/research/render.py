@@ -8,7 +8,7 @@ from trade_plan_monitor.market_index.identity import Board, resolve_board_refere
 
 from .candidates import TEMPLATE_TEXT
 from .ordinary_rules import ORDINARY_PURPOSES, ordinary_draft
-from .validation import plan_projection, validate_choices
+from .validation import consistent_note, plan_projection, validate_choices
 
 # The same versioned resource is hashed into the confirmation and renders both sections.
 _FORMATS = {
@@ -166,6 +166,9 @@ def _section_b(
         if note != "仅供人工核对":
             note = ""
         summary += "正式收盘确认，仅下一交易日有效。严重风险优先于普通风险，退出后本版禁买。"
+    else:
+        # A scoped note must agree with the actual selection shown in A.
+        note = consistent_note(note, rules)
     if issues:
         summary = "".join(issues)
     pending = f"{deferred} 条未采用的候选" if deferred else "无"

@@ -14,6 +14,7 @@ from trade_plan_monitor.market_data.daily_data import CertifiedDailyBar, DailySe
 from trade_plan_monitor.market_data.sessions import SHANGHAI
 from trade_plan_monitor.research import render
 from trade_plan_monitor.research.render import render_proposal
+from trade_plan_monitor.research.validation import RESEARCH_NOTES, consistent_note
 
 
 def test_section_a_exact_text_and_same_local_proof_as_original_extraction():
@@ -186,3 +187,73 @@ def test_known_zero_can_import_an_observation_without_an_exit():
     assert result["importable"] and "卖出" not in result["sectionA"]
     assert "持仓成本：无" in result["sectionB"]
     assert close_plan_proof(result["sectionA"]).position.current_qty == 0
+
+
+_SCOPED = ("仅演示严重风险与观察提醒", "仅保留观察提醒", "依据不足，暂不选择")
+# Selection → the only scoped note that truthfully describes it (None: none does).
+_SELECTIONS = {
+    "empty": (slice(0, 0), "依据不足，暂不选择"),
+    "reminders": (slice(1, 3), "仅保留观察提醒"),
+    "exit": (slice(0, 1), None),
+    "mixed": (slice(0, 3), "仅演示严重风险与观察提醒"),
+}
+
+
+@pytest.mark.parametrize("note", RESEARCH_NOTES)
+@pytest.mark.parametrize("selection", list(_SELECTIONS))
+def test_section_b_note_never_contradicts_the_selected_actions(note, selection):
+    report, position, candidates = sample_inputs()
+    part, truthful = _SELECTIONS[selection]
+    choices = {**answer(candidates[part]), "researchNote": note}
+    result = render_proposal(report, position, candidates, choices)
+    first = result["sectionB"].splitlines()[1]
+    purposes = {rule["purpose"] for rule in result["rules"]}
+    expected = (truthful or "仅供人工核对") if note in _SCOPED else note
+    assert result["importable"] == bool(purposes)
+    assert first.startswith(f"1. {expected}。" if expected else "1. ")
+    if not expected:
+        assert first[3:4] in ("规", "未")
+    for scoped in _SCOPED:
+        assert (scoped in first) == (scoped == expected)
+    # B describes exactly the rules A carries.
+    assert ("严重风险退出" in first) == ("SEVERE_EXIT" in purposes)
+    assert ("提醒" in first.replace("观察提醒", "")) == ("REMINDER" in purposes)
+    assert ("（严重风险）" in result["sectionA"]) == ("SEVERE_EXIT" in purposes)
+    assert ("（提醒）" in result["sectionA"]) == ("REMINDER" in purposes)
+    if "SEVERE_EXIT" in purposes:
+        assert "仅保留观察提醒" not in result["sectionB"]
+    if purposes:
+        assert "依据不足，暂不选择" not in result["sectionB"]
+
+
+def test_reported_reminder_only_note_with_a_severe_exit_is_not_rendered():
+    report, position, candidates = sample_inputs()
+    choices = {**answer(candidates), "researchNote": "仅保留观察提醒"}
+    result = render_proposal(report, position, candidates, choices)
+    first = result["sectionB"].splitlines()[1]
+    assert result["importable"]
+    assert first.startswith("1. 仅演示严重风险与观察提醒。规则1为严重风险退出")
+    assert "仅保留观察提醒" not in result["sectionB"]
+
+
+@pytest.mark.parametrize(
+    ("purposes", "note", "expected"),
+    [
+        ((), "仅保留观察提醒", "依据不足，暂不选择"),
+        (("REMINDER",), "仅演示严重风险与观察提醒", "仅保留观察提醒"),
+        (("SEVERE_EXIT",), "仅保留观察提醒", "仅供人工核对"),
+        (("SEVERE_EXIT",), "依据不足，暂不选择", "仅供人工核对"),
+        (("SEVERE_EXIT", "REMINDER"), "仅保留观察提醒", "仅演示严重风险与观察提醒"),
+        (("SEVERE_EXIT", "REMINDER"), "依据不足，暂不选择", "仅演示严重风险与观察提醒"),
+        (("SEVERE_EXIT", "REMINDER"), "仅演示严重风险与观察提醒", "仅演示严重风险与观察提醒"),
+        (("SEVERE_EXIT",), "", ""),
+        (("REMINDER",), "仅供人工核对", "仅供人工核对"),
+    ],
+)
+def test_consistent_note_matches_actual_selection(purposes, note, expected):
+    assert consistent_note(note, [{"purpose": p} for p in purposes]) == expected
+
+
+def test_consistent_note_rejects_notes_outside_the_whitelist():
+    with pytest.raises(ValueError):
+        consistent_note("仅保留观察提醒。", [{"purpose": "REMINDER"}])
