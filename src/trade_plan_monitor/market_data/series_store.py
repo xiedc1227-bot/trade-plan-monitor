@@ -5,7 +5,7 @@ import json
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
-from decimal import Decimal
+from decimal import Decimal, DecimalException
 
 from anyio import to_thread
 from sqlalchemy import select
@@ -111,6 +111,16 @@ def _bar_values(row) -> tuple:
         row["volume_shares"],
         Decimal(str(row["amount_yuan"])),
     )
+
+
+def _same_factor(old: object, new: object) -> bool:
+    """Numeric equality regardless of scale; anything unreadable counts as a change."""
+    if old is None or new is None:
+        return False
+    try:
+        return Decimal(str(old)) == Decimal(str(new))
+    except DecimalException:
+        return False
 
 
 def _contradicts_committed(session: Session, symbol: str, body: dict) -> bool:
@@ -282,7 +292,18 @@ class SeriesStore:
                             continue
                     indexed[stamp] = update
                 body[field] = [indexed[day] for day in sorted(indexed)]
-        body["factors"].update(updates.get("factors", {}))
+        corrections = updates.get("factors", {})
+        previous = dict(body["factors"])
+        body["factors"].update(corrections)
+        evidence = body.get("factorDuplicateEvidence")
+        if isinstance(evidence, dict):
+            # Only a true value change supersedes a date's duplicate evidence, in this new
+            # revision only; the stored series is an immutable copy and keeps its own.
+            for stamp, value in corrections.items():
+                if not _same_factor(previous.get(stamp), value):
+                    evidence.pop(stamp, None)
+            if not evidence:
+                body.pop("factorDuplicateEvidence")
         if "suspendedDates" in updates:
             body["suspendedDates"] = updates["suspendedDates"]
         closed = {day["cal_date"] for day in body["calendar"] if not day["is_open"]}

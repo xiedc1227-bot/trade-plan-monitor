@@ -90,6 +90,28 @@ def _factor(value: str) -> Decimal:
     return number
 
 
+def _verify_duplicate_evidence(payload: Mapping, factors: Mapping[date, Decimal]) -> None:
+    """Every recorded duplicate text must be a valid factor equal to the collapsed value."""
+    if "factorDuplicateEvidence" not in payload:
+        return
+    evidence = payload["factorDuplicateEvidence"]
+    if not isinstance(evidence, dict) or not evidence:
+        raise ResearchMarketError("PRICE_BASIS_UNVERIFIED")
+    for stamp, forms in evidence.items():
+        if type(stamp) is not str:
+            raise ResearchMarketError("PRICE_BASIS_UNVERIFIED")
+        day = date.fromisoformat(stamp)
+        if (
+            day.isoformat() != stamp
+            or day not in factors
+            or type(forms) is not list
+            or len(forms) < 2
+            or any(type(form) is not str for form in forms)
+            or any(_factor(form) != factors[day] for form in forms)
+        ):
+            raise ResearchMarketError("PRICE_BASIS_UNVERIFIED")
+
+
 def verify_official_bars(
     raw: tuple[DailyBar, ...],
     symbol: str,
@@ -146,6 +168,7 @@ def rebuild_verified_history(payload: Mapping) -> dict:
         factors = {date.fromisoformat(d): _factor(f) for d, f in payload["factors"].items()}
         if payload["adjustmentAsOf"] != target.isoformat() or any(d > target for d in factors):
             raise ResearchMarketError("PRICE_BASIS_UNVERIFIED")
+        _verify_duplicate_evidence(payload, factors)
         series = admit_qfq_daily(
             raw_bars=raw,
             factors=factors,

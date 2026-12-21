@@ -596,3 +596,74 @@ def test_unverifiable_sealed_calendar_falls_back_to_treating_rows_as_changed(ses
             symbol=SECOND_SZ, interval="DAILY", source="Tushare", series_hash=hashes[SYMBOL]
         )
         assert _effective_calendar(session, foreign, {}) is None
+
+
+def _with_duplicates():
+    payload = sample()
+    payload["factorDuplicateEvidence"] = {
+        str(DAYS[0]): ["1.0", "1", "01"],
+        str(DAYS[1]): ["1.00", "1"],
+    }
+    return rebuild_verified_history(payload)
+
+
+def test_pending_factor_correction_clears_only_superseded_duplicate_evidence(sessions):
+    store = SeriesStore(sessions)
+    body = _with_duplicates()
+    first = store.publish(SYMBOL, 0, body)
+    with sessions.begin() as writer:
+        head = _head(writer, SYMBOL)
+        head.dirty = True
+        head.source_revision += 1
+        head.changes_json = json.dumps({"factors": {str(DAYS[1]): "2"}})
+    pending = store.pending(SYMBOL)
+    assert pending["factors"][str(DAYS[1])] == "2"
+    assert pending["factorDuplicateEvidence"] == {str(DAYS[0]): ["1.0", "1", "01"]}
+    rebuilt = rebuild_verified_history(pending)
+    assert rebuilt["factorDuplicateEvidence"] == {str(DAYS[0]): ["1.0", "1", "01"]}
+    # The prior revision stays immutable, including its duplicate evidence.
+    pinned = asyncio.run(store.pinned(SYMBOL, first))
+    assert pinned["factorDuplicateEvidence"] == body["factorDuplicateEvidence"]
+    assert pinned["factors"][str(DAYS[1])] == "1"
+
+
+def test_pending_correction_of_every_duplicate_date_omits_the_evidence(sessions):
+    store = SeriesStore(sessions)
+    store.publish(SYMBOL, 0, _with_duplicates())
+    with sessions.begin() as writer:
+        head = _head(writer, SYMBOL)
+        head.dirty = True
+        head.source_revision += 1
+        head.changes_json = json.dumps(
+            {"factors": {str(DAYS[0]): "3", str(DAYS[1]): "1.5"}}
+        )
+    pending = store.pending(SYMBOL)
+    assert "factorDuplicateEvidence" not in pending
+    assert "factorDuplicateEvidence" not in rebuild_verified_history(pending)
+
+
+def test_pending_same_value_reobservation_keeps_duplicate_evidence(sessions):
+    store = SeriesStore(sessions)
+    body = _with_duplicates()
+    store.publish(SYMBOL, 0, body)
+    with sessions.begin() as writer:
+        head = _head(writer, SYMBOL)
+        head.dirty = True
+        head.source_revision += 1
+        # Same number at another scale for DAYS[0]; a true change for DAYS[1].
+        head.changes_json = json.dumps(
+            {"factors": {str(DAYS[0]): "1.000", str(DAYS[1]): "2"}}
+        )
+    pending = store.pending(SYMBOL)
+    assert pending["factorDuplicateEvidence"] == {str(DAYS[0]): ["1.0", "1", "01"]}
+    rebuilt = rebuild_verified_history(pending)
+    assert rebuilt["factorDuplicateEvidence"] == {str(DAYS[0]): ["1.0", "1", "01"]}
+
+
+def test_publish_rejects_stale_conflicting_duplicate_evidence(sessions):
+    store = SeriesStore(sessions)
+    stale = _with_duplicates()
+    stale["factors"][str(DAYS[1])] = "2"
+    with pytest.raises(ResearchMarketError, match="PRICE_BASIS_UNVERIFIED"):
+        store.publish(SYMBOL, 0, stale)
+    assert store.revision(SYMBOL) == 0

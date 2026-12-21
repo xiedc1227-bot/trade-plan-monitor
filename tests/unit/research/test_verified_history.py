@@ -169,3 +169,47 @@ def test_reject_unverified_sources_and_suspended_session_with_existing_bar(sampl
     ):
         with pytest.raises(ResearchMarketError):
             rebuild_verified_history({**sample, **patch})
+
+
+def test_same_value_duplicate_factor_evidence_replays_unchanged(sample):
+    sample["factors"]["2026-09-17"] = "1.2"
+    # Leading zero and reversed order: forms need Decimal equality, not verbatim text.
+    sample["factorDuplicateEvidence"] = {"2026-09-17": ["1.20", "1.2", "01.2"]}
+    plain = rebuild_verified_history({
+        k: v for k, v in sample.items() if k != "factorDuplicateEvidence"
+    })
+    result = rebuild_verified_history(sample)
+    assert result["factorDuplicateEvidence"] == {"2026-09-17": ["1.20", "1.2", "01.2"]}
+    assert result["series"] == plain["series"]
+    assert rebuild_verified_history(result) == result
+    assert "factorDuplicateEvidence" not in plain
+
+
+@pytest.mark.parametrize(
+    "evidence",
+    [
+        {},
+        [],
+        {"2026-09-17": ["1.2", "1.3"]},
+        {"2026-09-17": ["1.2"]},
+        {"2026-09-17": "1.2"},
+        {"2026-09-17": ["1.2", 1.2]},
+        {"2026-09-17": ["1.20", "1.21"]},
+        {"2026-09-17": ["1.2", "NaN"]},
+        {"2026-09-17": ["1.2", "0"]},
+        {"2026-09-19": ["1", "1.0"]},
+        {"2026-09-17T00:00": ["1.2", "1.20"]},
+    ],
+)
+def test_conflicting_or_malformed_duplicate_evidence_is_rejected(sample, evidence):
+    sample["factorDuplicateEvidence"] = evidence
+    with pytest.raises(ResearchMarketError):
+        rebuild_verified_history(sample)
+
+
+def test_evidence_left_stale_by_a_factor_correction_is_rejected(sample):
+    sample["factorDuplicateEvidence"] = {"2026-09-17": ["1.2", "1.20"]}
+    rebuild_verified_history(sample)
+    sample["factors"]["2026-09-17"] = "1.5"
+    with pytest.raises(ResearchMarketError, match="PRICE_BASIS_UNVERIFIED"):
+        rebuild_verified_history(sample)

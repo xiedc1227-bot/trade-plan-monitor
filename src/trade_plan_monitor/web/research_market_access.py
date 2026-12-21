@@ -248,10 +248,10 @@ class ResearchMarketAccess:
             proven = await self._provider_suspensions(symbol, gaps)
             suspended = tuple(sorted({*suspended, *proven}))
         verify_official_bars(tuple(raw), symbol, sessions, suspended)
-        factors, received_at = await self._request(
+        factors, received_at, duplicates = await self._request(
             TushareOperation.DAILY_BARS,
             f"research-factors:{symbol}:{first}:{target}",
-            lambda provider: provider.daily_adjustment_factors(symbol, first, target),
+            lambda provider: provider.research_adjustment_factors(symbol, first, target),
         )
         if target not in factors:
             raise ResearchMarketError("PRICE_BASIS_UNVERIFIED")
@@ -272,6 +272,13 @@ class ResearchMarketAccess:
                 if proven else {}
             ),
             "factors": {day.isoformat(): str(factor) for day, factor in factors.items()},
+            # Research-only provenance: every returned text of a collapsed same-value date.
+            **(
+                {"factorDuplicateEvidence": {
+                    day.isoformat(): list(forms) for day, forms in sorted(duplicates.items())
+                }}
+                if duplicates else {}
+            ),
             "adjustmentAsOf": target.isoformat(),
             "quoteBasisFactor": str(factors[target]),
             "cutoff": cutoff.isoformat(),

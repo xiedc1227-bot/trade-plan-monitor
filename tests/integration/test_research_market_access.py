@@ -1,15 +1,24 @@
 """Exercise the production generation with the same offline SDK as calendar acceptance."""
 
 import asyncio
-from datetime import timedelta
+from datetime import date, datetime, timedelta
+from decimal import Decimal
+from zoneinfo import ZoneInfo
 
 import pandas as pd
 import pytest
 from test_live_pipeline_acceptance import NOW
 from test_production_certification_gate import _composition
 
-from trade_plan_monitor.market_data.tushare import TushareErrorCode, TushareProviderError
-from trade_plan_monitor.market_data.verified_history import ResearchMarketError
+from trade_plan_monitor.market_data.tushare import (
+    TushareErrorCode,
+    TushareMarketDataProvider,
+    TushareProviderError,
+)
+from trade_plan_monitor.market_data.verified_history import (
+    ResearchMarketError,
+    rebuild_verified_history,
+)
 from trade_plan_monitor.runtime.request_control import RequestPriority, TushareOperation
 
 
@@ -404,6 +413,188 @@ def test_blocked_daily_bars_grant_prevents_suspension_request(tmp_path, monkeypa
             await composition.stop()
 
     asyncio.run(scenario())
+
+
+def duplicate_factors(sdk, monkeypatch, extra, *, drop_target=False):
+    """Repeat the target date's adj_factor row with the given textual forms."""
+
+    def factors(**kwargs):
+        sdk.calls.append(("adj_factor", dict(kwargs)))
+        rows = sdk._stock_daily(kwargs)
+        frame = pd.DataFrame({
+            "ts_code": rows["ts_code"], "trade_date": rows["trade_date"], "adj_factor": "1.2",
+        })
+        repeats = pd.DataFrame([
+            {**frame.iloc[-1].to_dict(), "adj_factor": text} for text in extra
+        ])
+        if drop_target:
+            frame, repeats = frame.iloc[:-1], repeats.assign(
+                trade_date=frame.iloc[-2]["trade_date"],
+            )
+        return pd.concat([frame, repeats], ignore_index=True)
+
+    monkeypatch.setattr(sdk, "adj_factor", factors)
+
+
+def test_research_collapses_same_value_duplicate_factors_with_evidence(tmp_path, monkeypatch):
+    async def scenario():
+        composition, sdk, _ = research_composition(tmp_path, monkeypatch)
+        try:
+            await composition._runtime.start()
+            duplicate_factors(sdk, monkeypatch, ["1.20", "1.2", "01.2"])
+            sdk.calls.clear()
+            payload = await composition.research_market_access.fetch("001234.SZ")
+            assert [name for name, _ in sdk.calls] == ["trade_cal", "daily", "adj_factor"]
+            # Sorted with repeats kept; representative is Decimal("01.2") without rounding.
+            assert payload["factorDuplicateEvidence"] == {
+                "2026-09-07": ["01.2", "1.2", "1.2", "1.20"],
+            }
+            assert payload["factors"]["2026-09-07"] == "1.2"
+            assert payload["quoteBasisFactor"] == "1.2"
+            assert len(payload["series"]["bars"]) == 500
+            assert payload["series"]["bars"][-1]["close"] == "6405"
+            # Replay from the frozen evidence reproduces the same verified history.
+            assert rebuild_verified_history(payload) == payload
+        finally:
+            await composition.stop()
+
+    asyncio.run(scenario())
+
+
+def test_research_without_duplicates_omits_duplicate_evidence(tmp_path, monkeypatch):
+    async def scenario():
+        composition, _, _ = research_composition(tmp_path, monkeypatch)
+        try:
+            await composition._runtime.start()
+            payload = await composition.research_market_access.fetch("001234.SZ")
+            assert "factorDuplicateEvidence" not in payload
+        finally:
+            await composition.stop()
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize(
+    ("extra", "drop_target"),
+    [(["1.3"], False), (["1.20", "1.21"], False), (["0"], False), (["NaN"], False),
+     (["1.20"], True)],
+    ids=["conflict", "later-conflict", "zero", "nan", "missing-anchor"],
+)
+def test_research_rejects_conflicting_invalid_or_unanchored_factors(
+    tmp_path, monkeypatch, extra, drop_target,
+):
+    async def scenario():
+        composition, sdk, _ = research_composition(tmp_path, monkeypatch)
+        try:
+            await composition._runtime.start()
+            duplicate_factors(sdk, monkeypatch, extra, drop_target=drop_target)
+            sdk.calls.clear()
+            with pytest.raises((ResearchMarketError, TushareProviderError)) as caught:
+                await composition.research_market_access.fetch("001234.SZ")
+            if drop_target:
+                assert caught.value.code == "PRICE_BASIS_UNVERIFIED"
+                assert [name for name, _ in sdk.calls] == ["trade_cal", "daily", "adj_factor"]
+            else:
+                # Invalid responses keep the controller's existing retry handling.
+                names = [name for name, _ in sdk.calls]
+                assert names[:3] == ["trade_cal", "daily", "adj_factor"]
+                assert set(names[2:]) == {"adj_factor"}
+        finally:
+            await composition.stop()
+
+    asyncio.run(scenario())
+
+
+_SH = ZoneInfo("Asia/Shanghai")
+_RECEIVED = datetime(2026, 9, 7, 16, tzinfo=_SH)
+_DAY = date(2026, 9, 7)
+
+
+class _FactorClient:
+    def __init__(self, rows):
+        self.rows = rows
+        self.calls = 0
+
+    def adj_factor(self, **kwargs):
+        self.calls += 1
+        return pd.DataFrame(self.rows, columns=["ts_code", "trade_date", "adj_factor"])
+
+
+def _provider(rows):
+    observed = []
+    client = _FactorClient(rows)
+    provider = TushareMarketDataProvider(
+        client, now=lambda: _RECEIVED, is_open_on=lambda _: True,
+        adjustment_observer=lambda *args: observed.append(args),
+    )
+    return provider, client, observed
+
+
+_SAME = [("600000.SH", "20260907", value) for value in ("1.2", "1.20", "1.2")]
+_REVERSED = [("600000.SH", "20260907", value) for value in ("1.20", "1.2", "01.2")]
+
+
+def test_research_method_collapses_and_keeps_observer_receipt_and_single_request():
+    provider, client, observed = _provider(_REVERSED)
+    factors, received, duplicates = provider.research_adjustment_factors(
+        "600000.SH", _DAY, _DAY,
+    )
+    assert factors == {_DAY: Decimal("1.2")} and received == _RECEIVED
+    assert str(factors[_DAY]) == "1.2"
+    assert duplicates == {_DAY: ["01.2", "1.2", "1.20"]}
+    assert client.calls == 1
+    assert observed == [("600000.SH", _DAY, _DAY, {_DAY: Decimal("1.2")}, _RECEIVED)]
+
+
+def test_research_collapse_is_independent_of_row_order():
+    results = [
+        _provider(rows)[0].research_adjustment_factors("600000.SH", _DAY, _DAY)[::2]
+        for rows in (_REVERSED, _REVERSED[::-1])
+    ]
+    assert results[0] == results[1]
+    assert str(results[0][0][_DAY]) == str(results[1][0][_DAY]) == "1.2"
+
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [
+        _SAME,
+        _SAME[:2],
+        [*_SAME[:1], ("600000.SH", "20260907", "1.3")],
+    ],
+    ids=["triple", "pair", "conflict"],
+)
+def test_strict_daily_adjustment_factors_still_rejects_any_duplicate(rows):
+    provider, client, observed = _provider(rows)
+    with pytest.raises(TushareProviderError) as caught:
+        provider.daily_adjustment_factors("600000.SH", _DAY, _DAY)
+    assert caught.value.code is TushareErrorCode.INVALID_RESPONSE
+    assert client.calls == 1 and not observed
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [
+        [*_SAME[:1], ("600000.SH", "20260907", "1.3")],
+        [*_SAME, ("600000.SH", "20260907", "1.21")],
+        [*_SAME[:1], ("600000.SH", "20260907", "0")],
+        [*_SAME[:1], ("600000.SH", "20260907", "NaN")],
+        [*_SAME[:1], ("600000.SH", "20260907", "-1.2")],
+        [*_SAME[:1], ("600000.SH", "20260907", "abc")],
+        [*_SAME[:1], ("600001.SH", "20260907", "1.2")],
+        [*_SAME[:1], ("600000.SH", "20260908", "1.2")],
+        [*_SAME[:1], ("600000.SH", "2026-09-07", "1.2")],
+    ],
+    ids=["conflict", "late-conflict", "zero", "nan", "negative", "text", "stock", "date",
+         "bad-date"],
+)
+def test_research_method_rejects_conflicts_and_invalid_rows(rows):
+    provider, client, observed = _provider(rows)
+    with pytest.raises(TushareProviderError) as caught:
+        provider.research_adjustment_factors("600000.SH", _DAY, _DAY)
+    assert caught.value.code is TushareErrorCode.INVALID_RESPONSE
+    assert client.calls == 1 and not observed
 
 
 def test_missing_target_close_never_requests_suspension_proof(tmp_path, monkeypatch):

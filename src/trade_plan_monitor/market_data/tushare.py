@@ -883,31 +883,57 @@ class TushareMarketDataProvider:
 
     def daily_adjustment_factors(self, symbol: str, start: date, end: date):
         """Normalize same-provider factors with receipt proof; no raw-price fallback."""
+        factors, received, _ = self._adjustment_factors(
+            symbol, start, end, collapse_equal=False,
+        )
+        return factors, received
+
+    def research_adjustment_factors(
+        self, symbol: str, start: date, end: date,
+    ) -> tuple[dict[date, Decimal], datetime, dict[date, list[str]]]:
+        """Research-only: collapse Decimal-equal same-date rows, keeping every returned text."""
+        return self._adjustment_factors(symbol, start, end, collapse_equal=True)
+
+    def _adjustment_factors(
+        self, symbol: str, start: date, end: date, *, collapse_equal: bool,
+    ) -> tuple[dict[date, Decimal], datetime, dict[date, list[str]]]:
         symbol = self._validated_symbol(symbol)
         self._validated_date_range(start, end)
         frame = self._adjustment_factor_frame(symbol, start, end)
-        factors = {}
+        factors: dict[date, Decimal] = {}
+        # Only the research path keeps returned texts; the strict path builds no lists.
+        texts: dict[date, list[str]] | None = {} if collapse_equal else None
         for row in frame.to_dict(orient="records"):
             try:
                 day = self._source_date(row["trade_date"])
-                factor = Decimal(str(row["adj_factor"]))
+                text = str(row["adj_factor"])
+                factor = Decimal(text)
                 if (
                     row["ts_code"] != symbol
                     or not start <= day <= end
-                    or day in factors
                     or not factor.is_finite()
                     or factor <= 0
+                    or (day in factors and (not collapse_equal or factor != factors[day]))
                 ):
                     raise ValueError("invalid adjustment factor")
-                factors[day] = factor
+                factors.setdefault(day, factor)
+                if texts is not None:
+                    texts.setdefault(day, []).append(text)
             except _ROW_ERRORS:
                 raise TushareProviderError(
                     TushareErrorCode.INVALID_RESPONSE, "adj_factor"
                 ) from None
+        duplicates: dict[date, list[str]] = {}
+        for day, forms in (texts or {}).items():
+            if len(forms) > 1:
+                # Sorted texts (repeats kept) and an unrounded representative from the
+                # lexicographically first form make the result independent of row order.
+                duplicates[day] = sorted(forms)
+                factors[day] = Decimal(duplicates[day][0])
         received = self._received_at()
         if self._adjustment_observer is not None:
             self._adjustment_observer(symbol, start, end, dict(factors), received)
-        return factors, received
+        return factors, received, duplicates
 
     def daily_adjustment_factor_candidates(
         self, symbol: str, start: date, end: date,
