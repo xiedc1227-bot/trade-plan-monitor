@@ -2,7 +2,9 @@
 
 2026-12-20 (UTC+8) · `feat/quantdinger-m0-infrastructure` · `08df9e4165e0` · V17 / R11
 
-**No live pilot has run.** This register preserves offline readiness evidence by batch. The original records cover the features available at the time. M5 checked switches, contracts, failure recovery and rollback on the candidate. See [integrated acceptance](option2.md). Repeat affected checks before piloting a different build, account, grant or destination.
+**Local P0 technical checks passed. Release signatures are pending.** P1 verified daily data for two stocks. The full batch remains blocked. P2 failed acceptance on stock detail. See §5. P3 produced no usable live reports. See §6. P4 ran in isolation. Live delivery is blocked. See §7. P5 passed in isolation and lacks a usable live report. See §8. The table preserves historical offline evidence. M5 checked switches, contracts, failure recovery and rollback on the earlier candidate. See [integrated acceptance](option2.md). Repeat affected checks before piloting a different build, account, grant or destination.
+
+This page publishes redacted summaries under §10 of the [live integration and acceptance plan](../QuantDinger/quantdinger-live-integration-acceptance.md). Itemized records and evidence remain in the controlled environment.
 
 ## 1. Batch readiness
 
@@ -21,7 +23,7 @@ Each row includes V08, V12 and V17. Migrations also require V16. The candidate w
 
 ## 2. Authorization and delivery evidence
 
-No live calls were authorized. Keep them disabled. Mock market SDK checks covered cold start and denial. See the [source record](option2-sources.md) for the 6 mock endpoints. Models used simulated transports. Live market availability, supplement timeliness, model quality, cost and latency are unverified.
+The original offline batch had no grant for external calls. The limited P1 market grant is recorded in §4. Mock market SDK checks covered cold start and denial. See the [source record](option2-sources.md) for the 6 mock endpoints. Models used simulated transports. That batch did not verify live market availability, supplement timeliness, model quality, cost or latency.
 
 | Channel | Mock | Provider accepted | Test recipient confirmed |
 |---|---|---|---|
@@ -34,3 +36,51 @@ No live calls were authorized. Keep them disabled. Mock market SDK checks covere
 | `DISCORD` | Passed | Unsent | Unconfirmed |
 
 After separate approval, append date, build, scope, masked target and revision, synthetic message ID, attempts, provider receipt and recipient feedback per batch. Record one symbol and available dates for market data. Record model binding, usage, elapsed time, discrepancies and `DRAFT` state. End the pilot there without activation or execution.
+
+## 3. P0 · Environment, configuration and backup
+
+2026-12-20 (UTC+08:00) · `QD-LIVE-P0-001` · `559bb7d437ac`
+
+- Rechecked applicable M0-01–M0-09 and M5-02–M5-04 items plus V08 and V12–V17. LAB, LIVE-R and LIVE-N started and restarted independently with new features off and 0 external business calls. Passed 2068 joint regressions, 2249 frontend unit checks and 40 browser checks.
+- Backed up the original 0031 business database online. The independent restore matched its digest and passed integrity and foreign key checks. The original was not upgraded. Isolated rehearsals covered 0031 → 0032 → 0033 and both verified historical wheels.
+- P0-D4 remains open. The current wheel lacks `favicon.svg`. Local technical checks stand. Retest before distributing the package. At P0 close, P1–P7 live pilots and human signatures were pending.
+
+## 4. P1 · Live market data, evidence snapshots and caching
+
+2026-12-20 (UTC+08:00) · `QD-LIVE-P1-001` → `QD-P1-FACTOR-001` → `QD-LIVE-P1-002` · `559bb7d437ac` plus the research factor fix
+
+- Checked applicable M1-01–M1-06, V01 V02 V08 V12–V17. A-MKT covered only the two sample stocks and calendars. Used 16/20 calls with a minimum interval of 1.35 seconds. Identical same-day factor duplicates caused the initial failures. After preserving duplicate evidence, verified 500 bars per stock through the latest close on 2026-12-18.
+- The isolated database retains 2 series and 8 snapshots. Restarts and local rebuilds made no external calls. L1 off → on reduced body loads per stock from 20 → 1 with identical results. Both stocks had 50% coverage and 0% freshness. Directional conclusions blocked. No activation or delivery.
+- P1-D1 retested. P1-B1–P1-B3 remain open for 10-stock real-time certification, a live F10 suspension sample, performance retest and independent signatures. LAB covered F03 F04 F13 F14 F19 and F10 boundaries. Market authorization ended. Live P2–P7 pilots were disabled at P1 close.
+
+## 5. P2 · Enhanced charts and technical indicators
+
+2026-12-20 (UTC+08:00) · `QD-LIVE-P2-001` · `559bb7d437ac` with P1-D1 remediation
+
+- **P2 failed acceptance.** P2-D1 affects M1C-06. For 3 symbols without a saved plan version, v2 stock detail returned 404 and issued no chart query. Recorded only as requested. LAB controls with inactive versions passed.
+- See the controlled record, §8, for applicable M1C-01–M1C-05, V08 V10 V12 V14–V17 and F12 evidence. Verified 1000 daily bars and 8 snapshots across two stocks. User-approved read-only P0 backup checks supplied 720 one-minute and 144 five-minute bars for 1 stock. Indicators and aggregation passed. Table rows matched at 3 widths. A-MKT, A-AI and A-MSG used 0 calls each. Original database excluded and temporary databases removed.
+- L1 body loads 20 → 1 and revision checks 140 → 140. Shenzhen sample p95 increased in both runs. Default remains off. P2-D1 and real report replay need retesting. At P2 close, live P3–P7 pilots had not run.
+
+## 6. P3 · AI stock research reports
+
+2026-12-20 (UTC+08:00) · `QD-LIVE-P3-001` · `559bb7d437ac` plus P1-D1
+
+- **P3 failed.** P3-D1 affects M2-03. Authorized 1 `deepseek-flash` call for each of the two sample stocks. Both returned HTTP 200 and failed with `RESEARCH_RESPONSE_INVALID`. Live reports generated 0/2. Shenzhen technical analysis and two claims triggered numeric validation. The precise Shanghai rejection reason remains unknown.
+- A-AI 2/2 calls, no retries. Input 7168 (including 128 cache hits), output 2434, total 9602 tokens. Failed jobs lacked usage. Totals came from local provider receipts. A-MKT and A-MSG each used 0 calls. No new plans, positions, alerts or deliveries.
+- See the controlled record, §9, for applicable M2-01–M2-06, V01 V02 V05–V08 V10 V12 V14–V17, F07 F08 checks. Only the 3 simulated LAB reports changed from `BUY/90` to `HOLD/35`, with 6/6 retained claims traceable. P3-B1 requires new preview and budget approval to retest live reports, two versions of one stock and chart navigation. P2-D1 remains open. At P3 close, P4–P7 had not run. P5 lacks a live report.
+
+## 7. P4 · Multi-channel notifications
+
+2026-12-20 (UTC+08:00) · `QD-LIVE-P4-001` · LIVE-N at `559bb7d437ac`, LAB plus P1-D1
+
+- **Live P4 delivery blocked.** The user limited this run to isolated checks. LIVE-N had 0 targets or sends. A-MSG, A-MKT and A-AI each used 0 calls. P4-B1 live test receipts 0/7, P4-B2 natural-event receipts 0/7. Neither was attempted. No release approval.
+- See the controlled record, §10, for applicable M2N-01–M2N-12, V06 V07 V08 V11 V12 V16 V17, F05 F06 F09 F16 F17 F18 checks. On v1 and v2 each, 7 mock tests and 10 simulated business deliveries matched expectations. Independent browser integration triggered 1 mock Webhook after explicit confirmation. The target stayed disabled after shutdown and restart.
+- P4-R1 concerns in-flight synthetic test mail. Disabling global delivery or the target during mock SMTP login still allowed confirmed test content to be submitted in 4/4 cases across ports 465 and 587. Subsequent requests were blocked. Post-login checks passed for business events. At P4 close, P5–P7 had not run and P5 lacked a live report.
+
+## 8. P5 · Trading plan proposals and workbench import
+
+2026-12-20 (UTC+08:00) · `QD-LIVE-P5-001` · `559bb7d437ac` plus P1-D1
+
+- **Isolated checks passed. Live flow blocked.** The user authorized isolated checks only. The P3 backup contained 0 usable reports. D1 prechecks on the snapshot date found both symbols unregistered with unknown sellable quantities. Live D2–D7 did not run. A-MKT, A-AI and A-MSG used 0 calls each.
+- See the controlled record, §11, for M3-01–M3-06, M4-01–M4-06, V01–V09 V12 V14–V17, F01 F02 F15. In browser checks against the local LAB backend, automatic saving of section A and confirmed saving after editing each produced 1 independent `DRAFT`. Both stayed unreviewed and inactive after restart. All 13 mutations and 4 stale requests were blocked without draft writes.
+- P5-B1 awaits a valid P3 report, eligible candidates, business review and per-call authorization. P5-B2 ordinary rules need separate approval and retesting. P6 and P7 have not run.
