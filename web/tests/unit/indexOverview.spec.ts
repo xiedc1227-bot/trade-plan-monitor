@@ -32,13 +32,14 @@ function mountStrip(overview: ReturnType<typeof overviewFixture> | null) {
 }
 
 describe("atomic index overview", () => {
-  it("explains a missed target and labels the stored close, turnover and accessible chart by their actual date", async () => {
+  it("labels the cached close by its actual date without a separate missing-data notice", async () => {
     const overview = storedClose();
     overview.indexes[1]!.dataStatus = "UNVERIFIED";
     expect(isMarketIndexOverview(overview)).toBe(true);
     const wrapper = mountStrip(overview);
     expect(wrapper.get("#market-index-strip-title").text()).toContain("2026-10-09");
-    expect(wrapper.text()).toContain("10月12日数据尚未到齐，显示上次已存收盘");
+    expect(wrapper.find(".index-strip__header [role='status']").exists()).toBe(false);
+    expect(wrapper.text()).not.toMatch(/数据尚未到齐|显示上次已存/);
     expect(wrapper.text()).not.toMatch(/今日|当前|实时|预测|9\.90万亿/);
     expect(wrapper.get('[data-testid="market-index-health"]').text()).toContain("已缓存");
     expect(wrapper.get(".market-index-trend-card__primary-fact dt").text()).toBe("收盘");
@@ -95,7 +96,9 @@ describe("atomic index overview", () => {
     await flushPromises();
     expect(result.cached.value).toBe(false);
     await wrapper.setProps({ overview: result.overview.value, overviewCached: result.cached.value });
-    expect(wrapper.text()).toContain("10月12日数据尚未到齐");
+    expect(wrapper.get("#market-index-strip-title").text()).toContain("2026-10-09");
+    expect(wrapper.get('[data-testid="market-index-health"]').text()).toContain("已缓存");
+    expect(wrapper.text()).not.toMatch(/数据尚未到齐|显示上次已存/);
     wrapper.unmount();
     owner.unmount();
   });
@@ -108,6 +111,7 @@ describe("atomic index overview", () => {
     overview.marketTurnover!.completedBucketAt = "2026-10-12T10:10:00+08:00";
     for (const item of overview.indexes) item.dataStatus = "UNVERIFIED";
     const wrapper = mountStrip(overview);
+    expect(wrapper.text()).toContain("交易日历待确认");
     expect(wrapper.text()).toContain("数据待核验");
     expect(wrapper.text()).toContain("暂无成交额数据");
     expect(wrapper.text()).not.toMatch(/尚未到齐|1\.20万亿|今日|预测/);
