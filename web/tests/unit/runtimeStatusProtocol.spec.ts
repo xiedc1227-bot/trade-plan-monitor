@@ -48,6 +48,7 @@ describe("isolated monitor v2 protocol", () => {
     "plan-activations", "plan-deactivations", "position-lots", "position-lot-closures",
     "position-inventory-closures", "position-inventory-confirmations", "manual-event-risk-confirmations",
     "alert-acknowledgements", "diagnostic-evaluations", "system/legacy-plan-invalidation",
+    "system/interruption-review",
   ])("preflights every %s submission and identical retry, retaining the idempotency key", async (path) => {
     const requests: Request[] = [];
     const fetchImplementation: typeof fetch = vi.fn(async (input, init) => {
@@ -84,9 +85,9 @@ describe("isolated monitor v2 protocol", () => {
     expect(fetchImplementation).toHaveBeenCalledTimes(1);
   });
 
-  it("leaves the read-only legacy maintenance preview unguarded", async () => {
+  it.each(["legacy-plan-invalidation", "interruption-review"])("leaves the read-only %s preview unguarded", async (path) => {
     const fetchImplementation = vi.fn(async () => response({}, null));
-    await createMonitorProtocol({ origin, fetchImplementation, validateHealth }).fetch("/api/v1/system/legacy-plan-invalidation");
+    await createMonitorProtocol({ origin, fetchImplementation, validateHealth }).fetch(`/api/v1/system/${path}`);
     expect(fetchImplementation).toHaveBeenCalledTimes(1);
   });
 

@@ -208,7 +208,8 @@ def test_openapi_contains_only_approved_paths_and_public_error_schemas() -> None
     generator = _load_generator()
     current = generator.build_openapi_document()
     assert set(current["paths"]) == APPROVED_PATHS | MTS_PATHS | {
-        CALENDAR_PATH, COVERAGE_PATH, READINESS_PATH,
+        CALENDAR_PATH, COVERAGE_PATH, READINESS_PATH, "/api/v1/system/close-history",
+        "/api/v1/system/interruption-review",
     }
     document = source_coverage_projection(current)
 

@@ -4,6 +4,15 @@
 > Governing proposal: `runtime-recovery-plan.md`. Original D1–D7/A01–A12 and D8/A13 are approved; D9/A14 business intent is confirmed, but its API awaits review.
 > Future assignments follow proposal section 2: `gpt-6-astra` / `xhigh` for architecture, adversarial review and difficult failures; `gpt-6-sol` / `high` for bounded implementation and `gpt-6-sol` / `medium` for settled documentation. Historical execution records retain their actual model/effort. Each checkpoint review is evidence only when performed.
 
+## D8/A13 revision · Review interruptions over 120 hours
+
+The 2026-09-30 gates and V1d below document the original implementation. The revised [D8/A13](runtime-recovery-plan.md) supersedes automatic expiry. Use the following acceptance cases for this revision.
+
+- At exactly 120 hours, allow normal recovery checks. At 120 hours plus 1 microsecond, retain active plans of both families and enter `BLOCKED` with `INTERRUPTION_REVIEW_REQUIRED`. Skip confirmation when there are no active plans. Keep the existing blocks for unknown or invalid heartbeat evidence.
+- Verify local reads, frozen heartbeat and unchanged positions, pending closes and queued alerts across repeated starts. No provider calls, evaluations, alert dispatch or ordinary writes may occur during the pause.
+- Review the plan, actual holdings and missed closes in System Health. Check `GET /api/v1/system/interruption-review` and the explicit checkbox before `POST /api/v1/system/interruption-review`. Verify that confirmation writes only audit evidence. Recheck admission on safe restart that same day in `Asia/Shanghai`. Require a new review after a date, heartbeat, plan revision or position revision change. Keep historical gaps visible and never authorize a past trade.
+- Use synthetic fixtures and temporary databases. Check wake after prolonged sleep, restart without confirmation, unchanged legacy invalidations and readiness checks after confirmed restart. The historical report does not certify this revision.
+
 ## Execution rules
 
 ### Current delivery order — updated 2026-09-30
@@ -229,7 +238,7 @@ Current implementation handoff: alerts are not executions; only manual registrat
 
 ### Five-day scope amendment — 2026-09-23
 
-- [x] **V1d — Complete approved D8/A13 offline implementation.** Exact 120-hour admission, durable 30-second legal-owner heartbeat, idempotent all-plan expiry, missing-heartbeat preview/fingerprint/separate confirmation, holdings/history preservation, invalidation/send suppression and rollback/kill/restart tests pass in the final full gate. Corrupt/future liveness remains blocked for investigation. Unclassifiable old alerts retain sanitized audit without invented receipts; sweep failures log `ALERT_SWEEP_FAILED`, preserve the cursor and retry without stopping liveness. The old additional alert-review workflow/Web maintenance-status suggestions are not approved D8/A13 or RS04 contracts and are not implemented or added to this refactor. [Evidence and limits](https://github.com/xiedc1227-bot/trade-plan-monitor/blob/880c76fecfbf002bbc1b73d717c54d542429e7e8/docs/verification/2026-09-30-runtime-recovery-final-gate.md). No user-database bulk expiry was performed.
+- [x] **V1d — Original D8/A13 offline implementation. Automatic expiry superseded.** Exact 120-hour admission, durable 30-second legal-owner heartbeat, idempotent all-plan expiry, missing-heartbeat preview/fingerprint/separate confirmation, holdings/history preservation, invalidation/send suppression and rollback/kill/restart tests pass in the final full gate. Corrupt/future liveness remains blocked for investigation. Unclassifiable old alerts retain sanitized audit without invented receipts; sweep failures log `ALERT_SWEEP_FAILED`, preserve the cursor and retry without stopping liveness. The old additional alert-review workflow/Web maintenance-status suggestions are not approved D8/A13 or RS04 contracts and are not implemented or added to this refactor. [Evidence and limits](https://github.com/xiedc1227-bot/trade-plan-monitor/blob/880c76fecfbf002bbc1b73d717c54d542429e7e8/docs/verification/2026-09-30-runtime-recovery-final-gate.md). No user-database bulk expiry was performed.
 - [ ] **V2a — Review D9/A14 alert-page action contract.** Keep risk and sell signals separate; distinguish read acknowledgment, not-sold and actual-quantity sold. Reuse the inventory-closure boundary with idempotency and audit, then test stale alert, partial sale and repeated confirmation. Implement after the five-day admission decision, without changing evaluator rules.
 
 ### Completed scoped outcome: one provable missed close

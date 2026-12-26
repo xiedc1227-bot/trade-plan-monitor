@@ -117,6 +117,7 @@ from trade_plan_monitor.state.events import (
     MonitorEventType,
     monitor_event_id,
 )
+from trade_plan_monitor.state.interruption_review import InterruptionReviewRequired
 from trade_plan_monitor.state.models import EvaluationKind, SymbolHealthStatus
 from trade_plan_monitor.state.projections import ProjectionIdentityConflictError
 from trade_plan_monitor.state.repositories import (
@@ -3369,10 +3370,14 @@ class RuntimeLifecycleService:
             )
             try:
                 await self._invoke(self._liveness_owner.admit)
-            except LegacyPlansRequireReview:
+            except (LegacyPlansRequireReview, InterruptionReviewRequired) as review:
                 self._status = RuntimeServiceStatus.BLOCKED
                 self._read_only = True
-                self._block_reason = "LEGACY_PLANS_REQUIRE_REVIEW"
+                self._block_reason = (
+                    "INTERRUPTION_REVIEW_REQUIRED"
+                    if isinstance(review, InterruptionReviewRequired)
+                    else "LEGACY_PLANS_REQUIRE_REVIEW"
+                )
                 self._startup_result = RuntimeStartupResult(
                     status=RuntimeServiceStatus.BLOCKED,
                     read_only=True,
@@ -3882,7 +3887,14 @@ class RuntimeLifecycleService:
             return
         if self._progress is not None and self._progress_bootstrap_completed:
             while not shutdown_event.is_set():
-                self._reconsider_progress(after=self._last_deadline_at, include_market=False)
+                if self._block_reason == "INTERRUPTION_REVIEW_REQUIRED":
+                    # The paused generation has no scheduler work or market dependencies.
+                    token = self.begin_progress_step(timeout_seconds=30)
+                    self.complete_progress_step(
+                        token, next_wake_at=self._clock.now() + timedelta(seconds=30),
+                    )
+                else:
+                    self._reconsider_progress(after=self._last_deadline_at, include_market=False)
                 outcome = await self._retry_wait(shutdown_event, 30)
                 if outcome is _RetryWaitOutcome.SHUTDOWN:
                     return

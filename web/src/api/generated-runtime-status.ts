@@ -1143,7 +1143,7 @@ export type CalendarScopeView = {
   kind: "CALENDAR";
   nextRetryAt: (string) | (null);
   progress: components["schemas"]["ScopeProgressView"];
-  reasonCode: ("RUNTIME_STARTING" | "RUNTIME_STOPPING" | "RUNTIME_STOPPED" | "RUNTIME_FAULT" | "COORDINATOR_STALLED" | "STORAGE_UNAVAILABLE" | "BEFORE_FIRST_MINUTE" | "SESSION_BREAK" | "SESSION_CLOSED" | "NO_ACTIVE_PLANS" | "AWAITING_FIRST_EVALUATION" | "CALENDAR_UNKNOWN" | "REFERENCE_PENDING" | "COVERAGE_INCOMPLETE" | "CLOSE_PENDING" | "PUBLICATION_PENDING" | "PROVIDER_UNAVAILABLE" | "RATE_LIMITED" | "CREDENTIAL_MISSING" | "PERMISSION_DENIED" | "SEMANTICS_INCOMPATIBLE" | "CONFIGURATION_INVALID" | "HISTORY_UNAVAILABLE" | "STATE_UNAVAILABLE" | "GENERATION_CHANGED" | "NEEDS_RESTART" | "LEGACY_PLANS_REQUIRE_REVIEW" | "SCOPED_DEPENDENCY_FAILURE") | (null);
+  reasonCode: ("RUNTIME_STARTING" | "RUNTIME_STOPPING" | "RUNTIME_STOPPED" | "RUNTIME_FAULT" | "COORDINATOR_STALLED" | "STORAGE_UNAVAILABLE" | "BEFORE_FIRST_MINUTE" | "SESSION_BREAK" | "SESSION_CLOSED" | "NO_ACTIVE_PLANS" | "AWAITING_FIRST_EVALUATION" | "CALENDAR_UNKNOWN" | "REFERENCE_PENDING" | "COVERAGE_INCOMPLETE" | "CLOSE_PENDING" | "PUBLICATION_PENDING" | "PROVIDER_UNAVAILABLE" | "RATE_LIMITED" | "CREDENTIAL_MISSING" | "PERMISSION_DENIED" | "SEMANTICS_INCOMPATIBLE" | "CONFIGURATION_INVALID" | "HISTORY_UNAVAILABLE" | "STATE_UNAVAILABLE" | "GENERATION_CHANGED" | "NEEDS_RESTART" | "LEGACY_PLANS_REQUIRE_REVIEW" | "INTERRUPTION_REVIEW_REQUIRED" | "SCOPED_DEPENDENCY_FAILURE") | (null);
   requiredTarget: ((components["schemas"]["IntradayTargetView"] & { kind: "INTRADAY" }) | (components["schemas"]["OfficialCloseTargetView"] & { kind: "OFFICIAL_CLOSE" })) | (null);
   scopeKey: string;
   status: "WAITING" | "RECOVERING" | "READY" | "BLOCKED";
@@ -1439,6 +1439,20 @@ export type CertifiedDailyBar = {
 export type ChannelErrorCode = "WEBHOOK_DISABLED" | "CONSOLE_WRITE_FAILED" | "WEBHOOK_TIMEOUT" | "WEBHOOK_TRANSPORT" | "UNSAFE_REDIRECT" | "WEBHOOK_REJECTED" | "WEBHOOK_TRANSIENT" | "CHANNEL_FAILURE";
 
 export type ClauseDisposition = "MAPPED" | "UNRESOLVED" | "UNSUPPORTED";
+
+export type CloseHistoryResponse = {
+  observedAt: string;
+  rows: Array<components["schemas"]["CloseHistoryRow"]>;
+};
+
+export type CloseHistoryRow = {
+  dueCount: number;
+  incomplete: Array<string>;
+  late: Array<string>;
+  missing: Array<string>;
+  symbol: string;
+  unknownCalendar: Array<string>;
+};
 
 export type CloseOverviewView = {
   lastSession: (string) | (null);
@@ -3514,10 +3528,26 @@ export type IndexScopeView = {
   kind: "INDEX";
   nextRetryAt: (string) | (null);
   progress: components["schemas"]["ScopeProgressView"];
-  reasonCode: ("RUNTIME_STARTING" | "RUNTIME_STOPPING" | "RUNTIME_STOPPED" | "RUNTIME_FAULT" | "COORDINATOR_STALLED" | "STORAGE_UNAVAILABLE" | "BEFORE_FIRST_MINUTE" | "SESSION_BREAK" | "SESSION_CLOSED" | "NO_ACTIVE_PLANS" | "AWAITING_FIRST_EVALUATION" | "CALENDAR_UNKNOWN" | "REFERENCE_PENDING" | "COVERAGE_INCOMPLETE" | "CLOSE_PENDING" | "PUBLICATION_PENDING" | "PROVIDER_UNAVAILABLE" | "RATE_LIMITED" | "CREDENTIAL_MISSING" | "PERMISSION_DENIED" | "SEMANTICS_INCOMPATIBLE" | "CONFIGURATION_INVALID" | "HISTORY_UNAVAILABLE" | "STATE_UNAVAILABLE" | "GENERATION_CHANGED" | "NEEDS_RESTART" | "LEGACY_PLANS_REQUIRE_REVIEW" | "SCOPED_DEPENDENCY_FAILURE") | (null);
+  reasonCode: ("RUNTIME_STARTING" | "RUNTIME_STOPPING" | "RUNTIME_STOPPED" | "RUNTIME_FAULT" | "COORDINATOR_STALLED" | "STORAGE_UNAVAILABLE" | "BEFORE_FIRST_MINUTE" | "SESSION_BREAK" | "SESSION_CLOSED" | "NO_ACTIVE_PLANS" | "AWAITING_FIRST_EVALUATION" | "CALENDAR_UNKNOWN" | "REFERENCE_PENDING" | "COVERAGE_INCOMPLETE" | "CLOSE_PENDING" | "PUBLICATION_PENDING" | "PROVIDER_UNAVAILABLE" | "RATE_LIMITED" | "CREDENTIAL_MISSING" | "PERMISSION_DENIED" | "SEMANTICS_INCOMPATIBLE" | "CONFIGURATION_INVALID" | "HISTORY_UNAVAILABLE" | "STATE_UNAVAILABLE" | "GENERATION_CHANGED" | "NEEDS_RESTART" | "LEGACY_PLANS_REQUIRE_REVIEW" | "INTERRUPTION_REVIEW_REQUIRED" | "SCOPED_DEPENDENCY_FAILURE") | (null);
   requiredTarget: ((components["schemas"]["IntradayTargetView"] & { kind: "INTRADAY" }) | (components["schemas"]["OfficialCloseTargetView"] & { kind: "OFFICIAL_CLOSE" })) | (null);
   scopeKey: string;
   status: "WAITING" | "RECOVERING" | "READY" | "BLOCKED";
+};
+
+export type InterruptionReviewCommand = {
+  confirmation: "CONFIRM_INTERRUPTION_REVIEW";
+  fingerprint: string;
+};
+
+export type InterruptionReviewResponse = {
+  confirmed: boolean;
+  fingerprint: string;
+  lastAliveAt: string;
+  plans: Array<components["schemas"]["LegacyPlanItemView"]>;
+};
+
+export type InterruptionReviewResult = {
+  restartRequired?: true;
 };
 
 export type IntradayDiagnosticIdentityView = {
@@ -5122,7 +5152,7 @@ export type PlanScopeView = {
   planVersionId: string;
   progress: components["schemas"]["ScopeProgressView"];
   readOnly: boolean;
-  reasonCode: ("RUNTIME_STARTING" | "RUNTIME_STOPPING" | "RUNTIME_STOPPED" | "RUNTIME_FAULT" | "COORDINATOR_STALLED" | "STORAGE_UNAVAILABLE" | "BEFORE_FIRST_MINUTE" | "SESSION_BREAK" | "SESSION_CLOSED" | "NO_ACTIVE_PLANS" | "AWAITING_FIRST_EVALUATION" | "CALENDAR_UNKNOWN" | "REFERENCE_PENDING" | "COVERAGE_INCOMPLETE" | "CLOSE_PENDING" | "PUBLICATION_PENDING" | "PROVIDER_UNAVAILABLE" | "RATE_LIMITED" | "CREDENTIAL_MISSING" | "PERMISSION_DENIED" | "SEMANTICS_INCOMPATIBLE" | "CONFIGURATION_INVALID" | "HISTORY_UNAVAILABLE" | "STATE_UNAVAILABLE" | "GENERATION_CHANGED" | "NEEDS_RESTART" | "LEGACY_PLANS_REQUIRE_REVIEW" | "SCOPED_DEPENDENCY_FAILURE") | (null);
+  reasonCode: ("RUNTIME_STARTING" | "RUNTIME_STOPPING" | "RUNTIME_STOPPED" | "RUNTIME_FAULT" | "COORDINATOR_STALLED" | "STORAGE_UNAVAILABLE" | "BEFORE_FIRST_MINUTE" | "SESSION_BREAK" | "SESSION_CLOSED" | "NO_ACTIVE_PLANS" | "AWAITING_FIRST_EVALUATION" | "CALENDAR_UNKNOWN" | "REFERENCE_PENDING" | "COVERAGE_INCOMPLETE" | "CLOSE_PENDING" | "PUBLICATION_PENDING" | "PROVIDER_UNAVAILABLE" | "RATE_LIMITED" | "CREDENTIAL_MISSING" | "PERMISSION_DENIED" | "SEMANTICS_INCOMPATIBLE" | "CONFIGURATION_INVALID" | "HISTORY_UNAVAILABLE" | "STATE_UNAVAILABLE" | "GENERATION_CHANGED" | "NEEDS_RESTART" | "LEGACY_PLANS_REQUIRE_REVIEW" | "INTERRUPTION_REVIEW_REQUIRED" | "SCOPED_DEPENDENCY_FAILURE") | (null);
   requiredTarget: ((components["schemas"]["IntradayTargetView"] & { kind: "INTRADAY" }) | (components["schemas"]["OfficialCloseTargetView"] & { kind: "OFFICIAL_CLOSE" })) | (null);
   scopeKey: string;
   status: "WAITING" | "RECOVERING" | "READY" | "BLOCKED";
@@ -5494,7 +5524,7 @@ export type ProviderScopeView = {
   kind: "PROVIDER";
   nextRetryAt: (string) | (null);
   progress: components["schemas"]["ScopeProgressView"];
-  reasonCode: ("RUNTIME_STARTING" | "RUNTIME_STOPPING" | "RUNTIME_STOPPED" | "RUNTIME_FAULT" | "COORDINATOR_STALLED" | "STORAGE_UNAVAILABLE" | "BEFORE_FIRST_MINUTE" | "SESSION_BREAK" | "SESSION_CLOSED" | "NO_ACTIVE_PLANS" | "AWAITING_FIRST_EVALUATION" | "CALENDAR_UNKNOWN" | "REFERENCE_PENDING" | "COVERAGE_INCOMPLETE" | "CLOSE_PENDING" | "PUBLICATION_PENDING" | "PROVIDER_UNAVAILABLE" | "RATE_LIMITED" | "CREDENTIAL_MISSING" | "PERMISSION_DENIED" | "SEMANTICS_INCOMPATIBLE" | "CONFIGURATION_INVALID" | "HISTORY_UNAVAILABLE" | "STATE_UNAVAILABLE" | "GENERATION_CHANGED" | "NEEDS_RESTART" | "LEGACY_PLANS_REQUIRE_REVIEW" | "SCOPED_DEPENDENCY_FAILURE") | (null);
+  reasonCode: ("RUNTIME_STARTING" | "RUNTIME_STOPPING" | "RUNTIME_STOPPED" | "RUNTIME_FAULT" | "COORDINATOR_STALLED" | "STORAGE_UNAVAILABLE" | "BEFORE_FIRST_MINUTE" | "SESSION_BREAK" | "SESSION_CLOSED" | "NO_ACTIVE_PLANS" | "AWAITING_FIRST_EVALUATION" | "CALENDAR_UNKNOWN" | "REFERENCE_PENDING" | "COVERAGE_INCOMPLETE" | "CLOSE_PENDING" | "PUBLICATION_PENDING" | "PROVIDER_UNAVAILABLE" | "RATE_LIMITED" | "CREDENTIAL_MISSING" | "PERMISSION_DENIED" | "SEMANTICS_INCOMPATIBLE" | "CONFIGURATION_INVALID" | "HISTORY_UNAVAILABLE" | "STATE_UNAVAILABLE" | "GENERATION_CHANGED" | "NEEDS_RESTART" | "LEGACY_PLANS_REQUIRE_REVIEW" | "INTERRUPTION_REVIEW_REQUIRED" | "SCOPED_DEPENDENCY_FAILURE") | (null);
   requiredTarget: ((components["schemas"]["IntradayTargetView"] & { kind: "INTRADAY" }) | (components["schemas"]["OfficialCloseTargetView"] & { kind: "OFFICIAL_CLOSE" })) | (null);
   scopeKey: string;
   status: "WAITING" | "RECOVERING" | "READY" | "BLOCKED";
@@ -6168,7 +6198,7 @@ export type RuntimeStatusView = {
   mode: "RECOVERING" | "MONITORING" | "STANDBY" | "DEGRADED" | "BLOCKED";
   nextRetryAt: (string) | (null);
   nextWakeAt: (string) | (null);
-  reasonCode: ("RUNTIME_STARTING" | "RUNTIME_STOPPING" | "RUNTIME_STOPPED" | "RUNTIME_FAULT" | "COORDINATOR_STALLED" | "STORAGE_UNAVAILABLE" | "BEFORE_FIRST_MINUTE" | "SESSION_BREAK" | "SESSION_CLOSED" | "NO_ACTIVE_PLANS" | "AWAITING_FIRST_EVALUATION" | "CALENDAR_UNKNOWN" | "REFERENCE_PENDING" | "COVERAGE_INCOMPLETE" | "CLOSE_PENDING" | "PUBLICATION_PENDING" | "PROVIDER_UNAVAILABLE" | "RATE_LIMITED" | "CREDENTIAL_MISSING" | "PERMISSION_DENIED" | "SEMANTICS_INCOMPATIBLE" | "CONFIGURATION_INVALID" | "HISTORY_UNAVAILABLE" | "STATE_UNAVAILABLE" | "GENERATION_CHANGED" | "NEEDS_RESTART" | "LEGACY_PLANS_REQUIRE_REVIEW" | "SCOPED_DEPENDENCY_FAILURE") | (null);
+  reasonCode: ("RUNTIME_STARTING" | "RUNTIME_STOPPING" | "RUNTIME_STOPPED" | "RUNTIME_FAULT" | "COORDINATOR_STALLED" | "STORAGE_UNAVAILABLE" | "BEFORE_FIRST_MINUTE" | "SESSION_BREAK" | "SESSION_CLOSED" | "NO_ACTIVE_PLANS" | "AWAITING_FIRST_EVALUATION" | "CALENDAR_UNKNOWN" | "REFERENCE_PENDING" | "COVERAGE_INCOMPLETE" | "CLOSE_PENDING" | "PUBLICATION_PENDING" | "PROVIDER_UNAVAILABLE" | "RATE_LIMITED" | "CREDENTIAL_MISSING" | "PERMISSION_DENIED" | "SEMANTICS_INCOMPATIBLE" | "CONFIGURATION_INVALID" | "HISTORY_UNAVAILABLE" | "STATE_UNAVAILABLE" | "GENERATION_CHANGED" | "NEEDS_RESTART" | "LEGACY_PLANS_REQUIRE_REVIEW" | "INTERRUPTION_REVIEW_REQUIRED" | "SCOPED_DEPENDENCY_FAILURE") | (null);
   scopes: Array<(components["schemas"]["PlanScopeView"] & { kind: "PLAN" }) | (components["schemas"]["IndexScopeView"] & { kind: "INDEX" }) | (components["schemas"]["ProviderScopeView"] & { kind: "PROVIDER" }) | (components["schemas"]["CalendarScopeView"] & { kind: "CALENDAR" })>;
 };
 
@@ -6577,7 +6607,7 @@ export type UnavailablePlanEntryView = {
   planHash: string;
   planVersionId: string;
   projectionState: "WAITING" | "RECOVERING" | "BLOCKED";
-  reasonCode: "RUNTIME_STARTING" | "RUNTIME_STOPPING" | "RUNTIME_STOPPED" | "RUNTIME_FAULT" | "COORDINATOR_STALLED" | "STORAGE_UNAVAILABLE" | "BEFORE_FIRST_MINUTE" | "SESSION_BREAK" | "SESSION_CLOSED" | "NO_ACTIVE_PLANS" | "AWAITING_FIRST_EVALUATION" | "CALENDAR_UNKNOWN" | "REFERENCE_PENDING" | "COVERAGE_INCOMPLETE" | "CLOSE_PENDING" | "PUBLICATION_PENDING" | "PROVIDER_UNAVAILABLE" | "RATE_LIMITED" | "CREDENTIAL_MISSING" | "PERMISSION_DENIED" | "SEMANTICS_INCOMPATIBLE" | "CONFIGURATION_INVALID" | "HISTORY_UNAVAILABLE" | "STATE_UNAVAILABLE" | "GENERATION_CHANGED" | "NEEDS_RESTART" | "LEGACY_PLANS_REQUIRE_REVIEW" | "SCOPED_DEPENDENCY_FAILURE";
+  reasonCode: "RUNTIME_STARTING" | "RUNTIME_STOPPING" | "RUNTIME_STOPPED" | "RUNTIME_FAULT" | "COORDINATOR_STALLED" | "STORAGE_UNAVAILABLE" | "BEFORE_FIRST_MINUTE" | "SESSION_BREAK" | "SESSION_CLOSED" | "NO_ACTIVE_PLANS" | "AWAITING_FIRST_EVALUATION" | "CALENDAR_UNKNOWN" | "REFERENCE_PENDING" | "COVERAGE_INCOMPLETE" | "CLOSE_PENDING" | "PUBLICATION_PENDING" | "PROVIDER_UNAVAILABLE" | "RATE_LIMITED" | "CREDENTIAL_MISSING" | "PERMISSION_DENIED" | "SEMANTICS_INCOMPATIBLE" | "CONFIGURATION_INVALID" | "HISTORY_UNAVAILABLE" | "STATE_UNAVAILABLE" | "GENERATION_CHANGED" | "NEEDS_RESTART" | "LEGACY_PLANS_REQUIRE_REVIEW" | "INTERRUPTION_REVIEW_REQUIRED" | "SCOPED_DEPENDENCY_FAILURE";
   scope: components["schemas"]["PlanScopeView"];
   symbol: string;
 };
@@ -7255,6 +7285,8 @@ export interface components {
     CertifiedDailyBar: CertifiedDailyBar;
     ChannelErrorCode: ChannelErrorCode;
     ClauseDisposition: ClauseDisposition;
+    CloseHistoryResponse: CloseHistoryResponse;
+    CloseHistoryRow: CloseHistoryRow;
     CloseOverviewView: CloseOverviewView;
     CloseScheduleView: CloseScheduleView;
     CollectionAttemptView: CollectionAttemptView;
@@ -7464,6 +7496,9 @@ export interface components {
     IndexConditionEvidenceView: IndexConditionEvidenceView;
     IndexConditionProgressView: IndexConditionProgressView;
     IndexScopeView: IndexScopeView;
+    InterruptionReviewCommand: InterruptionReviewCommand;
+    InterruptionReviewResponse: InterruptionReviewResponse;
+    InterruptionReviewResult: InterruptionReviewResult;
     IntradayDiagnosticIdentityView: IntradayDiagnosticIdentityView;
     IntradayEvaluationTarget: IntradayEvaluationTarget;
     IntradayTargetView: IntradayTargetView;
@@ -14325,6 +14360,229 @@ export interface paths {
         "200": {
           content: {
             "application/json": components["schemas"]["SymbolEventPage"];
+          };
+        };
+        "400": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "401": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "403": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "404": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "405": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "409": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "413": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "429": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "500": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "503": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/v1/system/close-history": {
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["CloseHistoryResponse"];
+          };
+        };
+        "400": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "401": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "403": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "404": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "405": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "409": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "413": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "429": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "500": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "503": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/v1/system/interruption-review": {
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["InterruptionReviewResponse"];
+          };
+        };
+        "400": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "401": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "403": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "404": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "405": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "409": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "413": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "429": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "500": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        "503": {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+    post: {
+      parameters: {
+        query?: never;
+        header: {
+          "X-Monitor-Contract-Version": "2";
+        };
+        path?: never;
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["InterruptionReviewCommand"];
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["InterruptionReviewResult"];
           };
         };
         "400": {

@@ -759,6 +759,8 @@ def _plan_scope(session, authority, evidence, plan, detail, pointer, result, obs
         if complete
         else ("AWAITING_FIRST_EVALUATION" if evidence is None else evidence.pending_reason)
     )
+    if authority.block_reason == "INTERRUPTION_REVIEW_REQUIRED":
+        status, reason = "BLOCKED", authority.block_reason
     scope = views.PlanScopeView(
         scope_key=f"plan:{plan.symbol}",
         kind="PLAN",
@@ -1067,6 +1069,9 @@ def _condition_entry(session, authority, evidence, plan, detail, pointer, observ
         if desired.kind == "INTRADAY"
         else views.OfficialCloseTargetView(kind="OFFICIAL_CLOSE", trade_date=desired.trade_date)
     )
+    paused = authority.block_reason == "INTERRUPTION_REVIEW_REQUIRED"
+    if paused:
+        status, reason = "BLOCKED", authority.block_reason
     scope = views.PlanScopeView(
         scope_key="plan:" + plan.symbol,
         kind="PLAN",
@@ -1085,14 +1090,17 @@ def _condition_entry(session, authority, evidence, plan, detail, pointer, observ
         read_only=not current or target is None,
     )
     runtime = display if bound else None
+    overview = close_overview(
+        session, plan=plan, activated_at=pointer.activated_at, observed=observed,
+        display_bar=None if evidence is None else evidence.display_close, runtime=display,
+    )
+    if paused and overview is not None:
+        overview = overview.model_copy(update={"next_judgment": None})
     common = dict(
         symbol=plan.symbol,
         name=plan.name,
         plan_family="CONDITION_PLAN",
-        close_overview=close_overview(
-            session, plan=plan, activated_at=pointer.activated_at, observed=observed,
-            display_bar=None if evidence is None else evidence.display_close, runtime=display,
-        ),
+        close_overview=overview,
         plan_version_id=UUID(detail.id),
         plan_hash=detail.plan_hash,
         activation_revision=pointer.revision,

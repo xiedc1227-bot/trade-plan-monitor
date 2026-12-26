@@ -12,7 +12,7 @@ _READ_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 
 
 def enforce_blocked_read_only(connection: HTTPConnection) -> None:
-    """Reject ordinary mutations while legacy plans await explicit invalidation."""
+    """Allow only the matching maintenance action and non-persisting plan preview."""
 
     if connection.scope["type"] != "http":
         return
@@ -25,6 +25,13 @@ def enforce_blocked_read_only(connection: HTTPConnection) -> None:
         return
     snapshot = health()
     if snapshot.status is not RuntimeServiceStatus.BLOCKED:
+        return
+    if (
+        method == "POST" and snapshot.block_reason == "INTERRUPTION_REVIEW_REQUIRED"
+        and connection.url.path in {
+            "/api/v1/system/interruption-review", "/api/v1/plan-review-previews",
+        }
+    ):
         return
     if (
         method == "POST"

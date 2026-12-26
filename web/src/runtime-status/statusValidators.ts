@@ -7,7 +7,7 @@ export const runtimeReasons = [
   "BEFORE_FIRST_MINUTE", "SESSION_BREAK", "SESSION_CLOSED", "NO_ACTIVE_PLANS", "AWAITING_FIRST_EVALUATION",
   "CALENDAR_UNKNOWN", "REFERENCE_PENDING", "COVERAGE_INCOMPLETE", "CLOSE_PENDING", "PUBLICATION_PENDING", "PROVIDER_UNAVAILABLE", "RATE_LIMITED",
   "CREDENTIAL_MISSING", "PERMISSION_DENIED", "SEMANTICS_INCOMPATIBLE", "CONFIGURATION_INVALID", "HISTORY_UNAVAILABLE", "STATE_UNAVAILABLE", "GENERATION_CHANGED",
-  "NEEDS_RESTART", "LEGACY_PLANS_REQUIRE_REVIEW", "SCOPED_DEPENDENCY_FAILURE",
+  "NEEDS_RESTART", "LEGACY_PLANS_REQUIRE_REVIEW", "INTERRUPTION_REVIEW_REQUIRED", "SCOPED_DEPENDENCY_FAILURE",
 ] as const;
 const scopeKeys = ["scopeKey", "kind", "status", "reasonCode", "requiredTarget", "dataCutoff", "nextRetryAt", "progress"];
 export const planIdentityKeys = ["symbol", "planFamily", "planVersionId", "planHash", "activationRevision"];
@@ -53,6 +53,8 @@ export function isRuntimeStatus(value: unknown, observedAt: string): value is Ru
     !Array.isArray(value.scopes) || value.scopes.length > 32 || !value.scopes.every((scope) => isRuntimeScope(scope, observedAt))) return false;
   const scopes = value.scopes as Record<string, unknown>[];
   if (value.lifecycle !== "RUNNING" && value.mode !== "BLOCKED") return false;
+  if (value.reasonCode === "INTERRUPTION_REVIEW_REQUIRED" && (value.mode !== "BLOCKED" ||
+    scopes.some(scope => scope.kind === "PLAN" && scope.readOnly !== true))) return false;
   const planSymbols = scopes.filter(scope => scope.kind === "PLAN").map(scope => scope.symbol);
   if (new Set(planSymbols).size !== planSymbols.length) return false;
   if (!scopes.every((scope, index) => index === 0 || String(scopes[index - 1]!.scopeKey) < String(scope.scopeKey))) return false;

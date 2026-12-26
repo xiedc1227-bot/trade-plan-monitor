@@ -7449,6 +7449,7 @@
                   "GENERATION_CHANGED",
                   "NEEDS_RESTART",
                   "LEGACY_PLANS_REQUIRE_REVIEW",
+                  "INTERRUPTION_REVIEW_REQUIRED",
                   "SCOPED_DEPENDENCY_FAILURE"
                 ],
                 "type": "string"
@@ -9548,6 +9549,91 @@
         ],
         "title": "ClauseDisposition",
         "type": "string"
+      },
+      "CloseHistoryResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "observedAt": {
+            "format": "date-time",
+            "title": "Observedat",
+            "type": "string"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/CloseHistoryRow"
+            },
+            "maxItems": 10,
+            "title": "Rows",
+            "type": "array"
+          }
+        },
+        "required": [
+          "observedAt",
+          "rows"
+        ],
+        "title": "CloseHistoryResponse",
+        "type": "object"
+      },
+      "CloseHistoryRow": {
+        "additionalProperties": false,
+        "properties": {
+          "dueCount": {
+            "maximum": 32.0,
+            "minimum": 0.0,
+            "title": "Duecount",
+            "type": "integer"
+          },
+          "incomplete": {
+            "items": {
+              "format": "date",
+              "type": "string"
+            },
+            "maxItems": 32,
+            "title": "Incomplete",
+            "type": "array"
+          },
+          "late": {
+            "items": {
+              "format": "date",
+              "type": "string"
+            },
+            "maxItems": 32,
+            "title": "Late",
+            "type": "array"
+          },
+          "missing": {
+            "items": {
+              "format": "date",
+              "type": "string"
+            },
+            "maxItems": 32,
+            "title": "Missing",
+            "type": "array"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          },
+          "unknownCalendar": {
+            "items": {
+              "format": "date",
+              "type": "string"
+            },
+            "maxItems": 32,
+            "title": "Unknowncalendar",
+            "type": "array"
+          }
+        },
+        "required": [
+          "symbol",
+          "dueCount",
+          "missing",
+          "incomplete",
+          "late",
+          "unknownCalendar"
+        ],
+        "title": "CloseHistoryRow",
+        "type": "object"
       },
       "CloseOverviewView": {
         "additionalProperties": false,
@@ -24640,6 +24726,7 @@
                   "GENERATION_CHANGED",
                   "NEEDS_RESTART",
                   "LEGACY_PLANS_REQUIRE_REVIEW",
+                  "INTERRUPTION_REVIEW_REQUIRED",
                   "SCOPED_DEPENDENCY_FAILURE"
                 ],
                 "type": "string"
@@ -24705,6 +24792,80 @@
           "indexCode"
         ],
         "title": "IndexScopeView",
+        "type": "object"
+      },
+      "InterruptionReviewCommand": {
+        "additionalProperties": false,
+        "properties": {
+          "confirmation": {
+            "const": "CONFIRM_INTERRUPTION_REVIEW",
+            "title": "Confirmation",
+            "type": "string"
+          },
+          "fingerprint": {
+            "maxLength": 64,
+            "minLength": 64,
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Fingerprint",
+            "type": "string"
+          }
+        },
+        "required": [
+          "fingerprint",
+          "confirmation"
+        ],
+        "title": "InterruptionReviewCommand",
+        "type": "object"
+      },
+      "InterruptionReviewResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "confirmed": {
+            "title": "Confirmed",
+            "type": "boolean"
+          },
+          "fingerprint": {
+            "maxLength": 64,
+            "minLength": 64,
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Fingerprint",
+            "type": "string"
+          },
+          "lastAliveAt": {
+            "format": "date-time",
+            "title": "Lastaliveat",
+            "type": "string"
+          },
+          "plans": {
+            "items": {
+              "$ref": "#/components/schemas/LegacyPlanItemView"
+            },
+            "maxItems": 10,
+            "minItems": 1,
+            "title": "Plans",
+            "type": "array"
+          }
+        },
+        "required": [
+          "lastAliveAt",
+          "fingerprint",
+          "confirmed",
+          "plans"
+        ],
+        "title": "InterruptionReviewResponse",
+        "type": "object"
+      },
+      "InterruptionReviewResult": {
+        "additionalProperties": false,
+        "properties": {
+          "restartRequired": {
+            "const": true,
+            "default": true,
+            "title": "Restartrequired",
+            "type": "boolean"
+          }
+        },
+        "title": "InterruptionReviewResult",
         "type": "object"
       },
       "IntradayDiagnosticIdentityView": {
@@ -37339,6 +37500,7 @@
                   "GENERATION_CHANGED",
                   "NEEDS_RESTART",
                   "LEGACY_PLANS_REQUIRE_REVIEW",
+                  "INTERRUPTION_REVIEW_REQUIRED",
                   "SCOPED_DEPENDENCY_FAILURE"
                 ],
                 "type": "string"
@@ -40039,6 +40201,7 @@
                   "GENERATION_CHANGED",
                   "NEEDS_RESTART",
                   "LEGACY_PLANS_REQUIRE_REVIEW",
+                  "INTERRUPTION_REVIEW_REQUIRED",
                   "SCOPED_DEPENDENCY_FAILURE"
                 ],
                 "type": "string"
@@ -45214,6 +45377,7 @@
                   "GENERATION_CHANGED",
                   "NEEDS_RESTART",
                   "LEGACY_PLANS_REQUIRE_REVIEW",
+                  "INTERRUPTION_REVIEW_REQUIRED",
                   "SCOPED_DEPENDENCY_FAILURE"
                 ],
                 "type": "string"
@@ -48025,6 +48189,7 @@
               "GENERATION_CHANGED",
               "NEEDS_RESTART",
               "LEGACY_PLANS_REQUIRE_REVIEW",
+              "INTERRUPTION_REVIEW_REQUIRED",
               "SCOPED_DEPENDENCY_FAILURE"
             ],
             "title": "Reasoncode",
@@ -69031,6 +69196,586 @@
         "summary": "List Symbol Events",
         "tags": [
           "monitor"
+        ]
+      }
+    },
+    "/api/v1/system/close-history": {
+      "get": {
+        "operationId": "get_close_history_api_v1_system_close_history_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CloseHistoryResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Method Not Allowed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Get Close History",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/api/v1/system/interruption-review": {
+      "get": {
+        "operationId": "get_interruption_review_api_v1_system_interruption_review_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterruptionReviewResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Method Not Allowed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Get Interruption Review",
+        "tags": [
+          "system"
+        ]
+      },
+      "post": {
+        "operationId": "confirm_interruption_review_api_v1_system_interruption_review_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Monitor-Contract-Version",
+            "required": true,
+            "schema": {
+              "const": "2",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InterruptionReviewCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterruptionReviewResult"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store",
+                  "type": "string"
+                }
+              },
+              "X-Monitor-Contract-Version": {
+                "schema": {
+                  "const": "2",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store",
+                  "type": "string"
+                }
+              },
+              "X-Monitor-Contract-Version": {
+                "schema": {
+                  "const": "2",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store",
+                  "type": "string"
+                }
+              },
+              "X-Monitor-Contract-Version": {
+                "schema": {
+                  "const": "2",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store",
+                  "type": "string"
+                }
+              },
+              "X-Monitor-Contract-Version": {
+                "schema": {
+                  "const": "2",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store",
+                  "type": "string"
+                }
+              },
+              "X-Monitor-Contract-Version": {
+                "schema": {
+                  "const": "2",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Method Not Allowed",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store",
+                  "type": "string"
+                }
+              },
+              "X-Monitor-Contract-Version": {
+                "schema": {
+                  "const": "2",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store",
+                  "type": "string"
+                }
+              },
+              "X-Monitor-Contract-Version": {
+                "schema": {
+                  "const": "2",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Content Too Large",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store",
+                  "type": "string"
+                }
+              },
+              "X-Monitor-Contract-Version": {
+                "schema": {
+                  "const": "2",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store",
+                  "type": "string"
+                }
+              },
+              "X-Monitor-Contract-Version": {
+                "schema": {
+                  "const": "2",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store",
+                  "type": "string"
+                }
+              },
+              "X-Monitor-Contract-Version": {
+                "schema": {
+                  "const": "2",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store",
+                  "type": "string"
+                }
+              },
+              "X-Monitor-Contract-Version": {
+                "schema": {
+                  "const": "2",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store",
+                  "type": "string"
+                }
+              },
+              "X-Monitor-Contract-Version": {
+                "schema": {
+                  "const": "2",
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Confirm Interruption Review",
+        "tags": [
+          "system"
         ]
       }
     },

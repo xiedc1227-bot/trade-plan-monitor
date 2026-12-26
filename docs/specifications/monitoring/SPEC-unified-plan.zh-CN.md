@@ -679,3 +679,27 @@ OpenAPI 快照 SHA-256：`cec49b90cfd87f8c1df3e334b8c3be0236d2b37a0726417e3ecc03
 安装式监控 v2 OpenAPI 快照 SHA-256：`136dbe4c0f780a58fe4c19b38aeaec159d6f9fe15df3110c8bc77f678340fca1`
 
 安装式监控 v2 生成 TypeScript SHA-256：`3f420b2fe8a192e396e57f26f59153109291bebe8d4e298588a25b7e8804fce1`
+
+### P1 · 本地历史记录
+
+`GET /api/v1/system/close-history` 返回本地历史日期，供人工复核，不授予执行权限。
+
+OpenAPI 快照 SHA-256：`e133faf24d24018db4b69c6ea6a4b58c26e1c56d068e681fdd232b8da5800595`
+
+安装式监控 v2 OpenAPI 快照 SHA-256：`5127c6b6300b4fa4e7f2e896bb95e81212731c0bb01a6d644da8082c02551610`
+
+兼容版 v1 生成 TypeScript SHA-256：`37c3a4194209e89298765408b8af9edf818fe5170f66a0a181e2d385807c12bb`
+
+安装式监控 v2 生成 TypeScript SHA-256：`2974d93826c2a04b706653f5a11aebd6d9c82542bc08822b0e2137d9ece270ea`
+
+### P1 · 中断复核
+
+`INTERRUPTION_REVIEW_REQUIRED` 暂停监控。`GET /api/v1/system/interruption-review` 提供最后一次心跳和启用计划清单。在同一路径 `POST` 时须提交指纹和 `CONFIRM_INTERRUPTION_REVIEW`。成功返回 `restartRequired=true` 仅表示复核已记录，上海时间当天安全重启时须重新核对证据未变。
+
+OpenAPI 快照 SHA-256：`7c131c1f2224a19dd63c13e1a6d915112f3328a8eaa8e3e1cf85d9e81c961a06`
+
+安装式监控 v2 OpenAPI 快照 SHA-256：`1029f35bb98c0d4f1a1536fa20c3fb917bf07583d7c17769f4fed5da65d10205`
+
+兼容版 v1 生成 TypeScript SHA-256：`6c5318e6fe25787eda5704d7c92bc6f1bf13b3f2e44c0d1d171f00f6a7118ef6`
+
+安装式监控 v2 生成 TypeScript SHA-256：`8ef5252026c02014097e1f5ad51c44581576880f44a885bbd6663f50c83d638e`

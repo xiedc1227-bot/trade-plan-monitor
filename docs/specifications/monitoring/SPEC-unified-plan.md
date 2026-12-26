@@ -680,3 +680,27 @@ The installed v2 dashboard and stock detail can present `closeOverview` on `Cond
 Canonical monitor v2 OpenAPI snapshot SHA-256: `136dbe4c0f780a58fe4c19b38aeaec159d6f9fe15df3110c8bc77f678340fca1`
 
 Canonical monitor v2 generated TypeScript SHA-256: `3f420b2fe8a192e396e57f26f59153109291bebe8d4e298588a25b7e8804fce1`
+
+### P1 · Local history
+
+`GET /api/v1/system/close-history` returns local dates for manual review. It grants no execution authority.
+
+OpenAPI snapshot SHA-256: `e133faf24d24018db4b69c6ea6a4b58c26e1c56d068e681fdd232b8da5800595`
+
+Canonical monitor v2 OpenAPI snapshot SHA-256: `5127c6b6300b4fa4e7f2e896bb95e81212731c0bb01a6d644da8082c02551610`
+
+Compatibility v1 generated TypeScript SHA-256: `37c3a4194209e89298765408b8af9edf818fe5170f66a0a181e2d385807c12bb`
+
+Canonical monitor v2 generated TypeScript SHA-256: `2974d93826c2a04b706653f5a11aebd6d9c82542bc08822b0e2137d9ece270ea`
+
+### P1 · Interruption review
+
+`INTERRUPTION_REVIEW_REQUIRED` blocks monitoring. `GET /api/v1/system/interruption-review` provides the last heartbeat and exact active-plan preview. `POST` to the same path requires the fingerprint and `CONFIRM_INTERRUPTION_REVIEW`. A successful response with `restartRequired=true` records review only. Recheck the unchanged evidence at safe restart on the same Shanghai date.
+
+OpenAPI snapshot SHA-256: `7c131c1f2224a19dd63c13e1a6d915112f3328a8eaa8e3e1cf85d9e81c961a06`
+
+Canonical monitor v2 OpenAPI snapshot SHA-256: `1029f35bb98c0d4f1a1536fa20c3fb917bf07583d7c17769f4fed5da65d10205`
+
+Compatibility v1 generated TypeScript SHA-256: `6c5318e6fe25787eda5704d7c92bc6f1bf13b3f2e44c0d1d171f00f6a7118ef6`
+
+Canonical monitor v2 generated TypeScript SHA-256: `8ef5252026c02014097e1f5ad51c44581576880f44a885bbd6663f50c83d638e`
