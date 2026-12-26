@@ -61,10 +61,7 @@ const dateNotice = computed(() => {
   const day = market?.displayTradeDate;
   if (!day || !summariesByCode.value.size) return null;
   const target = market.expectedBucketAt?.slice(0, 10);
-  if (target && day < target) {
-    const date = `${target.slice(0, 4)}年${Number(target.slice(5, 7))}月${Number(target.slice(8))}日`;
-    return `${date}数据尚未到齐，显示上次已存收盘行情。`;
-  }
+  if (target && day < target) return null;
   if (market.calendarStatus === "UNKNOWN") return "交易日历待确认，显示已存行情。";
   if (day < market.sessionDate) {
     if (market.phase === "PREOPEN") return "开市前显示上一个交易日的已存行情。";
