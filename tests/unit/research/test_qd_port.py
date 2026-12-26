@@ -23,6 +23,8 @@ def test_packaged_provenance_and_license():
             source = package.joinpath(path).read_text(encoding="utf-8")
             assert "from app." not in source and "import app." not in source
             assert "Modified for trade-plan-monitor" in source
+    license_bytes = package.joinpath("LICENSE").read_bytes()
+    assert hashlib.sha256(license_bytes).hexdigest() == provenance["license"]["sha256"]
     license_text = package.joinpath("LICENSE").read_text(encoding="utf-8")
     assert "Apache License" in license_text
     assert hashlib.sha256(license_text.encode()).hexdigest() == provenance["license"]["sha256"]
