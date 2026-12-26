@@ -18,7 +18,7 @@ The verified local Web listener was restarted to load the fix. Activation then s
 
 At `2026-10-24T01:10:47.640239+08:00`, health reported `RUNNING / STANDBY / SESSION_CLOSED` and included the exact active version and hash. The plan scope was `AWAITING_FIRST_EVALUATION`, with 0/1 completed official-close evaluations. Activation and healthy off-session standby do not prove a completed condition evaluation or notification delivery. No synthetic reminder was injected into the user's plan.
 
-Read-only before/after comparisons preserve all three plan versions, unchanged other drafts, all review provenance and all four simulated-inventory tables. Only the target version's activation state/status changed as authorized. Local snapshots and server logs are retained outside the repository in `../Temp/plan-activation-20261024/`; no local database or configuration secret is included in these code/document changes. No commit or push was performed during activation.
+Read-only before/after comparisons preserve all three plan versions, unchanged other drafts, all review provenance and all four simulated-inventory tables. Only the target version's activation state/status changed as authorized. The temporary snapshots and service logs have been retired. The comparisons above remain on record. The changes contain no local database or configuration secret. No commit or push was performed during activation.
 
 ## Commit preparation
 

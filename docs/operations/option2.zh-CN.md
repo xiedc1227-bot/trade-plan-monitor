@@ -53,14 +53,16 @@ if ($LASTEXITCODE -ne 0) { throw "Stop rollout" }
 
 ## 4. 离线演练两个兼容构建
 
+[离线验收与样本重建](option2-offline-acceptance.zh-CN.md)
+
 从项目根目录运行，环境使用 Python 3.14、开发依赖、`pip`、`setuptools==84.0.0`，并提前在 `web/` 执行 `npm run build` 准备 Web 资源。[迁移测试](../../tests/integration/test_option2_migration.py)创建临时数据库。[兼容探针](../../tests/integration/option2_compat.py)将每个 wheel 离线安装到独立目录，检查迁移链和随包 Web 资源，再运行 `PersistentPlanWebLifecycle` 和 `create_monitor_composition` 两处数据库启动路径。全程不启动真实外部消费任务。
 
 发布验收须提供两个归档 wheel。请替换为实际归档路径和独立可信的摘要。示例记录了 2026-12-20 演练所用的 M1 和 M4 构建。归档文件不入 Git。每次 pytest 运行均使用新的临时路径。
 
 ```powershell
-$env:TPM_COMPAT_0032_WHEEL="artifacts/0032/trade_plan_monitor-0.1.0-py3-none-any.whl"
+$env:TPM_COMPAT_0032_WHEEL="data/compat-artifacts/0032/trade_plan_monitor-0.1.0-py3-none-any.whl"
 $env:TPM_COMPAT_0032_SHA256="24a7829e87af82928cbbbd4539edf5864f64ed1b6e57db06e95089f10382d774"
-$env:TPM_COMPAT_0033_WHEEL="artifacts/0033/trade_plan_monitor-0.1.0-py3-none-any.whl"
+$env:TPM_COMPAT_0033_WHEEL="data/compat-artifacts/0033/trade_plan_monitor-0.1.0-py3-none-any.whl"
 $env:TPM_COMPAT_0033_SHA256="1f1350b7b92fbb95ed41e32973f943bfc602c726052e09e6565d51d0c06fe874"
 $base = ".pytest_cache/m5rollback-" + [guid]::NewGuid().ToString("N")
 python -B -m pytest -m "not live" -p no:cacheprovider -q -s --tb=short --basetemp=$base tests/integration/test_option2_migration.py tests/integration/test_sqlite_backup.py

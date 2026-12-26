@@ -53,14 +53,16 @@ Before changing a recipient, increase `destination_revision` and verify `destina
 
 ## 4. Rehearse both compatibility builds offline
 
+[Offline acceptance and sample preparation](option2-offline-acceptance.md)
+
 From the project root use Python 3.14, the development dependencies, `pip`, `setuptools==84.0.0` and staged Web assets from `npm run build` in `web/`. The [migration tests](../../tests/integration/test_option2_migration.py) create temporary databases. The [compatibility probe](../../tests/integration/option2_compat.py) installs each wheel offline in a separate directory, checks the migration chain and packaged Web assets, then runs the database-opening paths of `PersistentPlanWebLifecycle` and `create_monitor_composition`. No live consumers start.
 
 For release acceptance supply both archived wheels. Substitute your archive paths and independently trusted digests. The example records the M1 and M4 artifacts tested on 2026-12-20. The archives are outside Git. Use a fresh temporary path for every pytest run.
 
 ```powershell
-$env:TPM_COMPAT_0032_WHEEL="artifacts/0032/trade_plan_monitor-0.1.0-py3-none-any.whl"
+$env:TPM_COMPAT_0032_WHEEL="data/compat-artifacts/0032/trade_plan_monitor-0.1.0-py3-none-any.whl"
 $env:TPM_COMPAT_0032_SHA256="24a7829e87af82928cbbbd4539edf5864f64ed1b6e57db06e95089f10382d774"
-$env:TPM_COMPAT_0033_WHEEL="artifacts/0033/trade_plan_monitor-0.1.0-py3-none-any.whl"
+$env:TPM_COMPAT_0033_WHEEL="data/compat-artifacts/0033/trade_plan_monitor-0.1.0-py3-none-any.whl"
 $env:TPM_COMPAT_0033_SHA256="1f1350b7b92fbb95ed41e32973f943bfc602c726052e09e6565d51d0c06fe874"
 $base = ".pytest_cache/m5rollback-" + [guid]::NewGuid().ToString("N")
 python -B -m pytest -m "not live" -p no:cacheprovider -q -s --tb=short --basetemp=$base tests/integration/test_option2_migration.py tests/integration/test_sqlite_backup.py

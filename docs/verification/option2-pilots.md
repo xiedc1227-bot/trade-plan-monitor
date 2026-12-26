@@ -2,7 +2,7 @@
 
 2026-12-20 (UTC+8) · `feat/quantdinger-m0-infrastructure` · `08df9e4165e0` · V17 / R11
 
-**See §15.1 for the latest status.** STAGE6-D1 passed on the offline candidate. The running instance still uses the original package with only L1 and enhanced charts enabled. AI reports and proposals are pending release. Live market and six-source checks remain paused.
+**See §16 for the latest status.** STAGE6-D1 passed on the offline candidate. The running instance still uses the original package with only L1 and enhanced charts enabled. AI reports and proposals are pending release. Live market and six-source checks remain paused.
 
 **Local P0 technical checks passed. Release signatures are pending.** P1 verified daily data for two stocks. The full batch remains blocked. P2 failed acceptance on stock detail. See §5. P3 produced no usable live reports. See §6. P4 ran in isolation. Live delivery is blocked. See §7. P5 passed in isolation and lacks a usable live report. See §8. Local P6-B1 authorization handling is fixed. Live checks of all six sources are paused. See §9.1. The table preserves historical offline evidence. M5 checked switches, contracts, failure recovery and rollback on the earlier candidate. See [integrated acceptance](option2.md). Repeat affected checks before piloting a different build, account, grant or destination.
 
@@ -187,3 +187,12 @@ All 2439 joint backend cases, 127 contract checks and 2320 frontend unit tests p
 - Regeneration from a historical snapshot downgraded a mock `BUY/90` to `HOLD/35`. Historical reports and snapshots remained readable and unchanged. For new proposals from historical reports, both held and empty positions rejected old confirmations. Queued, unsent work required reconfirmation. New candidates and proposals contained only 0-share `REMINDER` rules.
 - Added 25 unit cases and 2 API cases. Targeted candidate checks passed 39/39, with another 4/4 threshold controls. Candidate regression passed 1,149/1,149 and source regression passed 1,226/1,226 with overlapping scope. Frontend type checks, 2,320 unit tests, 13 browser tests with mock APIs and 3 candidate browser flows passed.
 - No live market, model or delivery calls were made. The live cause of P3-D1 remains unknown. P3-B1, P5-B1, P5-B2, P6-B2 and sign-off remain pending. AI reports and proposals remain disabled.
+
+## 16. Offline acceptance after retiring test environments
+
+**2026-12-27 (UTC+08:00) · Local changes based on `7ee2155c`.** No deployment or live calls. Only L1 and enhanced charts remain enabled. See the [offline acceptance guide](../operations/option2-offline-acceptance.md).
+
+- Added 53 cases covering required metrics, quality thresholds, precision, restart of an unsent proposal, six-source timing and calendar refusal. Tests use synthetic inputs, isolated SQLite and mock responses.
+- With the old path unavailable, 1,335 backend cases passed, including 88 focused cases. All 21 browser cases passed. The same 14 migration and backup tests passed on both a current build and the pinned 0032/0033 wheels. Historical compatibility needs those verified packages.
+- After deletion 90 focused and isolation cases passed, including the same 88 cases. Counts overlap. The existing `StarletteDeprecationWarning` remains. All 11 business backups matched their SHA-256 digests and passed SQLite integrity and foreign key checks. The running process, configuration checksums and all 626 installed files were unchanged.
+- Future live checks require new samples, separate authorization and fresh evidence. The status of P3-B1, P5-B1, P5-B2 and P6-B2 is unchanged.

@@ -14,7 +14,7 @@ At 16:39:42, the captured Tushare response confirmed the 2026-12-07 Shenzhen ses
 
 The existing Tushare adapter accepted the 500 official bars and rejected the factor response with `INVALID_RESPONSE`. The existing production preparation maps that failure to `DAILY_QFQ_PROVIDER_UNAVAILABLE` before obtaining the confirmation index. The captured inputs were passed to the existing decision service in an isolated SQLite database using that mapping and the unmodified 2026-10-08 v2 draft. The clone matched the saved plan and review evidence and passed all 115 source obligations. Today's decision output contained the blocker, 0 signals and 0 events. Holdings stayed at 100 core, 0 tactical, and 100 total shares with a 300-share cap. This confirms that the actual current close was blocked during fresh acquisition. No cached same-day QFQ series was available for this check. The formal draft remained unreviewed and inactive.
 
-The local evidence bundle contains `today/2026-12-07/source-summary.json`, the original response projections, and the isolated `result.json` under `.minimal-loop-work-20261205/yuegui-qfq-contract-dec7/` in the workspace. SHA-256 of the factor response projection is `ce1df66ba3b8d4d1da3efb50caaed789a19c7d88698d3eb097bb295014425e46`.
+This review retains the findings and response digest. The temporary source list, response projections and isolated verdict file have been retired. SHA-256 of the factor response projection is `ce1df66ba3b8d4d1da3efb50caaed789a19c7d88698d3eb097bb295014425e46`.
 
 ## Opening baseline attribution
 
