@@ -1,6 +1,7 @@
 """Reports approved by the old permissive quality gate cannot seed directional proposals."""
 
 import json
+from contextlib import ExitStack
 from pathlib import Path
 
 import pytest
@@ -13,6 +14,7 @@ from research_proposal_fixture import (
 )
 from research_report_fixture import post, preview, report_client, submit_report
 from sqlalchemy import func, select
+from test_research_recovery import read_job, wait_for_claim
 from test_research_snapshots import API, submit, wait_job
 from test_research_snapshots import runtime as runtime
 
@@ -42,6 +44,21 @@ def create_report(client, snapshot):
     job = wait_job(client, submit_report(client, preview(client, snapshot)))
     assert job["status"] == "SUCCEEDED", job
     return client.get(f"{API}/reports/{job['resultId']}").json()
+
+
+def allow_legacy_quality(legacy):
+    for gate in GATES:
+        legacy.setattr(gate, lambda snapshot, quality: quality)
+
+
+def create_legacy_report(client):
+    ready = wait_job(client, submit(client, allowFetch=True, supplement=incomplete_supplement()))
+    assert ready["status"] == "SUCCEEDED", ready
+    snapshot = client.get(f"{API}/snapshots/{ready['resultId']}").json()
+    old = create_report(client, snapshot)
+    assert old["decision"] == old["rawDecision"] == "BUY"
+    assert old["directionalAllowed"] is True
+    return snapshot, old
 
 
 def confirmed_plan(client, report, holding):
@@ -87,17 +104,9 @@ def test_legacy_report_is_downgraded_without_rewriting_history(
     model = OfflineModel()
 
     with monkeypatch.context() as legacy:
-        for gate in GATES:
-            legacy.setattr(gate, lambda snapshot, quality: quality)
+        allow_legacy_quality(legacy)
         with report_client(runtime, config, model) as client:
-            ready = wait_job(
-                client, submit(client, allowFetch=True, supplement=incomplete_supplement())
-            )
-            assert ready["status"] == "SUCCEEDED", ready
-            snapshot = client.get(f"{API}/snapshots/{ready['resultId']}").json()
-            old = create_report(client, snapshot)
-            assert old["decision"] == old["rawDecision"] == "BUY"
-            assert old["directionalAllowed"] is True
+            snapshot, old = create_legacy_report(client)
             old_bytes = client.get(f"{API}/reports/{old['reportId']}").content
 
             old_confirmed, projected = confirmed_plan(client, old, holding)
@@ -129,3 +138,40 @@ def test_legacy_report_is_downgraded_without_rewriting_history(
     with runtime.research_sessions() as session:
         jobs = select(func.count()).select_from(ResearchJob).where(ResearchJob.kind == PROPOSAL)
         assert session.scalar(jobs) == 0
+
+
+def test_claimed_legacy_proposal_requires_reconfirmation_after_restart(
+    runtime, tmp_path, monkeypatch
+):
+    config = configure(runtime, tmp_path)
+    model = OfflineModel()
+
+    # Cleanup runs after the first client closes, even when an assertion fails.
+    with monkeypatch.context() as legacy, ExitStack() as cleanup:
+        allow_legacy_quality(legacy)
+        with report_client(runtime, config, model) as client:
+            snapshot, old = create_legacy_report(client)
+            confirmed, projected = confirmed_plan(client, old, HELD)
+            assert projected["decision"] == "BUY"
+            assert "SEVERE_EXIT" in {c["purpose"] for c in confirmed["candidates"]}
+
+            slot = client.app.state.ai_web_lifecycle._extraction_slots
+            assert slot.acquire(blocking=False)
+            cleanup.callback(slot.release)
+            receipt = submit_proposal(client, confirmed)
+            wait_for_claim(runtime, receipt)
+
+    assert model.calls == []
+    assert read_job(runtime, receipt).dispatch_started_at is None
+    history = (snapshot["snapshotId"], old["reportId"], confirmed["inputId"])
+    before = stored(runtime, history)
+
+    with report_client(runtime, config, model) as client:
+        result = wait_job(client, receipt)
+        assert result["status"] == "RECONFIRM_REQUIRED", result
+        assert result["resultId"] is None
+
+    assert read_job(runtime, receipt).dispatch_started_at is None
+    assert model.calls == []
+    assert runtime.calls == 1
+    assert stored(runtime, history) == before

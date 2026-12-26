@@ -9,6 +9,10 @@ from test_report import _document, _reply
 
 from trade_plan_monitor.research import candidates
 from trade_plan_monitor.research.adapter import restore_research
+from trade_plan_monitor.research.qd.professional_report.quality import (
+    apply_quality_gate,
+    assess_snapshot_quality,
+)
 from trade_plan_monitor.research.report import build_report_prompt, finalize_report
 
 
@@ -68,6 +72,95 @@ def test_full_coverage_keeps_its_saved_quality_and_direction(sample):
     result = finalize_report(document, _reply(document, sample), prompt.evidence_ids)
     assert (result["decision"], result["confidence"]) == ("BUY", 90)
     assert result["directionalAllowed"]
+
+
+_SOURCES = {
+    "quote.price": "price",
+    "ohlcv.latest_bar": "kline",
+    "indicator.rsi.value": "indicators.rsi",
+    "indicator.moving_averages.trend": "indicators.moving_averages",
+    "company.name": "company",
+    "market_cap": "fundamental.market_cap",
+    "revenue_growth": "fundamental.revenue_growth",
+    "profit_margin": "fundamental.profit_margin",
+}
+
+
+@pytest.mark.parametrize("decision", ["BUY", "SELL", "HOLD"])
+@pytest.mark.parametrize(("metric", "path"), list(_SOURCES.items()), ids=list(_SOURCES))
+def test_each_required_source_blocks_direction_when_removed(sample, metric, path, decision):
+    payload = deepcopy(sample)["payload"]
+    *parents, key = path.split(".")
+    target = payload
+    for parent in parents:
+        target = target[parent]
+    del target[key]
+
+    document = _document({**sample, "payload": payload})
+    quality = document["quality"]
+    assert len(quality["requiredMetrics"]) == len(_SOURCES)
+    assert set(quality["requiredMetrics"]) == set(_SOURCES)
+    assert quality["missingMetrics"] == [metric]
+    assert quality["coverageRatio"] == 7 / 8
+    assert quality["freshnessRatio"] == 1
+    assert quality["conflictRatio"] == 0
+
+    cited = "ohlcv.latest_bar" if metric == "quote.price" else "quote.price"
+    ref = next(
+        item["evidenceId"]
+        for item in document["evidence"]["observations"]
+        if item["metric"] == cited
+    )
+    prompt = build_report_prompt(document, 100_000)
+    assert ref in prompt.evidence_ids
+    assert ref in {item["evidence_id"] for item in json.loads(prompt.evidence)["observations"]}
+
+    claim = {"kind": "thesis", "text": "存在当日收盘记录。", "evidence_refs": [ref]}
+    reply = {
+        **deepcopy(sample["analysis"]),
+        "decision": decision,
+        "analysis": {"technical": "只核对正式收盘记录。"},
+        "evidence_claims": [claim],
+    }
+    result = finalize_report(document, reply, prompt.evidence_ids)
+    assert (result["rawDecision"], result["rawConfidence"]) == (decision, 90)
+    assert [(c["kind"], c["text"], c["evidenceRefs"]) for c in result["evidenceClaims"]] == [
+        ("thesis", claim["text"], [ref])
+    ]
+    assert "insufficient_coverage" in result["gateReasons"]
+    assert (result["decision"], result["confidence"]) == ("HOLD", 35)
+    assert not result["directionalAllowed"]
+
+
+@pytest.mark.parametrize(
+    ("flag", "count", "freshness", "conflict", "allowed"),
+    [
+        ("stale", 4, 4 / 8, 0, True),
+        ("stale", 5, 3 / 8, 0, False),
+        ("conflict", 2, 1, 2 / 8, True),
+        ("conflict", 3, 1, 3 / 8, False),
+    ],
+)
+def test_freshness_and_conflict_thresholds_with_full_coverage(
+    sample, flag, count, freshness, conflict, allowed
+):
+    snapshot = restore_research(_document(sample)).snapshot
+    assert len(snapshot.required_metrics) == 8
+    marked = set(snapshot.required_metrics[:count])
+    assert len(marked) == count
+    observations = [
+        item.model_copy(update={"quality_flags": [flag]}) if item.metric in marked else item
+        for item in snapshot.observations
+    ]
+    quality = assess_snapshot_quality(snapshot.model_copy(update={"observations": observations}))
+    assert quality.coverage_ratio == 1
+    assert quality.freshness_ratio == freshness
+    assert quality.conflict_ratio == conflict
+    assert quality.directional_conclusion_allowed is allowed
+
+    decision, confidence, reasons = apply_quality_gate("SELL", 90, quality)
+    assert (decision, confidence) == (("SELL", 55) if allowed else ("HOLD", 35))
+    assert ("directional_decision_blocked" in reasons) == (not allowed)
 
 
 @pytest.mark.parametrize("decision", ["BUY", "SELL", "HOLD"])

@@ -10,7 +10,7 @@ import pytest
 from test_evidence import _series
 
 from trade_plan_monitor.research.evidence import build_evidence
-from trade_plan_monitor.research.report import build_report_prompt, finalize_report
+from trade_plan_monitor.research.report import ReportError, build_report_prompt, finalize_report
 
 
 def _envelope(data):
@@ -35,6 +35,34 @@ def levels():
     return _envelope(
         build_evidence(series, retrieved_at=series.cutoff, supplement=None, identity={})
     )
+
+
+@pytest.mark.parametrize(
+    ("label", "prefix"),
+    [
+        ("前低", "structure.prior_low."),
+        ("前高", "structure.prior_high."),
+        ("ATR14", "indicator.atr"),
+    ],
+)
+def test_level_keeps_only_the_previewed_precision(levels, sample, label, prefix):
+    values = {
+        Decimal(str(item["value"]))
+        for item in levels["evidence"]["observations"]
+        if item["metric"].startswith(prefix)
+    }
+    assert values
+    exact = min(values)
+    text = f"{label}为{exact}元。"
+    result = _finalize(levels, sample, text)
+    assert result["analysis"]["technical"] == unicodedata.normalize("NFKC", text)
+
+    changed = exact.quantize(Decimal("0.01"))
+    if changed in values:
+        changed = exact + Decimal("0.00001")
+    assert changed not in values
+    with pytest.raises(ReportError, match="RESEARCH_RESPONSE_INVALID"):
+        _finalize(levels, sample, f"{label}为{changed}元。")
 
 
 def _finalize(document, sample, technical):
