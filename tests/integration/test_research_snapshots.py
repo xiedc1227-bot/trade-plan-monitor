@@ -53,7 +53,8 @@ def payload(now, basis=Decimal("1")):
         )
         if day in days:
             previous = day
-    raw = tuple(daily_bar(day) for day in days)
+    # A flat series has no RSI. Preserve the last two closes and the price bounds.
+    raw = tuple(daily_bar(day, close=1019 if day == days[-3] else 1020) for day in days)
     factors = dict.fromkeys(days, Decimal("1"))
     factors[DAY] = basis
     series = admit_qfq_daily(

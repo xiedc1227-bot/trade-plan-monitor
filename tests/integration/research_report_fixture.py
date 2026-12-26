@@ -46,9 +46,13 @@ def report_client(runtime, config_path, handler):
 
 def prepare(client):
     path = Path(__file__).parents[1] / "fixtures/research/supplement.json"
-    job = wait_job(
-        client, submit(client, allowFetch=True, supplement=json.loads(path.read_text("utf-8")))
-    )
+    supplement = json.loads(path.read_text("utf-8"))
+    # Date-only observations on the day of the close are deferred until the next day.
+    supplement["company"]["asOf"] = "2026-10-30"
+    for row in supplement["financials"]:
+        if row["metric"] == "market_cap":
+            row["asOf"] = "2026-10-30"
+    job = wait_job(client, submit(client, allowFetch=True, supplement=supplement))
     assert job["status"] == "SUCCEEDED", job
     return client.get(f"{API}/snapshots/{job['resultId']}").json()
 

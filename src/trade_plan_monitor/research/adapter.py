@@ -10,7 +10,11 @@ from pydantic.alias_generators import to_snake
 from .cn_prompt import build_cn_prompt
 from .qd.professional_report.contracts import DataQualitySummary, EvidenceSnapshotV1
 from .qd.professional_report.llm_contract import validate_llm_analysis
-from .qd.professional_report.quality import apply_quality_gate, assess_snapshot_quality
+from .qd.professional_report.quality import (
+    apply_quality_gate,
+    assess_snapshot_quality,
+    effective_quality,
+)
 from .qd.professional_report.snapshot import TechnicalObservation, build_evidence_snapshot
 from .qd.research.intelligence import build_research_intelligence
 
@@ -88,7 +92,8 @@ def restore_research(document: Mapping[str, Any]) -> FrozenResearch:
         or any(item.as_of > snapshot.as_of for item in snapshot.observations)
     ):
         raise ValueError("inconsistent research snapshot")
-    return FrozenResearch(snapshot, quality)
+    # Older documents may allow direction despite missing metrics; narrow only this view.
+    return FrozenResearch(snapshot, effective_quality(snapshot, quality))
 
 
 def prepare_research(

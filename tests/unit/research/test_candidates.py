@@ -27,7 +27,8 @@ def _market(*, low="950.5", high="1100.49", count=61, volume=100, old=None):
     for i, bar in enumerate(body["bars"]):
         bar.update(
             open=Decimal(1020),
-            close=Decimal(1020),
+            # Seed RSI before the flat MA20/Bollinger window.
+            close=Decimal(1019 if i == 0 else 1020),
             provider="Tushare",
             low=Decimal(old if i == 0 and old else low),
             high=Decimal(high),

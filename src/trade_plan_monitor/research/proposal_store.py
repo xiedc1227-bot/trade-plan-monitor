@@ -22,6 +22,7 @@ from trade_plan_monitor.state.research_repository import (
 )
 
 from . import model_binding
+from .adapter import restore_research
 from .candidates import TEMPLATE_HASH, TEMPLATE_VERSION, build_candidates
 from .job_store import RequestConflict
 from .jobs import MarketAccess
@@ -76,6 +77,18 @@ def reserve(
 def acknowledge(job: ResearchJob, document_id: str) -> None:
     job.status, job.stage = "SUCCEEDED", "COMPLETE"
     job.result_id, job.finished_at = document_id, _now()
+
+
+def _conservative_view(report: dict) -> dict:
+    """Apply today's quality gate to a historical report without altering its record."""
+    if restore_research(report["snapshot"]).quality.directional_conclusion_allowed:
+        return report
+    return {
+        **report,
+        "decision": "HOLD",
+        "confidence": min(report["confidence"], 35),
+        "directionalAllowed": False,
+    }
 
 
 def _select(candidates: list[dict], choices: dict) -> list[dict]:
@@ -195,7 +208,7 @@ class ProposalStore:
             if certified.symbol != row.symbol or certified.basis_id != snapshot["basisId"]:
                 raise ConfirmationRequired
             position["ordinary"] = ordinary_state(session, position, certified, clock=access.now)
-        return report, position
+        return _conservative_view(report), position
 
     def prepare(self, key: str, request_id: str, data: dict) -> dict:
         command = PlanInputCommand.model_validate(data)

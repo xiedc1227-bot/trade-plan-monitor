@@ -2,11 +2,10 @@
 
 import json
 from copy import deepcopy
-from pathlib import Path
 
 import httpx
-from research_report_fixture import post, preview, respond, submit_report, write_config
-from test_research_snapshots import API, submit, wait_job
+from research_report_fixture import post, prepare, preview, respond, submit_report, write_config
+from test_research_snapshots import API, wait_job
 
 from trade_plan_monitor.config import ResearchConfiguration
 
@@ -83,13 +82,8 @@ def binding(client, operation="PLAN_PROPOSAL"):
 
 
 def plan_command(client, **changes):
-    # A date-only disclosure on the close date is intentionally deferred by M1.
-    fixture = Path(__file__).parents[1] / "fixtures/research/supplement.json"
-    supplement = json.loads(fixture.read_text(encoding="utf-8"))
-    supplement["company"]["asOf"] = "2026-10-30"
-    ready = wait_job(client, submit(client, allowFetch=True, supplement=supplement))
-    assert ready["status"] == "SUCCEEDED", ready
-    snapshot = client.get(f"{API}/snapshots/{ready['resultId']}").json()
+    snapshot = prepare(client)
+    assert not snapshot["quality"]["missingMetrics"]
     job = wait_job(client, submit_report(client, preview(client, snapshot)))
     assert job["status"] == "SUCCEEDED", job
     report = client.get(f"{API}/reports/{job['resultId']}").json()

@@ -2,7 +2,7 @@
 
 2026-12-20 (UTC+8) · `feat/quantdinger-m0-infrastructure` · `08df9e4165e0` · V17 / R11
 
-**See §14.2 for the latest status.** All 19 baseline failures are resolved. The extended offline run passed 424/424. Live market and six-source checks remain paused. Only L1 and enhanced charts are enabled.
+**See §15.1 for the latest status.** STAGE6-D1 passed on the offline candidate. The running instance still uses the original package with only L1 and enhanced charts enabled. AI reports and proposals are pending release. Live market and six-source checks remain paused.
 
 **Local P0 technical checks passed. Release signatures are pending.** P1 verified daily data for two stocks. The full batch remains blocked. P2 failed acceptance on stock detail. See §5. P3 produced no usable live reports. See §6. P4 ran in isolation. Live delivery is blocked. See §7. P5 passed in isolation and lacks a usable live report. See §8. Local P6-B1 authorization handling is fixed. Live checks of all six sources are paused. See §9.1. The table preserves historical offline evidence. M5 checked switches, contracts, failure recovery and rollback on the earlier candidate. See [integrated acceptance](option2.md). Repeat affected checks before piloting a different build, account, grant or destination.
 
@@ -169,3 +169,21 @@ All 2439 joint backend cases, 127 contract checks and 2320 frontend unit tests p
 - Restoring the order of synthetic plan activation and close evidence fixed 16 replay and frozen worker cases. Updated 2 exact API version assertions. The 1 buy suspension fixture case now builds current sources in isolation. Historical builds and shared distribution directories remain unchanged.
 - The two offline groups passed 424/424, covering the original 417 cases and 7 additions without skips. Chrome passed 1/1 buy suspension journey, including persistence after a rebound, a simulated sale of 100 shares and replacement by a new plan. Frontend type checks and 2,320 unit tests passed.
 - Changes cover tests, test builds and records only. The business service stayed up with unchanged switches. Only L1 and enhanced charts are enabled. Live market and six-source checks remain paused. No business model calls or notification deliveries occurred.
+
+## 15. Stage 6 · AI equity reports and proposal handoff
+
+**Offline acceptance failed. Release remains blocked.** 2026-12-27 (UTC+08:00), `main` / `74fab3a353bc`. Only L1 and enhanced charts are enabled. The business instance stayed up with all other new features off. No live market, model or notification calls occurred.
+
+- **STAGE6-D1 · V02, F08.** Under acceptance plan §5, missing mandatory evidence requires `HOLD` at confidence no higher than 35. Removing 1 of 8 required metrics in turn at 100% freshness and 0% conflicts left `BUY`, `SELL` and `HOLD` unchanged at confidence 75. All 24/24 cases failed. Another 5 of 7 coverage controls failed. An older report at 6/8 coverage could still produce a `SEVERE_EXIT` candidate. That candidate was neither confirmed nor executed.
+- **Passed checks.** Unsupported synthetic levels were rejected with field diagnostics and mock usage. Restart caused no resend. New previews, low-coverage downgrade, same-symbol history paging and chart navigation passed. With 8/8 evidence, the original and edited paths each produced 1 unreviewed, inactive `DRAFT` with no inventory or delivery changes.
+- Existing installation and source suites passed 1,122 and 1,199 cases with overlap. Frontend type checks, 2,320 unit tests and 13 browser tests with mocked APIs passed. The new missing-evidence cases are reported separately.
+- After repair, recheck downgrades, new reports from prior snapshots and new candidates from prior reports. The live cause of P3-D1 remains unresolved. P3-B1, P5-B1, P5-B2 and P6-B2 require separate authorization for live checks.
+
+### 15.1 STAGE6-D1 · V02 and F08 retest
+
+**2026-12-27 (UTC+08:00), all three paths passed on the offline candidate.** §15 records the initial failure on the installed package. The running instance was not upgraded. Only L1 and enhanced charts are enabled.
+
+- A new report missing any required metric blocks direction and yields `HOLD` with confidence capped at 35. The 8/8 control retained `BUY/90`. The original 32 checks went from 2 passes and 30 failures to 32/32 passing.
+- Regeneration from a historical snapshot downgraded a mock `BUY/90` to `HOLD/35`. Historical reports and snapshots remained readable and unchanged. For new proposals from historical reports, both held and empty positions rejected old confirmations. Queued, unsent work required reconfirmation. New candidates and proposals contained only 0-share `REMINDER` rules.
+- Added 25 unit cases and 2 API cases. Targeted candidate checks passed 39/39, with another 4/4 threshold controls. Candidate regression passed 1,149/1,149 and source regression passed 1,226/1,226 with overlapping scope. Frontend type checks, 2,320 unit tests, 13 browser tests with mock APIs and 3 candidate browser flows passed.
+- No live market, model or delivery calls were made. The live cause of P3-D1 remains unknown. P3-B1, P5-B1, P5-B2, P6-B2 and sign-off remain pending. AI reports and proposals remain disabled.

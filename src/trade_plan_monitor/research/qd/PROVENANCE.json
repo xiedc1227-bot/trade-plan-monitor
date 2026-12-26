@@ -54,7 +54,7 @@
       "path": "backend_api_python/app/professional_report/quality.py",
       "sha256": "9833a8b9c9873ef484c526fd0512ae31bb04ce98bdcd8d128c0902648b880f2e",
       "usage": "ported",
-      "changes": "Preserve coverage, freshness, conflict thresholds and confidence caps. Count locally withheld conflicting metrics without publishing contested values. Apply local formatting and typing."
+      "changes": "Preserve coverage, freshness, conflict thresholds and confidence caps. Block direction on any missing required metric for new and frozen evidence. Count locally withheld conflicting metrics without publishing contested values. Apply local formatting and typing."
     },
     {
       "path": "backend_api_python/app/professional_report/prompt.py",

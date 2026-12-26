@@ -63,6 +63,36 @@ def _has_conflict(observations: list[EvidenceObservation], tolerance: float = 0.
     return abs(high - low) / denominator > tolerance
 
 
+def effective_quality(
+    snapshot: EvidenceSnapshotV1, quality: DataQualitySummary
+) -> DataQualitySummary:
+    """Block conclusions when any required metric is missing, without re-scoring.
+
+    A metric counts as covered only if the saved summary says so and the frozen
+    snapshot still holds a valid observation. The result is never stronger than
+    ``quality`` and neither input is modified.
+    """
+
+    required = {*snapshot.required_metrics, *quality.required_metrics}
+    admitted = {
+        item.metric
+        for item in snapshot.observations
+        if _is_valid(item) and item.evidence_id not in quality.invalid_evidence_ids
+    }
+    missing = (required - (admitted & set(quality.covered_metrics))) | set(quality.missing_metrics)
+    if required and not missing:
+        return quality
+    update: dict[str, Any] = {
+        "max_conclusion_strength": "none",
+        "directional_conclusion_allowed": False,
+    }
+    if missing:
+        flag = {"insufficient_coverage"}
+        update["quality_flags"] = sorted(flag.union(quality.quality_flags))
+        update["warnings"] = sorted(flag.union(quality.warnings))
+    return quality.model_copy(update=update)
+
+
 def assess_snapshot_quality(snapshot: EvidenceSnapshotV1) -> DataQualitySummary:
     """Measure coverage, freshness and conflicts for a normalised snapshot.
 
@@ -154,7 +184,7 @@ def assess_snapshot_quality(snapshot: EvidenceSnapshotV1) -> DataQualitySummary:
         if strength == "high":
             strength = "medium"
 
-    return DataQualitySummary(
+    quality = DataQualitySummary(
         evaluated_at=snapshot.retrieved_at,
         coverage_ratio=coverage_ratio,
         freshness_ratio=freshness_ratio,
@@ -174,6 +204,7 @@ def assess_snapshot_quality(snapshot: EvidenceSnapshotV1) -> DataQualitySummary:
         core_quality_score=core_score,
         news_status=news_status,
     )
+    return effective_quality(snapshot, quality)
 
 
 def apply_quality_gate(
@@ -203,4 +234,4 @@ def apply_quality_gate(
     return gated_decision, gated_confidence, reasons
 
 
-__all__ = ["apply_quality_gate", "assess_snapshot_quality"]
+__all__ = ["apply_quality_gate", "assess_snapshot_quality", "effective_quality"]
