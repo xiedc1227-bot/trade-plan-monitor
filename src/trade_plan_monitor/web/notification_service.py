@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from functools import partial
 from uuid import UUID
 
 from trade_plan_monitor.notifications.external_admission import (
@@ -13,7 +14,7 @@ from trade_plan_monitor.notifications.external_models import Delivery, Target
 from trade_plan_monitor.notifications.external_render import NOTICE
 from trade_plan_monitor.notifications.external_worker import ExternalWorker
 from trade_plan_monitor.notifications.target_secrets import resolve_destination
-from trade_plan_monitor.state.external_delivery_repository import ExternalConflict
+from trade_plan_monitor.state.external_delivery_repository import ExternalConflict, ExternalNotFound
 from trade_plan_monitor.state.repositories import (
     IdempotencyInProgressError,
     IdempotencyKeyReuseError,
@@ -239,6 +240,19 @@ class NotificationService:
         _confirm(target, command)
         return self.gate.recipient(target, generation)
 
+    def _test_admit(self, target_id, command, generation, destination) -> None:
+        """Last admission after login, before DATA. Holds no writer, only denies."""
+        try:
+            if self._test_recipient(target_id, command, generation) != destination:
+                raise AdmissionBlocked("DESTINATION_CHANGED", terminal=True)
+            self.gate.owner(generation)
+        except AdmissionBlocked:
+            raise
+        except ExternalConflict, ExternalNotFound:
+            raise AdmissionBlocked("DESTINATION_CHANGED", terminal=True) from None
+        except Exception:
+            raise AdmissionBlocked("ADMISSION_UNAVAILABLE") from None
+
     def _test_finish(self, key, digest, result):
         with self.store.sessions.begin() as session:
             repo = IdempotencyRepository(session, clock=self.gate.clock)
@@ -255,7 +269,11 @@ class NotificationService:
         try:
             dest = await asyncio.to_thread(self._test_recipient, target_id, command, generation)
             self.gate.owner(generation)
+            admit = partial(self._test_admit, target_id, command, generation, dest)
+            message = f"外部通知测试 · 合成消息\n{NOTICE}"
+            response = await self.worker.transmit(dest, message, admit)
         except AdmissionBlocked, ExternalConflict:
+            # Both denial points precede any submission, so this is never UNKNOWN.
             await asyncio.to_thread(
                 self._test_finish,
                 key,
@@ -263,7 +281,6 @@ class NotificationService:
                 {"status": "SUPPRESSED", "reasonCode": "DESTINATION_CHANGED"},
             )
             raise
-        response = await self.worker.transmit(dest, f"外部通知测试 · 合成消息\n{NOTICE}")
         result = {
             "status": "FAILED" if response.status == "RETRY_WAIT" else response.status,
             "reasonCode": response.reason_code,

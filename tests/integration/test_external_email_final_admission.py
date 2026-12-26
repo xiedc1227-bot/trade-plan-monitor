@@ -11,8 +11,10 @@ from external_fixture import append_event
 from notification_fixture import case as case
 
 from trade_plan_monitor.config import NotificationConfiguration
+from trade_plan_monitor.notifications.external_admission import AdmissionBlocked
 from trade_plan_monitor.notifications.target_secrets import resolve_destination
 from trade_plan_monitor.notifications.transports import ACCEPTED, registry
+from trade_plan_monitor.state.external_delivery_repository import ExternalConflict
 from trade_plan_monitor.state.models import AlertEvent
 
 _FIELDS = dict(
@@ -155,6 +157,91 @@ def test_custom_two_argument_transport_still_receives_two_arguments(case, monkey
     row = _dispatch(case, item)
     assert len(calls) == 1 and calls[0][0] == "desk"
     assert (row.status, row.attempts) == ("SENT", 1)
+
+
+def _test_command(target):
+    return {
+        "confirmed": True,
+        "expectedRevision": target.revision,
+        "destinationId": target.destination_id,
+        "destinationRevision": target.destination_revision,
+    }
+
+
+@pytest.mark.parametrize(
+    ("change", "reason"),
+    [
+        ("external_off", "EXTERNAL_DISABLED"),
+        ("disable_target", "DESTINATION_CHANGED"),
+        ("generation", "GENERATION_CHANGED"),
+        ("recipient", "DESTINATION_CHANGED"),
+        ("unreadable", "ADMISSION_UNAVAILABLE"),
+    ],
+)
+@pytest.mark.parametrize("port", [465, 587])
+def test_synthetic_message_denied_after_login_never_sends(case, monkeypatch, port, change, reason):
+    """P4-R1. A test message has the same last admission as business mail."""
+    item = _email_delivery(case, monkeypatch, port)
+    target = case.store.target(item.target_id)
+    command = _test_command(target)
+    owner, read = case.generation, case.store.target
+
+    def point(recipient):
+        fields = {**_FIELDS, "port": port, "recipient": recipient}
+        monkeypatch.setenv("TPM_NOTIFICATION_DESK", json.dumps(fields))
+
+    def unreadable(_target_id):
+        raise RuntimeError("private@example.org")
+
+    def intervene():
+        if change == "external_off":
+            case.toggle(False)
+        elif change == "disable_target":
+            case.store.reconcile(target, case.now, active=False)
+        elif change == "generation":
+            case.generation = uuid4()
+        elif change == "recipient":
+            point("other@example.org")
+        else:
+            monkeypatch.setattr(case.store, "target", unreadable)
+
+    events = _smtp(monkeypatch, port, intervene)
+    case.worker._send = registry.send
+    with pytest.raises(AdmissionBlocked) as denied:
+        asyncio.run(case.service.test_target(target.target_id, command, "test-key"))
+    assert str(denied.value) == denied.value.reason == reason
+    assert "login" in events and "send" not in events and events[-1] == "close"
+
+    # Restored conditions cannot revive the key. It is SUPPRESSED, not UNKNOWN.
+    case.toggle(True)
+    case.generation = owner
+    point(_FIELDS["recipient"])
+    monkeypatch.setattr(case.store, "target", read)
+    if change == "disable_target":
+        case.store.reconcile(
+            read(target.target_id),
+            case.now,
+            active=True,
+            destination_id=target.destination_id,
+            destination_revision=target.destination_revision,
+            credential_ref=target.credential_ref,
+        )
+    before = list(events)
+    with pytest.raises(ExternalConflict):
+        asyncio.run(case.service.test_target(target.target_id, command, "test-key"))
+    assert events == before
+
+
+@pytest.mark.parametrize("port", [465, 587])
+def test_synthetic_message_unchanged_after_login_sends_once(case, monkeypatch, port):
+    item = _email_delivery(case, monkeypatch, port)
+    command = _test_command(case.store.target(item.target_id))
+    events = _smtp(monkeypatch, port, lambda: None)
+    case.worker._send = registry.send
+    first = asyncio.run(case.service.test_target(item.target_id, command, "test-key"))
+    assert first["status"] == "SENT"
+    assert asyncio.run(case.service.test_target(item.target_id, command, "test-key")) == first
+    assert events.count("connect") == events.count("send") == 1
 
 
 def _refusal(stage, code):
