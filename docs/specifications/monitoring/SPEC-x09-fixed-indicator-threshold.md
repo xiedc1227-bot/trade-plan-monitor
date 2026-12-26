@@ -6,7 +6,7 @@ On 2026-11-25 the user approved `schema_version: 11` with `execution_version: "c
 
 ## X09-FT01 — Source and observed behavior
 
-The retained [X09 source](../../../tests/fixtures/plan_assurance/pma-x09-source.txt) has 795 Unicode code points and UTF-8 SHA-256 `cfe5cc3acdc640f4f3e11c82caa329fb54bffaf6c84b92616fc36b66b23cfcb5`. Its partitions are `PREAMBLE [0,331)`, `A [331,630)` and `B [630,795)`. In A, `[528,536)` is exactly `RSI14>60`. The source states an indicator threshold and supplies no observation or reference date for it. The partition slice passed 560 focused checks. Its evidence does not establish that the complete plan can be loaded. See [YAR-03](../../verification/pma-yuegui-acceptance-reconciliation-2026-11-24.md#yar-03-x09-source-partition) and the [X09 obligation matrix](../../verification/pma-t13-obligation-matrix-2026-11-16.md#tom-05--x09-x12-raw-versus-assisted).
+The retained [X09 source](../../../tests/fixtures/plan_assurance/pma-x09-source.txt) has 795 Unicode code points and UTF-8 SHA-256 `cfe5cc3acdc640f4f3e11c82caa329fb54bffaf6c84b92616fc36b66b23cfcb5`. Its partitions are `PREAMBLE [0,331)`, `A [331,630)` and `B [630,795)`. In A, `[528,536)` is exactly `RSI14>60`. The source states an indicator threshold and supplies no observation or reference date for it. The partition slice passed 560 focused checks. Its evidence does not establish that the complete plan can be loaded. See [YAR-03 (local archive reference)](../../operations/stock-specific-archives.md#yar-03) and the [X09 obligation matrix](../../verification/pma-t13-obligation-matrix-2026-11-16.md#tom-05--x09-x12-raw-versus-assisted).
 
 | Boundary | Current behavior or compatibility requirement |
 | --- | --- |
