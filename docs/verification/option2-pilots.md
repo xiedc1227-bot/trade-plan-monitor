@@ -2,7 +2,7 @@
 
 2026-12-20 (UTC+8) · `feat/quantdinger-m0-infrastructure` · `08df9e4165e0` · V17 / R11
 
-**See §10 for the latest status.** P7 offline technical checks passed. Live market access remains paused and release signatures are pending.
+**See §13 for the latest status.** Isolated notification checks passed. Live delivery is blocked and external notifications are off. L1 and enhanced charts are enabled. Other additions and live market access remain off.
 
 **Local P0 technical checks passed. Release signatures are pending.** P1 verified daily data for two stocks. The full batch remains blocked. P2 failed acceptance on stock detail. See §5. P3 produced no usable live reports. See §6. P4 ran in isolation. Live delivery is blocked. See §7. P5 passed in isolation and lacks a usable live report. See §8. Local P6-B1 authorization handling is fixed. Live checks of all six sources are paused. See §9.1. The table preserves historical offline evidence. M5 checked switches, contracts, failure recovery and rollback on the earlier candidate. See [integrated acceptance](option2.md). Repeat affected checks before piloting a different build, account, grant or destination.
 
@@ -118,3 +118,30 @@ After separate approval, append date, build, scope, masked target and revision, 
 All 2439 joint backend cases, 127 contract checks and 2320 frontend unit tests passed. Generated types, type checking and both builds passed. The first browser run passed 39/43. After correcting the expected 404 and v2 close history fixtures, a concurrent Vite 504 left 42/43. The standalone run passed 43/43. Focused and joint checks overlap.
 
 **Remaining scope.** P1 certification and suspension sample, the original P2 scenario, a valid live P3 report, P4 receipts across seven channels, the live P5 draft path and all six P6 sources await retest under the plan. Live market access remains paused with related switches off. Independent signatures under acceptance plan §10.2 remain mandatory for release.
+
+## 11. Stage 2 · Target-host L1 verification and activation
+
+**2026-12-27 (UTC+08:00), `main` / `e23c3c76a36f`. Offline acceptance passed on this host. Only L1 was enabled with user authorization.** See controlled record §14. Earlier sections retain their original results.
+
+- Under acceptance plan §4.3 / V14, 2 frozen daily samples and synthetic history covered 9 paths. Each setting had 3 rounds of 20 reads, totaling 1,080. The highest three-round medians were 343.85 ms cold (limit 1,000) and 146.07 ms for both warm p95 and overall p95 including the cold read in the latter (limit 300 each). The largest single-round `tracemalloc` increase was 7,731,414 B (limit 16 MiB). Outputs matched per group, payload loads fell from 20 to 1, revision counts held constant and external and model calls were 0.
+- Isolated chart warm p95 fell from 146.07 / 144.76 to 82.20 / 82.28 ms. Cold reads took about 25 ms longer each. With only L1 enabled, synthetic proposal warm p95 rose from 32.71 to 34.46 ms and overall p95 from 32.71 to 34.25 ms, within budget. Trading-session gains remain unverified. The 118 focused and 297 broader regression checks passed with overlapping coverage.
+- The database was already at `0033` before cutover. No migration was repeated. Three backups passed independent restoration, integrity and foreign key checks. All 20 + 5 + 3 tables matched. Both settings and shutdown were rehearsed on an empty database. Process, cache instance, endpoints, heartbeats and offline isolation were verified after cutover. The dedicated profile has no credentials. SQLite and WAL were `READY`, the service was `RUNNING` and market monitoring was `BLOCKED / CREDENTIAL_MISSING` as expected.
+- Only this offline instance has `cache.enabled` on. Repository defaults remain off. AI research and proposals, enhanced charts and indicators, external notifications and automatic supplements remain off. For rollback keep isolation, set the switch to `false` and restart per controlled record §14.4, preserving SQLite. Open items in §10 and full sign-off requirements remain unchanged.
+
+## 12. Stage 3 · Enhanced charts and technical indicators
+
+**2026-12-27 (UTC+08:00), `main` / `e23c3c76a36f`. The target-host offline retest passed.** Only `charts.enhanced_enabled` was newly enabled. L1 stayed on. See controlled record §15. Section §11 retains the prior state.
+
+- **P2-D1 closed.** The installed package served 3 Shanghai and Shenzhen stocks in an isolated database without plan versions. Detail still returned 404. Stock pages displayed local history without requesting monitor events, data preparation or writes. At 360 / 820 / 1440 px, checks covered rapid switching, zoom, keyboard controls, refresh and up to 50 rows per page. Gap tests also passed. Rollback restored the legacy minute chart for a symbol with a monitor projection.
+- C1–C3 / V10 / F12 passed. The checks covered 2 daily series of 500 bars each, 8 snapshots, 720 one-minute and 144 five-minute bars. All 10,964 indicator values and 620 warm-up nulls matched. All 168 backend checks, 2,320 frontend unit tests, 12 focused browser tests and type checking passed. A local connection reset occurred during isolated rapid switching. The rerun showed no page exceptions or business writes.
+- Independent restores of 2 backups at `0033` before and after cutover matched across 28 tables. Actual capabilities were `enhancedEnabled=true` and `canPrepare=false`. The running page displayed locally stored minute bars with indicator toggles on five-minute bars and raw data only on one-minute bars. **The business database has no verified daily series yet.** Positive daily tests used isolated samples. No import or remote preparation occurred.
+- AI research, proposals, external notifications, automatic supplements and live data remain off. Real report replay and the remaining approvals are pending. To roll back just the charts, restart per controlled record §15.4 and retain `cache.enabled=true`.
+
+## 13. Stage 4 · Multichannel external notifications
+
+**2026-12-27 (UTC+08:00), `main` / `e23c3c76a36f`. Isolated verification passed. Live delivery remains blocked and outbound notifications remain off.** See controlled record §16. L1 and enhanced charts were restored. AI research, proposals, automatic supplements and live data remain disabled.
+
+- Both v1 and v2 covered 7 simulated channels. Each version had 7 confirmed tests and 10 simulated business deliveries. Out-of-scope recipients received 0. Key replay produced no duplicates. Cancelling a test in the isolated installed UI sent nothing. Confirmation yielded 1 mock receipt. No catch-up occurred after disabling and restarting.
+- P4-R1 was reverified and closed for the pre-submission guard. Across 16 in-flight changes on SMTP 465 / 587, old requests and replays submitted 0 messages after revocation, revision changes or rebinding. Recall after mail server submission cannot be guaranteed.
+- Passed 521 notification checks, 218 contract, cache and chart regressions, 29 independent checks each for source and installed package, 2,320 frontend unit tests, 13 focused browser tests and type checking. Independent restoration passed for 3 backups at `0033`, with 28 matching tables.
+- **P4-B1 / P4-B2 remain blocked.** Live sends were excluded. Live tests and natural-event receipts are both 0/7. The business instance has 0 targets and `notifications.external_enabled=false`. Future acceptance requires individual approval and separate receipt verification under acceptance plan §6. Simulations do not count toward live receipts.
