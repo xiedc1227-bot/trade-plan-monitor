@@ -2,6 +2,8 @@
 
 2026-12-20 (UTC+8) · `feat/quantdinger-m0-infrastructure` · `08df9e4165e0` · V17 / R11
 
+**See §10 for the latest status.** P7 offline technical checks passed. Live market access remains paused and release signatures are pending.
+
 **Local P0 technical checks passed. Release signatures are pending.** P1 verified daily data for two stocks. The full batch remains blocked. P2 failed acceptance on stock detail. See §5. P3 produced no usable live reports. See §6. P4 ran in isolation. Live delivery is blocked. See §7. P5 passed in isolation and lacks a usable live report. See §8. Local P6-B1 authorization handling is fixed. Live checks of all six sources are paused. See §9.1. The table preserves historical offline evidence. M5 checked switches, contracts, failure recovery and rollback on the earlier candidate. See [integrated acceptance](option2.md). Repeat affected checks before piloting a different build, account, grant or destination.
 
 This page publishes redacted summaries under §10 of the [live integration and acceptance plan](../QuantDinger/quantdinger-live-integration-acceptance.md). Itemized records and evidence remain in the controlled environment.
@@ -99,3 +101,20 @@ After separate approval, append date, build, scope, masked target and revision, 
 
 - Live market checks paused at the user's request. This round made 0 live requests. Entitlements verified for 0/6. The old client could produce the same `ERROR` for `40101` and an unknown code. The original business code is unavailable, so expiry remains unconfirmed.
 - Both default and direct routes now block access on exact `40101`. Read-only history, cooldown and simulated recovery verified. Passed 64 authorization regressions, 14 independent checks, 196 source and permission checks, 31 isolated matrix checks and 414 related regressions. Groups overlap. Each of the six sources and their standard combination passed on synthetic data. Live verification and signatures remain pending. See controlled record §12.5.
+
+## 10. P7 · Offline integration before merge
+
+**2026-12-26 (UTC+08:00). Offline technical checks passed. Live acceptance and release signatures are outstanding.** `QD-P7-OFFLINE-001` integrated `main` at `cb2ed972535a` into the feature branch in merge `95f2daaa`. Review baseline `c9119275`. Synthetic data, temporary databases and mock transports produced 0 calls each to A-MKT, A-AI and A-MSG. No business database changes or merge back to `main`.
+
+| Scope | Result |
+|---|---|
+| P0-D1 / P0-D4 | Preserved upstream license bytes. All 79 frontend files in the package matched production output. The 2 icon requests returned 200. |
+| P2-D1 / P3-D1 | For Shanghai or Shenzhen symbols absent from the snapshot, v2 handles detail 404 `NOT_FOUND` with a local read-only enhanced chart. Chart returned 200 with no preparation. Heartbeats can repeat the 404. `cn-research-v2` asks for qualitative analysis and references. Old previews require renewed confirmation. Rejections retain fixed reasons and available usage under unchanged gates. The cause of the 2 prior live report failures remains uncertain. |
+| P4-R1 / P6-R1 | SMTP authorization is rechecked after login. All 6 simulated revocations prevented body submission. Automatic combinations over the limit fold only identical records. Synthetic inputs of 100, 101 and 102 entries retained 4, 5 and 6 metrics. Conflict detection and the limit of 100 distinct records remain. |
+| V06 V07 V08 V12 | Slow jobs did not stall monitoring. Heartbeat revision reached 2 with 1 in-app event. A 500-share simulated fill posted once. Timeout retained `UNKNOWN` without replay after restart. Profile round trips, manual workflows and switch rollback passed. |
+| V13 V14 · F03 F04 F19 | Source changes blocked stale publication. Dirty revisions blocked current chart and transfer. Rebuild changed MA20 while preserving history. Each of three resources had 20 reads per mode. L1 reduced loads from 20 to 1 with identical responses. Cold report reads were slower in this run. Production performance remains unverified. |
+| V16 V17 | Trusted historical and candidate runs passed 14 migration and backup checks each. The installed build passed another 43 checks. The 0031 → 0032 → 0033 path included fresh-path restore, both startup paths and re-upgrade. The 20 + 5 + 3 tables matched at applicable versions. Draft, 100-share simulated fill, 200-share inventory and receipts survived with 0 duplicate deliveries. |
+
+All 2439 joint backend cases, 127 contract checks and 2320 frontend unit tests passed. Generated types, type checking and both builds passed. The first browser run passed 39/43. After correcting the expected 404 and v2 close history fixtures, a concurrent Vite 504 left 42/43. The standalone run passed 43/43. Focused and joint checks overlap.
+
+**Remaining scope.** P1 certification and suspension sample, the original P2 scenario, a valid live P3 report, P4 receipts across seven channels, the live P5 draft path and all six P6 sources await retest under the plan. Live market access remains paused with related switches off. Independent signatures under acceptance plan §10.2 remain mandatory for release.
