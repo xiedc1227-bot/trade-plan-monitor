@@ -12,8 +12,10 @@ from .cn_prompt import InputTooLong
 class ReportError(ValueError):
     """Do not include model responses, evidence text or credentials in an error."""
 
-    def __init__(self, code: str):
+    def __init__(self, code: str, reasons: tuple[str, ...] = ()):
         self.code = code
+        # Fixed literals only, see ``SCHEMA_REJECTED`` and ``_narrative_rejections``.
+        self.reasons = reasons
         super().__init__(code)
 
 
@@ -232,10 +234,33 @@ def _scan(text: str, values: dict[str, set[Decimal]], *, labeled_only: bool = Fa
     return worst
 
 
-def _unsupported_level(texts: list[str], research: FrozenResearch, allowed: frozenset[str]) -> bool:
-    """Match the kind and exact yuan value against authorized M1 facts, never a nearby price."""
-    values = _values(o for o in research.snapshot.observations if o.evidence_id in allowed)
-    return any(_scan(text, values) in (_REJECT, _INSTRUCTION) for text in texts)
+SCHEMA_REJECTED = "response_rejected:schema"
+_SCAN_REJECTIONS = {_REJECT: "unsupported_level", _INSTRUCTION: "priced_instruction"}
+_ANALYSIS_FIELDS = frozenset({"technical", "fundamental", "sentiment"})
+
+
+def _narrative_rejections(result: dict, values: dict[str, set[Decimal]]) -> tuple[str, ...]:
+    """Match each text against authorized M1 facts, never a nearby price.
+
+    Only the failed gate and field are named, never the rejected content.
+    """
+    located = [
+        ("summary", result["summary"]),
+        *(
+            (f"analysis.{name}" if name in _ANALYSIS_FIELDS else "analysis", text)
+            for name, text in result["analysis"].items()
+        ),
+        *(("risks", text) for text in result["risks"]),
+        *(("evidence_claims.text", claim["text"]) for claim in result["evidence_claims"]),
+    ]
+    reasons = set()
+    for field, text in located:
+        if _SHORT_ENTRY.search(text):
+            reasons.add(f"response_rejected:short_entry:{field}")
+        category = _SCAN_REJECTIONS.get(_scan(text, values))
+        if category:
+            reasons.add(f"response_rejected:{category}:{field}")
+    return tuple(sorted(reasons))
 
 
 def report_prose(report: dict) -> list[str]:
@@ -275,24 +300,24 @@ def finalize_report(snapshot: dict, response: dict, evidence_ids: Iterable[str])
     """
     research = _read(snapshot)
     if not isinstance(response, dict):
-        raise ReportError("RESEARCH_RESPONSE_INVALID")
+        raise ReportError("RESEARCH_RESPONSE_INVALID", (SCHEMA_REJECTED,))
     allowed = research.evidence_ids.intersection(evidence_ids)
     result = validate_research_analysis(research, response, evidence_ids=allowed)
     contract = result["_llm_contract"]
     warnings = list(contract["warnings"])
     prose = [result["summary"], *result["analysis"].values(), *result["risks"]]
-    texts = [*prose, *(claim["text"] for claim in result["evidence_claims"])]
     if (
         not contract["valid"]
         or not result["summary"]
         or any(w.startswith("unknown_llm_field:") for w in warnings)
-        or any(_SHORT_ENTRY.search(text) for text in texts)
-        or _unsupported_level(texts, research, allowed)
     ):
-        raise ReportError("RESEARCH_RESPONSE_INVALID")
-
+        raise ReportError("RESEARCH_RESPONSE_INVALID", (SCHEMA_REJECTED,))
     observations = [o for o in research.snapshot.observations if o.evidence_id in allowed]
     values = _values(observations)
+    rejections = _narrative_rejections(result, values)
+    if rejections:
+        raise ReportError("RESEARCH_RESPONSE_INVALID", rejections)
+
     claims = []
     for index, claim in enumerate(result["evidence_claims"]):
         # A claim may only quote a category and value of the evidence it cites itself.

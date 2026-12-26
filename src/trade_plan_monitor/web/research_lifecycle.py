@@ -23,7 +23,12 @@ from trade_plan_monitor.research.imports import ProposalImports
 from trade_plan_monitor.research.job_store import SnapshotJobs
 from trade_plan_monitor.research.jobs import MarketAccess
 from trade_plan_monitor.research.proposal_store import ProposalStore
-from trade_plan_monitor.research.report import ReportError, build_report_prompt, finalize_report
+from trade_plan_monitor.research.report import (
+    SCHEMA_REJECTED,
+    ReportError,
+    build_report_prompt,
+    finalize_report,
+)
 from trade_plan_monitor.research.report_store import (
     PREVIEW,
     PROPOSAL,
@@ -200,6 +205,7 @@ class ReportLifecycle:
 
     async def execute(self, job: ResearchJob) -> None:
         dispatched = False
+        usage, details = None, ()
         try:
             if not self._ai or not hasattr(self._ai, "research_slot"):
                 raise ConfirmationRequired
@@ -229,9 +235,14 @@ class ReportLifecycle:
                     self._store.complete, job.job_id, proposal, usage, PROPOSAL
                 )
                 return
-            values = await to_thread.run_sync(
-                finalize_report, snapshot, json.loads(response.content), preview["evidenceIds"]
-            )
+            try:
+                values = await to_thread.run_sync(
+                    finalize_report, snapshot, json.loads(response.content), preview["evidenceIds"]
+                )
+            except ReportError:
+                raise
+            except ValueError, KeyError, TypeError:
+                raise ReportError("RESEARCH_RESPONSE_INVALID", (SCHEMA_REJECTED,)) from None
             report = {
                 **values,
                 **json.loads(job.request_json),
@@ -256,6 +267,9 @@ class ReportLifecycle:
             state, error = ("UNKNOWN" if ambiguous else "FAILED"), "MODEL_" + exc.code.value
         except ReportError as exc:
             state, error = "FAILED", exc.code
+            # Only a received but rejected report response has usage and reasons to keep.
+            if job.kind == REPORT and exc.reasons and usage is not None:
+                details = (usage, exc.reasons)
         except ValueError, KeyError, TypeError, StaleReadError, ResearchMarketError:
             if dispatched:
                 state, error = "FAILED", "RESEARCH_RESPONSE_INVALID"
@@ -268,7 +282,7 @@ class ReportLifecycle:
         delay = 0.1
         while True:
             try:
-                await to_thread.run_sync(self._store.finish, job.job_id, state, error)
+                await to_thread.run_sync(self._store.finish, job.job_id, state, error, *details)
                 return
             except SQLAlchemyError:
                 await asyncio.sleep(delay)

@@ -220,7 +220,20 @@ class ReportStore:
                 raise ConfirmationRequired
             _assert_current(session, snapshot, guard)
 
-    def finish(self, job_id: str, state: str, error: str) -> None:
+    def finish(
+        self,
+        job_id: str,
+        state: str,
+        error: str,
+        usage: dict | None = None,
+        warnings: tuple[str, ...] = (),
+    ) -> None:
+        """Record usage and content-free warnings only when a response was received."""
+        details = (
+            {}
+            if usage is None
+            else {"usage": canonical_json(usage), "warnings_json": canonical_json(list(warnings))}
+        )
         with self.sessions.begin() as session:
             session.execute(
                 update(ResearchJob)
@@ -229,7 +242,7 @@ class ReportStore:
                     ResearchJob.kind.in_((REPORT, PROPOSAL)),
                     ResearchJob.status.in_(("QUEUED", "RUNNING")),
                 )
-                .values(status=state, error_code=error, finished_at=_now())
+                .values(status=state, error_code=error, finished_at=_now(), **details)
             )
 
     def complete(self, job_id: str, report: dict, usage: dict, kind: str = REPORT) -> None:

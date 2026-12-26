@@ -1,6 +1,7 @@
 """Exercise report APIs with real snapshots, SQLite and recorded single-attempt model calls."""
 
 import json
+import re
 import socket
 import tracemalloc
 from concurrent.futures import ThreadPoolExecutor
@@ -33,6 +34,7 @@ from test_research_snapshots import runtime as runtime
 from trade_plan_monitor.cache import Namespace
 from trade_plan_monitor.cache.memory import MemoryStore
 from trade_plan_monitor.config import CacheConfiguration, ChartConfiguration, ResearchConfiguration
+from trade_plan_monitor.research.cn_prompt import REPORT_PROMPT_VERSION
 from trade_plan_monitor.research.report_store import ReportStore
 from trade_plan_monitor.state.models import ActivePlan
 from trade_plan_monitor.state.research_models import ResearchDocument, ResearchJob
@@ -153,6 +155,115 @@ def test_trade_instruction_summary_fails_instead_of_being_saved(runtime, tmp_pat
         with runtime.research_sessions() as session:
             kinds = {r.kind for r in session.scalars(select(ResearchDocument))}
         assert "REPORT" not in kinds
+
+
+def test_prompt_v2_requires_qualitative_cited_prose(runtime, tmp_path, model, calls):
+    assert REPORT_PROMPT_VERSION == "cn-research-v2"
+    with report_client(runtime, write_config(tmp_path), model) as client:
+        system = preview(client, prepare(client))["requestBody"]["messages"][0]["content"]
+    for rule in (
+        "summary、analysis、risks 和 evidence_claims.text 只写定性文字，不写具体数值",
+        "禁止猜测、取整或推算价格、ATR 及价位",
+        "禁止把 MA 或 BOLL 改称支撑或压力",
+        "不写目标或止损指令",
+        "证据缺项用独立句子说明",
+        "evidence_refs 逐字复制",
+        "一条真实且有引用的 thesis",
+        "覆盖不足",
+    ):
+        assert rule in system
+    assert not any(word in system.lower() for word in ("开空", "做空", "short"))
+    # The confidence range is the only number the model is shown.
+    assert re.findall(r"\d+(?:\.\d+)?", system) == ["0", "100"]
+    assert not calls
+
+
+FABRICATED = "支撑位 98765.43 元。"
+
+
+@pytest.mark.parametrize(
+    ("field", "text", "reason"),
+    [
+        ("summary", FABRICATED, "unsupported_level:summary"),
+        ("analysis.technical", FABRICATED, "unsupported_level:analysis.technical"),
+        ("analysis.fundamental", FABRICATED, "unsupported_level:analysis.fundamental"),
+        ("analysis.sentiment", FABRICATED, "unsupported_level:analysis.sentiment"),
+        ("risks", FABRICATED, "unsupported_level:risks"),
+        ("evidence_claims.text", FABRICATED, "unsupported_level:evidence_claims.text"),
+        ("risks", "止损设在 98765.43 元。", "priced_instruction:risks"),
+        ("summary", "可考虑新建空单 98765.43。", "short_entry:summary"),
+        ("model_note", FABRICATED, "schema"),
+    ],
+)
+def test_rejected_response_keeps_only_usage_and_safe_reason(
+    runtime, tmp_path, calls, caplog, field, text, reason
+):
+    usage = {"prompt_tokens": 11, "completion_tokens": 7, "total_tokens": 18}
+
+    def handler(request):
+        calls.append(request.content)
+        body = respond(request).json()
+        content = json.loads(body["choices"][0]["message"]["content"])
+        if field == "risks":
+            content["risks"] = [text]
+        elif field == "evidence_claims.text":
+            content["evidence_claims"][0]["text"] = text
+        elif field.startswith("analysis."):
+            content["analysis"][field.removeprefix("analysis.")] = text
+        else:
+            content[field] = text
+        body["choices"][0]["message"]["content"] = json.dumps(content, ensure_ascii=False)
+        body["usage"] = usage
+        return httpx.Response(200, json=body)
+
+    with report_client(runtime, write_config(tmp_path), handler) as client:
+        view = preview(client, prepare(client))
+        key = uuid4().hex
+        receipt = submit_report(client, view, key)
+        job = wait_job(client, receipt)
+        assert job["status"] == "FAILED", job
+        assert job["errorCode"] == "RESEARCH_RESPONSE_INVALID"
+        assert job["resultId"] is None
+        assert job["warnings"] == [f"response_rejected:{reason}"]
+        # Neither a replay nor a new key may dispatch the consumed preview again.
+        assert submit_report(client, view, key) == receipt
+        submit_report(client, view, status=409)
+        assert len(calls) == 1
+        with runtime.research_sessions() as session:
+            row = session.scalar(select(ResearchJob).where(ResearchJob.kind == "REPORT"))
+            assert json.loads(row.usage) == usage
+            docs = list(session.scalars(select(ResearchDocument)))
+            assert "REPORT" not in {doc.kind for doc in docs}
+            jobs = session.execute(select(ResearchJob.__table__)).all()
+            # str(row) may be truncated, so every column value is inspected in full.
+            stored = [str(value) for row in jobs for value in row]
+            stored += [doc.payload for doc in docs]
+        for private in ("98765.43", "model_note"):
+            assert not any(private in value for value in stored)
+            assert private not in canonical_json(job) + caplog.text
+
+
+def test_multiple_rejected_fields_are_reported_once_each(runtime, tmp_path):
+    def handler(request):
+        body = respond(request).json()
+        content = json.loads(body["choices"][0]["message"]["content"])
+        content["summary"] = FABRICATED
+        content["risks"] = ["止损设在 98765.43 元。"] * 2
+        claim = {**content["evidence_claims"][0], "text": FABRICATED}
+        content["evidence_claims"] = [claim, claim]
+        body["choices"][0]["message"]["content"] = json.dumps(content, ensure_ascii=False)
+        return httpx.Response(200, json=body)
+
+    with report_client(runtime, write_config(tmp_path), handler) as client:
+        job = wait_job(client, submit_report(client, preview(client, prepare(client))))
+        assert job["status"] == "FAILED", job
+        assert job["errorCode"] == "RESEARCH_RESPONSE_INVALID"
+        assert job["resultId"] is None
+        assert job["warnings"] == [
+            "response_rejected:priced_instruction:risks",
+            "response_rejected:unsupported_level:evidence_claims.text",
+            "response_rejected:unsupported_level:summary",
+        ]
 
 
 def test_invalid_references_are_dropped_and_raw_tendency_survives(runtime, tmp_path):
@@ -394,7 +505,7 @@ def test_production_empty_database_confirmed_report_end_to_end(tmp_path, monkeyp
             assert session.scalar(select(func.count()).select_from(ActivePlan)) == 0
 
 
-def test_browser_fixture_binds_preview_report_evidence_and_chart():
+def test_browser_fixture_binds_preview_report_evidence_and_chart(runtime, tmp_path, model, calls):
     from pathlib import Path
 
     from trade_plan_monitor.research.model_binding import preview_hash
@@ -412,6 +523,16 @@ def test_browser_fixture_binds_preview_report_evidence_and_chart():
     )
     assert report["snapshotId"] == view["snapshotId"] == snap["snapshotId"]
     assert report["seriesHash"] == series["seriesHash"] == snap["seriesHash"]
+    assert sample["history"]["items"][0]["reportHash"] == report["reportHash"]
+    with report_client(runtime, write_config(tmp_path), model) as client:
+        current = preview_command(client, snap)
+    assert not calls
+    assert (
+        sample["capabilities"]["operations"][0]["modelBindingHash"]
+        == view["modelBindingHash"]
+        == report["modelBindingHash"]
+        == current["modelBindingHash"]
+    )
     assert (
         view["previewHash"]
         == report["previewHash"]

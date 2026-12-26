@@ -10,7 +10,7 @@ if TYPE_CHECKING:
     from .adapter import FrozenResearch
     from .qd.professional_report.contracts import EvidenceObservation
 
-REPORT_PROMPT_VERSION = "cn-research-v1"
+REPORT_PROMPT_VERSION = "cn-research-v2"
 REPORT_SCHEMA_VERSION = "fast_analysis_narrative_v1"
 
 _SYSTEM = """你只分析沪深 A 股，使用中文输出一个 JSON 对象。
@@ -18,11 +18,15 @@ _SYSTEM = """你只分析沪深 A 股，使用中文输出一个 JSON 对象。
 仅允许以下字段。
 summary 为结论与限制，analysis 包含 technical、fundamental、sentiment 三段文字。
 risks 为风险及反证字符串列表。evidence_claims 为观点列表，每条含 kind、text 和 evidence_refs。
-kind 限 thesis、risk、catalyst 或 counter_argument。每条观点引用本次 observations 中的 evidence_id。
+kind 限 thesis、risk、catalyst 或 counter_argument。
+每条观点的 evidence_refs 逐字复制本次 observations 中的 evidence_id，组成字符串列表。
+证据允许时给出一条真实且有引用的 thesis。
 decision 限 BUY、HOLD、SELL，confidence 为 0 到 100 的整数。
 只允许多头语义，SELL 仅表示减持或风险审视。不得给出交易指令或交易数量。
-缺少有效核心观点依据、证据为空或 directional_conclusion_allowed 为 false 时，必须选择 HOLD。
-缺少支撑、压力、ATR、止损或目标依据时明确写缺项，禁止从现价推算。
+缺少核心依据、证据为空、覆盖不足或 directional_conclusion_allowed 为 false 时，必须 HOLD。
+summary、analysis、risks 和 evidence_claims.text 只写定性文字，不写具体数值。
+禁止猜测、取整或推算价格、ATR 及价位，禁止把 MA 或 BOLL 改称支撑或压力，不写目标或止损指令。
+证据缺项用独立句子说明，不与其他观点混写。
 每条核心观点都要出现在 evidence_claims 中。技术、财务、新闻、风险和反证仅总结有引用的观点。
 区分 as_of 观测时点和 retrieved_at 采集时点。资料未覆盖或摘要有省略时，说明限制。"""
 
