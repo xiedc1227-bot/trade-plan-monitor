@@ -1,10 +1,10 @@
 """Verify the review deltas against both frozen monitoring profiles."""
 
-from copy import deepcopy
 from hashlib import sha256
 
 import pytest
 from scripts import generate_frontend_types as generator
+from tests.contract.test_continuity_api_projection import continuity_projection
 
 BEFORE_IMPORT_FLAG = {
     1: (
@@ -31,7 +31,7 @@ BEFORE_RETRY_REASON = {
 
 
 def retry_projection(document):
-    result = deepcopy(document)
+    result = continuity_projection(document)
     delivery = result["components"]["schemas"]["ExternalDeliveryView"]
     assert delivery["properties"].pop("retryBlockReason") == {
         "anyOf": [

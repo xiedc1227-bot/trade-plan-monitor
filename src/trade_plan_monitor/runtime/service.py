@@ -117,6 +117,7 @@ from trade_plan_monitor.state.events import (
     MonitorEventType,
     monitor_event_id,
 )
+from trade_plan_monitor.state.interruption_review import InterruptionReviewRequired
 from trade_plan_monitor.state.models import EvaluationKind, SymbolHealthStatus
 from trade_plan_monitor.state.projections import ProjectionIdentityConflictError
 from trade_plan_monitor.state.repositories import (
@@ -124,7 +125,11 @@ from trade_plan_monitor.state.repositories import (
     EpisodeNotFoundError,
     FiveMinuteBarRecord,
 )
-from trade_plan_monitor.state.runtime_liveness import LegacyPlansRequireReview, RuntimeLivenessError
+from trade_plan_monitor.state.runtime_liveness import (
+    MAX_INTERRUPTION,
+    LegacyPlansRequireReview,
+    RuntimeLivenessError,
+)
 from trade_plan_monitor.state.unit_of_work import UnitOfWork
 
 _LOGGER = logging.getLogger(__name__)
@@ -152,6 +157,7 @@ _RETRYABLE_PROVIDER_ERRORS = frozenset(
         RequestControlErrorCode.BLOCKED_PERMISSION,
     }
 )
+_MAX_SCHEDULE_WAKE_DELAY = timedelta(seconds=90)
 _MARKET_CURSOR_PRESERVING_MAINTENANCE = frozenset(
     {
         DeadlineKind.INDEX_PERMISSION,
@@ -3178,6 +3184,8 @@ class RuntimeLifecycleService:
         self._schedule_wait_task: asyncio.Task[MarketDeadline | None] | None = None
         self._work_tasks: set[asyncio.Task[object]] = set()
         self._last_deadline_at: datetime | None = None
+        self._last_close_recheck: datetime | None = None
+        self._restart_required_logged = False
         self._unexpected_run_exit = False
         self._cleanup_failed = False
         self._cleanup_error: BaseException | None = None
@@ -3362,10 +3370,14 @@ class RuntimeLifecycleService:
             )
             try:
                 await self._invoke(self._liveness_owner.admit)
-            except LegacyPlansRequireReview:
+            except (LegacyPlansRequireReview, InterruptionReviewRequired) as review:
                 self._status = RuntimeServiceStatus.BLOCKED
                 self._read_only = True
-                self._block_reason = "LEGACY_PLANS_REQUIRE_REVIEW"
+                self._block_reason = (
+                    "INTERRUPTION_REVIEW_REQUIRED"
+                    if isinstance(review, InterruptionReviewRequired)
+                    else "LEGACY_PLANS_REQUIRE_REVIEW"
+                )
                 self._startup_result = RuntimeStartupResult(
                     status=RuntimeServiceStatus.BLOCKED,
                     read_only=True,
@@ -3481,23 +3493,53 @@ class RuntimeLifecycleService:
                 if self._configuration_restart_required():
                     self._mark_configuration_restart_required()
                     break
+                wait_started_at = _canonical_shanghai(self._clock.now())
                 try:
-                    deadline = await self._wait_for_next(after=self._last_deadline_at)
+                    deadline = await self._wait_for_next(
+                        after=self._last_deadline_at, review_sleep=True,
+                    )
+                except MarketDeadlineReviewError:
+                    await self._hold_market_deadline_review()
+                    break
                 except asyncio.CancelledError:
                     if not self._accepting_work:
                         break
                     raise
-                if deadline is None or not self._accepting_work:
+                if not self._accepting_work:
                     break
-                market_review_after = self._last_deadline_at or _canonical_shanghai(
-                    self._clock.now()
-                )
+                now = _canonical_shanghai(self._clock.now())
+                interrupted = deadline is not None and self._schedule_wake_is_stale(deadline, now)
+                if interrupted:
+                    self._log_schedule_code("SCHEDULE_WAKE_INTERRUPTED")
+                if now < wait_started_at or (
+                    deadline is not None and now - deadline.due_at > MAX_INTERRUPTION
+                ):
+                    await self._hold_market_deadline_review()
+                    break
+                if deadline is None:
+                    break
+                if interrupted:
+                    # Keep due permission probes in their running, non-business lane.
+                    # Refreshing references here would consume the blocked capability
+                    # before its probe. Reselect the schedule and discard the stale job.
+                    if (deadline.kind is not DeadlineKind.OFFICIAL_CLOSE
+                            and deadline.trade_date == now.date()
+                            and (permission := self._permission_maintenance_due()) is not None
+                            and permission <= now
+                            and not any(d.kind is DeadlineKind.OFFICIAL_CLOSE
+                                        for d in self._scheduler.elapsed_market_deadlines(
+                                            after=deadline.due_at, through=now))):
+                        continue
+                    await self._recover_interrupted_schedule()
+                    continue
+                market_review_after = self._last_deadline_at or now
                 self._advance_progress_deadline(deadline)
                 try:
                     await self._execute_deadline(deadline)
                     if not self._accepting_work:
                         break
-                    await self._consume_one_fresh_elapsed_market_deadline(
+                    await self._review_market_work(
+                        started=now,
                         after=(
                             market_review_after
                             if deadline.kind in _MARKET_CURSOR_PRESERVING_MAINTENANCE
@@ -3509,13 +3551,7 @@ class RuntimeLifecycleService:
                     following = self._scheduler.next_deadline(after=self._last_deadline_at)
                     self._next_poll_at = None if following is None else following.due_at
                 except MarketDeadlineReviewError:
-                    self._status = RuntimeServiceStatus.DEGRADED
-                    self._read_only = True
-                    self._accepting_work = False
-                    self._degraded_reason = "MARKET_DEADLINE_REVIEW_UNAVAILABLE"
-                    self._next_poll_at = None
-                    self._retry_at = None
-                    await self._wait_for_explicit_stop()
+                    await self._hold_market_deadline_review()
                     break
                 except RequestControlError as error:
                     if error.code not in _RETRYABLE_PROVIDER_ERRORS:
@@ -3552,6 +3588,54 @@ class RuntimeLifecycleService:
                 await self.stop()
             finally:
                 self._release_schedule_owner(schedule_owner)
+
+    @staticmethod
+    def _schedule_wake_is_stale(deadline: MarketDeadline, now: datetime) -> bool:
+        return (
+            now - deadline.due_at > _MAX_SCHEDULE_WAKE_DELAY
+            or now.date() > deadline.due_at.date()
+            or (
+                deadline.bar_end is not None
+                and now - deadline.bar_end > _MAX_SCHEDULE_WAKE_DELAY
+            )
+        )
+
+    def _log_schedule_code(self, code: str, *, level: int = logging.WARNING) -> None:
+        """Log only a local category and the Shanghai time."""
+
+        _LOGGER.log(
+            level, "Runtime schedule state: code=%s at=%s",
+            code, _canonical_shanghai(self._clock.now()).isoformat(),
+        )
+
+    async def _hold_market_deadline_review(self) -> None:
+        """Stay visible and read-only, without further work, until explicit stop."""
+
+        if self._block_reason == "NEEDS_RESTART":
+            await self._wait_for_explicit_stop()
+            return
+        self._status = RuntimeServiceStatus.DEGRADED
+        self._read_only = True
+        self._accepting_work = False
+        self._degraded_reason = "MARKET_DEADLINE_REVIEW_UNAVAILABLE"
+        self._next_poll_at = None
+        self._retry_at = None
+        self._log_schedule_code("MARKET_DEADLINE_REVIEW_UNAVAILABLE")
+        await self._wait_for_explicit_stop()
+
+    async def _recover_interrupted_schedule(self) -> None:
+        """Recheck dependencies with the same owner, without replaying stale work."""
+        if not self._accepting_work or not self.business_commit_admission_open:
+            return
+        self._status = RuntimeServiceStatus.DEGRADED
+        self._read_only = True
+        self._accepting_work = False
+        self._degraded_reason = "SCHEDULE_UNAVAILABLE"
+        self._next_poll_at = None
+        self._retry_at = _canonical_shanghai(self._clock.now())
+        await self._retry_degraded_startup()
+        if self._accepting_work:
+            self._log_schedule_code("SCHEDULE_WAKE_RECOVERED", level=logging.INFO)
 
     async def _retry_degraded_startup(self) -> None:
         shutdown_event = asyncio.Event()
@@ -3594,12 +3678,19 @@ class RuntimeLifecycleService:
                     raise TypeError("retry_wait must return SHUTDOWN or TIMEOUT")
                 if self._stopping or shutdown_event.is_set():
                     return
+                slept = _canonical_shanghai(self._clock.now()) - now
+                if not timedelta(0) <= slept <= MAX_INTERRUPTION:
+                    await self._hold_market_deadline_review()
+                    return
                 continue
             if startup_due <= now:
                 work_task = asyncio.create_task(self._recheck_degraded_startup())
                 self._work_tasks.add(work_task)
                 try:
                     await work_task
+                except MarketDeadlineReviewError:
+                    await self._hold_market_deadline_review()
+                    return
                 except asyncio.CancelledError:
                     if self._stopping:
                         return
@@ -3639,7 +3730,20 @@ class RuntimeLifecycleService:
             raise TypeError("next_permission_maintenance_at must return datetime or None")
         return None if due is None else _canonical_shanghai(due)
 
+    def _recheck_current(self, started: datetime) -> bool:
+        if (not self.business_commit_admission_open
+                or self._status is not RuntimeServiceStatus.DEGRADED):
+            return False
+        if self._configuration_restart_required():
+            self._mark_configuration_restart_required()
+            return False
+        now = _canonical_shanghai(self._clock.now())
+        if now < started or (now.date() - started.date()).days > 2:
+            raise MarketDeadlineReviewError("dependency recheck clock is unsafe")
+        return now.date() == started.date()
+
     async def _recheck_degraded_startup(self) -> None:
+        started = _canonical_shanghai(self._clock.now())
         stage = "CONFIGURATION_INVALID"
         try:
             await self._invoke(self._validate_configuration)
@@ -3649,11 +3753,17 @@ class RuntimeLifecycleService:
             capabilities = await self._invoke(self._probe_capabilities)
             if not isinstance(capabilities, ProviderCapabilities):
                 raise TypeError("provider probe must return ProviderCapabilities")
-            trade_date = _canonical_shanghai(self._clock.now()).date()
+            if not self._recheck_current(started):
+                return
+            trade_date = started.date()
             stage = "REFERENCE_REFRESH_FAILED"
             await self._invoke(self._refresh_references, trade_date)
+            if not self._recheck_current(started):
+                return
             stage = "STARTUP_RECOVERY_FAILED"
             await self._invoke(self._recover_startup, trade_date)
+            if not self._recheck_current(started):
+                return
             # Only complete dependency success proves previous failures cleared;
             # capabilities/schedule alone never infer a provider operation.
             self._startup_failure_operations.clear()
@@ -3672,15 +3782,18 @@ class RuntimeLifecycleService:
         except RequestControlError as error:
             if error.code not in _RETRYABLE_PROVIDER_ERRORS:
                 raise
+            if not self._recheck_current(started):
+                return
             self._startup_failure_operations.add(error.operation)
             self._degraded_reason = stage
             if error.next_retry_at is not None:
                 self._retry_at = max(error.next_retry_at, self._retry_at or error.next_retry_at)
             return
-        if self._stopping:
+        if not self._recheck_current(started):
             return
         self._status = RuntimeServiceStatus.RUNNING
         self._degraded_reason = None
+        self._last_close_recheck = started
         self._read_only = False
         self._accepting_work = True
         self._next_poll_at = next_deadline.due_at
@@ -3704,14 +3817,25 @@ class RuntimeLifecycleService:
             raise TypeError("scheduler must return MarketDeadline or None")
         self._next_poll_at = None if next_deadline is None else next_deadline.due_at
 
-    async def _consume_one_fresh_elapsed_market_deadline(
-        self, *, after: datetime,
+    async def _review_market_work(
+        self, *, started: datetime, after: datetime, allow_minute: bool = True,
     ) -> None:
-        """Consume one elapsed minute while its original target remains actionable."""
-        elapsed = self._scheduler.elapsed_market_deadlines(
-            after=after, through=_canonical_shanghai(self._clock.now()),
-        )
-        if len(elapsed) != 1:
+        """Recover crossed closes and consume at most one still actionable minute."""
+        now = _canonical_shanghai(self._clock.now())
+        if now < started or (now.date() - started.date()).days > 2:
+            raise MarketDeadlineReviewError("market work clock is unsafe")
+        if (now.date() - after.date()).days > 2:
+            # A fresh maintenance job may still carry Friday's market cursor.
+            # Bound this review without advancing that cursor or ignoring time in work.
+            after = started
+        elapsed = self._scheduler.elapsed_market_deadlines(after=after, through=now)
+        if any(item.kind is DeadlineKind.OFFICIAL_CLOSE
+               and (self._last_close_recheck is None or item.due_at > self._last_close_recheck)
+               for item in elapsed):
+            self._log_schedule_code("SCHEDULE_CLOSE_INTERRUPTED")
+            await self._recover_interrupted_schedule()
+            return
+        if not allow_minute or len(elapsed) != 1:
             return
         deadline = elapsed[0]
         if (
@@ -3723,6 +3847,8 @@ class RuntimeLifecycleService:
             return
         self._advance_progress_deadline(deadline)
         await self._execute_deadline(deadline)
+        if self._accepting_work:
+            await self._review_market_work(started=now, after=deadline.due_at, allow_minute=False)
 
     @property
     def unexpected_run_exit(self) -> bool:
@@ -3735,6 +3861,9 @@ class RuntimeLifecycleService:
         return self._block_reason == "NEEDS_RESTART" or self._configuration_restart_required()
 
     def _mark_configuration_restart_required(self) -> None:
+        if not self._restart_required_logged:
+            self._restart_required_logged = True
+            self._log_schedule_code("NEEDS_RESTART")
         self._status = RuntimeServiceStatus.BLOCKED
         self._read_only = True
         self._accepting_work = False
@@ -3758,7 +3887,14 @@ class RuntimeLifecycleService:
             return
         if self._progress is not None and self._progress_bootstrap_completed:
             while not shutdown_event.is_set():
-                self._reconsider_progress(after=self._last_deadline_at, include_market=False)
+                if self._block_reason == "INTERRUPTION_REVIEW_REQUIRED":
+                    # The paused generation has no scheduler work or market dependencies.
+                    token = self.begin_progress_step(timeout_seconds=30)
+                    self.complete_progress_step(
+                        token, next_wake_at=self._clock.now() + timedelta(seconds=30),
+                    )
+                else:
+                    self._reconsider_progress(after=self._last_deadline_at, include_market=False)
                 outcome = await self._retry_wait(shutdown_event, 30)
                 if outcome is _RetryWaitOutcome.SHUTDOWN:
                     return
@@ -3955,9 +4091,13 @@ class RuntimeLifecycleService:
         if self._progress is not None:
             self._progress.stop()
 
-    async def _wait_for_next(self, *, after: datetime | None) -> MarketDeadline | None:
+    async def _wait_for_next(
+        self, *, after: datetime | None, review_sleep: bool = False,
+    ) -> MarketDeadline | None:
         if self._progress is not None and self._progress_bootstrap_completed:
-            return await self._wait_for_next_with_progress(after=after)
+            return await self._wait_for_next_with_progress(
+                after=after, review_sleep=review_sleep,
+            )
         wait_task = asyncio.create_task(self._scheduler.wait_for_next(after=after))
         self._schedule_wait_task = wait_task
         try:
@@ -4004,7 +4144,7 @@ class RuntimeLifecycleService:
         return deadline, wake
 
     async def _wait_for_next_with_progress(
-        self, *, after: datetime | None,
+        self, *, after: datetime | None, review_sleep: bool = False,
     ) -> MarketDeadline | None:
         installed_deadline = None
         while self._accepting_work:
@@ -4016,6 +4156,7 @@ class RuntimeLifecycleService:
                 return None
             if deadline is not None and deadline.due_at <= self._clock.now():
                 return deadline
+            sleep_started_at = _canonical_shanghai(self._clock.now())
             wait_task = asyncio.create_task(self._clock.sleep_until(wake))
             self._schedule_wait_task = wait_task
             try:
@@ -4023,6 +4164,13 @@ class RuntimeLifecycleService:
             finally:
                 if self._schedule_wait_task is wait_task:
                     self._schedule_wait_task = None
+            if review_sleep and self._accepting_work:
+                # Due age alone underestimates an interruption before a distant duty.
+                slept = _canonical_shanghai(self._clock.now()) - sleep_started_at
+                if slept > MAX_INTERRUPTION:
+                    self._log_schedule_code("SCHEDULE_WAKE_INTERRUPTED")
+                if slept < timedelta(0) or slept > MAX_INTERRUPTION:
+                    raise MarketDeadlineReviewError("schedule sleep duration is unsafe")
         return None
 
     def _claim_schedule_owner(self) -> asyncio.Task[object]:

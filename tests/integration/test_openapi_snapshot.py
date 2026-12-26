@@ -223,6 +223,7 @@ def test_openapi_contains_only_approved_paths_and_public_error_schemas() -> None
         | REPORT_PATHS
         | NOTIFICATION_PATHS
         | PROPOSAL_PATHS
+        | {"/api/v1/system/close-history", "/api/v1/system/interruption-review"}
         | {CALENDAR_PATH, COVERAGE_PATH, READINESS_PATH}
     )
     document = source_coverage_projection(current)

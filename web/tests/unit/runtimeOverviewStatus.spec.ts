@@ -4,7 +4,7 @@ import type { IndexScopeView, RuntimeStatusView } from "../../src/api/generated-
 import OverviewStatus from "../../src/runtime-status/OverviewStatus.vue";
 import StatusBoard from "../../src/runtime-status/StatusBoard.vue";
 import { isRuntimeStatus } from "../../src/runtime-status/validators";
-import { observedAt, runtimeStatus } from "../fixtures/runtimeStatus";
+import { observedAt, planScope, runtimeStatus } from "../fixtures/runtimeStatus";
 
 function status(overrides: Partial<RuntimeStatusView> = {}): RuntimeStatusView {
   const value = { ...runtimeStatus(), ...overrides };
@@ -20,6 +20,33 @@ function index(overrides: Partial<IndexScopeView> = {}): IndexScopeView {
 const global = { stubs: { RouterLink: { props: ["to"], template: '<a :href="to"><slot /></a>' } } };
 
 describe("user-facing overview status", () => {
+  it("directs a paused owner to review without implying that the retained plans are inactive", () => {
+    const value = status({ mode: "BLOCKED", reasonCode: "INTERRUPTION_REVIEW_REQUIRED" });
+    expect(isRuntimeStatus({ ...value, mode: "STANDBY" }, observedAt)).toBe(false);
+    expect(isRuntimeStatus({ ...value, scopes: [planScope()] }, observedAt)).toBe(false);
+    const overview = mount(OverviewStatus, { props: {
+      status: value, live: true, noActivePlans: true, closedKeys: new Set(["plan:001234.SZ"]),
+    }, global });
+    const board = mount(StatusBoard, { props: { status: value, historical: true }, global });
+    for (const wrapper of [overview, board]) {
+      expect(wrapper.text()).toMatch(/中断超过 120 小时.*监控已暂停.*计划和持仓已保留.*系统健康页.*人工复核/);
+      expect(wrapper.text()).not.toMatch(/没有活动计划|等待下一交易日|INTERRUPTION_REVIEW_REQUIRED/);
+      wrapper.unmount();
+    }
+  });
+
+  it("shows a shared authorization warning on the overview and detailed status", () => {
+    const value = status({ mode: "BLOCKED", reasonCode: "PERMISSION_DENIED" });
+    const overview = mount(OverviewStatus, { props: { status: value, live: true }, global });
+    const board = mount(StatusBoard, { props: { status: value }, global });
+    for (const wrapper of [overview, board]) {
+      expect(wrapper.text()).toContain("行情授权");
+      expect(wrapper.text()).toContain("历史数据");
+      expect(wrapper.text()).not.toMatch(/PERMISSION_DENIED|休市待机/);
+      wrapper.unmount();
+    }
+  });
+
   it("keeps standby concise and leaves full diagnostics available on the system surface", () => {
     const value = status();
     const wrapper = mount(OverviewStatus, { props: { status: value, live: true }, global });

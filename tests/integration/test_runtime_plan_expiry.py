@@ -1,4 +1,4 @@
-"""A long interruption expires plan work atomically without touching holdings."""
+"""Admission preserves plans. Also exercise explicit legacy expiry and historical recovery."""
 
 import asyncio
 import json
@@ -23,6 +23,7 @@ from trade_plan_monitor.state.database import (
     create_sqlite_engine,
     upgrade_database,
 )
+from trade_plan_monitor.state.interruption_review import InterruptionReviewRequired
 from trade_plan_monitor.state.legacy_plan_invalidation import (
     LegacyPlanInvalidationConflict,
     preview_legacy_invalidation,
@@ -56,11 +57,19 @@ NOW = datetime(2026, 9, 23, 10, tzinfo=SHANGHAI)
 SYMBOLS = ("003043.SZ", "003044.SZ")
 
 
+def _legacy_expiry(factory):
+    """Reproduce an older installation's explicit cleanup, never ordinary admission."""
+    with SqlAlchemyUnitOfWork(factory, clock=lambda: NOW) as work:
+        work.expire_active_plans_after_interruption()
+        work.commit()
+
+
 def _admit_in_child(database: str, exit_after_commit: int) -> None:
     import os
 
     engine = create_sqlite_engine(Path(database))
     factory = create_session_factory(engine)
+    _legacy_expiry(factory)
 
     class Clock:
         def now(self):
@@ -513,7 +522,7 @@ def test_missing_heartbeat_keeps_system_health_available_without_monitor_work(
         assert session.scalar(select(PositionLot.remaining_qty)) == 1000
 
 
-def test_production_admission_expires_long_interruption_before_loading_active_plans(tmp_path):
+def test_production_admission_keeps_plans_and_pending_closes_until_review(tmp_path):
     database = tmp_path / "state.db"
     engine = create_sqlite_engine(database)
     upgrade_database(engine)
@@ -533,11 +542,28 @@ def test_production_admission_expires_long_interruption_before_loading_active_pl
         request_controller=object(),
     )
     try:
+        for _ in range(2):
+            with pytest.raises(InterruptionReviewRequired):
+                state._admit_sync()
+            with factory() as session:
+                assert session.scalar(select(func.count()).select_from(ActivePlan)) == 2
+                assert session.scalar(select(func.count()).select_from(PendingOfficialClose)) == 2
+                assert session.scalars(select(AuditLog.action)).all() == [
+                    "INTERRUPTED_MONITOR_PAUSED"
+                ]
+                assert session.scalar(select(PositionLot.remaining_qty)) == 1000
+            assert RuntimeLivenessRepository(factory).load().last_alive_at == NOW - timedelta(
+                hours=121
+            )
+
+        _legacy_expiry(factory)
         state._admit_sync()
         assert state._load_active_symbols_sync() == ()
         with factory() as session:
             assert session.scalar(select(PositionLot.remaining_qty)) == 1000
-            assert session.scalar(select(func.count()).select_from(AuditLog)) == 5
+            assert session.scalar(select(func.count()).select_from(AuditLog).where(
+                AuditLog.action != "INTERRUPTED_MONITOR_PAUSED",
+            )) == 5
         assert RuntimeLivenessRepository(factory).load().last_alive_at == NOW
     finally:
         engine.dispose()
@@ -587,6 +613,9 @@ def test_long_outage_sweeps_receiptless_old_alert_after_transient_failure(
         request_controller=object(),
     )
     try:
+        with pytest.raises(InterruptionReviewRequired):
+            state._admit_sync()
+        _legacy_expiry(factory)
         state._admit_sync()
         with factory() as session:
             assert session.get(AlertDeliveryEligibility, str(payload.event_id)) is None

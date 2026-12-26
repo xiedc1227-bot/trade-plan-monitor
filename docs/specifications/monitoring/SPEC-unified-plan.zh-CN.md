@@ -779,3 +779,36 @@ OpenAPI 快照 SHA-256：`cec49b90cfd87f8c1df3e334b8c3be0236d2b37a0726417e3ecc03
 - 兼容监控 v1 生成 TypeScript SHA-256：`36c3c17b2014f317b1c8186884e1ced11e68fea953eef4dd2b0e2aeb1d54c2a6`
 - 安装式监控 v2 OpenAPI 快照 SHA-256：`d9d2cea8d996ee3f339a499eef6805ada3aaf6001ddb7df9eb36df5303ff6195`
 - 安装式监控 v2 生成 TypeScript SHA-256：`5a8e7ae598bc75c50cb2b8ad0c595254a9b4819a4e4bd505ad91f23be7c26fe4`
+
+### P1 · 本地历史记录
+
+`GET /api/v1/system/close-history` 返回本地历史日期，供人工复核，不授予执行权限。
+
+OpenAPI 快照 SHA-256：`e133faf24d24018db4b69c6ea6a4b58c26e1c56d068e681fdd232b8da5800595`
+
+安装式监控 v2 OpenAPI 快照 SHA-256：`5127c6b6300b4fa4e7f2e896bb95e81212731c0bb01a6d644da8082c02551610`
+
+兼容版 v1 生成 TypeScript SHA-256：`37c3a4194209e89298765408b8af9edf818fe5170f66a0a181e2d385807c12bb`
+
+安装式监控 v2 生成 TypeScript SHA-256：`2974d93826c2a04b706653f5a11aebd6d9c82542bc08822b0e2137d9ece270ea`
+
+### P1 · 中断复核
+
+`INTERRUPTION_REVIEW_REQUIRED` 暂停监控。`GET /api/v1/system/interruption-review` 提供最后一次心跳和启用计划清单。在同一路径 `POST` 时须提交指纹和 `CONFIRM_INTERRUPTION_REVIEW`。成功返回 `restartRequired=true` 仅表示复核已记录，上海时间当天安全重启时须重新核对证据未变。
+
+OpenAPI 快照 SHA-256：`7c131c1f2224a19dd63c13e1a6d915112f3328a8eaa8e3e1cf85d9e81c961a06`
+
+安装式监控 v2 OpenAPI 快照 SHA-256：`1029f35bb98c0d4f1a1536fa20c3fb917bf07583d7c17769f4fed5da65d10205`
+
+兼容版 v1 生成 TypeScript SHA-256：`6c5318e6fe25787eda5704d7c92bc6f1bf13b3f2e44c0d1d171f00f6a7118ef6`
+
+安装式监控 v2 生成 TypeScript SHA-256：`8ef5252026c02014097e1f5ad51c44581576880f44a885bbd6663f50c83d638e`
+
+### P7 · 研究与监控连续性联合契约
+
+保留收盘历史与中断复核接口、研究快照、图表、报告、通知、建议和草稿接口。查看历史不依赖 AI 配置。
+
+- 兼容监控 v1 OpenAPI 快照 SHA-256：`ad797d7ef119844495b5c2887b9b1da317942ceb2e6667239c8a1f46c14a2a88`
+- 兼容监控 v1 生成的 TypeScript SHA-256：`2ef7f9b13012d4483604d66d73803310c7f550d9b0ccaf0e272dba4b3e84d89d`
+- 标准监控 v2 OpenAPI 快照 SHA-256：`65eadea5cc9fdd6e59a562ccaf9e7b072e9d8ff4e5dec2c794172b88e24f05b9`
+- 标准监控 v2 生成的 TypeScript SHA-256：`8f2e5823b59e0b96e410e0aa4aabc9397ffb8fd7f0314125de6519a6593377a5`

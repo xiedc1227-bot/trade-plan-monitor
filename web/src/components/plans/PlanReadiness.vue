@@ -100,6 +100,7 @@ const session = computed(() => {
     context.runtimeGeneration === closed.runtimeGeneration ? closed : null;
 });
 const explanation = computed(() => assessment.value && readinessExplanation(assessment.value, !!session.value));
+const showResultFirst = computed(() => !props.monitorWait && !session.value && explanation.value?.onlyDeliveryPending);
 const rows = computed(() => {
   const check = assessment.value, previous = session.value;
   if (!check) return [];
@@ -130,10 +131,12 @@ function locate(path: string | undefined) { if (path) emit("revealField", path);
           <strong>{{ session.label }}</strong>
           <p>本轮就绪状态 · {{ summary }}。休市期间没有新的收盘判断。<span v-if="session.next">下次判断 {{ session.next }}。</span></p>
         </template>
-        <strong v-else>综合就绪状态 · {{ monitorWait ? '实时状态待核验' : summary }}</strong>
+        <strong v-else-if="!showResultFirst">综合就绪状态 · {{ monitorWait ? '实时状态待核验' : summary }}</strong>
         <p v-if="monitorWait">{{ monitorWait }}以下内容仅反映本次读取时的情况。</p>
         <p v-if="monitorWait">读取时的就绪状态 · {{ summary }}</p>
-        <p v-if="explanation">{{ explanation }}</p>
+        <p v-if="explanation?.monitoring" :class="{ 'plan-readiness__result': showResultFirst }">{{ explanation.monitoring }}</p>
+        <p v-if="explanation?.notification">{{ explanation.notification }}</p>
+        <small v-if="showResultFirst"><strong>综合就绪状态 · {{ summary }}</strong>（含通知送达核验）</small>
       </div>
       <p v-if="phase === 'OBSERVED' && session">以下为读取时的核验结果。下一交易日将重新核验监控条件。</p>
       <p v-else-if="phase === 'OBSERVED'">以下结果仅反映读取时的情况，尚未建立持续新鲜期。请重新读取以核对最新状态。</p>
@@ -236,6 +239,7 @@ function locate(path: string | undefined) { if (path) emit("revealField", path);
 
 <style scoped>
 .plan-readiness { display: grid; gap: var(--space-3); min-width: 0; overflow-wrap: anywhere; }
+.plan-readiness__result { font-weight: 700; }
 .plan-readiness__axes, .plan-readiness__rules { display: grid; gap: var(--space-3); padding-inline-start: 1.5rem; min-width: 0; }
 .plan-readiness__button { min-height: 2.75rem; max-width: 100%; padding: var(--space-2) var(--space-3); }
 </style>

@@ -2,7 +2,7 @@
 import { computed } from "vue";
 import { RouterLink } from "vue-router";
 import type { RuntimeStatusView } from "../api/generated-runtime-status";
-import { displayTime, modeLabels } from "./presentation";
+import { displayTime, interruptionWarning, modeLabels, permissionWarning } from "./presentation";
 
 const props = defineProps<{ status: RuntimeStatusView; live: boolean; noActivePlans?: boolean; closedKeys?: ReadonlySet<string> }>();
 type Scope = RuntimeStatusView["scopes"][number];
@@ -14,7 +14,8 @@ const reasons: Record<NonNullable<RuntimeStatusView["reasonCode"]>, string> = {
   CLOSE_PENDING: "等待收盘数据。", REFERENCE_PENDING: "等待参考数据。",
   CALENDAR_UNKNOWN: "交易日历尚未确认。", PROVIDER_UNAVAILABLE: "数据服务暂不可用。",
   RATE_LIMITED: "数据请求受限。", CREDENTIAL_MISSING: "请检查数据服务凭证配置。",
-  PERMISSION_DENIED: "数据访问权限不足，请核对数据服务权限。",
+  PERMISSION_DENIED: permissionWarning,
+  INTERRUPTION_REVIEW_REQUIRED: interruptionWarning,
   SEMANTICS_INCOMPATIBLE: "数据格式不符合监控要求，请检查数据服务配置。",
   CONFIGURATION_INVALID: "配置无效，请核对程序配置。",
   HISTORY_UNAVAILABLE: "所需历史数据暂不可用。", STATE_UNAVAILABLE: "监控结果暂不可用。",
@@ -84,9 +85,9 @@ const affected = computed(() => Object.entries(kindLabels).flatMap(([kind, label
       <RouterLink to="/system">查看系统详情</RouterLink>
     </header>
     <p v-if="!live" role="status">当前监控状态尚未确认，以下仅为最近收到的信息。</p>
-    <p v-if="noActivePlans && status.reasonCode !== 'NO_ACTIVE_PLANS'">没有活动计划。可前往计划工作台核对并启用计划。</p>
+    <p v-if="noActivePlans && status.reasonCode !== 'NO_ACTIVE_PLANS' && status.reasonCode !== 'INTERRUPTION_REVIEW_REQUIRED'">没有活动计划。可前往计划工作台核对并启用计划。</p>
     <p v-if="!resting">{{ message }}</p>
-    <p v-if="live && closedKeys?.size">{{ closedKeys.size }} 项计划已完成上一交易日收盘判断，等待下一交易日。</p>
+    <p v-if="live && closedKeys?.size && status.reasonCode !== 'INTERRUPTION_REVIEW_REQUIRED'">{{ closedKeys.size }} 项计划已完成上一交易日收盘判断，等待下一交易日。</p>
     <p v-if="waitingSources">{{ waitingSources }}在休市期间等待更新，具体进度见系统详情。</p>
     <ul v-if="affected.length" aria-label="尚未就绪的监控与数据">
       <li v-for="group in affected" :key="group.kind">

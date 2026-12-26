@@ -16,6 +16,7 @@ from pathlib import Path
 from threading import Event, RLock
 from typing import Protocol
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from anyio import to_thread
 from sqlalchemy import Engine, and_, func, select
@@ -75,6 +76,7 @@ from trade_plan_monitor.runtime.request_control import (
     create_live_tushare_request_controller,
 )
 from trade_plan_monitor.runtime.scheduler import (
+    DEFAULT_OFFICIAL_CLOSE_ATTEMPTS,
     DeadlineKind,
     MarketDeadline,
     MarketSessionScheduler,
@@ -92,6 +94,14 @@ from trade_plan_monitor.state.database import (
     upgrade_database,
 )
 from trade_plan_monitor.state.external_delivery_repository import ExternalStore
+from trade_plan_monitor.state.interruption_review import (
+    InterruptionReviewRequired,
+    Review,
+    ReviewConflict,
+    admit_startup,
+    confirm_review,
+    preview_review,
+)
 from trade_plan_monitor.state.legacy_plan_invalidation import (
     LegacyMaintenanceUnavailable,
     LegacyPlanPreview,
@@ -129,6 +139,40 @@ _PROVIDER_CAPABILITIES = (
     "trading_calendar",
 )
 _RECOVERY_PROFILE = "tushare-live-v1"
+_SHANGHAI = ZoneInfo("Asia/Shanghai")
+_STALE_HEARTBEAT = timedelta(seconds=90)
+_CLOSE_AUDIT_GRACE = timedelta(minutes=5)
+_CLOSE_AUDIT_RETRY = timedelta(minutes=5)
+
+
+def _latest_close_audit_day(now: datetime) -> date:
+    """Return the latest calendar day whose final close attempt and grace have passed."""
+    local = now.astimezone(_SHANGHAI)
+    due_at = datetime.combine(
+        local.date(), DEFAULT_OFFICIAL_CLOSE_ATTEMPTS[-1], _SHANGHAI,
+    ) + _CLOSE_AUDIT_GRACE
+    return local.date() if local >= due_at else local.date() - timedelta(days=1)
+
+
+def _close_gap_message(coverage) -> str | None:
+    """Describe one affected plan by closed categories and dates, never by identity."""
+    groups = {
+        "missing": coverage.missing,
+        "incomplete": coverage.incomplete,
+        "late": coverage.late,
+        "unverified": coverage.unknown_calendar,
+    }
+    if not any(groups.values()):
+        return None
+    code = (
+        "OFFICIAL_CLOSE_GAP"
+        if coverage.missing or coverage.incomplete or coverage.late
+        else "OFFICIAL_CLOSE_UNVERIFIED"
+    )
+    return f"code={code} " + " ".join(
+        f"{name}={len(days)}[{','.join(day.isoformat() for day in days)}]"
+        for name, days in groups.items()
+    )
 
 
 def _runtime_standby_reason(*, plans, pipeline, observed_at: datetime) -> str:
@@ -412,6 +456,46 @@ class MonitorWebComposition:
             }
         )
 
+    async def close_history(self):
+        """Read a bounded local snapshot on demand, outside the heartbeat path."""
+        if not self._started or self._stopping or self._stopped:
+            raise RuntimeError("monitor not available")
+        return await to_thread.run_sync(self._close_history_sync)
+
+    def _close_history_sync(self):
+        from trade_plan_monitor.runtime.close_coverage import audit_closes
+
+        factory = self._legacy_maintenance_factory
+        if factory is None:
+            raise RuntimeError("local history not available")
+        with factory() as work:
+            now = work.daily.clock().astimezone(_SHANGHAI)
+            return now, audit_closes(work, now)
+
+    async def interruption_review(self, *, fingerprint: str | None = None) -> Review:
+        """Only the blocked owner can record consent. Restart rechecks all evidence."""
+        async with self._maintenance_lock:
+            health = self.health()
+            if (
+                not self._started or self._stopping or self._stopped
+                or health.status is not RuntimeServiceStatus.BLOCKED or not health.read_only
+                or health.block_reason != "INTERRUPTION_REVIEW_REQUIRED"
+            ):
+                raise ReviewConflict("monitor is not paused for interruption review")
+            return await to_thread.run_sync(self._interruption_review_sync, fingerprint)
+
+    def _interruption_review_sync(self, fingerprint: str | None) -> Review:
+        factory = self._legacy_maintenance_factory
+        if factory is None:
+            raise ReviewConflict("local storage is unavailable")
+        with factory() as work:
+            now = work.daily.clock()
+            if fingerprint is None:
+                return preview_review(work.daily.session, now)
+            review = confirm_review(work.daily.session, now, fingerprint)
+            work.commit()
+            return review
+
     async def preview_legacy_invalidation(self) -> LegacyPlanPreview:
         """Expose only the reviewable blocked-generation identities."""
 
@@ -644,9 +728,14 @@ class MonitorWebComposition:
 
     @staticmethod
     def _needs_runner(runtime: MonitorRuntime, status: RuntimeServiceStatus) -> bool:
+        # A paused runner only waits for shutdown and records local coordinator
+        # progress. No market scheduling, provider probes or durable heartbeat.
         return status is RuntimeServiceStatus.RUNNING or (
-            status is RuntimeServiceStatus.DEGRADED
-            and isinstance(runtime, RuntimeLifecycleService)
+            isinstance(runtime, RuntimeLifecycleService)
+            and (status is RuntimeServiceStatus.DEGRADED or (
+                status is RuntimeServiceStatus.BLOCKED
+                and runtime.health().block_reason == "INTERRUPTION_REVIEW_REQUIRED"
+            ))
         )
 
     async def _stop_runtime(self, runtime: MonitorRuntime | None = None) -> None:
@@ -764,6 +853,8 @@ class _ProductionRuntimeState:
         self._liveness_revision: int | None = None
         self._alert_sweep_cursor = 0
         self._alert_sweep_target = 0
+        self._close_audit_day: date | None = None
+        self._close_audit_failed_at: datetime | None = None
 
     def notification_configuration_snapshot(self) -> NotificationConfigurationSnapshot | None:
         """Proxy the retained real dispatcher; unavailable facts stay unknown."""
@@ -932,18 +1023,50 @@ class _ProductionRuntimeState:
         if snapshot is None:
             snapshot = self._liveness.initialize_empty(observed_at)
         else:
-            with SqlAlchemyUnitOfWork(self._session_factory, clock=lambda: observed_at) as work:
-                work.expire_active_plans_after_interruption()
-                work.commit()
-            snapshot = self._liveness.load()
-            if snapshot is None:
-                raise RuntimeError("runtime liveness disappeared after admission")
-        self._liveness_revision = self._liveness.touch(
-            observed_at, expected_revision=snapshot.revision
-        ).revision
+            self._warn_stale_heartbeat(snapshot, observed_at)
+        with self._session_factory.begin() as session:
+            admitted = admit_startup(session, observed_at, snapshot.revision)
+        if admitted is None:
+            raise InterruptionReviewRequired("active plans require interruption review")
+        self._liveness_revision = admitted.revision
         with self._session_factory() as session:
             self._alert_sweep_target = latest_alert_sequence(session)
         self._alert_sweep_cursor = 0
+
+    @staticmethod
+    def _warn_stale_heartbeat(snapshot, observed_at: datetime) -> None:
+        """Report an earlier interruption without influencing admission."""
+        try:
+            stale = observed_at - snapshot.last_alive_at > _STALE_HEARTBEAT
+        except Exception:
+            return
+        if stale:
+            _LOGGER.warning("Monitor was interrupted: code=PREVIOUS_HEARTBEAT_STALE")
+
+    def _audit_recent_closes(self, observed_at: datetime) -> None:
+        """Warn once per newly due day; a failed audit never fails the heartbeat."""
+        try:
+            due_day = _latest_close_audit_day(observed_at)
+            if self._close_audit_day is not None and due_day <= self._close_audit_day:
+                return
+            failed_at = self._close_audit_failed_at
+            if (failed_at is not None
+                    and timedelta(0) <= observed_at - failed_at < _CLOSE_AUDIT_RETRY):
+                return
+            from trade_plan_monitor.runtime.close_coverage import audit_closes
+
+            with self.unit_of_work_factory() as work:
+                coverages = audit_closes(work, observed_at.astimezone(_SHANGHAI))
+            messages = [_close_gap_message(coverage) for coverage in coverages.values()]
+        except Exception:
+            self._close_audit_failed_at = observed_at
+            _LOGGER.warning("Official close audit will retry: code=CLOSE_AUDIT_FAILED")
+            return
+        self._close_audit_day = due_day
+        self._close_audit_failed_at = None
+        for message in messages:
+            if message is not None:
+                _LOGGER.warning("Recent official close coverage: %s", message)
 
     async def heartbeat(self) -> None:
         await to_thread.run_sync(self._heartbeat_sync)
@@ -960,6 +1083,7 @@ class _ProductionRuntimeState:
         self._liveness_revision = self._liveness.touch(
             observed_at, expected_revision=revision
         ).revision
+        self._audit_recent_closes(observed_at)
         if self._alert_sweep_cursor >= self._alert_sweep_target:
             return
         try:

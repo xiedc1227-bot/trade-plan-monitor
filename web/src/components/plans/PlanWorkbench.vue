@@ -23,7 +23,7 @@ import PlanExceptionPermissions from "./PlanExceptionPermissions.vue";
 const props = defineProps<{ planVersionId?: string | undefined }>();
 const work = usePlanWorkspace();
 const monitor = inject(runtimeContextKey, null);
-const { source, provider, providers, extraction, versions, historyOnly, candidate, schema, definitions, preview, saved, activated, mapping, values, busy, error, notice } = work;
+const { aiLoading, aiMessage, source, provider, providers, extraction, versions, historyOnly, candidate, schema, definitions, preview, saved, activated, mapping, values, busy, error, notice } = work;
 const { phase: coveragePhase, page: coveragePage, safeError: coverageError,
   verifiedSourceHash: coverageVerifiedSourceHash } = work.sourceCoverage;
 const aiSummary = computed(() => {
@@ -140,9 +140,13 @@ watch(work.ownerGeneration, () => { coverageNotice.value = ""; }, { flush: "sync
     <PlanVersionList :versions="versions" :current-id="saved?.id ?? null" :busy="busy"
       :load-error="!!error" @open="work.openVersion" />
     <section v-if="historyOnly" aria-label="历史计划"><h2>历史版本仅供查看</h2><p>此版本不属于当前条件计划，请从原文重新提取、审核并明确启用。</p><pre>{{ JSON.stringify(candidate, null, 2) }}</pre></section>
+    <div v-if="aiMessage" data-testid="ai-config-status">
+      <p role="status">{{ aiMessage }}</p>
+      <button type="button" @click="work.retryAiRuntime()">重新读取 AI 配置</button>
+    </div>
     <PlanSourceExtraction :extraction="extraction" :initial-source-text="source" :initial-provider-id="provider?.providerId ?? null"
       :research-source="work.researchSource.value" @provider-change="work.selectProvider" @discard-source="work.discardSource"
-      :providers="providers" :runtime-loading="busy && !providers.length" :submitting="busy"
+      :providers="providers" :runtime-loading="aiLoading" :submitting="busy"
       @source-change="work.editSource" @submit-extraction="work.extract" @stop-waiting="work.stopWaiting" />
     <PlanReplacementPreview v-if="!historyOnly && saved && (work.replacement.loading.value || work.replacement.preview.value)"
       :candidate="saved" :preview="work.replacement.preview.value" :busy="busy || work.replacement.loading.value"

@@ -104,7 +104,12 @@ export function displayTime(value: string | null): string {
   return value === null ? "—" : value.slice(0, 19).replace("T", " ");
 }
 
+export const permissionWarning = "行情授权失效或权限不足，请检查数据服务授权。历史数据仅供核对。";
+export const interruptionWarning = "中断超过 120 小时，监控已暂停。计划和持仓已保留，请在系统健康页完成人工复核。";
+
 const reasons: Readonly<Record<string, string>> = {
+  PERMISSION_DENIED: permissionWarning,
+  INTERRUPTION_REVIEW_REQUIRED: interruptionWarning,
   NO_ACTIVE_PLANS: "没有活动计划", AWAITING_FIRST_EVALUATION: "等待首次求值", COVERAGE_INCOMPLETE: "所需数据覆盖未完整",
   NEEDS_RESTART: "配置已变化，需要安全停止后重新启动", LEGACY_PLANS_REQUIRE_REVIEW: "旧计划需要人工核对",
   COORDINATOR_STALLED: "协调器进展已逾期", CREDENTIAL_MISSING: "提供方凭证尚未配置",

@@ -14,7 +14,7 @@ from test_live_pipeline_acceptance import (
     VirtualPace,
     _write_configuration_and_evidence,
 )
-from test_s3_missed_close_kill_restart import CurrentCloseSDK, _inventory_bytes, _seed
+from test_s3_missed_close_kill_restart import CurrentCloseSDK, _inventory_bytes, _seed, _snapshot
 
 from trade_plan_monitor.notifications.current_delivery import CurrentDeliveryAdmission
 from trade_plan_monitor.notifications.outbox import AlertOutbox
@@ -174,7 +174,20 @@ def test_stopped_monitor_recovers_missed_close_once_after_process_restart(tmp_pa
         engine.dispose()
 
     _spawn_monitor(tmp_path, after_close, 1)
-    _spawn_monitor(tmp_path, after_close + timedelta(minutes=1), 2)
+    recovered = _snapshot(tmp_path)
+    # A single immutable decision and its head. A fresh process validates the
+    # original proof without writing a second decision or replacing the head.
+    rows = recovered["current_evaluations"]
+    assert len(rows) == 2
+    assert sum(row["id"] == "evaluation-head-" + SYMBOL for row in rows) == 1
+    assert all(
+        json.loads(row["payload_json"])["evaluated_at"] == after_close.isoformat()
+        for row in rows
+    )
+    assert len(recovered["alert_event"]) == len(recovered["delivery_attempt"]) == 1
+    assert _inventory_bytes(tmp_path) == inventory
+    _spawn_monitor(tmp_path, after_close + timedelta(minutes=1), 1)
+    assert _snapshot(tmp_path) == recovered
 
     engine = create_sqlite_engine(database)
     try:

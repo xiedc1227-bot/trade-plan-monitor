@@ -25,7 +25,6 @@ export type ResearchSourceRef = { inputId: string; proposalId: string };
 
 export function usePlanWorkspace() {
   const versions = shallowRef<PlanVersionSummary[]>([]);
-  const providers = shallowRef<ConfiguredAIRuntimeView[]>([]);
   const extractionId = shallowRef<string | null>(null);
   const extractionStatus = shallowRef("");
   const owner = usePlanWorkspaceOwner();
@@ -36,13 +35,28 @@ export function usePlanWorkspace() {
   let unconfirmed: { command: PlanExtractionCommand; key: string } | null = null;
   const drafting = usePlanDrafting({ api: createAIPlanApi(fetcher),
     createIdempotencyKey: () => unconfirmed?.key ?? crypto.randomUUID() });
+  // AI configuration only gates extraction; saved-plan reads never wait for it.
+  const providers = computed<ConfiguredAIRuntimeView[]>(() => {
+    const runtime = drafting.runtime.value;
+    return runtime ? [runtime, ...(runtime.alternativeProviders ?? [])] : [];
+  });
+  const selectedProviderId = shallowRef<string | null>(null);
+  const provider = computed<ConfiguredAIRuntimeView | null>(() =>
+    providers.value.find(p => p.providerId === selectedProviderId.value && p.enabled && p.configured) ??
+    providers.value.find(p => p.enabled && p.configured) ?? providers.value[0] ?? null);
+  const aiLoading = drafting.loading;
+  const aiMessage = computed(() => {
+    if (aiLoading.value) return "正在读取 AI 配置。查看已保存的计划无需等待。";
+    if (drafting.runtimeErrorMessage.value) return drafting.runtimeErrorMessage.value;
+    return provider.value?.enabled && provider.value.configured ? "" :
+      "没有已启用且配置完整的 AI 供应商，暂时无法提取新计划。已保存的计划仍可查看。";
+  });
   const extraction = computed(() => extractionGeneration.value === owner.generation.value &&
     !drafting.submitting.value ? drafting.extraction.value : null);
   const historyOnly = shallowRef(false);
   const dirty = shallowRef(false);
   const candidate = shallowRef<Json>(null);
   const source = shallowRef("");
-  const provider = shallowRef<ConfiguredAIRuntimeView | null>(null);
   const transfer = shallowRef<ResearchTransfer | null>(null);
   const transferStale = shallowRef(false);
   const researchReview = shallowRef<ResearchReview | null>(null);
@@ -157,7 +171,7 @@ export function usePlanWorkspace() {
   function selectProvider(id: string) {
     const next = providers.value.find(p => p.providerId === id && p.configured && p.enabled);
     if (!next || next === provider.value || busy.value) return;
-    provider.value = next;
+    selectedProviderId.value = next.providerId;
     if (transfer.value && !transferStale.value) {
       owner.invalidate(); resetCandidate(); transferStale.value = true;
       notice.value = "提取模型已切换，请重新确认并带入建议。";
@@ -230,11 +244,10 @@ export function usePlanWorkspace() {
     operationSchemas.value = {};
     dirty.value = false;
     error.value = ""; notice.value = "";
+    void drafting.loadRuntime();
     try {
       const loadApi = createConditionPlanApi(fetcher, operation.signal);
       const contract = await loadApi.getEditor();
-      if (!owner.current(operation)) return;
-      const runtime = await loadApi.getRuntime();
       if (!owner.current(operation)) return;
       const page = await reads.listPlanVersions({ offset: 0, limit: 100 }, { signal: operation.signal });
       if (!owner.current(operation)) return;
@@ -255,8 +268,6 @@ export function usePlanWorkspace() {
       capitalSchema.value = contract.capitalCandidateSchema ?? {};
       exceptionSchema.value = contract.exceptionCandidateSchema ?? {};
       exceptionDefinitions.value = contract.exceptionPolicyDefinitions ?? {};
-      providers.value = [runtime, ...(runtime.alternativeProviders ?? [])];
-      provider.value = providers.value.find(p => p.enabled && p.configured) ?? runtime;
       versions.value = page.items ?? [];
       if (version) {
         candidate.value = JSON.parse(checked?.candidateJson ?? version.planJson) as Json;
@@ -299,9 +310,9 @@ export function usePlanWorkspace() {
   async function consumeExtraction(operation: WorkspaceOperation, sourceText: string) {
     if (!owner.current(operation)) return;
     const result = copy(drafting.extraction.value);
-    if (drafting.errorMessage.value) {
+    if (drafting.extractionErrorMessage.value) {
       if (transfer.value && !result) throw new Error("未确认带入提取回执。请用相同原文重试，若配置或持仓已变化，请重新准备建议。");
-      throw new Error(drafting.errorMessage.value);
+      throw new Error(drafting.extractionErrorMessage.value);
     }
     if (result?.status !== "SUCCEEDED") {
       if (drafting.stoppedMessage.value) { notice.value = drafting.stoppedMessage.value; return; }
@@ -687,7 +698,7 @@ export function usePlanWorkspace() {
       if (owner.current(operation)) notice.value = "当前计划已停用，后续提醒和模拟操作不再基于此版本。";
     });
   }
-  return { extraction, retryExtraction, stopWaiting, versions, providers, historyOnly, dirty, extractionStatus, openVersion, candidate, source, provider, schema, definitions, mapping, preview, saved, activated, busy, error, notice,
+  return { aiLoading, aiMessage, retryAiRuntime: drafting.loadRuntime, extraction, retryExtraction, stopWaiting, versions, providers, historyOnly, dirty, extractionStatus, openVersion, candidate, source, provider, schema, definitions, mapping, preview, saved, activated, busy, error, notice,
     ownerGeneration: owner.generation, operationSchemas, sourceCoverage, canConfirmSourceReview, refreshSourceCoverage, replacement,
     researchSource, researchReview, selectProvider, importSource, invalidateSource, discardSource,
     aiReviewRows, canApproveAndActivate, approveAndActivate,

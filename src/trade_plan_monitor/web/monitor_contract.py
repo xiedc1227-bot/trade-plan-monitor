@@ -25,6 +25,7 @@ _WRITE_PATHS = frozenset(
         "alert-acknowledgements",
         "diagnostic-evaluations",
         "system/legacy-plan-invalidation",
+        "system/interruption-review",
     )
 )
 

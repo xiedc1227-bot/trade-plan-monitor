@@ -17,6 +17,7 @@ READ_PATHS = (
 WRITE_PATHS = tuple(f"/api/v1/{name}" for name in (
     "plan-activations", "plan-deactivations", "alert-acknowledgements", "diagnostic-evaluations",
     "system/legacy-plan-invalidation",
+    "system/interruption-review",
 ))
 
 

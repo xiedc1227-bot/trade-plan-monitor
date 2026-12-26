@@ -6,7 +6,7 @@
 
 ## X09-FT01 — 原文与实测行为
 
-保留的 [X09 原文](../../../tests/fixtures/plan_assurance/pma-x09-source.txt) 有 795 个 Unicode 码点，UTF-8 SHA-256 为 `cfe5cc3acdc640f4f3e11c82caa329fb54bffaf6c84b92616fc36b66b23cfcb5`。分区为 `PREAMBLE [0,331)`、`A [331,630)` 和 `B [630,795)`。A 中的 `[528,536)` 逐字为 `RSI14>60`。原文给出指标阈值，没有为其提供观测日期或参考日期。分区片通过 560 项定向检查，其证据尚未证明完整计划可加载。参见 [YAR-03](../../verification/pma-yuegui-acceptance-reconciliation-2026-11-24.zh-CN.md#yar-03-x09-来源分区)与 [X09 义务矩阵](../../verification/pma-t13-obligation-matrix-2026-11-16.zh-CN.md#tom-05--x09x12及原始辅助区别)。
+保留的 [X09 原文](../../../tests/fixtures/plan_assurance/pma-x09-source.txt) 有 795 个 Unicode 码点，UTF-8 SHA-256 为 `cfe5cc3acdc640f4f3e11c82caa329fb54bffaf6c84b92616fc36b66b23cfcb5`。分区为 `PREAMBLE [0,331)`、`A [331,630)` 和 `B [630,795)`。A 中的 `[528,536)` 逐字为 `RSI14>60`。原文给出指标阈值，没有为其提供观测日期或参考日期。分区片通过 560 项定向检查，其证据尚未证明完整计划可加载。参见 [YAR-03（本地归档索引）](../../operations/stock-specific-archives.zh-CN.md#yar-03)与 [X09 义务矩阵](../../verification/pma-t13-obligation-matrix-2026-11-16.zh-CN.md#tom-05--x09x12及原始辅助区别)。
 
 | 边界 | 当前行为或兼容要求 |
 | --- | --- |

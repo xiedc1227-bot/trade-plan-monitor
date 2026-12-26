@@ -6,10 +6,19 @@ import TargetSettings from "../components/notifications/TargetSettings.vue";
 import { useRuntimeContext } from "./context";
 import { closedSession, closeEvidenceKey, currentEvaluation, displayTime, evaluationTime, evaluationWait, monitorWait, type ClosedSession } from "./presentation";
 import StatusBoard from "./StatusBoard.vue";
+import CloseAuditPanel from "./CloseAuditPanel.vue";
+import InterruptionReviewPanel from "./InterruptionReviewPanel.vue";
 import { useHealthResources } from "./useHealthResources";
 const context = useRuntimeContext();
 const { store } = context;
 const { health, loading, error, historical } = useHealthResources(context);
+const reviewKey = computed(() => JSON.stringify([
+  store.snapshot?.runtimeGeneration, store.snapshot?.sequence, store.observedAt?.slice(0, 10),
+]));
+const historyBinding = computed(() => store.snapshot && JSON.stringify([
+  store.snapshot.runtimeGeneration,
+  store.snapshot.symbols.map(row => [row.symbol, row.planVersionId, row.activationRevision]),
+]));
 const closeTimes = computed(() => {
   const times = new Map<string, { verified: boolean; label: string; closed: ClosedSession | null }>();
   for (const row of store.snapshot?.symbols ?? []) {
@@ -29,6 +38,10 @@ const closeTimes = computed(() => {
     <PageIntro title="系统健康" description="运行是否就绪，数据是否完整。逐项核对每个监控环节。" />
     <StatusBoard v-if="store.runtimeStatus" :status="store.runtimeStatus" :close-times="closeTimes"
       :historical="!!monitorWait(store)" expanded />
+    <CloseAuditPanel :observed-at="store.observedAt" :binding="historyBinding" />
+    <InterruptionReviewPanel
+      v-if="store.runtimeStatus?.mode === 'BLOCKED' && store.runtimeStatus.reasonCode === 'INTERRUPTION_REVIEW_REQUIRED'"
+      :key="reviewKey" :live="!monitorWait(store)" />
     <section class="runtime-panel" aria-label="资源状态">
       <h2>资源状态</h2>
       <p v-if="loading" role="status">正在核验系统资源。</p>

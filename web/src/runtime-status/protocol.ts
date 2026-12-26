@@ -14,6 +14,7 @@ const guardedCommands = new Set([
   "/api/v1/alert-acknowledgements",
   "/api/v1/diagnostic-evaluations",
   "/api/v1/system/legacy-plan-invalidation",
+  "/api/v1/system/interruption-review",
 ]);
 const guardedRead = /^\/api\/v1\/(?:health(?:\/symbols\/[^/]+)?|dashboard|symbols(?:\/[^/]+)?)$/;
 

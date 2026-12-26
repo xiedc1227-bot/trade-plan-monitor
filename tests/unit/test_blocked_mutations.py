@@ -1,4 +1,4 @@
-"""Only legacy-plan review may write while the monitor is blocked."""
+"""Maintenance actions must match the exact reason for a monitoring block."""
 
 from types import SimpleNamespace
 
@@ -12,6 +12,8 @@ from trade_plan_monitor.web.errors import ApiError
 
 @pytest.mark.parametrize("path", (
     "/api/v1/system/legacy-plan-invalidation",
+    "/api/v1/system/interruption-review",
+    "/api/v1/plan-review-previews",
     "/api/v1/plan-deactivations",
 ))
 def test_restart_required_block_rejects_every_http_mutation(path: str) -> None:

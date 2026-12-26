@@ -118,6 +118,7 @@ def test_v2_openapi_declares_required_negotiation_and_response_headers():
             "/api/v1/plan-activations",
             "/api/v1/plan-deactivations",
             "/api/v1/system/legacy-plan-invalidation",
+            "/api/v1/system/interruption-review",
             "/api/v1/alert-acknowledgements",
             "/api/v1/diagnostic-evaluations",
         )
