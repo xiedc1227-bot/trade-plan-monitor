@@ -153,6 +153,51 @@ def test_explicit_grants_and_background_priority_on_a_warm_day(tmp_path, monkeyp
             assert cached["financials"] == result["financials"] and not sdk.calls
 
 
+@pytest.mark.parametrize("total", [100, 101, 102])
+def test_repeated_vendor_rows_across_the_combined_limit(tmp_path, monkeypatch, total):
+    sources = ("daily_basic", "fina_indicator")
+    market = {
+        **ROW["daily_basic"],
+        "pe": 12 if total > 100 else None,
+        "pb": 2 if total > 101 else None,
+    }
+    repeated = [{"ts_code": SYMBOL, **ROW["fina_indicator"]}] * 33  # 99 mapped metrics
+    client, _, sdk = _production(
+        tmp_path,
+        monkeypatch,
+        sources=sources,
+        override={
+            "daily_basic": pd.DataFrame([{"ts_code": SYMBOL, **market}]),
+            "fina_indicator": pd.DataFrame(repeated),
+        },
+    )
+    expected = {
+        "market_cap": "1000000000",
+        "revenue_growth": "12.5",
+        "roe": "9",
+        "current_ratio": "2",
+        **({"pe_ratio": "12"} if total > 100 else {}),
+        **({"pb_ratio": "2"} if total > 101 else {}),
+    }
+    with client:
+        result = _prepare(client)
+        assert len(result["financials"]) == len(expected)
+        # Vendor frames may widen integers to floats, so compare numerically.
+        assert {r["metric"]: float(r["value"]) for r in result["financials"]} == {
+            metric: float(value) for metric, value in expected.items()
+        }
+        duplicated = any(d["code"] == "DUPLICATE" for d in result["diagnostics"])
+        assert duplicated == (total == 100)
+        refs = result["evidence"]["collection"]["supplementSources"]
+        assert {r["source"] for r in refs} == set(sources)
+        sdk.calls.clear()
+        cached = _prepare(client, fetch=False)
+        assert cached["financials"] == result["financials"]
+        assert cached["evidence"]["collection"]["supplementSources"] == refs
+        assert client.get(f"{API}/snapshots/{result['snapshotId']}").status_code == 200
+        assert not sdk.calls
+
+
 @pytest.mark.parametrize(
     "enabled,sources", [(False, SOURCES), (True, ()), (True, ("daily_basic",))]
 )

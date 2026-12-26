@@ -10,6 +10,7 @@ from trade_plan_monitor.research.supplements import (
     SupplementError,
     SupplementIn,
     admit_supplement,
+    combine_sources,
 )
 
 _FILE = Path(__file__).parents[2] / "fixtures" / "research" / "supplement.json"
@@ -230,6 +231,59 @@ def test_array_limits_are_reflected_in_the_public_contract(source):
     source["financials"] = [source["financials"][0]] * 101
     with pytest.raises(ValidationError):
         SupplementIn.model_validate(source)
+
+
+def _combine(first, second):
+    samples = {
+        name: SupplementIn.model_validate(
+            {
+                "schemaVersion": "research-supplement-v1",
+                "symbol": "001234.SZ",
+                "financials": rows,
+            }
+        )
+        for name, rows in (("daily_basic", first), ("fina_indicator", second))
+    }
+    return samples, combine_sources("001234.SZ", samples)
+
+
+def _admit(supplement):
+    return admit_supplement(supplement, symbol="001234.SZ", cutoff=_CUTOFF, identity={})
+
+
+def test_combined_duplicates_within_the_limit_keep_their_diagnostics(source):
+    row = source["financials"][-1]
+    samples, combined = _combine([row] * 50, [row] * 50)
+    assert combined.financials == samples["daily_basic"].financials * 2
+    assert [d["code"] for d in _admit(combined).diagnostics] == ["DUPLICATE"] * 99
+
+
+def test_combined_overflow_folds_only_exact_rows_and_preserves_conflicts(source):
+    row = source["financials"][-1]
+    variants = [
+        {**row, "value": "30"},
+        {**row, "source": "other"},
+        {**row, "publishedOn": "2026-11-04"},
+        {**row, "asOf": "2026-11-04"},
+        {**row, "value": "18.00"},
+    ]
+    samples, combined = _combine([row] * 60, variants + [row] * 40 + variants)
+    assert combined.financials == (
+        samples["daily_basic"].financials[0],
+        *samples["fina_indicator"].financials[:5],
+    )
+    result = _admit(combined)
+    assert "profit_margin" not in result.fundamental
+    assert any(d["code"] == "CONFLICTING_VALUES" for d in result.diagnostics)
+
+
+@pytest.mark.parametrize("repeats", [0, 20])
+def test_combined_distinct_rows_over_the_limit_stay_invalid(source, repeats):
+    rows = [{**source["financials"][-1], "source": f"fixture {i}"} for i in range(101)]
+    with pytest.raises(ValidationError) as error:
+        _combine(rows[:60], rows[60:] + rows[:repeats])
+    (detail,) = error.value.errors()
+    assert detail["type"] == "too_long" and detail["loc"] == ("financials",)
 
 
 # F13: one stock per closed board in board-index-map-v1.

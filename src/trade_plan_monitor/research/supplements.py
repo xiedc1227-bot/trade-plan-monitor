@@ -81,6 +81,7 @@ _Text = Annotated[str, Field(min_length=1, max_length=128)]
 _Source = Annotated[_Text, AfterValidator(_public_source)]
 _Date = Annotated[str, Field(max_length=40), AfterValidator(_iso)]
 _Number = Annotated[str, Field(pattern=r"^-?[0-9]{1,24}(\.[0-9]{1,18})?$")]
+_MAX_FINANCIALS = 100
 
 
 class CompanyIn(_Input):
@@ -129,7 +130,7 @@ class SupplementIn(_Input):
     symbol: _Symbol
     company: CompanyIn | None = None
     financials: Annotated[
-        tuple[FinancialIn, ...], Field(max_length=100), BeforeValidator(_array)
+        tuple[FinancialIn, ...], Field(max_length=_MAX_FINANCIALS), BeforeValidator(_array)
     ] = ()
     news: Annotated[tuple[NewsIn, ...], Field(max_length=100), BeforeValidator(_array)] = ()
 
@@ -406,5 +407,8 @@ def combine_sources(symbol: str, samples: dict[str, SupplementIn]) -> Supplement
         financials.extend(item.financials)
         if source == "anns_d":
             combined["news"] = item.news
+    if len(financials) > _MAX_FINANCIALS:
+        # Vendors repeat whole rows. Fold only exact copies; validation still rejects the rest.
+        financials = list(dict.fromkeys(financials))
     combined["financials"] = financials
     return SupplementIn.model_validate(combined)
