@@ -2,7 +2,7 @@
 
 2026-12-20 (UTC+8) · `feat/quantdinger-m0-infrastructure` · `08df9e4165e0` · V17 / R11
 
-**See §13 for the latest status.** Isolated notification checks passed. Live delivery is blocked and external notifications are off. L1 and enhanced charts are enabled. Other additions and live market access remain off.
+**See §14.1 for the latest status.** STAGE5-T1 passed focused checks. The extended backend run still has 19 baseline failures. Live market and six-source checks remain paused. Only L1 and enhanced charts are enabled.
 
 **Local P0 technical checks passed. Release signatures are pending.** P1 verified daily data for two stocks. The full batch remains blocked. P2 failed acceptance on stock detail. See §5. P3 produced no usable live reports. See §6. P4 ran in isolation. Live delivery is blocked. See §7. P5 passed in isolation and lacks a usable live report. See §8. Local P6-B1 authorization handling is fixed. Live checks of all six sources are paused. See §9.1. The table preserves historical offline evidence. M5 checked switches, contracts, failure recovery and rollback on the earlier candidate. See [integrated acceptance](option2.md). Repeat affected checks before piloting a different build, account, grant or destination.
 
@@ -145,3 +145,19 @@ All 2439 joint backend cases, 127 contract checks and 2320 frontend unit tests p
 - P4-R1 was reverified and closed for the pre-submission guard. Across 16 in-flight changes on SMTP 465 / 587, old requests and replays submitted 0 messages after revocation, revision changes or rebinding. Recall after mail server submission cannot be guaranteed.
 - Passed 521 notification checks, 218 contract, cache and chart regressions, 29 independent checks each for source and installed package, 2,320 frontend unit tests, 13 focused browser tests and type checking. Independent restoration passed for 3 backups at `0033`, with 28 matching tables.
 - **P4-B1 / P4-B2 remain blocked.** Live sends were excluded. Live tests and natural-event receipts are both 0/7. The business instance has 0 targets and `notifications.external_enabled=false`. Future acceptance requires individual approval and separate receipt verification under acceptance plan §6. Simulations do not count toward live receipts.
+
+## 14. Stage 5 · Market certification, minute charts and six supplemental sources
+
+**2026-12-27 (UTC+08:00), `main` / `e2433112be6c`. Core offline checks passed. Live market and individual source checks remain paused.** See controlled record §17. Only L1 and enhanced charts remain enabled on the running instance. AI research, plan proposals, ordinary rules, imports, automatic supplements and outbound notifications remain off. There was no service restart or configuration change.
+
+- Simulations covered 10-stock certification, permission degradation, full-session suspension evidence and conflicting factors. Local read-only access survived `40101` denial. Account expiry remains unconfirmed. P1-B1 through P1-B3 still need live certification, suspension evidence and signatures.
+- After the synthetic 13:05 minute arrived in an isolated database, the installed application was manually reread and the interval switched. The 1-minute count rose from 124 to 125, the 5-minute count from 24 to 25 and MA20 from 10 to 10.05. No false lunch gap appeared. A fixed window does not reload on each heartbeat. Actual latency and intraday progression remain untested.
+- Individual offline checks passed for 6/6 sources. The combination retained 6 sources and 7 financial metrics. Each denial or failure preserved the other 5. Checks covered disclosure times, concurrent probes, scope isolation and expiry at 300 / 900 / 86400 seconds. P6-B1 / P6-B2 live checks remain at 0/6. Combined live tests and later P3 / P5 integration need separate approval.
+- Frontend type checks, 2,320 unit tests and 32 primary and source coverage browser checks passed. **STAGE5-T1** The original extended suite failed with abbreviated source text and after-close activation. Isolated fixtures with complete mapping and intraday activation passed 8 exception and 2 linkage cases plus 2 negative review checks. Repository tests still need updating. Product logic was unchanged.
+
+### 14.1 STAGE5-T1 · Focused acceptance passed
+
+2026-12-27 (UTC+08:00), based on `main` / `e2433112be6c`. The browser fixture issue first recorded in §14 is closed. See controlled record §17.6. Exception cases register complete source evidence by field and retain negative checks that block review of abbreviated text. Standalone linkage and exception fixtures activate at 10:00 and confirm the close at 16:00. Production logic and runtime flags are unchanged. Only L1 and enhanced charts remain enabled. Live market access stays paused.
+
+- Repository browser tests passed 12/12. Installed package and related browser checks passed 44/44, including the same 12 cases. Shared fixture boundaries passed 6/6. All 2,320 frontend unit tests and type checking passed.
+- Of 417 extended backend cases, 398 passed. All 19 failures reproduced on the pre-fix baseline. Separate issues cover 16 exception replay and frozen data worker cases, 2 API version expectations and 1 local build manifest mismatch with source. Full acceptance remains pending.

@@ -4,7 +4,7 @@ import argparse
 import asyncio
 import json
 import sys
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -134,6 +134,8 @@ def main():
                         default="ORDINARY")
     parser.add_argument("--p2-economics", choices=("REQUIRED", "PREVIEW_ONLY"), default="REQUIRED")
     args = parser.parse_args()
+    # P2 and P3 also pass --exception, but own their setup and clock.
+    market_review = (args.linked or args.exception is not None) and not args.p2 and args.p3 is None
     with TemporaryDirectory(prefix="tpm-daily-browser-") as directory:
         root = Path(directory)
         ai = NoNetworkAI(config_path=root / "unused-offline.yaml")
@@ -170,6 +172,9 @@ def main():
             ai_lifecycle_factory=lambda: ai,
             read_service=None,
         )
+        if market_review:
+            # Friday's close is eligible only if activation precedes the cutoff.
+            chain.now = datetime.combine(FRIDAY, time(10), SH)
         plan_data = current_plan().model_dump(mode="json")
         plan_data["alert_rules"] = [
             {
@@ -299,8 +304,8 @@ def main():
             expected_draft = UnifiedPlanDraft.from_executable(ai.plan)
             ai.source = abbreviated_source
             ai.complete_source_mapping = None
-            if source_contract == "COMPLETE_FIELDS" and not (args.linked or args.p3):
-                raise ValueError("Complete FIELD source is limited to linked/P3 browser cases")
+            if source_contract == "COMPLETE_FIELDS" and not (market_review or args.p3):
+                raise ValueError("Complete FIELD source requires a linkage, exception or P3 case")
             if source_contract == "MIXED_PERIOD_EDITS":
                 if expected_draft.schema_version != 5:
                     raise ValueError("Mixed-period edits require the ordinary Schema 5 fixture")
@@ -350,6 +355,8 @@ def main():
         def close():
             from trade_plan_monitor.domain.plan_codec import load_plan_json
 
+            if market_review:
+                chain.now = max(chain.now, datetime.combine(FRIDAY, time(16), SH))
             with chain.plans._unit_of_work() as work:
                 active = work.plans.get_active(SYMBOL)
                 details = work.plans.get_version_details(active.plan_version_id)

@@ -127,8 +127,13 @@ for (const completeSource of [false, true]) test.describe(completeSource ? "comp
     await expect(operations.getByRole("status").filter({ hasText: "已记录并更新当前状态" })).toBeVisible();
     const closed = await request.post(`${base}/_test/confirm-close`);
     expect(closed.status(), await closed.text()).toBe(200);
-    expect((await closed.json()).snapshot.signals[0].planned_qty).toBe(300);
-    await request.post(`${base}/_test/live`);
+    const { snapshot } = await closed.json();
+    expect(snapshot.signals).toHaveLength(1);
+    expect(snapshot.signals[0].planned_qty).toBe(300);
+    expect(snapshot.signals[0].executable_qty).toBe(0);
+    const live = await request.post(`${base}/_test/live`);
+    expect(live.status(), await live.text()).toBe(200);
+    expect((await live.json()).snapshot.signals[0].executable_qty).toBe(300);
     await operations.getByRole("button", { name: "刷新当前状态" }).click();
     await expect(operations.getByRole("region", { name: "大盘联动判断" })).toContainText("正常或过渡");
     await expect(operations.getByText("300 × 1 → 300 股")).toBeVisible();
