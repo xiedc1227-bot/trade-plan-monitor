@@ -100,6 +100,11 @@ def test_built_vue_distribution_is_discoverable_as_package_data() -> None:
         ]["trade_plan_monitor.web"]
         assert "dist/monitor-contract.json" in package_data
         html = index.read_text(encoding="utf-8")
+        assert 'href="/favicon.svg"' in html
+        assert "dist/favicon.svg" in package_data
+        assert (directory / "favicon.svg").read_bytes() == (
+            pyproject.parent / "web/public/favicon.svg"
+        ).read_bytes()
         assert "http://" not in html
         assert "https://" not in html
 

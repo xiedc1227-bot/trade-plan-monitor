@@ -41,6 +41,7 @@ where = ["src"]
 "trade_plan_monitor.backtest" = ["minute-payload-dict-v1.bin"]
 "trade_plan_monitor.web" = [
     "dist/index.html",
+    "dist/favicon.svg",
     "dist/monitor-contract.json",
     "dist/assets/*",
 ]
