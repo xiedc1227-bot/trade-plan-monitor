@@ -264,7 +264,7 @@ def create_fixture_app(root: Path, *, port=8765, static_directory=None, scenario
     if root.is_symlink() or root.exists() and any(root.iterdir()):
         raise ValueError("A fresh isolated readiness directory is required")
     if scenario == "buy-suspension":
-        from tests.browser.plan_buy_suspension_case import validate_static
+        from tests.browser.pbs_distribution import validate_static
 
         validate_static(static_directory)
     root.mkdir(parents=True, exist_ok=True)
@@ -832,12 +832,11 @@ def create_fixture_app(root: Path, *, port=8765, static_directory=None, scenario
 
 
 def main():
-    import uvicorn
-
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, required=True)
     parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("--static-directory", type=Path)
+    parser.add_argument("--build-pbs", action="store_true")
     parser.add_argument(
         "--scenario",
         choices=(
@@ -851,10 +850,24 @@ def main():
         default="automatic",
     )
     args = parser.parse_args()
+    if args.scenario == "buy-suspension":
+        if not args.build_pbs or args.static_directory is not None:
+            parser.error("buy-suspension requires --build-pbs and forbids --static-directory")
+        from tests.browser.pbs_distribution import isolated_pbs_distribution
+
+        with isolated_pbs_distribution() as directory:
+            _serve(args, directory)
+    else:
+        if args.build_pbs:
+            parser.error("--build-pbs is only available for buy-suspension")
+        _serve(args, args.static_directory or REPOSITORY / "web/dist")
+
+
+def _serve(args, directory: Path):
+    import uvicorn
+
     app = create_fixture_app(
-        args.root, port=args.port, static_directory=(args.static_directory if args.static_directory
-            is not None or args.scenario == "buy-suspension" else REPOSITORY / "web/dist"),
-        scenario=args.scenario
+        args.root, port=args.port, static_directory=directory, scenario=args.scenario
     )
     state = app.state.readiness_fixture
     server = uvicorn.Server(

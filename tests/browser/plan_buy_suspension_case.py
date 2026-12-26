@@ -4,7 +4,6 @@ import json
 from copy import deepcopy
 from datetime import datetime, time, timedelta
 from hashlib import sha256
-from pathlib import Path
 
 import httpx
 import pandas as pd
@@ -24,9 +23,6 @@ from trade_plan_monitor.domain.unified_plan_models import UnifiedTradePlan
 from trade_plan_monitor.domain.unified_plan_validation import BuySuspensionPlanDraft
 from trade_plan_monitor.market_data.sessions import expected_minute_ends
 
-REPOSITORY = Path(__file__).resolve().parents[2]
-BUILD_RECORD = REPOSITORY / "build/pbs/t12/a11/build.json"
-DIST = Path(json.loads(BUILD_RECORD.read_text())["dist"])
 STATEMENT = "This new plan replaces the predecessor BUY suspension and supplies a new guard."
 DIRECTIVE = "再次跌破24.20后继续空仓，等待新底部结构。"
 
@@ -65,20 +61,6 @@ def sdk_transport(state):
 
     state.patch.setattr(production.ProductionMonitorPipeline,
         "advance_buy_suspension", observed_guard)
-
-
-def validate_static(directory):
-    if directory is None or Path(directory).resolve() != DIST.resolve():
-        raise ValueError("PBS requires the exact isolated T11 distribution")
-    record = json.loads(BUILD_RECORD.read_text())
-    manifest = record["assets"]
-    if any(sha256((REPOSITORY / p).read_bytes()).hexdigest() != digest
-           for p, digest in record["sourceHashes"].items()):
-        raise ValueError("Isolated distribution source has changed")
-    actual = {p.relative_to(DIST).as_posix(): sha256(p.read_bytes()).hexdigest()
-              for p in DIST.rglob("*") if p.is_file()}
-    if actual != manifest:
-        raise ValueError("Isolated T11 distribution differs from its frozen manifest")
 
 
 async def current_tradability(state, port):

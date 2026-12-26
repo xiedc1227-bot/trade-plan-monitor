@@ -69,11 +69,10 @@ const test = auditedTest.extend<{ readinessFixture: Fixture; manualLeaves: boole
     const databaseParent = join(repo, suspensionJourney ? ".pytest_cache/pbs/t12/a11" : ".pytest_cache/pma/t21a/browser-databases");
     await mkdir(databaseParent, { recursive: true });
     const root = await mkdtemp(join(databaseParent, "case-"));
-    const pbsBuild = suspensionJourney ? JSON.parse(await readFile(join(repo, "build/pbs/t12/a11/build.json"), "utf8")) : null;
     const server = spawn(join(repo, ".venv/Scripts/python.exe"), ["-X", "utf8", "-m",
       "tests.browser.plan_readiness_server", "--port", String(port), "--root", root,
-      ...(suspensionJourney ? ["--scenario", "buy-suspension", "--static-directory",
-        pbsBuild.dist] : manualLeaves ? ["--scenario", "manual-leaves"] : notificationJourney ? ["--scenario", "notifications"] : officialJourney ? ["--scenario", "official-wait"] : riskJourney ? ["--scenario", "independent-risk"] : [])],
+      ...(suspensionJourney ? ["--scenario", "buy-suspension", "--build-pbs"]
+        : manualLeaves ? ["--scenario", "manual-leaves"] : notificationJourney ? ["--scenario", "notifications"] : officialJourney ? ["--scenario", "official-wait"] : riskJourney ? ["--scenario", "independent-risk"] : [])],
     { cwd: repo, windowsHide: true, env: { ...process.env, PYTHONUTF8: "1" } });
     let log = "", phase = "RUNNING";
     const record = (value: unknown) => { log = (log + String(value)).slice(-65536); };
@@ -1161,9 +1160,10 @@ pbsTest("PBS real extraction review activation breach rebound SELL and replaceme
     const rebound = await nextAndRefresh(); evidence.rebound = rebound;
     expect(rebound.pbs!.guards.find(g => g.payload.trigger)!.payload.trigger).toEqual(oldTrigger);
     await expect(page.getByRole("region", { name: "持续禁买保护", exact: true })).toContainText("本计划禁止全部后续买入");
-    await expect(page.locator(".daily-operations").getByRole("button", { name: "确认一次模拟卖出100股", exact: true })).toBeEnabled();
-    evidence.sell = await clickPost("确认一次模拟卖出100股", "/simulated-trades");
-    expect((evidence.sell as { side: string }).side).toBe("SELL");
+    const sellLabel = "已在交易软件卖出，同步 100 股";
+    await expect(page.locator(".daily-operations").getByRole("button", { name: sellLabel, exact: true })).toBeEnabled();
+    evidence.sell = await clickPost(sellLabel, "/simulated-trades");
+    expect(evidence.sell).toMatchObject({ side: "SELL", quantity: 100 });
     const guard = page.getByRole("region", { name: "持续禁买保护", exact: true });
     await auditRegion(guard, "latched");
     const sourceButton = guard.getByRole("button", { name: "查看原文核对与接替要求", exact: true });

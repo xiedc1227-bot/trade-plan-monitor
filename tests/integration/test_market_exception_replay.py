@@ -1,8 +1,10 @@
 """Frozen exception authority is explicit, bounded and causally replayable."""
 
 import json
+from datetime import datetime, time
 
 import pytest
+from tests.integration.test_daily_plan_chain import FRIDAY, SH
 from tests.integration.test_market_exception_runtime import (
     approve_current,
     exception_inputs,
@@ -20,6 +22,8 @@ from trade_plan_monitor.decision.market_exception_decision import MarketExceptio
 from trade_plan_monitor.domain.plan_hash import plan_sha256
 from trade_plan_monitor.state.market_exception_models import ExceptionCandidate
 
+ACTIVATED_AT = datetime.combine(FRIDAY, time(10), SH)
+
 
 def research_run_input(chain, *, events=(), operations=()):
     from tests.integration.test_backtest_runner import _execution_config
@@ -32,11 +36,11 @@ def research_run_input(chain, *, events=(), operations=()):
 
     requirement = build_backtest_index_requirement(chain.plan)
     research = ExceptionResearchInput(
-        started_at=chain.now,
+        started_at=ACTIVATED_AT,
         inventory_known=True,
         review=ResearchReview(
             content_hash=daily_plan_content_sha256(chain.plan),
-            reviewed_at=chain.now,
+            reviewed_at=ACTIVATED_AT,
             confirmed=True,
             evidence="Explicit synthetic research review",
         ),
@@ -179,6 +183,7 @@ def test_private_replay_uses_shared_approval_and_requires_separate_execution(
     )
     session = ResearchSession(tmp_path, research_run_input(chain, events=(event,)), calendar)
     try:
+        session.now = inputs.evaluated_at
         session.runtime.run_inputs(plan=chain.plan, inputs=inputs)
         before = session.inventory()
         applied = apply_frozen_exception(session, event)
@@ -235,7 +240,7 @@ def exception_loop_input(chain, *, events=(), operations=(), mode="FOLLOW_REMIND
             entries=(
                 LoopScheduleEntry(
                     effective_trade_date=start.date(),
-                    version=version(plan=chain.plan, available=start),
+                    version=version(plan=chain.plan, available=ACTIVATED_AT),
                 ),
             )
         ),

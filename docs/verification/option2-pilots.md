@@ -2,7 +2,7 @@
 
 2026-12-20 (UTC+8) · `feat/quantdinger-m0-infrastructure` · `08df9e4165e0` · V17 / R11
 
-**See §14.1 for the latest status.** STAGE5-T1 passed focused checks. The extended backend run still has 19 baseline failures. Live market and six-source checks remain paused. Only L1 and enhanced charts are enabled.
+**See §14.2 for the latest status.** All 19 baseline failures are resolved. The extended offline run passed 424/424. Live market and six-source checks remain paused. Only L1 and enhanced charts are enabled.
 
 **Local P0 technical checks passed. Release signatures are pending.** P1 verified daily data for two stocks. The full batch remains blocked. P2 failed acceptance on stock detail. See §5. P3 produced no usable live reports. See §6. P4 ran in isolation. Live delivery is blocked. See §7. P5 passed in isolation and lacks a usable live report. See §8. Local P6-B1 authorization handling is fixed. Live checks of all six sources are paused. See §9.1. The table preserves historical offline evidence. M5 checked switches, contracts, failure recovery and rollback on the earlier candidate. See [integrated acceptance](option2.md). Repeat affected checks before piloting a different build, account, grant or destination.
 
@@ -161,3 +161,11 @@ All 2439 joint backend cases, 127 contract checks and 2320 frontend unit tests p
 
 - Repository browser tests passed 12/12. Installed package and related browser checks passed 44/44, including the same 12 cases. Shared fixture boundaries passed 6/6. All 2,320 frontend unit tests and type checking passed.
 - Of 417 extended backend cases, 398 passed. All 19 failures reproduced on the pre-fix baseline. Separate issues cover 16 exception replay and frozen data worker cases, 2 API version expectations and 1 local build manifest mismatch with source. Full acceptance remains pending.
+
+### 14.2 Stage 5 · All 19 baseline failures passed on rerun
+
+2026-12-27 (UTC+08:00), against `main` / `46a5ed2f07b3`. Matching test identities confirmed all 19 cases from §14.1 passed.
+
+- Restoring the order of synthetic plan activation and close evidence fixed 16 replay and frozen worker cases. Updated 2 exact API version assertions. The 1 buy suspension fixture case now builds current sources in isolation. Historical builds and shared distribution directories remain unchanged.
+- The two offline groups passed 424/424, covering the original 417 cases and 7 additions without skips. Chrome passed 1/1 buy suspension journey, including persistence after a rebound, a simulated sale of 100 shares and replacement by a new plan. Frontend type checks and 2,320 unit tests passed.
+- Changes cover tests, test builds and records only. The business service stayed up with unchanged switches. Only L1 and enhanced charts are enabled. Live market and six-source checks remain paused. No business model calls or notification deliveries occurred.

@@ -184,6 +184,10 @@ def test_explicit_script_and_original_authority_gates_on_both_paths(
                         session.apply_operation(op, ended=False)
             assert session.inventory()["total_qty"] == expected
             if mutation == "future_revoke":
+                assert len(outcomes) == 2
+                assert outcomes[0].status == "APPLIED", outcomes
+                assert "EXCEPTION_REPLAY_STATE_MISMATCH" not in outcomes[0].blockers
+                assert outcomes[-1].status != "APPLIED"
                 assert outcomes[-1].blockers == ("EXCEPTION_REPLAY_STATE_MISMATCH",)
         finally:
             session.close()
@@ -203,6 +207,11 @@ def test_explicit_script_and_original_authority_gates_on_both_paths(
             assert report.final_inventory.total_qty == expected, report.exception_requests
             verify_loop_events(report, audit)
             if mutation == "future_revoke":
+                outcomes = report.exception_outcomes
+                assert len(outcomes) == 2
+                assert outcomes[0].status == "APPLIED", outcomes
+                assert "EXCEPTION_REPLAY_STATE_MISMATCH" not in outcomes[0].blockers
+                assert outcomes[-1].status != "APPLIED"
                 assert report.exception_outcomes[-1].blockers == (
                     "EXCEPTION_REPLAY_STATE_MISMATCH",
                 )
