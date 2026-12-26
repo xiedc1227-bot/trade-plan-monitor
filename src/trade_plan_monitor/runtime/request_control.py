@@ -68,6 +68,12 @@ class TushareOperation(StrEnum):
     INDEX_HISTORICAL_MINUTES = "idx_mins"
     INDEX_REALTIME_MINUTES = "rt_idx_min_daily"
     INDEX_DAILY = "index_daily"
+    STOCK_BASIC = "stock_basic"
+    NAMECHANGE = "namechange"
+    DAILY_BASIC = "daily_basic"
+    FINA_INDICATOR = "fina_indicator"
+    INCOME = "income"
+    ANNS_D = "anns_d"
 
 
 class RequestPriority(IntEnum):

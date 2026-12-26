@@ -1,7 +1,10 @@
 """Freeze actual reviewed local facts without importing their live execution authority."""
 
+from datetime import datetime, time
+
 import pytest
 from sqlalchemy import select
+from tests.integration.test_daily_plan_chain import FRIDAY, SH
 from tests.integration.test_market_exception_runtime import approve_current, exception_inputs
 from tests.integration.test_p3_chain import p3_chain as p3_chain
 
@@ -19,6 +22,9 @@ from trade_plan_monitor.domain.plan_hash import daily_plan_content_sha256, plan_
 from trade_plan_monitor.state.market_exception_models import ExceptionCandidate
 from trade_plan_monitor.state.p3_capital_repository import CapitalRepository
 from trade_plan_monitor.state.p3_models import CapitalBookEvent, CapitalEventRow
+
+# Match the public chain's activation before Friday's close. Costs are recorded at 16:00.
+ACTIVATED_AT = datetime.combine(FRIDAY, time(10), SH)
 
 
 def frozen_opening(chain, *, available_at=None):
@@ -47,9 +53,9 @@ def research_run_input(chain, *, openings=(), events=(), operations=()):
     from trade_plan_monitor.backtest.run_input import BacktestInitialLotInput, BacktestRunInput
 
     requirement = build_backtest_index_requirement(chain.plan)
-    research = CapitalResearchInput(started_at=chain.now, inventory_known=True,
+    research = CapitalResearchInput(started_at=ACTIVATED_AT, inventory_known=True,
         review=ResearchReview(content_hash=daily_plan_content_sha256(chain.plan),
-            reviewed_at=chain.now, confirmed=True, evidence="Explicit frozen capital research"),
+            reviewed_at=ACTIVATED_AT, confirmed=True, evidence="Explicit frozen capital research"),
         exception_authorization_events=events, operations=operations,
         capital_program=CapitalReplayProgram(opening_events=openings))
     return BacktestRunInput(run_formula_version="backtest-run-v10", plan_snapshot=chain.plan,
@@ -166,6 +172,7 @@ def test_private_research_budget_uses_exact_source_and_whole_current_execution(p
     (tmp_path / "private").mkdir()
     session = ResearchSession(tmp_path / "private", run, calendar)
     try:
+        session.now = inputs.evaluated_at
         with session.work() as work:
             assert CapitalRepository(work.daily.session).get(chain.plan.symbol) is None
         applied = apply_frozen_capital(session, opening)
@@ -215,7 +222,7 @@ def capital_loop_input(chain, *, openings=(), events=(), operations=(), mode="FO
     return MonitorLoopInput(
         run_formula_version="backtest-run-v10",
         schedule=LoopSchedule(entries=(LoopScheduleEntry(effective_trade_date=chain.now.date(),
-            version=version(plan=chain.plan, available=chain.now)),)),
+            version=version(plan=chain.plan, available=ACTIVATED_AT)),)),
         boundary=LoopEndBoundary.resolve(started_at=chain.now,
             submitted_at=datetime.combine(TUESDAY, time(10, 0, 12), SH)),
         dataset_hash="a"*64, costs=costs(), response=LoopResponsePolicy(mode=mode),

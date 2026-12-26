@@ -127,6 +127,18 @@ describe("technical risk evidence and execution window", () => {
     expect(card.find("button").exists()).toBe(false);
   });
 
+  it("keeps an expired tactical stop separate from a severe exit", async () => {
+    const panel = await riskPanel({}, {
+      kind: "ORDINARY_TECHNICAL", blockers: ["ORDINARY_RISK_WINDOW_EXPIRED"],
+      executionWindow: "NEXT_EXCHANGE_SESSION_ONLY", targetCoreQty: 600, targetTacticalQty: 0,
+    });
+    const card = panel.get(".daily-risk");
+    expect(card.get("h4").text()).toContain("普通技术风险 · 已触发，执行期已过");
+    expect(card.text()).toContain("未成交，不顺延");
+    expect(card.text()).toContain("保护CORE");
+    expect(card.text()).not.toMatch(/严重风险|未触发|ORDINARY_RISK_WINDOW_EXPIRED/);
+  });
+
   it.each([["PENDING", "等待下一收盘确认"], ["OBSERVATION", "继续观察"],
     ["CONFIRMED", "已确认"], ["FULFILLED", "风险退出已完成"]])(
     "retains the %s obligation during a market data outage", async (status, label) => {

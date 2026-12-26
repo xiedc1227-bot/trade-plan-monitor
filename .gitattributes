@@ -1,3 +1,5 @@
+# Exact upstream license bytes include the final blank line.
+src/trade_plan_monitor/research/qd/LICENSE text eol=lf whitespace=-blank-at-eof
 # Frozen historical acceptance bytes must be identical on Windows and POSIX.
 tests/history/t059/*.md text eol=lf
 tests/fixtures/plan_assurance/pma-x09-source.txt text eol=lf

@@ -8,6 +8,7 @@ from sqlalchemy import select, update
 from trade_plan_monitor.state.daily_models import DailyRecord
 from trade_plan_monitor.state.models import AuditLog
 from trade_plan_monitor.state.repositories import RevisionConflictError
+from trade_plan_monitor.state.research_repository import stage_suspension_change
 
 
 def canonical(value) -> str:
@@ -203,6 +204,8 @@ class DailyRepository:
             )
         )
         self.session.flush()
+        if kind == "FACT" and serialized != before:
+            stage_suspension_change(self.session, symbol, before, payload)
         return self._value(row)
 
     def _value(self, row):

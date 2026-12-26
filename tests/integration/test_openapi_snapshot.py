@@ -10,8 +10,13 @@ from pathlib import Path
 from types import ModuleType
 
 import pytest
+from tests.contract.test_chart_api_projection import CHART_PATHS
+from tests.contract.test_notification_api_projection import NOTIFICATION_PATHS
 from tests.contract.test_plan_calendar_projection import CALENDAR_PATH
 from tests.contract.test_plan_readiness_api_projection import READINESS_PATH
+from tests.contract.test_proposal_api_projection import PROPOSAL_PATHS
+from tests.contract.test_report_api_projection import REPORT_PATHS
+from tests.contract.test_research_api_projection import RESEARCH_PATHS
 from tests.contract.test_source_coverage_api_projection import (
     COVERAGE_PATH,
     source_coverage_projection,
@@ -194,9 +199,12 @@ def test_openapi_change_requires_bilingual_spec_approval() -> None:
     assert f"OpenAPI 快照 SHA-256：`{digest}`" in LOCAL_WEB_SPEC_ZH_PATH.read_text(encoding="utf-8")
     canonical = generator.build_openapi_document(monitor_contract_version=2)
     canonical_digest = sha256(generator.render_openapi_snapshot(canonical).encode()).hexdigest()
-    type_digests = (sha256(typescript.encode()).hexdigest(), sha256(
-        generator.render_typescript_contracts(canonical, monitor_contract_version=2).encode()
-    ).hexdigest())
+    type_digests = (
+        sha256(typescript.encode()).hexdigest(),
+        sha256(
+            generator.render_typescript_contracts(canonical, monitor_contract_version=2).encode()
+        ).hexdigest(),
+    )
     for path in (LOCAL_WEB_SPEC_PATH, LOCAL_WEB_SPEC_ZH_PATH):
         # Require this scoped owner, preserving every historical approval above it.
         owner = path.read_text(encoding="utf-8").split("## U-PMA — ", 1)[1]
@@ -207,10 +215,17 @@ def test_openapi_change_requires_bilingual_spec_approval() -> None:
 def test_openapi_contains_only_approved_paths_and_public_error_schemas() -> None:
     generator = _load_generator()
     current = generator.build_openapi_document()
-    assert set(current["paths"]) == APPROVED_PATHS | MTS_PATHS | {
-        CALENDAR_PATH, COVERAGE_PATH, READINESS_PATH, "/api/v1/system/close-history",
-        "/api/v1/system/interruption-review",
-    }
+    assert set(current["paths"]) == (
+        APPROVED_PATHS
+        | MTS_PATHS
+        | RESEARCH_PATHS
+        | CHART_PATHS
+        | REPORT_PATHS
+        | NOTIFICATION_PATHS
+        | PROPOSAL_PATHS
+        | {"/api/v1/system/close-history", "/api/v1/system/interruption-review"}
+        | {CALENDAR_PATH, COVERAGE_PATH, READINESS_PATH}
+    )
     document = source_coverage_projection(current)
 
     assert set(document["paths"]) == APPROVED_PATHS

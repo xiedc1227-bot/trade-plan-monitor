@@ -7,6 +7,7 @@ import HealthMatrix from "../components/health/HealthMatrix.vue";
 import LegacyPlanInvalidationPanel from "../components/health/LegacyPlanInvalidationPanel.vue";
 import MarketStatusStrip from "../components/health/MarketStatusStrip.vue";
 import RecoveryIssuesPanel from "../components/health/RecoveryIssuesPanel.vue";
+import TargetSettings from "../components/notifications/TargetSettings.vue";
 
 interface Props {
   error?: string | null;
@@ -103,6 +104,7 @@ const errorMessage = computed(() =>
     >
       尚无系统健康快照。
     </p>
+    <TargetSettings />
   </section>
 </template>
 

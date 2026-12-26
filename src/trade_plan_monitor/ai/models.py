@@ -14,7 +14,7 @@ from collections.abc import Mapping
 from datetime import datetime
 from enum import StrEnum
 from ipaddress import ip_address
-from typing import Annotated, Final, Literal, Self, get_args
+from typing import Annotated, Final, Literal, NotRequired, Self, TypedDict, get_args
 from uuid import UUID
 
 from pydantic import (
@@ -109,6 +109,24 @@ class AIProviderProfile(StrEnum):
 
     DEEPSEEK = "DEEPSEEK"
     OPENAI_COMPATIBLE = "OPENAI_COMPATIBLE"
+
+
+class GenerationMessage(TypedDict):
+    role: Literal["system", "user"]
+    content: Annotated[str, StringConstraints(min_length=1, max_length=200_000)]
+
+
+class GenerationBody(TypedDict):
+    """Preview and dispatch use the same two-message Chat Completions body."""
+
+    model: ModelName
+    messages: list[GenerationMessage]
+    temperature: float
+    stream: Literal[False]
+    max_completion_tokens: NotRequired[int]
+    max_tokens: NotRequired[int]
+    response_format: NotRequired[dict[str, Literal["json_object"]]]
+    thinking: NotRequired[dict[str, Literal["disabled"]]]
 
 
 class SecretReference(_AIValue):
@@ -1002,6 +1020,8 @@ __all__ = [
     "ExplicitPlanDraft",
     "FieldBinding",
     "FieldEvidence",
+    "GenerationBody",
+    "GenerationMessage",
     "PlanExtractionOutputV4",
     "PlanExtractionOutput",
     "PlanExtractionReview",

@@ -6,12 +6,20 @@ from datetime import date, datetime
 from decimal import Decimal
 from enum import StrEnum
 from typing import Annotated, Literal
+from uuid import UUID
 
-from fastapi import APIRouter, Path, Query
+from fastapi import APIRouter, Path, Query, Request
 from pydantic import Field, model_validator
 
 from trade_plan_monitor.decision.models import PositionBucket, SignalType
 from trade_plan_monitor.market_data.models import AShareSymbol, ShanghaiDatetime
+from trade_plan_monitor.web.chart_service import (
+    ChartCapabilities,
+    ChartInterval,
+    ChartSeriesView,
+    ChartSymbol,
+    chart_error,
+)
 from trade_plan_monitor.web.errors import ApiError, ApiErrorCode
 from trade_plan_monitor.web.routers.dashboard import (
     IndexConditionEvidenceView,
@@ -328,6 +336,40 @@ async def get_symbol(
     if response.summary.symbol != symbol:
         raise ValueError("service response symbol does not match the requested symbol")
     return response
+
+
+@router.get("/charts/capabilities")
+async def get_chart_capabilities(request: Request) -> ChartCapabilities:
+    """Advertise effective local switches without exposing provider configuration."""
+    enabled = getattr(request.app.state, "chart_service", None) is not None
+    return ChartCapabilities(
+        enhanced_enabled=enabled,
+        can_prepare=enabled and getattr(request.app.state, "research_service", None) is not None,
+    )
+
+
+@router.get("/symbols/{symbol}/chart-series")
+async def get_chart_series(
+    request: Request,
+    symbol: Annotated[ChartSymbol, Path()],
+    interval: Annotated[ChartInterval, Query()],
+    start_at: RangeStartQuery,
+    end_at: RangeEndQuery,
+    snapshot_id: Annotated[UUID | None, Query(alias="snapshotId")] = None,
+) -> ChartSeriesView:
+    params = request.query_params
+    if (
+        set(params) - {"interval", "startAt", "endAt", "snapshotId"}
+        or len(params.multi_items()) != len(params)
+        or start_at > end_at
+    ):
+        raise chart_error("CHART_INVALID_QUERY")
+    service = getattr(request.app.state, "chart_service", None)
+    if service is None:
+        raise chart_error("CHART_DISABLED")
+    return await service.read(
+        symbol, interval, start_at, end_at, str(snapshot_id) if snapshot_id else None,
+    )
 
 
 @router.get("/symbols/{symbol}/bars", response_model=BarPage)

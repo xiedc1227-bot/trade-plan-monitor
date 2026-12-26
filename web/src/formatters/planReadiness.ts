@@ -1,6 +1,6 @@
 import type { DeepReadonly } from "vue";
 import type { ReadinessAssessment, RuleReadiness } from "../api/generated-runtime-status";
-import { planBlockerLabel } from "./planBlocker";
+import { isRiskWindowExpired, planBlockerLabel } from "./planBlocker";
 
 // Count only comparisons for the requested target. A successful maintenance
 // check or a retained result for an earlier session is not a fresh comparison.
@@ -18,7 +18,8 @@ function compared({ state, facts }: DeepReadonly<RuleReadiness>): boolean {
 export function riskObligationLabel(rule: DeepReadonly<RuleReadiness>, fallback: string): string {
   const obligation = rule.facts.risk?.obligation;
   if (obligation?.status !== "CLEAR") return fallback;
-  if (obligation.blockers.includes("SEVERE_RISK_WINDOW_EXPIRED")) return planBlockerLabel("SEVERE_RISK_WINDOW_EXPIRED");
+  const expired = obligation.blockers.find(isRiskWindowExpired);
+  if (expired) return planBlockerLabel(expired);
   return !obligation.blockers.length && rule.state === "CONDITION_FALSE" && compared(rule)
     ? "本轮未触发" : "暂无待执行风险，本轮触发情况待核实";
 }

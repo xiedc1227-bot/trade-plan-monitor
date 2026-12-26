@@ -1,6 +1,12 @@
 import type {
   BarInterval,
   BarPage,
+  ChartSeriesView as ChartResponse,
+  ChartSeriesItem as ChartItem,
+  ChartGap as Gap,
+  ChartCapabilities,
+  ResearchJobView,
+  ResearchReceipt,
   IndexConditionEvidenceView,
   SymbolDetailResponse,
   SymbolDetailUnavailableResponse,
@@ -15,6 +21,23 @@ import {
   shanghaiDateTimeKey,
 } from "./shanghaiTime";
 import { invalidResponse, requestJson } from "./transport";
+
+export type ChartInterval = ChartResponse["interval"];
+export type ChartGap = Readonly<Gap>;
+export type ChartSeriesItem = Readonly<Omit<ChartItem, "indicators">> & {
+  readonly indicators: Readonly<ChartItem["indicators"]>;
+};
+export type ChartSeriesView = Readonly<Omit<ChartResponse, "items" | "gaps">> & {
+  readonly items: readonly ChartSeriesItem[];
+  readonly gaps: readonly ChartGap[];
+};
+export interface ChartQuery {
+  readonly symbol: string;
+  readonly interval: ChartInterval;
+  readonly startAt: string;
+  readonly endAt: string;
+  readonly snapshotId?: string | null | undefined;
+}
 
 export interface SymbolHistoryQuery {
   readonly endAt: string;
@@ -667,6 +690,90 @@ function isBoardLot(value: unknown): value is number {
 
 function isPageOffset(value: unknown): value is number {
   return isNonnegativeInteger(value) && value <= 10_000;
+}
+
+const jobIdPattern = /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i;
+const chartFormulas = { DAILY: "daily-ta-v2", FIVE_MINUTES: "ta-v1", ONE_MINUTE: null } as const;
+const chartFields = ["symbol", "interval", "asOf", "basisId", "formulaVersion", "seriesHash", "items", "gaps"];
+const barFields = ["time", "openYuan", "highYuan", "lowYuan", "closeYuan", "volumeShares", "indicators"];
+
+function validChart(value: unknown, query: ChartQuery): value is ChartSeriesView {
+  if (!isRecord(value) || !hasExactKeys(value, chartFields) ||
+      value.symbol !== query.symbol || value.interval !== query.interval ||
+      (value.asOf !== null && !isShanghaiDateTime(value.asOf)) ||
+      (value.seriesHash !== null && !isSha256(value.seriesHash)) ||
+      (value.basisId !== null && typeof value.basisId !== "string") ||
+      !Array.isArray(value.items) || value.items.length > 10_000 ||
+      !Array.isArray(value.gaps) || !value.gaps.every((gap: unknown) =>
+        isRecord(gap) && hasExactKeys(gap, ["code", "time"]) && isStableCode(gap.code) &&
+        (gap.time === null || isShanghaiDateTime(gap.time)))) return false;
+  if (value.items.length && (!value.seriesHash || !value.asOf || !value.basisId ||
+      value.formulaVersion !== chartFormulas[query.interval] ||
+      (query.interval === "DAILY") === (value.basisId === "RAW"))) return false;
+
+  let previous = shanghaiDateTimeKey(query.startAt) - 1n;
+  const end = shanghaiDateTimeKey(query.endAt);
+  return value.items.every((row: unknown) => {
+    if (!isRecord(row) || !hasExactKeys(row, barFields) || !isShanghaiDateTime(row.time) ||
+        !isNonnegativeInteger(row.volumeShares) || !isRecord(row.indicators) ||
+        ![row.openYuan, row.closeYuan, row.lowYuan, row.highYuan].every(isDecimal)) return false;
+    const time = shanghaiDateTimeKey(row.time);
+    if (time <= previous || time > end) return false;
+    previous = time;
+    const metrics = Object.entries(row.indicators);
+    return (query.interval !== "ONE_MINUTE" || metrics.length === 0) &&
+      metrics.every(([key, v]) => isStableCode(key) && (v === null || isDecimal(v)));
+  });
+}
+
+/** Keep the enhanced reader independent of both versions of the legacy bars client. */
+export function createChartApi(fetcher: typeof fetch) {
+  return {
+    async capabilities(signal: AbortSignal): Promise<ChartCapabilities> {
+      const { body, status } = await requestJson(fetcher, "/api/v1/charts/capabilities", requestOptions({ signal }));
+      if (!isRecord(body) || !hasExactKeys(body, ["enhancedEnabled", "canPrepare"]) ||
+          typeof body.enhancedEnabled !== "boolean" || typeof body.canPrepare !== "boolean" ||
+          (body.canPrepare && !body.enhancedEnabled)) throw invalidResponse(status);
+      return { enhancedEnabled: body.enhancedEnabled, canPrepare: body.canPrepare };
+    },
+    async read(query: ChartQuery, signal: AbortSignal): Promise<ChartSeriesView> {
+      const { symbol, interval, startAt, endAt, snapshotId } = query;
+      if (!/^\d{6}\.(SH|SZ)$/.test(symbol) || !Object.hasOwn(chartFormulas, interval) ||
+          !isShanghaiDateTime(startAt) || !isShanghaiDateTime(endAt) ||
+          shanghaiDateTimeKey(startAt) > shanghaiDateTimeKey(endAt) ||
+          (snapshotId != null && (interval !== "DAILY" || !jobIdPattern.test(snapshotId)))) {
+        throw new RangeError("Invalid chart history query");
+      }
+      const params = new URLSearchParams({ interval, startAt, endAt });
+      if (snapshotId) params.set("snapshotId", snapshotId);
+      const { body, status } = await requestJson(fetcher,
+        `/api/v1/symbols/${symbol}/chart-series?${params}`, requestOptions({ signal }));
+      if (!validChart(body, query)) throw invalidResponse(status);
+      return body;
+    },
+    async prepare(symbol: string, key: string, signal: AbortSignal): Promise<ResearchReceipt> {
+      requireSymbol(symbol);
+      const { body, status } = await requestJson(fetcher, "/api/v1/research/snapshots", {
+        method: "POST", signal, headers: {
+          Accept: "application/json", "Content-Type": "application/json", "Idempotency-Key": key,
+        },
+        body: JSON.stringify({ symbol, allowFetch: true }),
+      });
+      if (status !== 202 || !isRecord(body) || body.status !== "QUEUED" ||
+          typeof body.jobId !== "string" || !jobIdPattern.test(body.jobId)) throw invalidResponse(status);
+      return { jobId: body.jobId, status: body.status };
+    },
+    async job(id: string, signal: AbortSignal): Promise<Pick<ResearchJobView, "status" | "errorCode">> {
+      if (!jobIdPattern.test(id)) throw new RangeError("Invalid chart preparation identifier");
+      const { body, status } = await requestJson(fetcher,
+        `/api/v1/research/jobs/${id}`, requestOptions({ signal }));
+      if (!isRecord(body) || body.jobId !== id ||
+          !["QUEUED", "RUNNING", "SUCCEEDED", "FAILED", "UNKNOWN"].includes(body.status) ||
+          (body.errorCode !== null && !isStableCode(body.errorCode)) ||
+          (body.status === "SUCCEEDED" && !jobIdPattern.test(body.resultId))) throw invalidResponse(status);
+      return { status: body.status, errorCode: body.errorCode };
+    },
+  };
 }
 
 function isPageLimit(value: unknown): value is number {

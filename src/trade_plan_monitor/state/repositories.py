@@ -121,6 +121,7 @@ from trade_plan_monitor.state.position_inventory_audit import (
     inventory_change_audit,
     opening_snapshot,
 )
+from trade_plan_monitor.state.research_repository import stage_market_changes
 
 IdFactory = Callable[[], str]
 Clock = Callable[[], datetime]
@@ -255,6 +256,10 @@ class MarketDataIdentityConflictError(RepositoryError):
     """One immutable market identity contains conflicting equal-version facts."""
 
     code = "MARKET_DATA_IDENTITY_CONFLICT"
+
+
+class MarketHistoryLimitError(RepositoryError):
+    """The requested local history exceeds the bounded repository read."""
 
 
 class PlanVersionRecord(BaseModel):
@@ -1141,6 +1146,7 @@ class PlanRepository:
                 if target is None or target.plan_hash != plan_sha256(plan):
                     raise PlanVersionNotFoundError("Plan version was not found")
                 self._reject_invalidated_plan_version(target)
+                self._require_carried_first_fill(plan, target.id)
                 if plan.schema_version in {5, 6, 7, 8, 9, 10}:
                     self._require_source_review(target.id)
                 unresolved_close = self._session.scalar(
@@ -1414,6 +1420,19 @@ class PlanRepository:
             raise RepositoryError("Plan deactivation could not be persisted") from None
         return after
 
+    def _require_carried_first_fill(self, plan, version_id: str) -> None:
+        """A half-position A2 version needs the earlier A1 receipt to still be current."""
+        from trade_plan_monitor.domain.unified_plan_models import carried_second_entry
+
+        if carried_second_entry(plan) is None:
+            return
+        from trade_plan_monitor.state.daily_repository import DailyRepository
+        from trade_plan_monitor.state.entry_route_attempts import carried_first_fill
+
+        repository = DailyRepository(self._session, clock=self._clock, id_factory=None)
+        if carried_first_fill(repository, plan, version_id) is None:
+            raise PlanActivationBlockedError("A2_FIRST_FILL_UNVERIFIED")
+
     def _lock_plan_activation_writer(self, symbol: str) -> None:
         self._session.execute(
             update(PlanActivationState)
@@ -1518,13 +1537,28 @@ class PlanRepository:
         )
         self._session.flush()
 
-    def _append_draft_audit(self, version: PlanVersion) -> None:
-        details = {
+    def _append_draft_audit(
+        self,
+        version: PlanVersion,
+        *,
+        carried_first_fill: Mapping[str, object] | None = None,
+        carried: bool = False,
+    ) -> None:
+        """Append PLAN_DRAFT_SAVED; a carried half-position A2 also freezes its A1 binding.
+
+        ``carried`` records ``carriedFirstFill`` even when the binding is None,
+        so an unverifiable first fill stays frozen as unverifiable.
+        """
+        details: dict[str, object] = {
             "planId": version.plan_id,
             "planVersionId": version.id,
             "symbol": version.symbol,
             "version": version.version,
         }
+        if carried:
+            details["carriedFirstFill"] = (
+                None if carried_first_fill is None else dict(carried_first_fill)
+            )
         self._session.add(
             AuditLog(
                 id=self._id_factory(),
@@ -3196,8 +3230,11 @@ class MarketHistoryRepository:
             "bars",
             maximum=self._MAX_BATCH_ROWS,
         )
+        changed = []
         for bar in normalized:
-            self._upsert_daily_bar(bar)
+            if self._upsert_daily_bar(bar):
+                changed.append(bar)
+        stage_market_changes(self._session, bars=changed)
 
     def list_daily_bars(
         self,
@@ -3298,7 +3335,7 @@ class MarketHistoryRepository:
         ):
             raise MarketDataIdentityConflictError("Latest quote identity has conflicting facts")
 
-    def _upsert_daily_bar(self, bar: NormalizedDailyBar) -> NormalizedDailyBar:
+    def _upsert_daily_bar(self, bar: NormalizedDailyBar) -> bool:
         values = _daily_bar_values(bar)
         statement = sqlite_insert(DailyBarRow).values(**values)
         statement = statement.on_conflict_do_update(
@@ -3318,7 +3355,7 @@ class MarketHistoryRepository:
             },
             where=DailyBarRow.received_at < values["received_at"],
         )
-        self._session.execute(statement)
+        changed = self._session.execute(statement).rowcount == 1
         self._session.flush()
         self._session.expire_all()
         identity = (bar.symbol, bar.trade_date, bar.is_official)
@@ -3330,7 +3367,7 @@ class MarketHistoryRepository:
             raise MarketDataIdentityConflictError(
                 "Daily-bar identity and receipt time have conflicting facts"
             )
-        return persisted
+        return changed
 
 
 class MarketReferenceRepository:
@@ -3349,6 +3386,7 @@ class MarketReferenceRepository:
             "days",
             maximum=self._MAX_BATCH_ROWS,
         )
+        changed = []
         for day in normalized:
             self._session.execute(update(TradingCalendar).where(
                 TradingCalendar.exchange == day.exchange, TradingCalendar.cal_date == day.cal_date
@@ -3357,6 +3395,7 @@ class MarketReferenceRepository:
                 TradingCalendar.exchange == day.exchange, TradingCalendar.cal_date == day.cal_date
             ).execution_options(populate_existing=True))
             if previous is None or _trading_day_value(previous) != day:
+                changed.append(day)
                 start = datetime.combine(
                     day.cal_date, datetime.min.time(), ZoneInfo("Asia/Shanghai"))
                 _invalidate_guard_market(self._session, exchange=day.exchange,
@@ -3384,6 +3423,7 @@ class MarketReferenceRepository:
                 raise RepositoryError("Trading day could not be reloaded")
             if _trading_day_value(row) != day:  # pragma: no cover - protected by upsert
                 raise RepositoryError("Trading day could not be updated")
+        stage_market_changes(self._session, days=changed)
 
     def list_trading_days(
         self,
@@ -4339,7 +4379,7 @@ def _date_range(start: date, end: date) -> tuple[date, date]:
 
 def _require_bounded_read(values: Sequence[object], maximum: int) -> None:
     if len(values) > maximum:
-        raise RepositoryError(f"Market history read limit exceeded ({maximum})")
+        raise MarketHistoryLimitError(f"Market history read limit exceeded ({maximum})")
 
 
 def _exchange(value: str) -> str:
@@ -4675,6 +4715,7 @@ __all__ = [
     "LatestQuoteRecord",
     "MaxPositionExceededError",
     "MarketDataIdentityConflictError",
+    "MarketHistoryLimitError",
     "MarketHistoryRepository",
     "MarketReferenceRepository",
     "PlanActivationBlockedError",

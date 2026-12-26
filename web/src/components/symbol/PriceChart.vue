@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { CandlestickChart, ScatterChart } from "echarts/charts";
+import { BarChart, CandlestickChart, LineChart, ScatterChart } from "echarts/charts";
 import {
   AriaComponent,
   DataZoomComponent,
@@ -11,24 +11,30 @@ import {
 import { init, use } from "echarts/core";
 import type { ECharts, EChartsCoreOption } from "echarts/core";
 import { CanvasRenderer } from "echarts/renderers";
-import { onBeforeUnmount, onMounted, shallowRef, useId, useTemplateRef, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, shallowRef, useId, useTemplateRef, watch } from "vue";
 
-import type { ChartSeries } from "../../composables/useChartSeries";
+import type { ChartSeriesView } from "../../api/symbols";
+import { mapChartHistory, type ChartSeries } from "../../composables/useChartSeries";
 import { formatDisplayDateTime } from "../../formatters/dateTime";
-
-export interface ChartRange {
-  endPercent: number;
-  startPercent: number;
-}
+import {
+  axisRange, buildHistoryOption, chartHeight, indicesToRange, rangeToIndices, visibleRange,
+  type ChartRange, type ChartStudy,
+} from "./chartOptions";
+export type { ChartRange } from "./chartOptions";
 
 interface Props {
-  series: ChartSeries;
+  series?: ChartSeries;
+  history?: ChartSeriesView;
+  overlays?: ChartSeries | undefined;
+  studies?: readonly ChartStudy[];
+  range?: ChartRange | null;
   stale: boolean;
   notice?: string;
 }
 
 interface Emits {
   rangeChange: [range: ChartRange];
+  focusTime: [time: string];
 }
 
 interface DataZoomPayload {
@@ -42,9 +48,16 @@ const emit = defineEmits<Emits>();
 const statusId = useId();
 const container = useTemplateRef<HTMLDivElement>("container");
 const chart = shallowRef<ECharts | null>(null);
+const enhanced = computed(() => props.history ? mapChartHistory(props.history, props.overlays) : null);
+const height = computed(() => props.history
+  ? chartHeight(props.history.interval, props.studies ?? []) + "px"
+  : undefined);
+let viewport: ChartRange | null = null;
+let observer: ResizeObserver | undefined;
 
 use([
   AriaComponent,
+  ...(props.history ? [BarChart, LineChart] : []),
   CandlestickChart,
   CanvasRenderer,
   DataZoomComponent,
@@ -55,32 +68,62 @@ use([
   TooltipComponent,
 ]);
 
-watch(
-  () => props.series,
-  () => renderSeries(),
-);
+watch(() => props.history, () => { viewport = null; });
+watch([() => props.series, enhanced, () => props.studies], renderSeries, { flush: "post" });
+watch(() => props.range, (range) => {
+  if (!enhanced.value || !range || (
+    range.startPercent === viewport?.startPercent && range.endPercent === viewport.endPercent
+  )) return;
+  viewport = range;
+  applyZoom(axisRange(enhanced.value, range));
+}, { flush: "post" });
 
 onMounted(() => {
   if (container.value === null) return;
   chart.value = init(container.value);
   chart.value.on("datazoom", handleDataZoom);
+  chart.value.on("updateAxisPointer", handlePointer);
+  if (typeof ResizeObserver !== "undefined") {
+    observer = new ResizeObserver(resizeChart);
+    observer.observe(container.value);
+  }
   window.addEventListener("resize", resizeChart);
   renderSeries();
 });
 
 onBeforeUnmount(() => {
+  observer?.disconnect();
   window.removeEventListener("resize", resizeChart);
   chart.value?.off("datazoom", handleDataZoom);
+  chart.value?.off("updateAxisPointer", handlePointer);
   chart.value?.dispose();
   chart.value = null;
 });
 
 function renderSeries(): void {
-  chart.value?.setOption(buildOption(props.series), { notMerge: true });
+  const source = enhanced.value;
+  if (source) {
+    if (!viewport) {
+      const count = source.history.items.length;
+      viewport = props.range ?? indicesToRange(...rangeToIndices(null, count), count);
+      if (!props.range) emit("rangeChange", viewport);
+    }
+    chart.value?.setOption(buildHistoryOption(source, props.studies ?? [], viewport), { notMerge: true });
+  } else if (props.series) {
+    chart.value?.setOption(buildOption(props.series), { notMerge: true });
+  } else {
+    chart.value?.clear();
+  }
 }
 
 function resizeChart(): void {
   chart.value?.resize();
+}
+
+function applyZoom(zoom: ChartRange): void {
+  chart.value?.dispatchAction({
+    type: "dataZoom", start: zoom.startPercent, end: zoom.endPercent,
+  }, { silent: true });
 }
 
 function handleDataZoom(...args: unknown[]): void {
@@ -97,10 +140,31 @@ function handleDataZoom(...args: unknown[]): void {
   ) {
     return;
   }
-  emit("rangeChange", {
+  const zoom = {
     endPercent: clampPercent(range.end),
     startPercent: clampPercent(range.start),
-  });
+  };
+  const source = enhanced.value;
+  viewport = source ? visibleRange(source, zoom) : zoom;
+  if (source) {
+    // An empty gap can be selected with the slider. Keep the graph and table on
+    // the same real bar without synthesizing a value at the missing timestamp.
+    const [start, end] = rangeToIndices(zoom, source.slots.length);
+    const [first] = rangeToIndices(viewport, source.positions.length);
+    const position = source.positions[first];
+    if (position !== undefined && (position < start || position > end)) {
+      applyZoom(axisRange(source, viewport));
+    }
+  }
+  emit("rangeChange", viewport);
+}
+
+function handlePointer(...args: unknown[]): void {
+  if (!enhanced.value) return;
+  const event = args[0] as { axesInfo?: { axisDim: string; value: number }[] };
+  const point = event?.axesInfo?.find((axis) => axis.axisDim === "x");
+  const slot = point && enhanced.value.slots[point.value];
+  if (slot?.candle) emit("focusTime", slot.time);
 }
 
 function asDataZoomPayload(value: unknown): DataZoomPayload | null {
@@ -196,12 +260,13 @@ function buildOption(series: ChartSeries): EChartsCoreOption {
 </script>
 
 <template>
-  <div class="price-chart">
+  <div class="price-chart" :class="{ 'price-chart--enhanced': history }">
     <p v-if="stale" :id="statusId" class="price-chart__status" role="status">陈旧数据图表</p>
     <p v-else-if="notice" :id="statusId" class="price-chart__notice" role="status">{{ notice }}</p>
     <div
       ref="container"
       class="price-chart__canvas"
+      :style="{ height }"
       data-testid="price-chart"
       role="img"
       :aria-describedby="stale || notice ? statusId : undefined"
@@ -221,6 +286,14 @@ function buildOption(series: ChartSeries): EChartsCoreOption {
 .price-chart__canvas {
   width: 100%;
   min-height: 28rem;
+}
+
+.price-chart--enhanced .price-chart__canvas {
+  min-height: 0;
+}
+
+.price-chart--enhanced .price-chart__status {
+  position: static;
 }
 
 .price-chart__notice {

@@ -46,7 +46,16 @@ def continuity_projection(document):
 ])
 def test_history_preserves_prior_contract_and_detects_drift(version, original):
     document = generator.build_openapi_document(monitor_contract_version=version)
-    prior = continuity_projection(document)
+    # Strip the continuity delta before replaying the full QuantDinger chain.
+    from tests.contract.test_research_api_projection import research_projection
+
+    quantdinger = continuity_projection(document)
+    assert sha256(generator.render_openapi_snapshot(quantdinger).encode()).hexdigest() == (
+        "18de3ac63d4ba62fbe4478e59a3738bf680e5c2c174e637fdf5ed67042372422"
+        if version == 1 else
+        "d9d2cea8d996ee3f339a499eef6805ada3aaf6001ddb7df9eb36df5303ff6195"
+    )
+    prior = research_projection(document)
     assert sha256(generator.render_openapi_snapshot(prior).encode()).hexdigest() == original
     document["components"]["schemas"]["CloseHistoryRow"]["properties"]["authority"] = {}
     with pytest.raises(AssertionError):

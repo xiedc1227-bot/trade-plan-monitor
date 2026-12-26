@@ -30,6 +30,7 @@ import { computed, nextTick, shallowRef, useTemplateRef, watch } from "vue";
 import AlertRail from "../components/alerts/AlertRail.vue";
 import PageIntro from "../components/common/PageIntro.vue";
 import AlertTable from "../components/alerts/AlertTable.vue";
+import DeliveryHistory from "../components/notifications/DeliveryHistory.vue";
 import { useAlertTrades } from "../composables/useAlertTrades";
 import type { MonitorEventEnvelope } from "../stores/monitor";
 
@@ -644,7 +645,11 @@ function isConflict(value: unknown): boolean {
         @acknowledge="acknowledge"
         @apply-filters="applyFilters"
         @page-change="changePage"
-      />
+      >
+        <template #delivery="{ alert }">
+          <DeliveryHistory :key="alert.eventId" :event-id="alert.eventId" :acknowledged="!!alert.acknowledgedAt" />
+        </template>
+      </AlertTable>
       <AlertRail :busy="busy || initialLoading" :live-update-count="liveUpdateCount" />
     </div>
   </section>

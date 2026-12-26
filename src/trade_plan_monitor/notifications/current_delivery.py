@@ -80,25 +80,38 @@ class CurrentDeliveryAdmission:
 
     def __call__(self, event: NotificationEvent, now: datetime) -> bool:
         observed = _canonical_shanghai(now)
-        generation = self._generation()
-        if type(generation) is not UUID:
+        if type(self._generation()) is not UUID:
             return False
         with self._sessions.begin() as session:
-            from trade_plan_monitor.notifications.daily_models import (
-                DailyAlertEvent,
-                ObsoleteDailyAlertEvent,
-            )
+            return self._decide(session, event, observed)
 
-            if type(event) is ObsoleteDailyAlertEvent:
-                return False
-            if type(event) is DailyAlertEvent:
-                from trade_plan_monitor.runtime.daily_service import daily_delivery_allowed
+    def in_session(self, session: Session, event: NotificationEvent, now: datetime) -> bool:
+        """The same decision inside a caller-owned transaction, e.g. a send-start writer.
 
-                return daily_delivery_allowed(session, event, observed,
-                    buy_suspension_current=self._buy_suspension_current)
-            # Historical event codecs remain readable, but only the current
-            # condition-plan family may produce a live channel send.
+        It reads only through ``session`` and opens no other writer, so a caller that
+        already holds the SQLite writer observes exactly the committed source it orders.
+        """
+        observed = _canonical_shanghai(now)
+        if type(self._generation()) is not UUID:
             return False
+        return self._decide(session, event, observed)
+
+    def _decide(self, session: Session, event: NotificationEvent, observed: datetime) -> bool:
+        from trade_plan_monitor.notifications.daily_models import (
+            DailyAlertEvent,
+            ObsoleteDailyAlertEvent,
+        )
+
+        if type(event) is ObsoleteDailyAlertEvent:
+            return False
+        if type(event) is DailyAlertEvent:
+            from trade_plan_monitor.runtime.daily_service import daily_delivery_allowed
+
+            return daily_delivery_allowed(session, event, observed,
+                buy_suspension_current=self._buy_suspension_current)
+        # Historical event codecs remain readable, but only the current
+        # condition-plan family may produce a live channel send.
+        return False
 
     def _legacy_actionable(self, session, repository, receipt, event, observed) -> bool:
         if receipt.expires_at is None:

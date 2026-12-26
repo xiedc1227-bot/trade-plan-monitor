@@ -31,6 +31,11 @@ interface Emits {
 
 const props = defineProps<Props>();
 const emit = defineEmits<Emits>();
+defineSlots<{ delivery?(props: { alert: PublicAlertView }): unknown }>();
+const deliveryEventId = shallowRef<string | null>(null);
+watch(() => props.page, next => {
+  if (!next?.items?.some(item => item.eventId === deliveryEventId.value)) deliveryEventId.value = null;
+});
 
 const symbol = shallowRef(props.query.symbol ?? "");
 const signalType = shallowRef<PublicAlertSignalType | "">(props.query.signalType ?? "");
@@ -281,6 +286,11 @@ function toLocalInput(value: string | null): string {
                 >
                   {{ expandedIds.has(item.eventId) ? "收起证据" : "查看证据" }}
                 </button>
+                <button v-if="$slots.delivery && isDailySimulationAlert(item)" type="button"
+                  :aria-expanded="deliveryEventId === item.eventId"
+                  @click="deliveryEventId = deliveryEventId === item.eventId ? null : item.eventId">
+                  {{ deliveryEventId === item.eventId ? "收起投递" : "查看投递" }}
+                </button>
                 <button
                   type="button"
                   :data-acknowledge="item.eventId"
@@ -312,6 +322,9 @@ function toLocalInput(value: string | null): string {
                   :href="`/stocks/${encodeURIComponent(item.symbol)}#trade-registration`"
                 >登记实际成交（不自动买卖）</a>
               </td>
+            </tr>
+            <tr v-if="$slots.delivery && deliveryEventId === item.eventId">
+              <td colspan="3"><slot name="delivery" :alert="item" /></td>
             </tr>
             <tr v-if="expandedIds.has(item.eventId)" :id="`alert-evidence-${item.eventId}`">
               <td colspan="3">

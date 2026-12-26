@@ -1,0 +1,30 @@
+{
+  "FEISHU": {
+    "host": "open.feishu.cn",
+    "path": "/open-apis/bot/v2/hook/synthetic-bot",
+    "success": {"code": 0, "msg": "success"},
+    "rejected": {"code": 19021, "msg": "private-marker"},
+    "malformed": {"code": false},
+    "timeout": "read",
+    "timestamp": "1785400000",
+    "signature": "STHBxbvbyX0Ut4CQFSZmkMLH1p9ntTwsCXSct8hpYOU="
+  },
+  "DINGTALK": {
+    "host": "oapi.dingtalk.com",
+    "path": "/robot/send",
+    "success": {"errcode": 0, "errmsg": "ok"},
+    "rejected": {"errcode": 310000, "errmsg": "private-marker"},
+    "malformed": {"errcode": null},
+    "timeout": "read",
+    "timestamp": "1785400000000",
+    "signature": "yMYgnzt53HDZwg4feU/8oyGnLEeSa9zheTgc2qfjmHo="
+  },
+  "WECOM": {
+    "host": "qyapi.weixin.qq.com",
+    "path": "/cgi-bin/webhook/send",
+    "success": {"errcode": 0, "errmsg": "ok"},
+    "rejected": {"errcode": 93000, "errmsg": "private-marker"},
+    "malformed": {"errmsg": "ok"},
+    "timeout": "read"
+  }
+}

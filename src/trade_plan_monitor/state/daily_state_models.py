@@ -484,8 +484,10 @@ class DailyRiskState(DailyValue):
 
     @model_validator(mode="after")
     def branch(self):
-        if self.execution_window is not None and self.kind != "SEVERE_TECHNICAL":
-            raise ValueError("only severe technical risk accepts an explicit execution window")
+        if (self.execution_window is not None and self.kind != "SEVERE_TECHNICAL"
+                and not (self.kind == "ORDINARY_TECHNICAL" and not self.involves_core
+                         and self.target_tactical_qty == 0)):
+            raise ValueError("a timed ordinary exit can only protect the core")
         priorities = {"SEVERE_TECHNICAL": 2, "ORDINARY_TECHNICAL": 3}
         if self.priority != priorities[self.kind]:
             raise ValueError("risk priority differs from its branch")

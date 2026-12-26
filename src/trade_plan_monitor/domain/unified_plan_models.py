@@ -208,11 +208,84 @@ def plan_condition_leaves(plan):
     return (leaf for root in roots for leaf in condition_leaves(root))
 
 
+def first_tactical_quantity(capacity: int) -> int:
+    """Split a tactical allowance on whole lots; check remaining capacity separately."""
+    return max(100, capacity // 200 * 100)
+
+
+def capped_pullback(plan):
+    """The fixed-price Schema 5 profile never permits an uncapped second entry."""
+    if (getattr(plan, "schema_version", None) != 5
+            or getattr(getattr(plan, "activation", None), "mode", None) != "FROM_TRADING_DAY"):
+        return False
+    rules = getattr(plan, "ordinary_rules", ())
+    buys = [rule for rule in rules if rule.side == "BUY"]
+    if not buys or rules[0] is not buys[0]:
+        return False
+    first = buys[0]
+    core, tactical = plan.position.core_target_qty, plan.position.tactical_target_qty
+    if not plan.position.max_qty or core is None or tactical is None:
+        return False
+    capacity = plan.position.max_qty - core
+    tranche = first_tactical_quantity(capacity)
+    if tactical != (tranche if first.rule_id == "A2" else 0):
+        return False
+    for index, rule in enumerate(buys):
+        cap = getattr(rule, "execution_open_max_fen", None)
+        if (not cap or cap != first.execution_open_max_fen
+                or rule.quantity != (tranche if rule.rule_id == "A1" else capacity - tranche)
+                or not rule.quantity or capacity < 100
+                or rule.condition != first.condition or rule.zone is not None
+                or rule.execution_window != "NEXT_EXCHANGE_SESSION_ONLY"
+                or not isinstance(rule.confirmation, OfficialDailyConfirmation)
+                or not isinstance(rule.condition, UnifiedAll)
+                or len(rule.condition.conditions) != 3):
+            return False
+        if index == 0:
+            if (not isinstance(rule.independent_signal, OncePerRule)
+                    or rule.rule_id not in {"A1", "A2"}):
+                return False
+        elif (first.rule_id != "A1" or rule.rule_id != "A2"
+              or not isinstance(rule.independent_signal, AfterRuleCompleted)
+              or rule.independent_signal.prior_rule_id != first.rule_id):
+            return False
+        for leaf, (field, op) in zip(rule.condition.conditions,
+                                    (("low", "LTE"), ("close", "GTE"), ("close", "LTE")),
+                                    strict=True):
+            if (not isinstance(leaf, UnifiedPriceCompare) or leaf.field != field
+                    or leaf.comparator != op or leaf.offset != 0
+                    or not isinstance(leaf.reference, UnifiedFixedReference)
+                    or leaf.reference.unit != "FEN"
+                    or leaf.reference.value != cap):
+                return False
+    return all(rule.side == "BUY" or rule.execution_open_max_fen is None for rule in rules)
+
+
+def carried_second_entry(plan):
+    """A capped half-position A2 continues an earlier version's completed A1.
+
+    Its ONCE_PER_RULE occurrence never proves that first fill by itself.
+    """
+    if not capped_pullback(plan):
+        return None
+    first = plan.ordinary_rules[0]
+    return first if first.rule_id == "A2" else None
+
+
 def check_daily_entry_routes(plan):
+    for risk in plan.risk_branches:
+        if (risk.kind == "ORDINARY_TECHNICAL" and getattr(risk, "execution_window", None)
+                and (plan.schema_version != 5 or risk.rule_id != "ORDINARY_EXIT"
+                     or getattr(plan.activation, "mode", None) != "FROM_TRADING_DAY"
+                     or risk.suspension_confirmation_policy != "RESTART_ADJACENT_PAIR"
+                     or risk.target_core_qty != plan.position.core_target_qty)):
+            raise ValueError("timed tactical exits must retain the reviewed Schema 5 core")
     routes = tuple(leaf for leaf in plan_condition_leaves(plan)
                    if isinstance(leaf, DailyPullbackRoute | DailyBreakoutRetestRoute))
     capped_rules = tuple(index for index, rule in enumerate(plan.ordinary_rules)
                          if getattr(rule, "execution_open_max_fen", None) is not None)
+    if capped_rules and not routes and capped_pullback(plan):
+        return
     if capped_rules and (
         not routes or capped_rules != (0,)
         or plan.ordinary_rules[0].execution_window != "NEXT_EXCHANGE_SESSION_ONLY"
@@ -437,8 +510,11 @@ class UnifiedRiskBranch(DailyRiskBranch):
 
     @model_validator(mode="after")
     def explicit_severe_condition(self) -> Self:
-        if self.execution_window is not None and self.kind != "SEVERE_TECHNICAL":
-            raise ValueError("only severe technical risk accepts an explicit execution window")
+        if (self.execution_window is not None and self.kind != "SEVERE_TECHNICAL"
+                and not (self.kind == "ORDINARY_TECHNICAL" and self.risk_line_fen
+                         and self.risk_comparison == "LT" and not self.involves_core
+                         and self.target_tactical_qty == 0)):
+            raise ValueError("only severe risk or an explicit tactical stop may have a window")
         if (self.kind == "SEVERE_TECHNICAL") != (self.condition is not None):
             raise ValueError("severe risk requires its explicit reviewed condition")
         if (self.risk_line_fen is None) != (self.risk_comparison is None):

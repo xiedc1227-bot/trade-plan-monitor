@@ -558,10 +558,18 @@ def _parse_untrusted_output[OutputT: BaseModel](
     )
     _enforce_json_budget(parsed)
     close_proof = None
+    ordinary_source = False
     if (source_text is not None and prompt_version == PLAN_EXTRACTION_PROMPT_V14
             and output_model is CurrentPlanExtractionOutput):
         from trade_plan_monitor.ai.source_close_plan import close_plan_proof, declared_position
+        from trade_plan_monitor.ai.source_ordinary_plan import (
+            declares_ordinary_plan,
+            ordinary_plan_id,
+        )
 
+        ordinary_source = declares_ordinary_plan(source_text)
+        if ordinary_source and isinstance(parsed, dict) and isinstance(parsed.get("draft"), dict):
+            parsed["draft"]["plan_id"] = ordinary_plan_id(source_text)
         close_proof = close_plan_proof(source_text)
         stated = close_proof.position if close_proof else declared_position(source_text)
         if stated is not None:
@@ -585,7 +593,12 @@ def _parse_untrusted_output[OutputT: BaseModel](
     output = output_model.model_validate_json(normalized)
     target = getattr(output, "root", output)
     draft = getattr(target, "draft", None)
-    if close_proof is None and (
+    if ordinary_source:
+        from trade_plan_monitor.ai.source_ordinary_plan import matches_ordinary_plan
+
+        if not matches_ordinary_plan(draft, source_text) or draft.version != 1:
+            raise _UntrustedOutputError("SCHEMA")
+    elif close_proof is None and (
         getattr(getattr(draft, "activation", None), "mode", None) == "FROM_TRADING_DAY"
         or any(getattr(branch, "execution_window", None) is not None
                for branch in getattr(draft, "risk_branches", ()))
@@ -600,7 +613,7 @@ def _parse_untrusted_output[OutputT: BaseModel](
     opening_ceiling = getattr(ordinary[0], "execution_open_max_fen", None) if ordinary else None
     allowed_ceiling = (execution_open_max_fen
                        if daily_entry and prompt_version == PLAN_EXTRACTION_PROMPT_V14 else None)
-    if opening_ceiling != allowed_ceiling:
+    if not ordinary_source and opening_ceiling != allowed_ceiling:
         raise _UntrustedOutputError("SCHEMA")
     from trade_plan_monitor.domain.unified_plan_models import configured_confirmation_index_gates
 

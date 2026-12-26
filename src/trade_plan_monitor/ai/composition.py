@@ -28,6 +28,7 @@ class ConfiguredAIProviderBinding:
     profile: AIProviderProfile
     config: AIProviderConfig
     provider: OpenAICompatibleProvider
+    accept_ai_clause_treatments: bool = False
 
 
 def compose_configured_ai_provider(
@@ -67,6 +68,7 @@ def compose_configured_ai_providers(
             profile=settings.profile,
             config=config,
             provider=provider,
+            accept_ai_clause_treatments=settings.accept_ai_clause_treatments,
         )
         for config in configs
     )

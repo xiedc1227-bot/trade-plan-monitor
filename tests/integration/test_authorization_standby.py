@@ -3,11 +3,13 @@
 import asyncio
 from datetime import timedelta
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 import test_completed_close_restart as closes
 from test_completed_close_restart import SYMBOL, activate, assert_cached, assert_current
+from test_research_snapshots import submit, wait_job
+from test_research_supplement_access import _production
 
 from trade_plan_monitor.market_data.tushare_client import _DefaultTushareQuery
 from trade_plan_monitor.runtime.health import RuntimeServiceStatus
@@ -24,8 +26,27 @@ def deny_feed(monkeypatch, sdk, code, operation="trade_cal"):
     )
     response = SimpleNamespace(status_code=200, text=f'{{"code":{code},"msg":"expired"}}',
                                close=lambda: None)
-    monkeypatch.setattr("requests.post", lambda *args, **kwargs: response)
+    transport = Mock(return_value=response)
+    monkeypatch.setattr("requests.post", transport)
     monkeypatch.setattr(sdk, operation, lambda **kwargs: query(operation, **kwargs))
+    return transport
+
+
+def test_expired_calendar_blocks_cold_research_before_any_supplement(tmp_path, monkeypatch):
+    """P6 starts without an active plan, cached calendar or research snapshot."""
+    client, live, sdk = _production(tmp_path, monkeypatch)
+    transport = deny_feed(monkeypatch, sdk, 40101)
+    sdk.calls.clear()
+    with client:
+        status = client.get("/api/v1/health").raise_for_status().json()["runtimeStatus"]
+        assert (status["mode"], status["reasonCode"]) == ("BLOCKED", "PERMISSION_DENIED")
+        assert live._runtime.health().read_only
+        job = wait_job(client, submit(client, allowFetch=True))
+        assert job["status"] == "FAILED"
+        assert job["errorCode"] == "TRADING_CALENDAR_BLOCKED_PERMISSION"
+        assert not job.get("resultId")
+        transport.assert_called_once()
+        assert not sdk.calls
 
 
 def test_expired_authorization_keeps_history_without_recovery_or_delivery(chain, monkeypatch):

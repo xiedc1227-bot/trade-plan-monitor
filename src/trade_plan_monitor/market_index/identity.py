@@ -120,6 +120,54 @@ def resolve_board_reference(symbol: str) -> ResolvedMarketIndexIdentity:
     )
 
 
+BOARD_LABELS = {
+    Board.SSE_MAIN: "沪市主板",
+    Board.SZSE_MAIN: "深市主板",
+    Board.CHINEXT: "创业板",
+    Board.STAR_MARKET: "科创板",
+    Board.BSE: "北交所",
+}
+_BOARD_ALIASES = {
+    **{board.value.casefold(): board for board in Board},
+    **{label: board for board, label in BOARD_LABELS.items()},
+    "沪主板": Board.SSE_MAIN,
+    "上海主板": Board.SSE_MAIN,
+    "上证主板": Board.SSE_MAIN,
+    "上交所主板": Board.SSE_MAIN,
+    "上海证券交易所主板": Board.SSE_MAIN,
+    "深主板": Board.SZSE_MAIN,
+    "深圳主板": Board.SZSE_MAIN,
+    "深证主板": Board.SZSE_MAIN,
+    "深交所主板": Board.SZSE_MAIN,
+    "深圳证券交易所主板": Board.SZSE_MAIN,
+    "深市创业板": Board.CHINEXT,
+    "深交所创业板": Board.CHINEXT,
+    "深圳证券交易所创业板": Board.CHINEXT,
+    "沪市科创板": Board.STAR_MARKET,
+    "上交所科创板": Board.STAR_MARKET,
+    "上海证券交易所科创板": Board.STAR_MARKET,
+    "北京证券交易所": Board.BSE,
+    "北证": Board.BSE,
+}
+_MAIN_BOARD_BY_EXCHANGE = {"SH": Board.SSE_MAIN, "SZ": Board.SZSE_MAIN}
+
+
+def board_for_label(symbol: str, label: str) -> Board | None:
+    """Map a recognised board display name or alias, or return ``None`` if unknown.
+
+    A bare ``主板`` is resolved through the symbol's exchange suffix only. It never
+    implies the symbol's own board, so ``主板`` for a STAR or ChiNext code still differs.
+    """
+
+    resolve_board_reference(symbol)
+    if type(label) is not str:
+        return None
+    text = "".join(label.split())
+    if text == "主板":
+        return _MAIN_BOARD_BY_EXCHANGE.get(symbol.rsplit(".", maxsplit=1)[-1])
+    return _BOARD_ALIASES.get(text.casefold())
+
+
 def validate_reference_market_binding(
     symbol: str,
     binding: ReferenceMarketBinding,
@@ -133,8 +181,10 @@ def validate_reference_market_binding(
 
 
 __all__ = [
+    "BOARD_LABELS",
     "MAPPING_VERSION",
     "Board",
+    "board_for_label",
     "MarketIndexCode",
     "ReferenceMarketBinding",
     "ResolvedMarketIndexIdentity",

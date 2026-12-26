@@ -1,6 +1,5 @@
 """Public API keeps sizing authority on the server and reads without mutations."""
 
-from copy import deepcopy
 from datetime import datetime, time, timedelta
 
 import pytest
@@ -14,16 +13,14 @@ from tests.integration.test_market_linkage_runtime import (
 linked_chain = linkage_fixture.linked_chain
 
 
-def minimal_closed_loop_projection(document):
-    """Restore only the approved additive contracts before historical comparisons."""
-    result = deepcopy(document)
-    schemas = result["components"]["schemas"]
+def assert_minimal_closed_loop_contract(document):
+    """Check the exact additions. The shared projection chain removes them once."""
+    schemas = document["components"]["schemas"]
     origin = schemas["DailyFieldBinding"]["properties"]["origin"]
     assert origin == {"type": "string", "title": "Origin", "enum": [
         "SOURCE", "SOURCE_INTERPRETATION", "SOURCE_SEMANTIC", "HUMAN_SUPPLEMENT",
         "PRODUCT_CONTRACT", "AI_PROPOSED",
     ]}
-    origin["enum"].remove("AI_PROPOSED")
 
     rules = ["source-coverage-rules-v1", "source-coverage-rules-v2"]
     summary = schemas["SourceCoverageSummaryView"]["properties"]["rulesVersion"]
@@ -32,10 +29,6 @@ def minimal_closed_loop_projection(document):
         {"type": "string", "enum": rules}, {"type": "null"},
     ]}
     assert obligation == {"title": "Rulesversion", "type": "string", "enum": rules}
-    for node in (summary["anyOf"][0], obligation):
-        node["enum"].remove("source-coverage-rules-v2")
-        # Pydantic rendered the original single literal as a JSON Schema const.
-        node["const"], = node.pop("enum")
 
     command = schemas["DailySimulationCommand"]
     assert "actualPriceFen" not in command["required"]
@@ -43,15 +36,14 @@ def minimal_closed_loop_projection(document):
         "anyOf": [{"exclusiveMinimum": 0.0, "type": "integer"}, {"type": "null"}],
         "title": "Actualpricefen",
     }
-    del command["properties"]["actualPriceFen"]
-    return result
 
 
 def schema5_projection(document):
     """Remove only the approved additive fields/union variants for legacy comparisons."""
     from tests.contract.test_source_coverage_api_projection import source_coverage_projection
 
-    result = source_coverage_projection(minimal_closed_loop_projection(document))
+    assert_minimal_closed_loop_contract(document)
+    result = source_coverage_projection(document)
     schemas = result["components"]["schemas"]
     additions = {
         "DailyEditorSchemaView": (
@@ -243,7 +235,7 @@ def test_public_schema_and_read_projection_preserve_linked_authority(linked_chai
     chain = linked_chain
     command = ready(chain)
     contract = chain.client.get("/api/v1/plan-editor-schema").json()
-    assert contract["supportedSchemaVersions"] == [5, 6, 7, 8, 9]
+    assert contract["supportedSchemaVersions"] == [5, 6, 7, 8, 9, 10]
     assert len(contract["linkedPolicyDefinitions"]) == 8
     first = chain.client.get("/api/v1/plan-runtime/" + chain.plan.symbol).json()
     assert first["snapshot"]["marketLinkage"][0]["calculation"]["authorized_quantity"] == 300

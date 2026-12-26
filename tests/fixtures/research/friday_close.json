@@ -1,0 +1,15 @@
+{
+  "synthetic": true,
+  "symbol": "001234.SZ",
+  "basis": "QFQ-sample",
+  "provider": "fixture",
+  "sessions": 61,
+  "lastClose": "2026-11-06T15:00:00+08:00",
+  "retrievedAt": "2026-11-09T09:00:00+08:00",
+  "supplement": {
+    "schemaVersion": "research-supplement-v1",
+    "symbol": "001234.SZ",
+    "company": {"name":"示例股份", "board":"深市主板", "source":"fixture", "asOf":"2026-11-02"}
+  },
+  "expected": {"coverage":0.625, "freshness":0.2, "decision":"HOLD","confidence":35}
+}

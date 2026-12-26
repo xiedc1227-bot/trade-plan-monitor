@@ -39,7 +39,10 @@ def p2_chain(tmp_path, request):
     if isinstance(request.param, tuple):
         chain.plan = with_economics(chain.plan)
     with chain.client:
+        # Friday's close can authorize a signal only for an already active plan.
+        chain.now = datetime.combine(FRIDAY, time(10), SH)
         chain.activate()
+        chain.now = datetime.combine(FRIDAY, time(16), SH)
         from trade_plan_monitor.state.models import TradingCalendar
         with chain.plans._unit_of_work() as work:
             history = tuple(FRIDAY-timedelta(days=i) for i in reversed(range(60)))

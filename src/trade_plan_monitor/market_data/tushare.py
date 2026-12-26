@@ -827,33 +827,113 @@ class TushareMarketDataProvider:
 
         return self._daily_bars(symbol, start, end, strict_response=False)
 
-    def daily_adjustment_factors(self, symbol: str, start: date, end: date):
-        """Normalize same-provider factors with receipt proof; no raw-price fallback."""
+    def full_session_suspensions(
+        self, symbol: str, start: date, end: date,
+    ) -> tuple[date, ...]:
+        """Return only full-session suspension days published by ``suspend_d``.
+
+        A row with an intraday ``suspend_timing`` is not proof of a missing daily
+        bar, and it also disqualifies any full-session row for the same date.
+        """
         symbol = self._validated_symbol(symbol)
         self._validated_date_range(start, end)
-        frame = self._adjustment_factor_frame(symbol, start, end)
-        factors = {}
-        for row in frame.to_dict(orient="records"):
+        frame = self._fetch_frame(
+            "suspend_d",
+            fields="ts_code,trade_date,suspend_timing,suspend_type",
+            ts_code=symbol,
+            start_date=self._date_argument(start),
+            end_date=self._date_argument(end),
+            suspend_type="S",
+        )
+        self._require_columns(
+            frame, "suspend_d", {"ts_code", "trade_date", "suspend_timing", "suspend_type"},
+        )
+        if len(frame) > 1000:
+            raise TushareProviderError(TushareErrorCode.INVALID_RESPONSE, "suspend_d")
+        full: set[date] = set()
+        partial: set[date] = set()
+        for row in frame.astype(object).where(frame.notna(), None).to_dict(orient="records"):
             try:
                 day = self._source_date(row["trade_date"])
-                factor = Decimal(str(row["adj_factor"]))
+                timing = row["suspend_timing"]
                 if (
                     row["ts_code"] != symbol
                     or not start <= day <= end
-                    or day in factors
+                    or row["suspend_type"] != "S"
+                    or (timing is not None and not isinstance(timing, str))
+                ):
+                    raise ValueError("invalid suspension row")
+            except _ROW_ERRORS:
+                raise TushareProviderError(
+                    TushareErrorCode.INVALID_RESPONSE, "suspend_d"
+                ) from None
+            (full if timing is None or not timing.strip() else partial).add(day)
+        return tuple(sorted(full - partial))
+
+    def research_rows(self, source: str, symbol: str, trade_date: date) -> list[dict]:
+        """Expose only the fixed, per-symbol supplement methods to the request controller."""
+        from trade_plan_monitor.research.providers import queries
+
+        symbol = self._validated_symbol(symbol)
+        query = queries(source, symbol, trade_date)[source]
+        frame = self._fetch_frame(source, **query)
+        if len(frame) > 1000:
+            raise TushareProviderError(TushareErrorCode.INVALID_RESPONSE, source)
+        return frame.astype(object).where(frame.notna(), None).to_dict(orient="records")
+
+    def daily_adjustment_factors(self, symbol: str, start: date, end: date):
+        """Normalize same-provider factors with receipt proof; no raw-price fallback."""
+        factors, received, _ = self._adjustment_factors(
+            symbol, start, end, collapse_equal=False,
+        )
+        return factors, received
+
+    def research_adjustment_factors(
+        self, symbol: str, start: date, end: date,
+    ) -> tuple[dict[date, Decimal], datetime, dict[date, list[str]]]:
+        """Research-only: collapse Decimal-equal same-date rows, keeping every returned text."""
+        return self._adjustment_factors(symbol, start, end, collapse_equal=True)
+
+    def _adjustment_factors(
+        self, symbol: str, start: date, end: date, *, collapse_equal: bool,
+    ) -> tuple[dict[date, Decimal], datetime, dict[date, list[str]]]:
+        symbol = self._validated_symbol(symbol)
+        self._validated_date_range(start, end)
+        frame = self._adjustment_factor_frame(symbol, start, end)
+        factors: dict[date, Decimal] = {}
+        # Only the research path keeps returned texts; the strict path builds no lists.
+        texts: dict[date, list[str]] | None = {} if collapse_equal else None
+        for row in frame.to_dict(orient="records"):
+            try:
+                day = self._source_date(row["trade_date"])
+                text = str(row["adj_factor"])
+                factor = Decimal(text)
+                if (
+                    row["ts_code"] != symbol
+                    or not start <= day <= end
                     or not factor.is_finite()
                     or factor <= 0
+                    or (day in factors and (not collapse_equal or factor != factors[day]))
                 ):
                     raise ValueError("invalid adjustment factor")
-                factors[day] = factor
+                factors.setdefault(day, factor)
+                if texts is not None:
+                    texts.setdefault(day, []).append(text)
             except _ROW_ERRORS:
                 raise TushareProviderError(
                     TushareErrorCode.INVALID_RESPONSE, "adj_factor"
                 ) from None
+        duplicates: dict[date, list[str]] = {}
+        for day, forms in (texts or {}).items():
+            if len(forms) > 1:
+                # Sorted texts (repeats kept) and an unrounded representative from the
+                # lexicographically first form make the result independent of row order.
+                duplicates[day] = sorted(forms)
+                factors[day] = Decimal(duplicates[day][0])
         received = self._received_at()
         if self._adjustment_observer is not None:
             self._adjustment_observer(symbol, start, end, dict(factors), received)
-        return factors, received
+        return factors, received, duplicates
 
     def daily_adjustment_factor_candidates(
         self, symbol: str, start: date, end: date,

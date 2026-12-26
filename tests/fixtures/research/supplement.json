@@ -1,0 +1,11 @@
+{
+  "schemaVersion": "research-supplement-v1",
+  "symbol": "001234.SZ",
+  "company": {"name":"示例股份","board":"深市主板","source":"fixture","asOf":"2026-11-02"},
+  "financials": [
+    {"metric":"market_cap","value":"1000000000","unit":"CNY","asOf":"2026-11-02","source":"fixture"},
+    {"metric":"revenue_growth","value":"12.5","unit":"percent","period":"2026Q3_YTD","publishedOn":"2026-10-29","source":"fixture"},
+    {"metric":"profit_margin","value":"18.0","unit":"percent","period":"2026Q3_YTD","publishedOn":"2026-10-29","source":"fixture"}
+  ],
+  "news": []
+}

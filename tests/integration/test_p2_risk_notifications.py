@@ -49,6 +49,8 @@ def test_risk_exit_bypasses_failed_buy_economics(tmp_path):
     raw["ordinary_rules"][0]["pretrade_policy"]["economics"]["gates"][
         "min_net_reward_fen"] = 1000000
     chain.plan = P2TradePlan.model_validate(raw)
+    # The risk facts use Friday’s close, so activate before that close.
+    chain.now = datetime.combine(FRIDAY, time(10), SH)
     with chain.client:
         chain.activate()
         from trade_plan_monitor.state.models import TradingCalendar

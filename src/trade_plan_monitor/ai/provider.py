@@ -15,7 +15,7 @@ from pydantic import (
     model_validator,
 )
 
-from trade_plan_monitor.ai.models import AIProviderConfig
+from trade_plan_monitor.ai.models import AIProviderConfig, GenerationBody
 
 ProviderModelName = Annotated[str, StringConstraints(min_length=1, max_length=200)]
 FinishReason = Annotated[str, StringConstraints(min_length=1, max_length=64)]
@@ -32,6 +32,8 @@ class AIProviderOperation(StrEnum):
 
     TEST_CONNECTION = "test_connection"
     EXTRACT_PLAN = "extract_plan"
+    RESEARCH_REPORT = "research_report"
+    PLAN_PROPOSAL = "plan_proposal"
 
 
 class AIProviderErrorCode(StrEnum):
@@ -94,9 +96,7 @@ class AIProviderError(RuntimeError):
             raise ValueError("attempts must be between 0 and 3")
         if timeout_kind is not None and not isinstance(timeout_kind, AIProviderTimeoutKind):
             raise TypeError("timeout_kind must be an AIProviderTimeoutKind")
-        if transient_kind is not None and not isinstance(
-            transient_kind, AIProviderTransientKind
-        ):
+        if transient_kind is not None and not isinstance(transient_kind, AIProviderTransientKind):
             raise TypeError("transient_kind must be an AIProviderTransientKind")
         if timeout_elapsed_ms is not None and (
             isinstance(timeout_elapsed_ms, bool)
@@ -152,6 +152,33 @@ class PlanExtractionRequest(_ProviderValue):
         return self
 
 
+class GenerationPreview(_ProviderValue):
+    """Validate a market analysis or proposal body before confirmation."""
+
+    model_config = ConfigDict(hide_input_in_errors=True)
+
+    config: AIProviderConfig
+    operation: Literal[AIProviderOperation.RESEARCH_REPORT, AIProviderOperation.PLAN_PROPOSAL]
+    body: GenerationBody = Field(repr=False)
+
+    @model_validator(mode="after")
+    def validate_messages(self) -> Self:
+        messages = self.body["messages"]
+        if [m["role"] for m in messages] != ["system", "user"] or any(
+            not m["content"].strip() for m in messages
+        ):
+            raise ValueError("expected separate non-empty system and evidence messages")
+        if sum(len(m["content"]) for m in messages) > self.config.max_input_chars:
+            raise ValueError("request exceeds config max_input_chars")
+        return self
+
+
+class GenerationRequest(GenerationPreview):
+    """Only an explicitly submitted command carries a dispatch identifier."""
+
+    request_id: UUID
+
+
 class ProviderTestResult(_ProviderValue):
     """Successful connection receipt with no response content or credential data."""
 
@@ -182,6 +209,13 @@ class AIProvider(Protocol):
     async def extract_plan(self, request: PlanExtractionRequest) -> RawAIResponse: ...
 
 
+@runtime_checkable
+class GenerationProvider(AIProvider, Protocol):
+    """Optional extension. Extraction-only providers remain supported."""
+
+    async def generate(self, request: GenerationRequest) -> RawAIResponse: ...
+
+
 __all__ = [
     "AIProvider",
     "AIProviderError",
@@ -190,6 +224,9 @@ __all__ = [
     "AIProviderTransientKind",
     "AIProviderTimeoutKind",
     "AIUsage",
+    "GenerationPreview",
+    "GenerationProvider",
+    "GenerationRequest",
     "PlanExtractionRequest",
     "ProviderTestResult",
     "RawAIResponse",

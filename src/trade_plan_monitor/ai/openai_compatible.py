@@ -12,6 +12,7 @@ https://docs.python.org/3/library/asyncio-task.html#timeouts
 from __future__ import annotations
 
 import asyncio
+import json
 import socket
 import ssl
 from collections.abc import Awaitable, Callable
@@ -34,10 +35,12 @@ from trade_plan_monitor.ai.provider import (
     AIProviderTimeoutKind,
     AIProviderTransientKind,
     AIUsage,
+    GenerationRequest,
     PlanExtractionRequest,
     ProviderTestResult,
     RawAIResponse,
 )
+from trade_plan_monitor.ai.secrets import SecretStatus
 
 _MAX_RESPONSE_BYTES = 1_048_576
 _STREAM_CHUNK_BYTES = 65_536
@@ -52,6 +55,8 @@ _FinishReason = Annotated[str, StringConstraints(min_length=1, max_length=64)]
 
 class _SecretMaterializer(Protocol):
     def _materialize(self, reference: SecretReference) -> SecretStr: ...
+
+    def status(self, reference: SecretReference) -> SecretStatus: ...
 
 
 _Sleep = Callable[[float], Awaitable[None]]
@@ -85,6 +90,7 @@ class _AssistantMessage(_ProviderEnvelope):
     role: Literal["assistant"]
     content: _ResponseContent
     tool_calls: list[object] | None = None
+    refusal: object | None = None
 
 
 class _CompletionChoice(_ProviderEnvelope):
@@ -105,6 +111,47 @@ class _CompletionEnvelope(_ProviderEnvelope):
     usage: _ProviderUsage | None = None
 
 
+def completion_parameters(
+    config: AIProviderConfig, profile: AIProviderProfile, operation: AIProviderOperation
+) -> dict[str, Any]:
+    """Keep the preview, request identity and HTTP adapter on the same dialect."""
+    test = operation is AIProviderOperation.TEST_CONNECTION
+    limit = 1 if test else config.max_output_tokens
+    parameters: dict[str, Any] = {
+        "model": config.model,
+        "temperature": config.temperature,
+        "stream": False,
+    }
+    if profile is AIProviderProfile.DEEPSEEK:
+        parameters["max_tokens"] = limit
+        parameters["thinking"] = {"type": "disabled"}
+        if not test:
+            parameters["response_format"] = {"type": "json_object"}
+    else:
+        parameters["max_completion_tokens"] = limit
+    return parameters
+
+
+def _unique_fields(pairs: list[tuple[str, Any]]) -> dict:
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError("duplicate JSON fields")
+    return fields
+
+
+def _complete_json(choice: _CompletionChoice) -> bool:
+    """Reject partial, ambiguous or non-JSON results before domain validation."""
+    if choice.finish_reason != "stop" or choice.message.refusal is not None:
+        return False
+    try:
+        value = json.loads(choice.message.content, object_pairs_hook=_unique_fields)
+        # The standard decoder also accepts non-finite numbers and lone surrogates.
+        json.dumps(value, allow_nan=False, ensure_ascii=False).encode("utf-8")
+    except ValueError, RecursionError:
+        return False
+    return isinstance(value, dict) and bool(value)
+
+
 class OpenAICompatibleProvider:
     """Explicit HTTP adapter returning raw model text without executing it."""
 
@@ -123,11 +170,14 @@ class OpenAICompatibleProvider:
         self._profile = profile
         self._sleep = sleep
 
+    def configured(self, config: AIProviderConfig) -> bool:
+        """Inspect local availability without materializing the credential."""
+        return config.enabled and self._secret_store.status(config.secret_ref).configured
+
     async def test_connection(self, config: AIProviderConfig) -> ProviderTestResult:
         envelope, attempts = await self._complete(
             config=config,
             prompt=_CONNECTION_TEST_PROMPT,
-            max_completion_tokens=1,
             operation=AIProviderOperation.TEST_CONNECTION,
         )
         return ProviderTestResult(
@@ -141,27 +191,51 @@ class OpenAICompatibleProvider:
         envelope, attempts = await self._complete(
             config=request.config,
             prompt=request.prompt,
-            max_completion_tokens=request.config.max_output_tokens,
             operation=AIProviderOperation.EXTRACT_PLAN,
         )
-        choice = envelope.choices[0]
-        return RawAIResponse(
-            request_id=request.request_id,
-            provider_id=request.config.provider_id,
-            model=envelope.model,
-            content=choice.message.content,
-            finish_reason=choice.finish_reason,
-            usage=_public_usage(envelope.usage),
-            attempts=attempts,
+        return _raw_response(request, envelope, attempts)
+
+    async def generate(self, request: GenerationRequest) -> RawAIResponse:
+        """Send only the approved JSON body once, using current local credentials."""
+        # TypedDict fields are mutable. Validate a private copy before the first await.
+        frozen = GenerationRequest.model_validate(request.model_dump())
+        payload = frozen.body
+        parameters = {key: value for key, value in payload.items() if key != "messages"}
+        if parameters != completion_parameters(frozen.config, self._profile, frozen.operation):
+            raise AIProviderError(AIProviderErrorCode.CONFIGURATION, frozen.operation, attempts=0)
+        # The preview hash and stored document use this exact UTF-8 canonical JSON.
+        encoded = json.dumps(
+            payload, sort_keys=True, ensure_ascii=False, separators=(",", ":"), allow_nan=False
+        ).encode("utf-8")
+        envelope, attempts = await self._transport(
+            config=frozen.config, payload=encoded, operation=frozen.operation, max_attempts=1
         )
+        if not _complete_json(envelope.choices[0]):
+            raise AIProviderError(
+                AIProviderErrorCode.INVALID_RESPONSE, frozen.operation, attempts=attempts
+            )
+        return _raw_response(frozen, envelope, attempts)
 
     async def _complete(
         self,
         *,
         config: AIProviderConfig,
         prompt: str,
-        max_completion_tokens: int,
         operation: AIProviderOperation,
+    ) -> tuple[_CompletionEnvelope, int]:
+        payload = completion_parameters(config, self._profile, operation)
+        payload["messages"] = [{"role": "user", "content": prompt}]
+        return await self._transport(
+            config=config, payload=payload, operation=operation, max_attempts=config.max_retries + 1
+        )
+
+    async def _transport(
+        self,
+        *,
+        config: AIProviderConfig,
+        payload: dict[str, Any] | bytes,
+        operation: AIProviderOperation,
+        max_attempts: int,
     ) -> tuple[_CompletionEnvelope, int]:
         if not config.enabled:
             raise AIProviderError(
@@ -170,20 +244,6 @@ class OpenAICompatibleProvider:
                 attempts=0,
             )
         headers = self._authorization_headers(config, operation)
-        payload: dict[str, Any] = {
-            "model": config.model,
-            "messages": [{"role": "user", "content": prompt}],
-            "temperature": config.temperature,
-            "stream": False,
-        }
-        if self._profile is AIProviderProfile.DEEPSEEK:
-            payload["max_tokens"] = max_completion_tokens
-            payload["thinking"] = {"type": "disabled"}
-            if operation is AIProviderOperation.EXTRACT_PLAN:
-                payload["response_format"] = {"type": "json_object"}
-        else:
-            payload["max_completion_tokens"] = max_completion_tokens
-        max_attempts = config.max_retries + 1
         for attempt in range(1, max_attempts + 1):
             failure: _AttemptFailure | None = None
             attempt_started_ns = monotonic_ns()
@@ -263,14 +323,15 @@ class OpenAICompatibleProvider:
         *,
         config: AIProviderConfig,
         headers: dict[str, str],
-        payload: dict[str, Any],
+        payload: dict[str, Any] | bytes,
     ) -> bytes:
         async with asyncio.timeout(config.timeout_seconds):
             async with self._client.stream(
                 "POST",
-                _completion_url(config),
+                completion_url(config),
                 headers=headers,
-                json=payload,
+                json=payload if isinstance(payload, dict) else None,
+                content=payload if isinstance(payload, bytes) else None,
                 timeout=_transport_timeout(config),
                 follow_redirects=False,
             ) as response:
@@ -351,6 +412,23 @@ async def _read_limited_response(
     return b"".join(chunks)
 
 
+def _raw_response(
+    request: PlanExtractionRequest | GenerationRequest,
+    envelope: _CompletionEnvelope,
+    attempts: int,
+) -> RawAIResponse:
+    choice = envelope.choices[0]
+    return RawAIResponse(
+        request_id=request.request_id,
+        provider_id=request.config.provider_id,
+        model=envelope.model,
+        content=choice.message.content,
+        finish_reason=choice.finish_reason,
+        usage=_public_usage(envelope.usage),
+        attempts=attempts,
+    )
+
+
 def _public_usage(usage: _ProviderUsage | None) -> AIUsage | None:
     if usage is None:
         return None
@@ -361,7 +439,7 @@ def _public_usage(usage: _ProviderUsage | None) -> AIUsage | None:
     )
 
 
-def _completion_url(config: AIProviderConfig) -> str:
+def completion_url(config: AIProviderConfig) -> str:
     return f"{str(config.base_url).rstrip('/')}/chat/completions"
 
 
@@ -477,4 +555,4 @@ def _timeout_failure(
     )
 
 
-__all__ = ["OpenAICompatibleProvider"]
+__all__ = ["OpenAICompatibleProvider", "completion_parameters", "completion_url"]

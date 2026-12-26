@@ -681,6 +681,106 @@ Canonical monitor v2 OpenAPI snapshot SHA-256: `136dbe4c0f780a58fe4c19b38aeaec15
 
 Canonical monitor v2 generated TypeScript SHA-256: `3f420b2fe8a192e396e57f26f59153109291bebe8d4e298588a25b7e8804fce1`
 
+### M1-06 · Local research evidence snapshots
+
+`research.enabled` defaults to off. `POST /api/v1/research/snapshots` retains same-origin, `Idempotency-Key` and request correlation requirements. The body contains `symbol`, optional `allowFetch` (default false) and optional `supplement` (`research-supplement-v1`). Only explicit `allowFetch=true` with no usable local series may prepare daily data through the current generation’s controlled access. Omitting `news` means unconfigured and `news=[]` means no matches.
+
+Submission returns 202, `jobId`, `status` and `Location`. Replaying the same key and request returns the original receipt. Conflicts return 409, disabled import 403, invalid fields 422 and unavailable research 503. `GET /api/v1/research/jobs/{jobId}` returns `status`, `stage`, `resultId`, `errorCode` and `warnings`. Interrupted jobs marked for dispatch recover as `UNKNOWN` without automatic redispatch.
+
+`GET /api/v1/research/snapshots/{snapshotId}` verifies the digest and returns immutable `research-snapshot-v1` with `snapshotHash`, `sourceRevision`, `seriesHash`, `basisId`, `asOf`, `retrievedAt`, evidence, quality, level provenance and gaps. Both GETs read locally and return 404 for unknown IDs. These routes never dispatch models or mutate plans or positions. Both profiles add the same three paths and eight schemas. Removing this delta reproduces all four preceding digests.
+
+- Compatibility monitor v1 OpenAPI snapshot SHA-256: `1184aacc25c5c8c5b1ed9a673a1ec84f8d6db390196399e3edf61e358f85caf4`
+- Compatibility monitor v1 generated TypeScript SHA-256: `5b609ff4ad25ed796ec35db4a4f988c1b6c96b1d62fda8dc08e009ffdb5e9a16`
+- Canonical monitor v2 OpenAPI snapshot SHA-256: `a6e7ce5d5457b52c027257a452832d15e823b4434616b00f8486738c547b54e7`
+- Canonical monitor v2 generated TypeScript SHA-256: `49139d1328086511f0c5a7c2f15818a99a7d78d76419bd731c4c338e66587c0f`
+
+### M1C-02 · Local enhanced market charts
+
+`GET /api/v1/charts/capabilities` exposes only the current app’s `enhancedEnabled` and `canPrepare`. `charts.enhanced_enabled` defaults off. Only when both enhanced charts and research are available may the UI offer preparation. Failed capability reads fall back to the original minute chart. The `GET /api/v1/symbols/{symbol}/bars` contract is unchanged.
+
+`GET /api/v1/symbols/{symbol}/chart-series` accepts a Shanghai or Shenzhen symbol, `interval` and inclusive Shanghai timestamps `startAt` and `endAt`. Only `DAILY` accepts a same-symbol `snapshotId`. Disabled charts return 503, missing or mismatched snapshots 404 and bad queries 422. Returns `symbol`, `interval`, `asOf`, `basisId`, `formulaVersion`, `seriesHash`, `items` and `gaps`. Rows ascend by `time` and contain decimal strings `openYuan`, `highYuan`, `lowYuan`, `closeYuan`, integer `volumeShares` and `indicators`. Warm-up values stay `null`. Gap entries explain `time` and `code`.
+
+Daily charts reuse the full adjusted `daily-ta-v2` series. `FIVE_MINUTES` filters to `ta-v1` and warms up from a fixed origin before slicing. `ONE_MINUTE` reads only raw records in the window and has no indicators. More than 10000 five-minute bars including warm-up or one-minute bars in the window return 422 with `error.details[0].code` equal to `CHART_WINDOW_TOO_LARGE`. Neither read triggers fetching or business actions. Only explicit confirmation submits preparation through M1.
+
+- Compatibility monitor v1 OpenAPI snapshot SHA-256: `b998a732b62dc88f202799a142a82d319fc3300316144089b3930e7f27ce6831`
+- Compatibility monitor v1 generated TypeScript SHA-256: `e04a4ffb50fe17a6aa8cb30d4b7c585d2ba3aac072526cf15a5de3269b8f1aeb`
+- Canonical monitor v2 OpenAPI snapshot SHA-256: `b6761043f1582ab1be92fb6e265df71475178c783d387ebce921350ca1f6e9f4`
+- Canonical monitor v2 generated TypeScript SHA-256: `1033bf9a01a03429725629811f1d3f125cd8de9b6cfd85d3b3078610ec8a994c`
+
+### M2-04 · Read-only stock research reports
+
+`GET /api/v1/research/capabilities` reads local configuration and exposes `model`, `modelBindingHash`, `available`, `maxInputChars`, `canImport` and `reasonCodes` per `operation` and `providerId`. Bind `RESEARCH_REPORT`, `PLAN_PROPOSAL` and `EXTRACT_PLAN` separately. `GET /api/v1/ai-runtime` and the existing extraction contract are unchanged. This stage exposes report generation only. Proposal generation and transfer commands are deferred.
+
+`POST /api/v1/research/report-previews` accepts `snapshotId`, `snapshotHash`, `providerId` and `modelBindingHash`. It returns 200 with `previewId`, `previewHash`, the full `requestBody` and `omissions` without inference. After confirmation, `POST /api/v1/research/reports` accepts `previewId`, `previewHash`, `providerId` and `modelBindingHash` and returns 202 with `jobId`. Both commands require `Idempotency-Key`. Identical commands replay the receipt. Conflicts or stale input return 409, invalid input 422 and disabled writes 503.
+
+`GET /api/v1/research/jobs/{jobId}` adds stage `MODEL` and status `RECONFIRM_REQUIRED`. Recheck frozen inputs before dispatch. Mark ambiguous dispatches `UNKNOWN` without automatic retries. On success `resultId` identifies `reportId`. `GET /api/v1/research/reports` accepts `symbol`, `limit` (default 20, range 1–100) and optional `cursor` and returns `items` and `nextCursor`. `GET /api/v1/research/reports/{reportId}` returns `reportHash`, raw and verified views, risks, references and the frozen snapshot. History remains readable with research or charts disabled.
+
+- Compatibility monitor v1 OpenAPI snapshot SHA-256: `522c007d352b1ae7bf6ba57233c1bafcdd78bbeb62bfd48573ea920e898959e6`
+- Compatibility monitor v1 generated TypeScript SHA-256: `653bfc70b4c715f2b0321eeff9f2dd9cb4594ad118d9a580ab339e548c5f2ae7`
+- Canonical monitor v2 OpenAPI snapshot SHA-256: `9163dafa243c6fdb32a8dcb8235145346af99527acde8e1fb55a7a0e84fa4094`
+- Canonical monitor v2 generated TypeScript SHA-256: `2c449d66e278cfc68d8753c9114e7c118278aa7bb0e8de0417eb82371d64b3f9`
+
+### M2N-09 · External notification targets and delivery history
+
+`GET /api/v1/notification-targets` returns `externalEnabled`, resolvable `destinations` and saved `items`. `POST /api/v1/notification-targets` and `PUT /api/v1/notification-targets/{targetId}` accept only locally configured `alias`, `channel`, `destinationId` and `destinationRevision` plus `enabled`, `categories` and `symbols`. An empty symbol list means all symbols. Categories are `TRADE`, `RISK` and `REMINDER`. Saving sends nothing. A target can still be disabled after credential removal.
+
+`POST /api/v1/notification-targets/{targetId}/test` sends synthetic content to one enabled target. `GET /api/v1/notification-deliveries?eventId={eventId}` returns target revisions, sanitized outcomes and attempts per event. `POST /api/v1/notification-deliveries/{deliveryId}/retry` requeues an original target's `FAILED` or `UNKNOWN` delivery once after fresh admission. Each send still requires current authorization. Tests and manual retries require `confirmed=true`, `destinationId` and `destinationRevision`. Neither acknowledges alerts or trades.
+
+All writes require `Idempotency-Key`. Existing objects require `expectedRevision`, using the delivery revision on retry. Success returns 200, revision or identity conflicts 409, invalid input 422 and new tests or retries with external delivery disabled 503. Responses and logs omit addresses, raw provider text and secrets.
+
+- Compatibility monitor v1 OpenAPI snapshot SHA-256: `88d82a8d921a5d38c0656ab87e774b29e3e2a2b162e7400569e68615d0134792`
+- Compatibility monitor v1 generated TypeScript SHA-256: `f949ea15e15f8c49b07c595bd71611964aded131373208be12b498a6f2790f2c`
+- Canonical monitor v2 OpenAPI snapshot SHA-256: `b9081f1ffd4f6e80c38132c3a329f081996fa2a0a18e497b2b0b8db02d414c66`
+- Canonical monitor v2 generated TypeScript SHA-256: `6b5b4ed616d692f3d2a8c7c0bc1990cccb1d16fd56517dda2cd6d779037dd3c6`
+
+### M3-05 · Trading plan proposals and transfer preparation
+
+`POST /api/v1/research/plan-inputs` accepts `reportId`, `reportHash`, the `PLAN_PROPOSAL` binding (`providerId`, `modelBindingHash`), `templateVersion` (`cn-daily-plan-v1`), `asOfTradeDate`, `positionSource`, `inventoryRevision`, `currentQty` and `maxQty`. `maxQty` must be positive, at most 9 digits and a multiple of 100 shares. The largest allowed cap is 999999900 shares. `REGISTERED` requires `coreQty` and the current simulation revision, including when holdings are zero. `MANUAL` requires an unregistered ledger and a `null` revision. Optional `tacticalQty` must match the difference. `costFen` stays local. The date supplies sellability context only. The server freezes the activation revision and returns `PENDING`, `inputId`, `inputHash`, `position` and `candidates`.
+
+`POST /api/v1/research/plan-inputs/{inputId}/confirm` requires the current `inputHash`, `modelBindingHash`, nonempty `selectedCandidates` and `excludedCandidateIds`. The two sets must cover all candidates without overlap or duplicates. Each selected `candidateId` must match its `levelId`, ordered `evidenceRefs`, integer `priceFen` and `purpose` (`SEVERE_EXIT` or `REMINDER`). The sole winning revision returns `CONFIRMED`, new `inputId` and `inputHash`, exact `requestBody` and `previewHash`. Neither preparation nor confirmation calls a model.
+
+`POST /api/v1/research/proposals` requires confirmed `inputId`, `inputHash`, `previewHash`, `providerId` and `modelBindingHash`. It returns 202 and `jobId`. Only confirmed candidates enter the request. `GET /api/v1/research/jobs/{jobId}` supplies `resultId` on success. Use it as `proposalId` in `GET /api/v1/research/proposals/{proposalId}` to read `proposalHash`, `sectionA`, `sectionB`, `rules`, `importable` and `reasonCodes`. An empty model selection or stale input leaves the result read-only.
+
+`POST /api/v1/research/proposals/{proposalId}/prepare-import` accepts `proposalHash` and the `EXTRACT_PLAN` binding (`providerId`, `modelBindingHash`). Recheck the report, market data, simulation ledger, activation, rules, `canImport` and `maxInputChars`. Return `importId`, `sourceText` containing only `sectionA` and `sourceHash` over its UTF-8 bytes. This records provenance without extraction, draft creation, activation or trading.
+
+All writes require `Idempotency-Key`. Synchronous success returns 200. Conflicting keys, stale revisions or unconfirmed inputs return 409. Invalid input, forged selections or no eligible rules return 422.
+
+- Compatibility monitor v1 OpenAPI snapshot SHA-256: `f43b8c1ae09ab41136d931fbfc83cff4a3f41791a2e10767cd131f6a51d40f0a`
+- Compatibility monitor v1 generated TypeScript SHA-256: `242808169028615ce4f73ba7a6d39d177a98a9dc11ff5ab87777b89aada684e2`
+- Canonical monitor v2 OpenAPI snapshot SHA-256: `85b9d90df42cd79edd5fad63529b761c1600afd01ee10ff910c0ac129b1afa40`
+- Canonical monitor v2 generated TypeScript SHA-256: `46356c19e466a4fd1512d3c0adaf3bc088b42426bd77ba4a352f9c1fcf25fba9`
+
+### M4-04 · Workbench transfer and inactive drafts
+
+`GET /api/v1/research/proposals/{proposalId}` adds `requiredInputChars`, which counts section A and the entire `plan-extract-v14` prompt. Gate transfer on the chosen extractor’s `canImport`, `reasonCodes`, `modelBindingHash` and `maxInputChars`. `ResearchSelection.purpose` adds `A1`, `A2`, `REDUCE` and `ORDINARY_EXIT`. Ordinary proposals require `research.ordinary_rules_enabled`. It defaults off and depends on `research.proposal_enabled`.
+
+`POST /api/v1/plan-extractions` and `POST /api/v1/plan-drafts` accept an optional UUID `researchImportId` from the preparation receipt’s `importId`. Manual paste may omit it. Extraction still uses `expectedRevision` 0. Draft saving uses the symbol’s activation revision. Use a separate `Idempotency-Key` per write. Identical retries return the receipt. Reusing a key for another request returns 409. Recheck the source, clause setting and model binding before dispatch. `GET /api/v1/plan-extractions/{operation_id}` can recover a persisted success after restart. Interrupted operations return `CANCELLED` without automatic resubmission.
+
+Submit the latest `extractionId`, `sourceText`, `planJson` and `dailyMapping`. The server verifies original and submitted digests, rules, simulation registration and revision, active version and model binding in the transaction that records provenance and the `DRAFT`. Stale or mismatched provenance returns 409. Editing requires a fresh extraction and review. Saving never confirms review, activates the plan, registers holdings or records a simulated fill.
+
+- Compatibility monitor v1 OpenAPI snapshot SHA-256: `0047bb8347e7f870a6ddbdcccd9f646a73ae2cb0cba224d4a653d16f8901697e`
+- Compatibility monitor v1 generated TypeScript SHA-256: `6bca7e9f40e63b107b95855773bec407a9baa3d14465bec888f7a308e293fe0c`
+- Canonical monitor v2 OpenAPI snapshot SHA-256: `9bb24e14762dd2f4d7327cbaa34e260f4b80e07d408c7a3977f597c45d13ae2b`
+- Canonical monitor v2 generated TypeScript SHA-256: `6a904373baafec8ca8538c57d2ed4bf52fad872f2d06b1be1981a6ea6260e280`
+
+### F14 — Local supplement import
+
+`GET /api/v1/research/capabilities` adds `allowSupplementImport`. A missing flag keeps older servers usable. A false value disables input and submission. `POST /api/v1/research/snapshots` checks the setting again and returns 403 `RESEARCH_IMPORT_DISABLED` when disabled. The panel checks the symbol and `research-supplement-v1`, then sends `supplement` with `allowFetch=false` even after a vendor refusal. `test_review_api_projection.py` verifies both prior profiles.
+
+- Compatibility monitor v1 OpenAPI snapshot SHA-256: `18ab8950ab283027abf1bc1cd5f70b0d53d97f93afcd14fa712e805274260197`
+- Compatibility monitor v1 generated TypeScript SHA-256: `655c2a64ffc8c74d9a36bdebe3d11ee23673b8f51227eb978e17b78ebea65e3a`
+- Canonical monitor v2 OpenAPI snapshot SHA-256: `7952f55f8cde9a0af813044505d760fe33f8bba2e28974d67a0c6d71ce7f600d`
+- Canonical monitor v2 generated TypeScript SHA-256: `4b6a3c785988cf379591fe1ccbc68bbe6ebb728293f7ea549944bd4c5d82763a`
+
+### F18 — Current notification retry eligibility
+
+`GET /api/v1/notification-deliveries` and `POST /api/v1/notification-deliveries/{deliveryId}/retry` return the required nullable `retryBlockReason`. Keep `status`, `reasonCode` and `attempts` as the original receipt. For `FAILED` or `UNKNOWN`, an expired, acknowledged or revoked event, disabled configuration, unavailable runtime owner or denied permission prevents retry. The UI uses `canRetry` and the separate reason. POST verifies eligibility again. Upgrade the UI and server together. `test_review_api_projection.py` verifies both prior profiles.
+
+- Compatibility monitor v1 OpenAPI snapshot SHA-256: `18de3ac63d4ba62fbe4478e59a3738bf680e5c2c174e637fdf5ed67042372422`
+- Compatibility monitor v1 generated TypeScript SHA-256: `36c3c17b2014f317b1c8186884e1ced11e68fea953eef4dd2b0e2aeb1d54c2a6`
+- Canonical monitor v2 OpenAPI snapshot SHA-256: `d9d2cea8d996ee3f339a499eef6805ada3aaf6001ddb7df9eb36df5303ff6195`
+- Canonical monitor v2 generated TypeScript SHA-256: `5a8e7ae598bc75c50cb2b8ad0c595254a9b4819a4e4bd505ad91f23be7c26fe4`
+
 ### P1 · Local history
 
 `GET /api/v1/system/close-history` returns local dates for manual review. It grants no execution authority.
@@ -704,3 +804,12 @@ Canonical monitor v2 OpenAPI snapshot SHA-256: `1029f35bb98c0d4f1a1536fa20c3fb91
 Compatibility v1 generated TypeScript SHA-256: `6c5318e6fe25787eda5704d7c92bc6f1bf13b3f2e44c0d1d171f00f6a7118ef6`
 
 Canonical monitor v2 generated TypeScript SHA-256: `8ef5252026c02014097e1f5ad51c44581576880f44a885bbd6663f50c83d638e`
+
+### P7 · Combined research and monitoring continuity contracts
+
+Retain close history and interruption review alongside research snapshots, charts, reports, notifications, proposals and drafts. Reading saved plans works independently of AI configuration.
+
+- Compatibility monitor v1 OpenAPI snapshot SHA-256: `ad797d7ef119844495b5c2887b9b1da317942ceb2e6667239c8a1f46c14a2a88`
+- Compatibility monitor v1 generated TypeScript SHA-256: `2ef7f9b13012d4483604d66d73803310c7f550d9b0ccaf0e272dba4b3e84d89d`
+- Canonical monitor v2 OpenAPI snapshot SHA-256: `65eadea5cc9fdd6e59a562ccaf9e7b072e9d8ff4e5dec2c794172b88e24f05b9`
+- Canonical monitor v2 generated TypeScript SHA-256: `8f2e5823b59e0b96e410e0aa4aabc9397ffb8fd7f0314125de6519a6593377a5`

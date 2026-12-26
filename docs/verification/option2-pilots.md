@@ -1,0 +1,120 @@
+# Option 2 · Pilot register
+
+2026-12-20 (UTC+8) · `feat/quantdinger-m0-infrastructure` · `08df9e4165e0` · V17 / R11
+
+**See §10 for the latest status.** P7 offline technical checks passed. Live market access remains paused and release signatures are pending.
+
+**Local P0 technical checks passed. Release signatures are pending.** P1 verified daily data for two stocks. The full batch remains blocked. P2 failed acceptance on stock detail. See §5. P3 produced no usable live reports. See §6. P4 ran in isolation. Live delivery is blocked. See §7. P5 passed in isolation and lacks a usable live report. See §8. Local P6-B1 authorization handling is fixed. Live checks of all six sources are paused. See §9.1. The table preserves historical offline evidence. M5 checked switches, contracts, failure recovery and rollback on the earlier candidate. See [integrated acceptance](option2.md). Repeat affected checks before piloting a different build, account, grant or destination.
+
+This page publishes redacted summaries under §10 of the [live integration and acceptance plan](../QuantDinger/quantdinger-live-integration-acceptance.md). Itemized records and evidence remain in the controlled environment.
+
+## 1. Batch readiness
+
+Each row includes V08, V12 and V17. Migrations also require V16. The candidate was checked with the M5-02 through M5-04 commands in [section 4 of integrated acceptance](option2.md#commands). Keep undelivered features disabled.
+
+| Batch and earliest prerequisite | Original record and build | Offline result |
+|---|---|---|
+| L1 · M0-09 | [M0](quantdinger-m0.md) `1c9124af` | V13–V15 passed for cold reads, expiry, disablement, bypass and restart. |
+| Enhanced charts · M1C-06 | [M1](quantdinger-m1.md) `af61fc40` / [M1C](quantdinger-m1c.md) `3ffb7b51` | V01, V10, V14 and V15 passed. The original minute chart survived disablement. |
+| Reports · M2-06 | [M2](quantdinger-m2.md) `2fd2928a` | V01–V02, V05–V07, V10, V14 and V15 passed for frozen evidence, model requests, timeouts and restart. |
+| First 5 channels · M2N-11 | [M2N](quantdinger-m2n.md) `ca180f88` | V06, V07 and V11 passed. No misdelivery after rebinding or shutdown. |
+| Severe risk and alert drafts · M4-05 | [M3](quantdinger-m3.md) `30ed5df8` / [M4](quantdinger-m4.md) `0d2bb0bb` | V01–V07, V14 and V15 passed. Transfer produced disabled drafts only. |
+| Telegram / Discord · M2N-12 | [M2N](quantdinger-m2n.md) `d7e6bb0d` | Repeated delivery checks and V11. Independent revocation without backfill passed. |
+| Ordinary trades · M4-06 | [M4](quantdinger-m4.md) `0d2bb0bb` | Repeated draft checks and V09. Execution passed on isolated simulated ledgers only. |
+| Supplemental data · M5-01 | [M5-01](option2-sources.md) `a37c2b22` | V02 and V13–V15 passed. Explicit grants, no automatic fetch after expiry or restart. |
+
+## 2. Authorization and delivery evidence
+
+The original offline batch had no grant for external calls. The limited P1 market grant is recorded in §4. Mock market SDK checks covered cold start and denial. See the [source record](option2-sources.md) for the 6 mock endpoints. Models used simulated transports. That batch did not verify live market availability, supplement timeliness, model quality, cost or latency.
+
+| Channel | Mock | Provider accepted | Test recipient confirmed |
+|---|---|---|---|
+| `WEBHOOK` | Passed | Unsent | Unconfirmed |
+| `FEISHU` | Passed | Unsent | Unconfirmed |
+| `DINGTALK` | Passed | Unsent | Unconfirmed |
+| `WECOM` | Passed | Unsent | Unconfirmed |
+| `EMAIL` | Passed | Unsent | Unconfirmed |
+| `TELEGRAM` | Passed | Unsent | Unconfirmed |
+| `DISCORD` | Passed | Unsent | Unconfirmed |
+
+After separate approval, append date, build, scope, masked target and revision, synthetic message ID, attempts, provider receipt and recipient feedback per batch. Record one symbol and available dates for market data. Record model binding, usage, elapsed time, discrepancies and `DRAFT` state. End the pilot there without activation or execution.
+
+## 3. P0 · Environment, configuration and backup
+
+2026-12-20 (UTC+08:00) · `QD-LIVE-P0-001` · `559bb7d437ac`
+
+- Rechecked applicable M0-01–M0-09 and M5-02–M5-04 items plus V08 and V12–V17. LAB, LIVE-R and LIVE-N started and restarted independently with new features off and 0 external business calls. Passed 2068 joint regressions, 2249 frontend unit checks and 40 browser checks.
+- Backed up the original 0031 business database online. The independent restore matched its digest and passed integrity and foreign key checks. The original was not upgraded. Isolated rehearsals covered 0031 → 0032 → 0033 and both verified historical wheels.
+- P0-D4 remains open. The current wheel lacks `favicon.svg`. Local technical checks stand. Retest before distributing the package. At P0 close, P1–P7 live pilots and human signatures were pending.
+
+## 4. P1 · Live market data, evidence snapshots and caching
+
+2026-12-20 (UTC+08:00) · `QD-LIVE-P1-001` → `QD-P1-FACTOR-001` → `QD-LIVE-P1-002` · `559bb7d437ac` plus the research factor fix
+
+- Checked applicable M1-01–M1-06, V01 V02 V08 V12–V17. A-MKT covered only the two sample stocks and calendars. Used 16/20 calls with a minimum interval of 1.35 seconds. Identical same-day factor duplicates caused the initial failures. After preserving duplicate evidence, verified 500 bars per stock through the latest close on 2026-12-18.
+- The isolated database retains 2 series and 8 snapshots. Restarts and local rebuilds made no external calls. L1 off → on reduced body loads per stock from 20 → 1 with identical results. Both stocks had 50% coverage and 0% freshness. Directional conclusions blocked. No activation or delivery.
+- P1-D1 retested. P1-B1–P1-B3 remain open for 10-stock real-time certification, a live F10 suspension sample, performance retest and independent signatures. LAB covered F03 F04 F13 F14 F19 and F10 boundaries. Market authorization ended. Live P2–P7 pilots were disabled at P1 close.
+
+## 5. P2 · Enhanced charts and technical indicators
+
+2026-12-20 (UTC+08:00) · `QD-LIVE-P2-001` · `559bb7d437ac` with P1-D1 remediation
+
+- **P2 failed acceptance.** P2-D1 affects M1C-06. For 3 symbols without a saved plan version, v2 stock detail returned 404 and issued no chart query. Recorded only as requested. LAB controls with inactive versions passed.
+- See the controlled record, §8, for applicable M1C-01–M1C-05, V08 V10 V12 V14–V17 and F12 evidence. Verified 1000 daily bars and 8 snapshots across two stocks. User-approved read-only P0 backup checks supplied 720 one-minute and 144 five-minute bars for 1 stock. Indicators and aggregation passed. Table rows matched at 3 widths. A-MKT, A-AI and A-MSG used 0 calls each. Original database excluded and temporary databases removed.
+- L1 body loads 20 → 1 and revision checks 140 → 140. Shenzhen sample p95 increased in both runs. Default remains off. P2-D1 and real report replay need retesting. At P2 close, live P3–P7 pilots had not run.
+
+## 6. P3 · AI stock research reports
+
+2026-12-20 (UTC+08:00) · `QD-LIVE-P3-001` · `559bb7d437ac` plus P1-D1
+
+- **P3 failed.** P3-D1 affects M2-03. Authorized 1 `deepseek-flash` call for each of the two sample stocks. Both returned HTTP 200 and failed with `RESEARCH_RESPONSE_INVALID`. Live reports generated 0/2. Shenzhen technical analysis and two claims triggered numeric validation. The precise Shanghai rejection reason remains unknown.
+- A-AI 2/2 calls, no retries. Input 7168 (including 128 cache hits), output 2434, total 9602 tokens. Failed jobs lacked usage. Totals came from local provider receipts. A-MKT and A-MSG each used 0 calls. No new plans, positions, alerts or deliveries.
+- See the controlled record, §9, for applicable M2-01–M2-06, V01 V02 V05–V08 V10 V12 V14–V17, F07 F08 checks. Only the 3 simulated LAB reports changed from `BUY/90` to `HOLD/35`, with 6/6 retained claims traceable. P3-B1 requires new preview and budget approval to retest live reports, two versions of one stock and chart navigation. P2-D1 remains open. At P3 close, P4–P7 had not run. P5 lacks a live report.
+
+## 7. P4 · Multi-channel notifications
+
+2026-12-20 (UTC+08:00) · `QD-LIVE-P4-001` · LIVE-N at `559bb7d437ac`, LAB plus P1-D1
+
+- **Live P4 delivery blocked.** The user limited this run to isolated checks. LIVE-N had 0 targets or sends. A-MSG, A-MKT and A-AI each used 0 calls. P4-B1 live test receipts 0/7, P4-B2 natural-event receipts 0/7. Neither was attempted. No release approval.
+- See the controlled record, §10, for applicable M2N-01–M2N-12, V06 V07 V08 V11 V12 V16 V17, F05 F06 F09 F16 F17 F18 checks. On v1 and v2 each, 7 mock tests and 10 simulated business deliveries matched expectations. Independent browser integration triggered 1 mock Webhook after explicit confirmation. The target stayed disabled after shutdown and restart.
+- P4-R1 concerns in-flight synthetic test mail. Disabling global delivery or the target during mock SMTP login still allowed confirmed test content to be submitted in 4/4 cases across ports 465 and 587. Subsequent requests were blocked. Post-login checks passed for business events. At P4 close, P5–P7 had not run and P5 lacked a live report.
+
+## 8. P5 · Trading plan proposals and workbench import
+
+2026-12-20 (UTC+08:00) · `QD-LIVE-P5-001` · `559bb7d437ac` plus P1-D1
+
+- **Isolated checks passed. Live flow blocked.** The user authorized isolated checks only. The P3 backup contained 0 usable reports. D1 prechecks on the snapshot date found both symbols unregistered with unknown sellable quantities. Live D2–D7 did not run. A-MKT, A-AI and A-MSG used 0 calls each.
+- See the controlled record, §11, for M3-01–M3-06, M4-01–M4-06, V01–V09 V12 V14–V17, F01 F02 F15. In browser checks against the local LAB backend, automatic saving of section A and confirmed saving after editing each produced 1 independent `DRAFT`. Both stayed unreviewed and inactive after restart. All 13 mutations and 4 stale requests were blocked without draft writes.
+- P5-B1 awaits a valid P3 report, eligible candidates, business review and per-call authorization. P5-B2 ordinary rules need separate approval and retesting. At P5 close, P6 and P7 had not run.
+
+## 9. P6 · Supplementary sources
+
+2026-12-26 (UTC+08:00) · `QD-LIVE-P6-001` · `ea34a0c78978` · M5-01–M5-04 · V02 V08 V12–V17 · F11
+
+- **Live P6 blocked.** The user authorized `stock_basic`, `namechange`, `daily_basic`, `fina_indicator`, `income` and `anns_d` separately. P6-B1 stopped the run on the initial `trade_cal` error after 1/20 calls. No retry. Each source received 0 live requests. Provider entitlements verified for 0/6. The combination and P6-B2 live P3 and P5 reruns remain pending. No model calls or deliveries.
+- LAB passed all 6 single-source cold runs and the standard combination. The combination produced 6 references, 7 metrics and headline-only news. Passed 196 focused checks and 31 independent cases including failure isolation, manual fallback and expiry. Historical reads made 0 external calls.
+- P6-R1 covers combined capacity. Among 11 exploratory cases, 9 passed and 2 exceeded the 100-entry limit before deduplication. At 101 and 102 entries the request failed with `RESEARCH_EVIDENCE_INVALID`. All 8 additional contract checks passed. No partial evidence was published and history was unchanged. See controlled record §12. P7 has not run.
+
+### 9.1 P6-B1 · Expired authorization handling retest
+
+2026-12-26 (UTC+08:00) · `QD-P6-B1-LOCAL-001` · `ea34a0c78978` with the authorization handling fix in the current branch
+
+- Live market checks paused at the user's request. This round made 0 live requests. Entitlements verified for 0/6. The old client could produce the same `ERROR` for `40101` and an unknown code. The original business code is unavailable, so expiry remains unconfirmed.
+- Both default and direct routes now block access on exact `40101`. Read-only history, cooldown and simulated recovery verified. Passed 64 authorization regressions, 14 independent checks, 196 source and permission checks, 31 isolated matrix checks and 414 related regressions. Groups overlap. Each of the six sources and their standard combination passed on synthetic data. Live verification and signatures remain pending. See controlled record §12.5.
+
+## 10. P7 · Offline integration before merge
+
+**2026-12-26 (UTC+08:00). Offline technical checks passed. Live acceptance and release signatures are outstanding.** `QD-P7-OFFLINE-001` integrated `main` at `cb2ed972535a` into the feature branch in merge `95f2daaa`. Review baseline `c9119275`. Synthetic data, temporary databases and mock transports produced 0 calls each to A-MKT, A-AI and A-MSG. No business database changes or merge back to `main`.
+
+| Scope | Result |
+|---|---|
+| P0-D1 / P0-D4 | Preserved upstream license bytes. All 79 frontend files in the package matched production output. The 2 icon requests returned 200. |
+| P2-D1 / P3-D1 | For Shanghai or Shenzhen symbols absent from the snapshot, v2 handles detail 404 `NOT_FOUND` with a local read-only enhanced chart. Chart returned 200 with no preparation. Heartbeats can repeat the 404. `cn-research-v2` asks for qualitative analysis and references. Old previews require renewed confirmation. Rejections retain fixed reasons and available usage under unchanged gates. The cause of the 2 prior live report failures remains uncertain. |
+| P4-R1 / P6-R1 | SMTP authorization is rechecked after login. All 6 simulated revocations prevented body submission. Automatic combinations over the limit fold only identical records. Synthetic inputs of 100, 101 and 102 entries retained 4, 5 and 6 metrics. Conflict detection and the limit of 100 distinct records remain. |
+| V06 V07 V08 V12 | Slow jobs did not stall monitoring. Heartbeat revision reached 2 with 1 in-app event. A 500-share simulated fill posted once. Timeout retained `UNKNOWN` without replay after restart. Profile round trips, manual workflows and switch rollback passed. |
+| V13 V14 · F03 F04 F19 | Source changes blocked stale publication. Dirty revisions blocked current chart and transfer. Rebuild changed MA20 while preserving history. Each of three resources had 20 reads per mode. L1 reduced loads from 20 to 1 with identical responses. Cold report reads were slower in this run. Production performance remains unverified. |
+| V16 V17 | Trusted historical and candidate runs passed 14 migration and backup checks each. The installed build passed another 43 checks. The 0031 → 0032 → 0033 path included fresh-path restore, both startup paths and re-upgrade. The 20 + 5 + 3 tables matched at applicable versions. Draft, 100-share simulated fill, 200-share inventory and receipts survived with 0 duplicate deliveries. |
+
+All 2439 joint backend cases, 127 contract checks and 2320 frontend unit tests passed. Generated types, type checking and both builds passed. The first browser run passed 39/43. After correcting the expected 404 and v2 close history fixtures, a concurrent Vite 504 left 42/43. The standalone run passed 43/43. Focused and joint checks overlap.
+
+**Remaining scope.** P1 certification and suspension sample, the original P2 scenario, a valid live P3 report, P4 receipts across seven channels, the live P5 draft path and all six P6 sources await retest under the plan. Live market access remains paused with related switches off. Independent signatures under acceptance plan §10.2 remain mandatory for release.

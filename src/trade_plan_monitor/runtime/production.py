@@ -47,6 +47,7 @@ from trade_plan_monitor.domain.plan_models import (
 from trade_plan_monitor.domain.unified_plan_models import (
     MinutePriceThreshold,
     UnifiedTradePlan,
+    capped_pullback,
     condition_leaves,
     daily_history_limit,
     plan_condition_leaves,
@@ -219,6 +220,10 @@ from trade_plan_monitor.state.repositories import (
     MarketDataIdentityConflictError,
     MarketHistoryRepository,
     MarketReferenceRepository,
+)
+from trade_plan_monitor.state.research_repository import (
+    observed_factors_changed,
+    stage_observed_factors,
 )
 
 _REFERENCE_DAYS = 366
@@ -4707,15 +4712,23 @@ class ProductionMonitorPipeline:
             and state.coverage.generation == self.suspension_generation())
 
     def _accept_suspension_factors(self, symbol, start, end, factors, received):
-        """Actual factor normalization enlists guard invalidation before publishing its result."""
+        """Actual factor normalization enlists invalidation before publishing its result.
+
+        The same verified Tushare receipt also fences the published research
+        series: a changed factor on a date that series carries marks its head
+        dirty in this transaction, so no current read keeps the old basis.
+        """
         if not self._decision_commit_current():
             raise RecoveryAdmissionChangedError("factor source changed")
         exchange = {"SH": "SSE", "SZ": "SZSE", "BJ": "BSE"}[symbol[-2:]]
         with self._work() as work:
             guards = work.daily.list(symbol=symbol, kind="BUY_SUSPENSION")
-            if not guards:
+            if not guards and not observed_factors_changed(
+                    work.daily.session, symbol, factors):
                 return
             work.daily.lock_symbol(symbol)
+            # Re-read under the writer lock; a competing rebuild may have published.
+            stage_observed_factors(work.daily.session, symbol, factors)
             guards = work.daily.list(symbol=symbol, kind="BUY_SUSPENSION")
             today = work.references.list_trading_days(exchange, received.date(), received.date())
             anchor_day = (None if not today else received.date() if today[0].is_open
@@ -4977,6 +4990,14 @@ class ProductionMonitorPipeline:
             attempts = read_entry_route_attempts(work.daily, plan, active.plan_version_id)
             if not route_attempts_are_owned(plan, first, active.plan_version_id, attempts):
                 return None
+        elif capped_pullback(plan):
+            # Capped A1 / half-position A2 occurrences are keyed by the active version.
+            rows = (work.daily.get(_signal_occurrence_id(plan, rule, active.plan_version_id))
+                    for rule in plan.ordinary_rules
+                    if rule.side == "BUY"
+                    and getattr(rule, "execution_open_max_fen", None) is not None)
+            attempts = tuple(row["payload"] for row in rows
+                             if row is not None and row["kind"] == "SIGNAL")
         else:
             row = work.daily.get(_signal_occurrence_id(plan, first))
             attempts = (row["payload"],) if row is not None and row["kind"] == "SIGNAL" else ()

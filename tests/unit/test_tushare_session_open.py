@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import pandas as pd
 import pytest
 
+from trade_plan_monitor.decision.unified_lifecycle import _signal_occurrence_id
 from trade_plan_monitor.market_data.aggregation import (
     aggregate_five_minute_bar,
     aggregate_provisional_daily_bar,
@@ -223,3 +224,81 @@ def test_production_requests_only_the_due_A1_open_and_reuses_first_receipt():
         assert len(provider_calls) == 1
 
     asyncio.run(scenario())
+
+
+def _capped_opening_fixture(monkeypatch, *, capped=True, half_position=True):
+    from trade_plan_monitor.runtime import production
+
+    monkeypatch.setattr(production, "capped_pullback", lambda _plan: capped)
+    a1 = SimpleNamespace(rule_id="A1", side="BUY", execution_open_max_fen=1920)
+    a2 = SimpleNamespace(rule_id="A2", side="BUY", execution_open_max_fen=1920)
+    rules = (a2,) if half_position else (a1, a2)
+    plan = SimpleNamespace(plan_id="reviewed", symbol=SYMBOL, ordinary_rules=rules)
+    rows = {}
+    work = SimpleNamespace(daily=SimpleNamespace(get=rows.get))
+
+    def store(rule, identity_version, *, version, state="CONFIRMED", kind="SIGNAL"):
+        rows[_signal_occurrence_id(plan, rule, identity_version)] = {
+            "kind": kind,
+            "payload": {
+                "execution_date": DAY.isoformat(), "plan_version_id": version,
+                "state": state,
+            },
+        }
+
+    def request(active="v14", head=None):
+        return ProductionMonitorPipeline._execution_opening_request(
+            work, plan, at(9, 35), SimpleNamespace(plan_version_id=active), head,
+            (DAY,), (),
+        )
+
+    return SimpleNamespace(a1=a1, a2=a2, rows=rows, store=store, request=request)
+
+
+def test_capped_half_position_A2_requests_open_under_current_version(monkeypatch):
+    case = _capped_opening_fixture(monkeypatch)
+    case.store(case.a2, "v14", version="v14")
+
+    assert case.request() == (DAY, None)
+    receipt = {"symbol": SYMBOL}
+    head = {"payload": {"plan_version_id": "v14", "session_open": receipt}}
+    assert case.request(head=head) == (DAY, receipt)
+    stale = {"payload": {"plan_version_id": "v13", "session_open": receipt}}
+    assert case.request(head=stale) == (DAY, None)
+
+
+def test_capped_second_rule_A2_open_is_found_beyond_the_first_rule(monkeypatch):
+    case = _capped_opening_fixture(monkeypatch, half_position=False)
+    case.store(case.a1, "v14", version="v14", state="SIMULATED")
+    case.store(case.a2, "v14", version="v14", state="READY")
+
+    assert case.request() == (DAY, None)
+
+
+def test_capped_A2_open_rejects_signals_outside_the_current_version(monkeypatch):
+    case = _capped_opening_fixture(monkeypatch)
+    # The earlier version's occurrence does not authorize the active version.
+    case.store(case.a2, "v13", version="v13")
+    assert case.request() is None
+    # A row under the current identity but frozen for another version is ignored.
+    case.store(case.a2, "v14", version="v13")
+    assert case.request() is None
+    # The unversioned identity is not consulted for the capped profile.
+    case.rows.clear()
+    case.store(case.a2, None, version="v14")
+    assert case.request() is None
+    case.rows.clear()
+    for state in ("INVALIDATED", "SIMULATED", "EXPIRED"):
+        case.store(case.a2, "v14", version="v14", state=state)
+        assert case.request() is None
+    case.store(case.a2, "v14", version="v14", kind="BUY_SUSPENSION")
+    assert case.request() is None
+
+
+def test_non_capped_profile_keeps_unversioned_first_rule_lookup(monkeypatch):
+    case = _capped_opening_fixture(monkeypatch, capped=False, half_position=False)
+    case.store(case.a2, "v14", version="v14")
+    case.store(case.a1, "v14", version="v14")
+    assert case.request() is None
+    case.store(case.a1, None, version="v14")
+    assert case.request() == (DAY, None)

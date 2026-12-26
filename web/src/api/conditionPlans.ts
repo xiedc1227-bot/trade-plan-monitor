@@ -1,4 +1,4 @@
-import type { DailyReviewPreview, PlanVersionView, ConfiguredAIRuntimeView } from "./generated";
+import type { DailyReviewPreview, PlanDraftCommand, PlanVersionView, ConfiguredAIRuntimeView } from "./generated";
 import { resolveApiFetch } from "./context";
 import { requestJson, invalidResponse } from "./transport";
 import { isCalendarDate } from "./shanghaiTime";
@@ -104,5 +104,6 @@ export function createConditionPlanApi(fetcher: typeof fetch = resolveApiFetch()
     getRuntime: () => request<ConfiguredAIRuntimeView>("/api/v1/ai-runtime"),
     getVersion: (id: string) => request<PlanVersionView>(`/api/v1/plan-versions/${encodeURIComponent(id)}`),
     preview: (body: object) => request<DailyReviewPreview>("/api/v1/plan-review-previews", body),
+    saveDraft: (body: PlanDraftCommand) => request<PlanVersionView>("/api/v1/plan-drafts", body),
   };
 }

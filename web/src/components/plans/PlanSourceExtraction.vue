@@ -15,6 +15,7 @@ interface Props {
   extraction?: PlanExtractionView | null;
   initialProviderId?: string | null;
   initialSourceText?: string;
+  researchSource?: { symbol: string; edited: boolean; stale: boolean } | null;
   providers: readonly ConfiguredAIRuntimeView[];
   runtimeLoading?: boolean;
   submitting?: boolean;
@@ -25,6 +26,8 @@ interface Emits {
   stopWaiting: [operationId: string];
   submitExtraction: [command: PlanExtractionCommand];
   sourceChange: [sourceText: string];
+  providerChange: [providerId: string];
+  discardSource: [];
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -48,7 +51,7 @@ const selectedProviderId = shallowRef<string | null>(
 );
 const sourceText = shallowRef(props.initialSourceText);
 watch(() => props.initialSourceText, value => { if (sourceText.value !== value) sourceText.value = value; });
-watch(sourceText, value => emit("sourceChange", value));
+watch(sourceText, value => emit("sourceChange", value), { flush: "sync" });
 const resolvedIssueKeys = shallowRef<readonly string[]>([]);
 const reviewedSourceText = shallowRef<string | null>(
   props.extraction === null ? null : props.initialSourceText,
@@ -85,6 +88,7 @@ watch(
   () => [props.providers, props.initialProviderId] as const,
   ([providers, preferred]) => {
     if (
+      (preferred === null || selectedProviderId.value === preferred) &&
       selectedProviderId.value !== null &&
       providers.some(
         (provider) =>
@@ -153,6 +157,7 @@ function submitExtraction(): void {
   const provider = selectedProvider.value;
   if (
     props.runtimeLoading ||
+    props.researchSource?.stale ||
     extractionBusy.value ||
     provider === undefined ||
     !provider.enabled ||
@@ -212,21 +217,30 @@ function resolveIssue(issue: DraftReviewIssue): void {
       选择已配置供应商，粘贴计划原文，并逐项核对证据、不确定项和遗漏。后端计划契约与确定性校验始终是权威来源。
     </p>
 
+    <div v-if="researchSource" class="plan-workbench__import" data-testid="research-source">
+      <p role="status">
+        {{ researchSource.symbol }} · {{ researchSource.edited ? "人工编辑" : "投研建议 A 段" }}。
+        <template v-if="researchSource.stale">本次带入已保存或模型已变化。如需再次提取，请重新带入。</template>
+        <template v-else-if="researchSource.edited">请重新提取，核对原文与规则差异后手动保存。</template>
+        <template v-else>提取与预览一致后自动保存未启用草稿。</template>
+      </p>
+      <button type="button" :disabled="extractionBusy" @click="emit('discardSource')">清空并改为手工粘贴</button>
+    </div>
     <div class="plan-workbench__grid">
       <AIProviderSelector
         :disabled="extractionBusy || runtimeLoading"
         :loading="runtimeLoading"
         :providers="providers"
         :selected-provider-id="selectedProviderId"
-        @select="selectedProviderId = $event"
+        @select="selectedProviderId = $event; emit('providerChange', $event)"
       />
 
       <SourceTextEditor
         v-model="sourceText"
         :busy="extractionBusy"
         :cancellable="extraction?.status === 'QUEUED' || extraction?.status === 'RUNNING'"
-        :disabled="extractionBusy || (!providerEnabled && !runtimeLoading)"
-        :submit-disabled="!providerEnabled || runtimeLoading"
+        :disabled="extractionBusy || !!researchSource?.stale || (!providerEnabled && !runtimeLoading)"
+        :submit-disabled="!providerEnabled || runtimeLoading || !!researchSource?.stale"
         :max-chars="providerInputLimit"
         @cancel="stopWaiting"
         @submit="submitExtraction"
@@ -237,7 +251,7 @@ function resolveIssue(issue: DraftReviewIssue): void {
       v-if="extraction && !reviewStale"
       :extraction="extraction"
       :source-text="sourceText"
-      :retry-disabled="extractionBusy"
+      :retry-disabled="extractionBusy || !!researchSource?.stale"
       :resolved-issue-keys="resolvedIssueKeys"
       @resolve-issue="resolveIssue"
       @retry="submitExtraction"
@@ -317,6 +331,17 @@ function resolveIssue(issue: DraftReviewIssue): void {
   gap: var(--space-6);
   align-items: start;
 }
+
+.plan-workbench__import {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: var(--border-technical);
+}
+.plan-workbench__import p { margin: 0; }
 
 .plan-workbench__empty,
 .plan-workbench__stale-review {

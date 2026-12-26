@@ -17,6 +17,7 @@ from trade_plan_monitor.state.daily_state_models import DailyInventoryView, Risk
 from trade_plan_monitor.state.entry_route_attempts import read_entry_route_attempts
 from trade_plan_monitor.state.plan_buy_lifecycle import (
     BUY_LOCKED_AFTER_RISK_EXIT,
+    locks_after_risk_exit,
     risk_exit_buy_locked,
 )
 from trade_plan_monitor.state.repositories import PlanVersionNotFoundError, RevisionConflictError
@@ -376,7 +377,7 @@ def simulate_inventory(
             risk["status"] == "CONFIRMED"
             and risk_fulfilled(risk, inventory, remaining_lots)
         ):
-            if (plan.buy_lifecycle is not None and cause["kind"] == "RISK"
+            if (locks_after_risk_exit(plan) and cause["kind"] == "RISK"
                     and risk["risk_id"] == cause["id"]):
                 locks_plan_buy = True
             current = work.daily.get(risk["risk_id"])

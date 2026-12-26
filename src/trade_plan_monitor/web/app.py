@@ -14,6 +14,7 @@ from fastapi.exceptions import RequestValidationError
 from pydantic import ValidationError
 
 from trade_plan_monitor.backtest.service_lifecycle import BacktestServiceUnavailable
+from trade_plan_monitor.config import CacheConfiguration
 from trade_plan_monitor.diagnostics.read_tracing import configured_trace_window
 from trade_plan_monitor.web.blocked_mutations import enforce_blocked_read_only
 from trade_plan_monitor.web.errors import ApiError, ApiErrorCode, install_error_boundary
@@ -62,6 +63,9 @@ from trade_plan_monitor.web.routers.manual_event_risk import ManualEventRiskOper
 from trade_plan_monitor.web.routers.manual_event_risk import router as manual_event_risk_router
 from trade_plan_monitor.web.routers.market_indexes import MarketIndexReadService
 from trade_plan_monitor.web.routers.market_indexes import router as market_indexes_router
+from trade_plan_monitor.web.routers.notification_targets import (
+    router as notification_targets_router,
+)
 from trade_plan_monitor.web.routers.plan_capital import router as plan_capital_router
 from trade_plan_monitor.web.routers.plan_exceptions import router as plan_exceptions_router
 from trade_plan_monitor.web.routers.plan_library import router as plan_library_router
@@ -69,6 +73,7 @@ from trade_plan_monitor.web.routers.plans import PlanOperationService
 from trade_plan_monitor.web.routers.plans import router as plans_router
 from trade_plan_monitor.web.routers.positions import PositionOperationService
 from trade_plan_monitor.web.routers.positions import router as positions_router
+from trade_plan_monitor.web.routers.research import router as research_router
 from trade_plan_monitor.web.routers.runtime_status import router as runtime_status_router
 from trade_plan_monitor.web.routers.symbols import router as symbols_router
 from trade_plan_monitor.web.routers.system import router as system_router
@@ -301,6 +306,7 @@ def create_production_app(
 def create_app(
     *,
     runtime_factory: RuntimeLifecycleFactory | None = None,
+    cache_configuration: CacheConfiguration | None = None,
     read_service: MonitorReadService | None = None,
     plan_service: PlanOperationService | None = None,
     plan_lifecycle_factory: PlanWebLifecycleFactory | None = None,
@@ -349,6 +355,7 @@ def create_app(
         responses=_PUBLIC_ERROR_RESPONSES,
         lifespan=create_runtime_lifespan(
             runtime_factory,
+            cache_configuration=cache_configuration,
             ai_lifecycle_factory=ai_lifecycle_factory,
             plan_lifecycle_factory=plan_lifecycle_factory,
             backtest_lifecycle_factory=backtest_lifecycle_factory,
@@ -403,6 +410,8 @@ def create_app(
     app.include_router(plan_capital_router)
     app.include_router(system_router)
     app.include_router(ai_router)
+    app.include_router(research_router)
+    app.include_router(notification_targets_router)
     app.include_router(positions_router)
     app.include_router(manual_event_risk_router)
     app.include_router(alerts_router)

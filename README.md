@@ -10,6 +10,17 @@ not place orders.
 
 [简体中文](README.zh-CN.md)
 
+## QuantDinger Option 2 · Optional research and delivery
+
+In `/plans`, select a symbol and prepare its evidence. Review the official close, evidence and model request before generating a report. Confirm the trade conditions separately. Only section A of the proposal enters the workspace. The flow ends at a disabled `DRAFT` after extraction checks. Review, activation and whole-trade simulation each require a separate action.
+
+Research, proposals, ordinary rules, enhanced charts, supplemental collection, outbound notifications and L1 caching default off. SQLite retains history and receipts. Authorize each data source before collection. Check history if a model request has an unknown result. The application will not automatically resend it.
+
+- [Configuration and rollback](docs/operations/option2.md) · [Sources and expiry](docs/verification/option2-sources.md)
+- [M5 checklist](docs/QuantDinger/quantdinger-development-tasks.md) · [Release and integrated checks](docs/verification/option2.md) · [Channel configuration](docs/verification/quantdinger-m2n.md)
+
+## Existing plan versions
+
 Schema9 adds explicit per-symbol simulation OPEN_COST_CAP/MARKET_VALUE_CAP limits, with amount-only or share-and-amount forms. Quantity stays frozen; complete current capital predicates apply before approval and again before whole execution. Opening costs require separate explicit confirmation. See [P3 operations](docs/operations/market-linkage-p3.md), [specification](docs/specifications/monitoring/SPEC-market-linkage-p3.md) and [current acceptance status](docs/verification/2026-10-26-market-linkage-p3.md).
 
 Schema 8 adds reviewed ATR14/close tiers before market sizing, explicit fee estimates and optional REQUIRED BUY gates. Q0 freezes at confirmation; current quotes recheck economics without resizing. P1 approval and whole simulation remain separate. See [P2 operations](docs/operations/market-linkage-p2.md), [specification](docs/specifications/monitoring/SPEC-market-linkage-p2.md) and [acceptance evidence](docs/verification/2026-10-26-market-linkage-p2.md).

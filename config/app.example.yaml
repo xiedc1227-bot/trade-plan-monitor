@@ -35,5 +35,54 @@ ai:
   accept_ai_clause_treatments: false
   temperature: 0.0
 
-# Database, backup, and webhook settings are runtime-composition inputs and are not
+# Limit only the new per-application cache. Existing monitoring caches are unchanged.
+cache:
+  enabled: false
+  max_entries_per_namespace: 64
+  company_ttl_seconds: 86400
+  financial_ttl_seconds: 86400
+  news_ttl_seconds: 900
+
+# Research must be enabled for proposals, and proposals for ordinary rules.
+research:
+  enabled: false
+  proposal_enabled: false
+  ordinary_rules_enabled: false
+  allow_supplement_import: true
+  # Explicit preparation only. List only individually verified Tushare grants.
+  # Supported: stock_basic, namechange, daily_basic, fina_indicator, income, anns_d.
+  # Rotate the non-secret scope label on any account, grant or disclosure revision.
+  auto_fetch_company_data: false
+  tushare_supplements: []
+  supplement_scope: ""
+  max_concurrent_jobs: 1
+  template_version: "cn-daily-plan-v1"
+
+charts:
+  enhanced_enabled: false
+
+notifications:
+  external_enabled: false
+  # Use local aliases. Increase destination_revision whenever the recipient changes.
+  # Store one JSON object per credential in the service process environment.
+  # notifications/desk reads TPM_NOTIFICATION_DESK (upper-case reference suffix).
+  # WEBHOOK fields: url (HTTPS, exact allowed host, no query or redirects).
+  # FEISHU and DINGTALK fields: token and optional secret for signing.
+  # WECOM field: token. Use the key from the vendor hook.
+  # EMAIL fields: host, username, password, sender, recipient, optional numeric port
+  # (465 for implicit TLS by default, 587 for mandatory STARTTLS).
+  # TELEGRAM fields: token and numeric chat_id (negative group IDs are valid).
+  # DISCORD fields: webhook_id and token. Use a dedicated hook for one text channel.
+  # Bump destination_revision before moving an existing hook to another channel.
+  # Do not put URLs, email addresses or secrets in this file.
+  # destinations:
+  #   desk:
+  #     channel: WEBHOOK
+  #     allowlisted_hosts: [alerts.example.org]
+  #     destination_id: group-1
+  #     destination_revision: 1
+  #     credential_ref: notifications/desk
+  destinations: {}
+
+# Database and backup settings are runtime-composition inputs and are not
 # accepted by the current strict ApplicationConfiguration schema.

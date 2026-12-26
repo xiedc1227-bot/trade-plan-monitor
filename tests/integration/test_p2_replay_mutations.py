@@ -73,6 +73,7 @@ def test_future_approval_does_not_change_prior_private_state(p2_chain, tmp_path)
         for i, day in enumerate(inputs.session_dates))
     session = ResearchSession(tmp_path, research_run_input(chain, events=(event,)), calendar)
     try:
+        session.now = inputs.evaluated_at
         session.runtime.run_inputs(plan=chain.plan, inputs=inputs)
         before = session.inventory()
         session.now = event.event.received_at - timedelta(seconds=1)

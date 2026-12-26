@@ -58,7 +58,9 @@ def test_migration_has_one_head_and_only_adds_or_removes_the_identical_index(fac
     config = Config()
     config.set_main_option("script_location", str(Path(database.__file__).with_name("migrations")))
     scripts = ScriptDirectory.from_config(config)
-    assert scripts.get_heads() == ["0031_official_close_revocation"]
+    assert scripts.get_heads() == ["0033_external_delivery"]
+    assert scripts.get_revision("0033_external_delivery").down_revision == "0032_research"
+    assert scripts.get_revision("0032_research").down_revision == "0031_official_close_revocation"
     assert scripts.get_revision("0031_official_close_revocation").down_revision == (
         "0030_buy_suspension")
     assert scripts.get_revision("0030_buy_suspension").down_revision == "0029_native_fact_lookup"
@@ -67,6 +69,14 @@ def test_migration_has_one_head_and_only_adds_or_removes_the_identical_index(fac
     assert before["source_coverage_assessment"] and before["source_coverage_review"]
     assert before.pop("frozen_rule_recovery") == []
     assert before.pop("official_close_rule_withdrawal") == []
+    assert before.pop("market_series") == []
+    assert before.pop("market_series_heads") == []
+    assert before.pop("research_jobs") == []
+    assert before.pop("research_documents") == []
+    assert before.pop("research_imports") == []
+    assert before.pop("notification_targets") == []
+    assert before.pop("external_deliveries") == []
+    assert before.pop("external_delivery_attempts") == []
     original_definition = definition(facts.engine)
     index = next(value for value in DailyRecord.__table__.indexes if value.name == INDEX_NAME)
     expected = str(CreateIndex(index).compile(dialect=facts.engine.dialect))

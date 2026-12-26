@@ -2,6 +2,7 @@
 import { computed } from "vue";
 import LegacyPlanInvalidationPanel from "../components/health/LegacyPlanInvalidationPanel.vue";
 import PageIntro from "../components/common/PageIntro.vue";
+import TargetSettings from "../components/notifications/TargetSettings.vue";
 import { useRuntimeContext } from "./context";
 import { closedSession, closeEvidenceKey, currentEvaluation, displayTime, evaluationTime, evaluationWait, monitorWait, type ClosedSession } from "./presentation";
 import StatusBoard from "./StatusBoard.vue";
@@ -65,5 +66,6 @@ const closeTimes = computed(() => {
       </template>
     </section>
     <LegacyPlanInvalidationPanel v-if="store.runtimeStatus?.reasonCode === 'LEGACY_PLANS_REQUIRE_REVIEW'" />
+    <TargetSettings />
   </section>
 </template>

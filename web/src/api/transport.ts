@@ -88,11 +88,16 @@ export async function requestJson(
   options?: JsonTransportOptions,
 ): Promise<JsonTransportResponse> {
   const requestedLimit = options?.maxResponseBytes;
-  const maxResponseBytes = requestedLimit === undefined ? MAX_RESPONSE_BYTES : requestedLimit;
-  if (!Number.isSafeInteger(maxResponseBytes) || maxResponseBytes < 1 ||
-    maxResponseBytes > MAX_RESPONSE_BYTES) {
+  // A complete 10,000-bar response includes each bar's indicator map. Keep all
+  // other resources, error payloads and caller-provided limits on the default budget.
+  const chart = typeof input === "string" && (init?.method ?? "GET") === "GET" &&
+    /^\/api\/v1\/symbols\/\d{6}\.(?:SH|SZ)\/chart-series(?:\?|$)/.test(input);
+  if (requestedLimit !== undefined && (!Number.isSafeInteger(requestedLimit) ||
+      requestedLimit < 1 || requestedLimit > MAX_RESPONSE_BYTES)) {
     throw invalidResponse(0);
   }
+  const maxResponseBytes = requestedLimit === undefined
+    ? (chart ? 16 * 1024 * 1024 : MAX_RESPONSE_BYTES) : requestedLimit;
   let response: Response;
   try {
     response = await fetchImplementation(input, init);
@@ -100,7 +105,16 @@ export async function requestJson(
     throw networkError();
   }
 
-  const body = await readJson(response, maxResponseBytes, input === "/api/v1/plan-editor-schema");
+  const body = await readJson(
+    response, response.ok ? maxResponseBytes : Math.min(maxResponseBytes, MAX_RESPONSE_BYTES),
+    {
+      editorContract: input === "/api/v1/plan-editor-schema",
+      generationPreview: init?.method === "POST" && response.status === 200 && typeof input === "string" &&
+        (input === "/api/v1/research/report-previews" ||
+          /^\/api\/v1\/research\/plan-inputs\/[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}\/confirm$/.test(input)),
+      maxNodes: chart && response.ok ? 300_000 : MAX_JSON_NODES,
+    },
+  );
   if (!response.ok) {
     throw parseErrorResponse(body, response.status);
   }
@@ -123,7 +137,13 @@ function networkError(): ApiClientError {
   });
 }
 
-async function readJson(response: Response, maxResponseBytes: number, editorContract = false): Promise<unknown> {
+interface JsonPolicy {
+  editorContract: boolean;
+  generationPreview: boolean;
+  maxNodes: number;
+}
+
+async function readJson(response: Response, maxResponseBytes: number, policy: JsonPolicy): Promise<unknown> {
   const contentLength = response.headers.get("Content-Length");
   if (
     contentLength !== null &&
@@ -167,7 +187,7 @@ async function readJson(response: Response, maxResponseBytes: number, editorCont
   }
 
   try {
-    return validateAndFreezeJson(JSON.parse(chunks.join("")) as unknown, response.status, editorContract);
+    return validateAndFreezeJson(JSON.parse(chunks.join("")) as unknown, response.status, policy);
   } catch (error) {
     if (error instanceof ApiClientError) {
       throw error;
@@ -176,7 +196,8 @@ async function readJson(response: Response, maxResponseBytes: number, editorCont
   }
 }
 
-function validateAndFreezeJson(value: unknown, status: number, editorContract = false): unknown {
+function validateAndFreezeJson(value: unknown, status: number, { editorContract, generationPreview, maxNodes }: JsonPolicy): unknown {
+  const outbound = generationPreview && isRecord(value) ? value.requestBody : null;
   const pending: Array<{ depth: number; value: unknown; path: string }> = [{ depth: 0, value, path: "" }];
   const containers: object[] = [];
   let scheduledNodes = 1;
@@ -191,7 +212,7 @@ function validateAndFreezeJson(value: unknown, status: number, editorContract = 
       for (const child of current.value) {
         scheduledNodes += 1;
         const childDepth = current.depth + 1;
-        if (scheduledNodes > MAX_JSON_NODES || childDepth > MAX_JSON_DEPTH) {
+        if (scheduledNodes > maxNodes || childDepth > MAX_JSON_DEPTH) {
           throw invalidResponse(status);
         }
         pending.push({ depth: childDepth, value: child, path: `${current.path}[]` });
@@ -213,12 +234,16 @@ function validateAndFreezeJson(value: unknown, status: number, editorContract = 
       // Endpoint and exact parent path keep all other authorization fields forbidden.
       const publicPolicy = editorContract && current.path === ".exceptionPolicyDefinitions"
         && key === "authorization" && typeof current.value[key] === "string";
-      if (isSensitiveKey(key) && !publicPolicy) {
+      // These provider-specific integers are the exact generation budget shown for approval.
+      const limit = current.value[key];
+      const generationLimit = current.value === outbound && (key === "max_tokens" || key === "max_completion_tokens")
+        && typeof limit === "number" && Number.isSafeInteger(limit) && limit >= 1 && limit <= 16_384;
+      if (isSensitiveKey(key) && !publicPolicy && !generationLimit) {
         throw invalidResponse(status);
       }
       scheduledNodes += 1;
       const childDepth = current.depth + 1;
-      if (scheduledNodes > MAX_JSON_NODES || childDepth > MAX_JSON_DEPTH) {
+      if (scheduledNodes > maxNodes || childDepth > MAX_JSON_DEPTH) {
         throw invalidResponse(status);
       }
       pending.push({ depth: childDepth, value: current.value[key], path: `${current.path}.${key}` });

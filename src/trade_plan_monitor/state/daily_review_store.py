@@ -32,6 +32,21 @@ from trade_plan_monitor.state.repositories import (
 )
 
 
+def _carried_second_entry_plan(draft):
+    """Return the executable plan only for an independent half-position A2 draft.
+
+    Schema and leading rule are checked before conversion; an incomplete draft
+    converts to None and is still saved, it merely freezes no binding.
+    """
+    rules = getattr(draft, "ordinary_rules", None)
+    if getattr(draft, "schema_version", None) != 5 or not rules or rules[0].rule_id != "A2":
+        return None
+    from trade_plan_monitor.domain.unified_plan_models import carried_second_entry
+
+    plan = draft.to_executable()
+    return plan if plan is not None and carried_second_entry(plan) is not None else None
+
+
 def save_daily_draft(work, draft, *, mapping, source_text, clock, extraction_id=None,
                      rules_version: RulesVersion = "source-coverage-rules-v1"):
     work.daily.lock_symbol(draft.symbol)
@@ -135,6 +150,17 @@ def save_daily_draft(work, draft, *, mapping, source_text, clock, extraction_id=
     repo._session.flush()
     repo._session.add_all((review, provenance))
     repo._session.flush()
+    carried = _carried_second_entry_plan(draft)
+    if carried is not None:
+        from trade_plan_monitor.state.entry_route_attempts import freeze_carried_first_fill
+
+        # Freeze the earlier version's A1 receipt identity now; activation,
+        # signal and fill confirmation re-verify this binding, never the latest trade.
+        repo._append_draft_audit(
+            version,
+            carried=True,
+            carried_first_fill=freeze_carried_first_fill(repo._session, carried),
+        )
     work.daily.save(
         "review-" + version.id,
         kind="REVIEW",

@@ -1,0 +1,78 @@
+{
+  "project": "QuantDinger",
+  "repository": "https://github.com/OpenByteInc/QuantDinger",
+  "revision": "b7592383e8735a4c63000e33aeaf83e092b32825",
+  "version": "5.6.1",
+  "license": {
+    "spdx": "Apache-2.0",
+    "path": "LICENSE",
+    "sha256": "c0a1e0a8cd6a160d060858b2eff80befc9f2cf42db1433d34c1af0f92d6489b0"
+  },
+  "notices": [
+    "The pinned tree has no separate NOTICE file. The original license and attribution are included in LICENSE.",
+    "Modified files are marked individually. Package initializers are local and empty."
+  ],
+  "digest_basis": "SHA-256 of the unmodified Git blob at the pinned revision.",
+  "modules": [
+    {
+      "path": "backend_api_python/app/research/workflows.py",
+      "sha256": "da165f09433ad4cf9b41203bd2c9637dde68a158f373d9d6307f4a14caf9c049",
+      "usage": "ported",
+      "changes": "Retain the CNStock research workflow and its required and optional inputs."
+    },
+    {
+      "path": "backend_api_python/app/research/intelligence.py",
+      "sha256": "6ef0d72bcd36f4da5449a9b3a1cf37412bb4071c9c9d3183e698a14395731697",
+      "usage": "ported",
+      "changes": "Use a relative equity feature import. Remove cross-market, briefing and execution paths. Compute readiness from admitted observations."
+    },
+    {
+      "path": "backend_api_python/app/research/fundamentals.py",
+      "sha256": "36ec4169c33bf2c43d0368f3c1487d5b1cd8c00ee6855ebcc88244781f9d038d",
+      "usage": "ported",
+      "changes": "Require dated publications for derived financial metrics and use the latest disclosed input time from the same period."
+    },
+    {
+      "path": "backend_api_python/app/professional_report/features/equity.py",
+      "sha256": "99a50335b12dc0159584504920826cbeac61f659d4454b6d1097f948dcbd5d02",
+      "usage": "ported",
+      "changes": "Use a relative fundamentals import. Keep the CNStock capability and issuer relevance rules."
+    },
+    {
+      "path": "backend_api_python/app/professional_report/snapshot.py",
+      "sha256": "66654a272404022b11aef50c7e97ec95c2eceb2805ccb88552cd1d204cfa2b50",
+      "usage": "ported",
+      "changes": "Use a relative fundamentals import. Require dated inputs before ID generation, exclude future observations, preserve reporting basis and restrict A-share evidence to approved fields and scalar text. Add dated technical observations, disclosure dates, news status and withheld conflict names."
+    },
+    {
+      "path": "backend_api_python/app/professional_report/contracts.py",
+      "sha256": "33391adedc3c891b666a0358e4c87b094d1d01aa32a650d9f762264226d81609",
+      "usage": "ported",
+      "changes": "Retain evidence and quality contracts. Restrict identity to CNStock and omit unused execution and report models."
+    },
+    {
+      "path": "backend_api_python/app/professional_report/quality.py",
+      "sha256": "9833a8b9c9873ef484c526fd0512ae31bb04ce98bdcd8d128c0902648b880f2e",
+      "usage": "ported",
+      "changes": "Preserve coverage, freshness, conflict thresholds and confidence caps. Count locally withheld conflicting metrics without publishing contested values. Apply local formatting and typing."
+    },
+    {
+      "path": "backend_api_python/app/professional_report/prompt.py",
+      "sha256": "6df8c8796dd06f155ea47b7720cb7ca7fdf1fc59a12e1baa5e0f9761e912c72b",
+      "usage": "reference",
+      "changes": "Use only as a reference for response structure. No runtime copy, snapshot rebuilding, synthetic levels or short-position instructions."
+    },
+    {
+      "path": "backend_api_python/app/professional_report/llm_contract.py",
+      "sha256": "ff0dd17e652f5308ada581179580528afae39927b9d5e06465347cb48791a4c0",
+      "usage": "ported",
+      "changes": "Require the six response fields. Remove unsupported plan and scoring defaults. Drop claims with empty or foreign citations even for an empty allowlist."
+    },
+    {
+      "path": "backend_api_python/app/professional_report/narrative.py",
+      "sha256": "b8c8bfa97c7506acf4ee0f082289b6d8500452fd0b5f1eb56c2e972e83d8348d",
+      "usage": "ported",
+      "changes": "Check for empty claims after Unicode and control-character cleanup. Keep citation checks and omit unused numeric token extraction."
+    }
+  ]
+}

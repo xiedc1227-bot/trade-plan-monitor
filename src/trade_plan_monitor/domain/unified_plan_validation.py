@@ -84,8 +84,11 @@ class UnifiedDraftRisk(DailyDraftRisk):
 
     @model_validator(mode="after")
     def severe_window(self):
-        if self.execution_window is not None and self.kind != "SEVERE_TECHNICAL":
-            raise ValueError("only severe technical risk accepts an explicit execution window")
+        if (self.execution_window is not None and self.kind != "SEVERE_TECHNICAL"
+                and not (self.kind == "ORDINARY_TECHNICAL" and self.risk_line_fen
+                         and self.risk_comparison == "LT" and self.involves_core is False
+                         and self.target_tactical_qty == 0)):
+            raise ValueError("only severe risk or an explicit tactical stop may have a window")
         return self
 
 

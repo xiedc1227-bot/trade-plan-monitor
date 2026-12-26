@@ -680,6 +680,106 @@ OpenAPI 快照 SHA-256：`cec49b90cfd87f8c1df3e334b8c3be0236d2b37a0726417e3ecc03
 
 安装式监控 v2 生成 TypeScript SHA-256：`3f420b2fe8a192e396e57f26f59153109291bebe8d4e298588a25b7e8804fce1`
 
+### M1-06 · 本地研究证据快照
+
+`research.enabled` 默认关闭。`POST /api/v1/research/snapshots` 沿用同源、`Idempotency-Key` 和请求关联约束。请求含 `symbol`、默认关闭的 `allowFetch` 和可选的 `supplement`（`research-supplement-v1`）。只有显式 `allowFetch=true` 且缺少可用本地序列时，才经当前运行代次的受控入口准备日线。省略 `news` 表示未配置，`news=[]` 表示无匹配。
+
+提交返回 202、`jobId`、`status` 和 `Location`。同键同请求重放原回执，冲突返回 409。禁止导入返回 403，字段错误返回 422，研究服务不可用返回 503。`GET /api/v1/research/jobs/{jobId}` 返回 `status`、`stage`、`resultId`、`errorCode` 和 `warnings`。取数派发后意外中断的任务恢复为 `UNKNOWN`，不自动重发。
+
+`GET /api/v1/research/snapshots/{snapshotId}` 校验摘要后返回不可变的 `research-snapshot-v1`，包括 `snapshotHash`、`sourceRevision`、`seriesHash`、`basisId`、`asOf`、`retrievedAt`、证据、质量、价位依据与缺口。两个 GET 仅读本地，未知 ID 返回 404。以上接口不派发模型、不改变计划或持仓。两版契约新增相同的 3 条路径和 8 个模式，移除本次增量可复现前版四份摘要。
+
+- 兼容监控 v1 OpenAPI 快照 SHA-256：`1184aacc25c5c8c5b1ed9a673a1ec84f8d6db390196399e3edf61e358f85caf4`
+- 兼容监控 v1 生成 TypeScript SHA-256：`5b609ff4ad25ed796ec35db4a4f988c1b6c96b1d62fda8dc08e009ffdb5e9a16`
+- 安装式监控 v2 OpenAPI 快照 SHA-256：`a6e7ce5d5457b52c027257a452832d15e823b4434616b00f8486738c547b54e7`
+- 安装式监控 v2 生成 TypeScript SHA-256：`49139d1328086511f0c5a7c2f15818a99a7d78d76419bd731c4c338e66587c0f`
+
+### M1C-02 · 本地增强行情图表
+
+`GET /api/v1/charts/capabilities` 只返回当前应用的 `enhancedEnabled` 和 `canPrepare`。`charts.enhanced_enabled` 默认关闭。只有增强图表与研究服务均启用才可显示准备入口。查询失败时使用原分钟图，`GET /api/v1/symbols/{symbol}/bars` 契约不变。
+
+`GET /api/v1/symbols/{symbol}/chart-series` 接受沪深证券代码、`interval`、含两端的上海时间 `startAt` 和 `endAt`，仅 `DAILY` 可指定同股 `snapshotId`。关闭图表返回 503，快照不存在或错股返回 404，查询错误返回 422。返回 `symbol`、`interval`、`asOf`、`basisId`、`formulaVersion`、`seriesHash`、`items` 和 `gaps`。逐行按 `time` 升序返回十进制字符串 `openYuan`、`highYuan`、`lowYuan`、`closeYuan`，整数 `volumeShares` 与 `indicators`。预热缺值为 `null`，缺口按 `time`、`code` 解释。
+
+日线复用前复权 `daily-ta-v2` 全序列。`FIVE_MINUTES` 从固定起点按 `ta-v1` 过滤并预热，再裁剪视窗。`ONE_MINUTE` 只读窗口内原始记录，指标为空。五分钟含预热或一分钟窗口内超过 10000 根，返回 422，`error.details[0].code` 为 `CHART_WINDOW_TOO_LARGE`。两个读取接口均不补数或触发业务操作。用户确认后才通过 M1 提交准备。
+
+- 兼容监控 v1 OpenAPI 快照 SHA-256：`b998a732b62dc88f202799a142a82d319fc3300316144089b3930e7f27ce6831`
+- 兼容监控 v1 生成 TypeScript SHA-256：`e04a4ffb50fe17a6aa8cb30d4b7c585d2ba3aac072526cf15a5de3269b8f1aeb`
+- 安装式监控 v2 OpenAPI 快照 SHA-256：`b6761043f1582ab1be92fb6e265df71475178c783d387ebce921350ca1f6e9f4`
+- 安装式监控 v2 生成 TypeScript SHA-256：`1033bf9a01a03429725629811f1d3f125cd8de9b6cfd85d3b3078610ec8a994c`
+
+### M2-04 · 只读个股投研报告
+
+`GET /api/v1/research/capabilities` 只读本机配置，按 `operation`、`providerId` 提供 `model`、`modelBindingHash`、`available`、`maxInputChars`、`canImport` 和 `reasonCodes`。`RESEARCH_REPORT`、`PLAN_PROPOSAL`、`EXTRACT_PLAN` 分别绑定。`GET /api/v1/ai-runtime` 与原提取契约不变。本阶段只提供报告生成，不提供建议生成或带入命令。
+
+`POST /api/v1/research/report-previews` 接受 `snapshotId`、`snapshotHash`、`providerId` 和 `modelBindingHash`，返回 200、`previewId`、`previewHash`、完整 `requestBody` 和 `omissions`，不发模型请求。用户确认后，`POST /api/v1/research/reports` 按 `previewId`、`previewHash`、`providerId` 和 `modelBindingHash` 返回 202 及 `jobId`。两个写接口要求 `Idempotency-Key`。同键同请求重放回执，冲突或过期返回 409，非法输入返回 422。关闭研究时写入返回 503。
+
+`GET /api/v1/research/jobs/{jobId}` 增加阶段 `MODEL` 和状态 `RECONFIRM_REQUIRED`。发送前重验冻结输入，发送后结果不明标记 `UNKNOWN`，禁止自动重发。完成后 `resultId` 指向 `reportId`。`GET /api/v1/research/reports` 按 `symbol`、`limit`（默认 20，范围 1–100）及可选 `cursor` 翻页，返回 `items` 和 `nextCursor`。`GET /api/v1/research/reports/{reportId}` 返回 `reportHash`、原始和核验后的倾向、风险、引用及冻结快照。停用研究或图表后仍可读取历史报告。
+
+- 兼容监控 v1 OpenAPI 快照 SHA-256：`522c007d352b1ae7bf6ba57233c1bafcdd78bbeb62bfd48573ea920e898959e6`
+- 兼容监控 v1 生成 TypeScript SHA-256：`653bfc70b4c715f2b0321eeff9f2dd9cb4594ad118d9a580ab339e548c5f2ae7`
+- 安装式监控 v2 OpenAPI 快照 SHA-256：`9163dafa243c6fdb32a8dcb8235145346af99527acde8e1fb55a7a0e84fa4094`
+- 安装式监控 v2 生成 TypeScript SHA-256：`2c449d66e278cfc68d8753c9114e7c118278aa7bb0e8de0417eb82371d64b3f9`
+
+### M2N-09 · 外部通知目标与投递记录
+
+`GET /api/v1/notification-targets` 返回 `externalEnabled`、可解析的 `destinations` 和已保存的 `items`。`POST /api/v1/notification-targets` 与 `PUT /api/v1/notification-targets/{targetId}` 仅接受本机配置中的 `alias`、`channel`、`destinationId`、`destinationRevision` 及 `enabled`、`categories`、`symbols`。空标的数组表示全部。类别为 `TRADE`、`RISK`、`REMINDER`。保存不发送。凭据删除后仍可停用。
+
+`POST /api/v1/notification-targets/{targetId}/test` 只对一个已启用目标发送合成消息。`GET /api/v1/notification-deliveries?eventId={eventId}` 按事件返回目标修订、脱敏结果与尝试历史。`POST /api/v1/notification-deliveries/{deliveryId}/retry` 只允许原目标的 `FAILED` 或 `UNKNOWN` 任务经当前准入后重新入队一次。每次发送前仍需实时准入。测试与人工重试均要求 `confirmed=true`、`destinationId` 和 `destinationRevision`，不会确认提醒或交易。
+
+所有写入要求 `Idempotency-Key`。已有对象需 `expectedRevision`，重试使用投递修订。成功 200，版本或身份冲突 409，参数无效 422，外发关闭时新测试或重试返回 503。响应和日志不包含地址、供应商原文或密钥。
+
+- 兼容监控 v1 OpenAPI 快照 SHA-256：`88d82a8d921a5d38c0656ab87e774b29e3e2a2b162e7400569e68615d0134792`
+- 兼容监控 v1 生成 TypeScript SHA-256：`f949ea15e15f8c49b07c595bd71611964aded131373208be12b498a6f2790f2c`
+- 安装式监控 v2 OpenAPI 快照 SHA-256：`b9081f1ffd4f6e80c38132c3a329f081996fa2a0a18e497b2b0b8db02d414c66`
+- 安装式监控 v2 生成 TypeScript SHA-256：`6b5b4ed616d692f3d2a8c7c0bc1990cccb1d16fd56517dda2cd6d779037dd3c6`
+
+### M3-05 · 交易计划建议与带入准备
+
+`POST /api/v1/research/plan-inputs` 接受 `reportId`、`reportHash`、`PLAN_PROPOSAL` 绑定（`providerId`、`modelBindingHash`）、`templateVersion`（`cn-daily-plan-v1`）、`asOfTradeDate`、`positionSource`、`inventoryRevision`、`currentQty` 和 `maxQty`。`maxQty` 为不超过 9 位的正整数，须为 100 股的整数倍，可用上限最大为 999999900 股。`REGISTERED` 要求 `coreQty` 和当前模拟账本修订，零仓也适用。`MANUAL` 要求账本未登记且修订为 `null`。可选的 `tacticalQty` 必须等于当前持仓减核心仓。`costFen` 只在本机使用。查询日仅提供可卖量上下文。服务端冻结启用修订并返回 `PENDING`、`inputId`、`inputHash`、`position` 与 `candidates`。
+
+`POST /api/v1/research/plan-inputs/{inputId}/confirm` 要求当前 `inputHash`、`modelBindingHash`、非空 `selectedCandidates` 及 `excludedCandidateIds`。两组须覆盖全部候选，不得重复或交叠。每个入选 `candidateId` 须匹配其 `levelId`、顺序一致的 `evidenceRefs`、整数分 `priceFen` 和 `purpose`（`SEVERE_EXIT` 或 `REMINDER`）。只有一个修订可成功，返回 `CONFIRMED`、新 `inputId` 和 `inputHash`、实际 `requestBody` 与 `previewHash`。准备及确认均不调用模型。
+
+`POST /api/v1/research/proposals` 要求已确认的 `inputId`、`inputHash`、`previewHash`、`providerId` 和 `modelBindingHash`。返回 202 和 `jobId`。仅确认的候选进入请求。`GET /api/v1/research/jobs/{jobId}` 在成功后提供 `resultId`。将其作为 `proposalId` 调用 `GET /api/v1/research/proposals/{proposalId}`，读取 `proposalHash`、`sectionA`、`sectionB`、`rules`、`importable` 和 `reasonCodes`。模型未选规则或输入已失效时，结果仅供查看。
+
+`POST /api/v1/research/proposals/{proposalId}/prepare-import` 接受 `proposalHash` 与 `EXTRACT_PLAN` 绑定（`providerId`、`modelBindingHash`）。复核报告、行情、模拟账本、启用版本、规则、`canImport` 和 `maxInputChars` 后，返回 `importId`、只含 `sectionA` 的 `sourceText` 及其 UTF-8 字节的 `sourceHash`。此步骤仅记录来源，不执行提取、创建草稿、启用或交易。
+
+所有写入均要求 `Idempotency-Key`。同步成功返回 200。幂等键冲突、修订过期或输入未确认返回 409。参数无效、选择伪造或无可用规则返回 422。
+
+- 兼容监控 v1 OpenAPI 快照 SHA-256：`f43b8c1ae09ab41136d931fbfc83cff4a3f41791a2e10767cd131f6a51d40f0a`
+- 兼容监控 v1 生成 TypeScript SHA-256：`242808169028615ce4f73ba7a6d39d177a98a9dc11ff5ab87777b89aada684e2`
+- 安装式监控 v2 OpenAPI 快照 SHA-256：`85b9d90df42cd79edd5fad63529b761c1600afd01ee10ff910c0ac129b1afa40`
+- 安装式监控 v2 生成 TypeScript SHA-256：`46356c19e466a4fd1512d3c0adaf3bc088b42426bd77ba4a352f9c1fcf25fba9`
+
+### M4-04 · 工作台带入和未启用草稿
+
+`GET /api/v1/research/proposals/{proposalId}` 增加 `requiredInputChars`。它计入 A 段和完整 `plan-extract-v14` 提示词。按所选提取模型的 `canImport`、`reasonCodes`、`modelBindingHash` 和 `maxInputChars` 判断是否允许带入。`ResearchSelection.purpose` 增加 `A1`、`A2`、`REDUCE`、`ORDINARY_EXIT`。普通交易须开启 `research.ordinary_rules_enabled`，默认关闭，依赖 `research.proposal_enabled`。
+
+`POST /api/v1/plan-extractions` 和 `POST /api/v1/plan-drafts` 接受可选 UUID `researchImportId`，取自准备带入回执的 `importId`。手工粘贴可省略此字段。提取的 `expectedRevision` 仍为 0，保存使用标的启用修订。两次写入使用独立的 `Idempotency-Key`。同键同请求重放原回执，异请求返回 409。发送前复核来源、条款开关和模型绑定。`GET /api/v1/plan-extractions/{operation_id}` 可在重启后读取已持久化的成功结果。中断任务返回 `CANCELLED`，不会自动重发。
+
+保存须提交最新 `extractionId`、`sourceText`、`planJson` 和 `dailyMapping`。服务端在同一事务内核对原始与提交摘要、规则、模拟持仓登记状态及修订、启用版本和模型绑定，写入来源及 `DRAFT`。来源过期或不匹配返回 409。编辑后须重新提取和核对。不会自动审核、启用、登记持仓或记录模拟成交。
+
+- 兼容监控 v1 OpenAPI 快照 SHA-256：`0047bb8347e7f870a6ddbdcccd9f646a73ae2cb0cba224d4a653d16f8901697e`
+- 兼容监控 v1 生成 TypeScript SHA-256：`6bca7e9f40e63b107b95855773bec407a9baa3d14465bec888f7a308e293fe0c`
+- 安装式监控 v2 OpenAPI 快照 SHA-256：`9bb24e14762dd2f4d7327cbaa34e260f4b80e07d408c7a3977f597c45d13ae2b`
+- 安装式监控 v2 生成 TypeScript SHA-256：`6a904373baafec8ca8538c57d2ed4bf52fad872f2d06b1be1981a6ea6260e280`
+
+### F14 — 本地补充资料导入
+
+`GET /api/v1/research/capabilities` 增加 `allowSupplementImport`，缺省时兼容旧服务。值为 false 时禁用输入与提交。`POST /api/v1/research/snapshots` 再次核对配置，禁用时返回 403 `RESEARCH_IMPORT_DISABLED`。面板核对标的与 `research-supplement-v1`，即使此前供应商拒绝访问，也只以 `allowFetch=false` 提交 `supplement`。`test_review_api_projection.py` 验证变更前的两个版本。
+
+- 兼容监控 v1 OpenAPI 快照 SHA-256：`18ab8950ab283027abf1bc1cd5f70b0d53d97f93afcd14fa712e805274260197`
+- 兼容监控 v1 生成 TypeScript SHA-256：`655c2a64ffc8c74d9a36bdebe3d11ee23673b8f51227eb978e17b78ebea65e3a`
+- 安装式监控 v2 OpenAPI 快照 SHA-256：`7952f55f8cde9a0af813044505d760fe33f8bba2e28974d67a0c6d71ce7f600d`
+- 安装式监控 v2 生成 TypeScript SHA-256：`4b6a3c785988cf379591fe1ccbc68bbe6ebb728293f7ea549944bd4c5d82763a`
+
+### F18 — 通知当前重试资格
+
+`GET /api/v1/notification-deliveries` 和 `POST /api/v1/notification-deliveries/{deliveryId}/retry` 返回必填且可为空的 `retryBlockReason`。保留 `status`、`reasonCode`、`attempts` 作为原回执。对于 `FAILED` 或 `UNKNOWN`，事件过期、已确认、已撤销、配置禁用、运行实例不可用或许可被拒绝均阻止重试。界面结合 `canRetry` 和独立原因展示，POST 再次核验资格。前后端须同步升级。`test_review_api_projection.py` 验证变更前的两个版本。
+
+- 兼容监控 v1 OpenAPI 快照 SHA-256：`18de3ac63d4ba62fbe4478e59a3738bf680e5c2c174e637fdf5ed67042372422`
+- 兼容监控 v1 生成 TypeScript SHA-256：`36c3c17b2014f317b1c8186884e1ced11e68fea953eef4dd2b0e2aeb1d54c2a6`
+- 安装式监控 v2 OpenAPI 快照 SHA-256：`d9d2cea8d996ee3f339a499eef6805ada3aaf6001ddb7df9eb36df5303ff6195`
+- 安装式监控 v2 生成 TypeScript SHA-256：`5a8e7ae598bc75c50cb2b8ad0c595254a9b4819a4e4bd505ad91f23be7c26fe4`
+
 ### P1 · 本地历史记录
 
 `GET /api/v1/system/close-history` 返回本地历史日期，供人工复核，不授予执行权限。
@@ -703,3 +803,12 @@ OpenAPI 快照 SHA-256：`7c131c1f2224a19dd63c13e1a6d915112f3328a8eaa8e3e1cf85d9
 兼容版 v1 生成 TypeScript SHA-256：`6c5318e6fe25787eda5704d7c92bc6f1bf13b3f2e44c0d1d171f00f6a7118ef6`
 
 安装式监控 v2 生成 TypeScript SHA-256：`8ef5252026c02014097e1f5ad51c44581576880f44a885bbd6663f50c83d638e`
+
+### P7 · 研究与监控连续性联合契约
+
+保留收盘历史与中断复核接口、研究快照、图表、报告、通知、建议和草稿接口。查看历史不依赖 AI 配置。
+
+- 兼容监控 v1 OpenAPI 快照 SHA-256：`ad797d7ef119844495b5c2887b9b1da317942ceb2e6667239c8a1f46c14a2a88`
+- 兼容监控 v1 生成的 TypeScript SHA-256：`2ef7f9b13012d4483604d66d73803310c7f550d9b0ccaf0e272dba4b3e84d89d`
+- 标准监控 v2 OpenAPI 快照 SHA-256：`65eadea5cc9fdd6e59a562ccaf9e7b072e9d8ff4e5dec2c794172b88e24f05b9`
+- 标准监控 v2 生成的 TypeScript SHA-256：`8f2e5823b59e0b96e410e0aa4aabc9397ffb8fd7f0314125de6519a6593377a5`

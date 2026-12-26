@@ -236,7 +236,7 @@ describe("readiness wire and actual presentation", () => {
     expect(fetcher).toHaveBeenCalledTimes(1);
   });
 
-  it.each(["missing", "waiting", "cached", "maintenance", "wrong-target", "expired"])(
+  it.each(["missing", "waiting", "cached", "maintenance", "wrong-target", "expired", "ordinary-expired"])(
     "never turns CLEAR into an unsupported negative for %s", async scenario => {
       const value = mixedClose(), risk = value.rules[0]!;
       if (scenario === "missing") risk.state = "MISSING_INPUT";
@@ -245,10 +245,12 @@ describe("readiness wire and actual presentation", () => {
       if (scenario === "maintenance") risk.facts.risk!.current = null;
       if (scenario === "wrong-target") risk.facts.evaluatedTarget = { kind: "OFFICIAL_CLOSE", trade_date: "2026-11-12" };
       if (scenario === "expired") risk.facts.risk!.obligation!.blockers = ["SEVERE_RISK_WINDOW_EXPIRED"];
+      if (scenario === "ordinary-expired") risk.facts.risk!.obligation!.blockers = ["ORDINARY_RISK_WINDOW_EXPIRED"];
       const wrapper = mountReadiness(vi.fn<typeof fetch>().mockResolvedValue(response(value))); await flushPromises();
-      expect(wrapper.text()).not.toMatch(/未触发|SEVERE_RISK_WINDOW_EXPIRED/);
+      expect(wrapper.text()).not.toMatch(/未触发|RISK_WINDOW_EXPIRED/);
       expect(wrapper.find(".plan-readiness__result").exists()).toBe(false);
       if (scenario === "expired") expect(wrapper.text()).toContain("已触发，执行期已过，未成交，不顺延");
+      else if (scenario === "ordinary-expired") expect(wrapper.text()).toContain("普通风险已触发，执行期已过，未成交，不顺延");
       else {
         expect(wrapper.text()).toContain("本轮触发情况待核实");
         expect(wrapper.get('[role="status"]').text()).not.toContain("已完成判断");

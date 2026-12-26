@@ -1,6 +1,7 @@
 import { createRequire } from "node:module";
 
 import { expect, test } from "./fixtures";
+import chartSample from "../fixtures/chartSeries.json" with { type: "json" };
 import type { Route } from "@playwright/test";
 import { createServer } from "vite";
 import type { ViteDevServer } from "vite";
@@ -169,6 +170,55 @@ test.beforeAll(async () => {
 
 test.afterAll(async () => {
   await server.close();
+});
+
+test("enhanced compatibility detail preserves the calculated SQLite candle and indicators", async ({ page }) => {
+  const calls: string[] = [];
+  await page.route("**/api/v1/**", async route => {
+    const url = new URL(route.request().url());
+    calls.push(url.pathname);
+    expect(route.request().method()).toBe("GET");
+    if (url.pathname === "/api/v1/charts/capabilities") {
+      return route.fulfill({ json: { enhancedEnabled: true, canPrepare: false } });
+    }
+    if (url.pathname.endsWith("/chart-series")) {
+      if (url.searchParams.get("interval") === "DAILY") {
+        return route.fulfill({ json: {
+          symbol, interval: "DAILY", basisId: null, seriesHash: null, asOf: null,
+          formulaVersion: "daily-ta-v2", items: [], gaps: [{ code: "NO_VERIFIED_DAILY", time: null }],
+        } });
+      }
+      expect(url.searchParams.get("interval")).toBe(chartSample.interval);
+      expect(url.searchParams.get("endAt")).toBe(observedAt);
+      return route.fulfill({ json: chartSample });
+    }
+    return fulfillApi(route, []);
+  });
+  await page.goto(`${baseUrl}/stocks/${symbol}`);
+  const panel = page.getByTestId("chart-panel");
+  await expect(panel.getByTestId("chart-empty")).toBeVisible();
+  await expect(panel.getByRole("button", { name: "准备日线资料" })).toHaveCount(0);
+  await panel.getByRole("button", { name: "5 分钟" }).click();
+  await expect(panel.locator("canvas").first()).toBeVisible();
+  for (const name of ["布林带", "MACD", "RSI14", "ATR14"]) {
+    await panel.getByRole("button", { name, exact: true }).click();
+  }
+  await panel.locator("summary").click();
+  const last = chartSample.items.at(-1)!;
+  const row = panel.getByTestId("chart-data-table").locator("tbody tr").last();
+  const { MA20, MA50, MA200, BOLL_UPPER, BOLL_MIDDLE, BOLL_LOWER,
+    MACD_DIF, MACD_DEA, MACD_HIST, RSI14, ATR14 } = last.indicators;
+  // The table pads to at least two decimals without rounding longer values.
+  const expected = [last.openYuan, last.highYuan, last.lowYuan, last.closeYuan,
+    last.volumeShares.toLocaleString("zh-CN"), MA20, MA50, MA200, BOLL_UPPER, BOLL_MIDDLE,
+    BOLL_LOWER, MACD_DIF, MACD_DEA, MACD_HIST, RSI14, ATR14]
+    .map(value => /^\d+\.\d$/.test(value) ? value + "0" : value);
+  await expect(row.locator("time")).toHaveAttribute("datetime", last.time);
+  await expect(row.locator("td")).toHaveText(expected);
+  await panel.getByRole("button", { name: "放大视窗" }).click();
+  await expect(panel.locator("summary")).toContainText("4 根");
+  await expect(row.locator("td")).toHaveText(expected);
+  expect(calls.filter(path => path.includes("research") || path === `/api/v1/symbols/${symbol}/bars`)).toEqual([]);
 });
 
 test("reads backend detail, bars, and events for an explicit Shanghai history range", async ({ page }) => {
@@ -422,6 +472,9 @@ async function fulfillApi(
   failIndexHistory = false,
 ): Promise<void> {
   const url = new URL(route.request().url());
+  if (url.pathname === "/api/v1/charts/capabilities") {
+    return route.fulfill({ json: { enhancedEnabled: false, canPrepare: false } });
+  }
   if (url.pathname === "/api/v1/dashboard") {
     await route.fulfill({
       body: JSON.stringify({

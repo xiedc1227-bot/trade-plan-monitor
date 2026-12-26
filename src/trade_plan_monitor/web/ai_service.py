@@ -9,12 +9,13 @@ from collections.abc import Callable
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
-from threading import BoundedSemaphore
+from threading import BoundedSemaphore, Lock
 from typing import Final, Protocol
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
 import httpx
+from yaml import YAMLError
 
 from trade_plan_monitor.ai.composition import (
     ConfiguredAIProviderBinding,
@@ -40,6 +41,7 @@ from trade_plan_monitor.web.ai_diagnostics import (
     ensure_diagnostic_sink,
 )
 from trade_plan_monitor.web.errors import ApiError, ApiErrorCode
+from trade_plan_monitor.web.research_imports import checked_import
 from trade_plan_monitor.web.routers.ai import (
     AIProviderConfiguration,
     AIProviderPage,
@@ -90,6 +92,7 @@ class ConfiguredAIWebLifecycle:
         self._config_path = config_path
         self._client_factory = client_factory or _default_client
         self._review_store = review_store
+        self._research_imports = None
         self._diagnostic_path = diagnostic_path
         self._diagnostic_sink_available: bool | None = None
         self._client: httpx.AsyncClient | None = None
@@ -102,6 +105,8 @@ class ConfiguredAIWebLifecycle:
         self._receipts: dict[str, tuple[str, OperationReceipt]] = {}
         self._tasks: set[asyncio.Task[None]] = set()
         self._extraction_slots = BoundedSemaphore(_MAX_CONCURRENT_EXTRACTIONS)
+        self._priority_lock = Lock()
+        self._owned_waiters = 0
 
     @property
     def ai_operation_service(self) -> ConfiguredAIWebLifecycle:
@@ -116,7 +121,9 @@ class ConfiguredAIWebLifecycle:
 
         if self._client is not None:
             raise RuntimeError("configured AI Web lifecycle is already started")
-        settings = load_application_config(self._config_path).ai
+        application = load_application_config(self._config_path)
+        settings = application.ai
+        self._research_settings = application.research
         if self._diagnostic_path is not None:
             try:
                 await asyncio.to_thread(ensure_diagnostic_sink, self._diagnostic_path)
@@ -154,6 +161,7 @@ class ConfiguredAIWebLifecycle:
         if tasks:
             await asyncio.gather(*tasks, return_exceptions=True)
         self._tasks.clear()
+        self._research_imports = None
         client = self._client
         self._client = None
         self._settings = None
@@ -198,6 +206,9 @@ class ConfiguredAIWebLifecycle:
             alternative_providers=alternatives or None,
         )
 
+    def bind_research_imports(self, service):
+        self._research_imports = service
+
     async def submit_plan_extraction(
         self,
         *,
@@ -217,14 +228,28 @@ class ConfiguredAIWebLifecycle:
         if len(self._operations) >= _MAX_RETAINED_OPERATIONS:
             raise ApiError(ApiErrorCode.RATE_LIMITED, retry_after_seconds=60)
 
-        operation_id = uuid4()
-        submitted_at = _now()
+        new = True
+        if command.research_import_id is not None:
+            if self._research_imports is None:
+                raise ApiError(ApiErrorCode.CONFLICT)
+            identity, timestamp, new = await asyncio.to_thread(
+                checked_import, self._research_imports.submit, context.idempotency_key,
+                context.request_id, command.research_import_id, command.provider_id,
+                command.source_text,
+            )
+            operation_id = UUID(identity)
+            submitted_at = _local_time(timestamp)
+        else:
+            operation_id = uuid4()
+            submitted_at = _now()
         receipt = OperationReceipt(
             operation_id=operation_id,
             kind=OperationKind.PLAN_EXTRACTION,
             status="QUEUED",
             submitted_at=submitted_at,
         )
+        if not new:
+            return receipt
         self._operations[operation_id] = PlanExtractionView(
             id=operation_id,
             provider_id=binding.config.provider_id,
@@ -236,6 +261,7 @@ class ConfiguredAIWebLifecycle:
             self._run_extraction(
                 operation_id=operation_id,
                 source_text=command.source_text,
+                research_import_id=command.research_import_id,
             )
         )
         self._tasks.add(task)
@@ -247,7 +273,28 @@ class ConfiguredAIWebLifecycle:
             identity = UUID(operation_id)
         except ValueError:
             return None
-        return self._operations.get(identity)
+        existing = self._operations.get(identity)
+        if existing is not None or self._research_imports is None:
+            return existing
+        stored = await asyncio.to_thread(checked_import, self._research_imports.read, identity)
+        if stored is None:
+            return None
+        job, result = stored
+        submitted_at = _local_time(job.created_at)
+        started_at = _local_time(job.started_at) if job.started_at else None
+        completed_at = _local_time(job.finished_at) if job.finished_at else None
+        if result is not None:
+            return _completed_extraction_view(
+                result=result, submitted_at=submitted_at,
+                started_at=started_at, completed_at=completed_at,
+            )
+        return PlanExtractionView(
+            id=identity, provider_id=UUID(job.provider_id),
+            status=PlanExtractionOperationStatus(
+                job.status if job.status in {"QUEUED", "RUNNING"} else "CANCELLED"
+            ),
+            submitted_at=submitted_at, started_at=started_at, completed_at=completed_at,
+        )
 
     def backtest_extractor(self, provider_id: UUID | None = None) -> PreparationExtractor:
         """Capture immutable settings; each owned call creates and closes its own transport."""
@@ -263,9 +310,15 @@ class ConfiguredAIWebLifecycle:
             identity, source, token, *, context: PlanUpdateContext | None = None,
             feedback=(), repair_context=None,
         ):
-            while not slots.acquire(timeout=0.05):
-                if token.cancelled:
-                    return None
+            with self._priority_lock:
+                self._owned_waiters += 1
+            try:
+                while not slots.acquire(timeout=0.05):
+                    if token.cancelled:
+                        return None
+            finally:
+                with self._priority_lock:
+                    self._owned_waiters -= 1
             try:
                 if token.cancelled:
                     return None
@@ -300,6 +353,35 @@ class ConfiguredAIWebLifecycle:
 
         return PreparationExtractor(call, max_retries=binding.config.max_retries, max_repairs=2)
 
+    def research_bindings(self) -> tuple[ConfiguredAIProviderBinding, ...]:
+        """Reject dispatch on configuration drift until the owning app restarts."""
+        if self._client is None or not self._bindings:
+            return ()
+        try:
+            current = load_application_config(self._config_path)
+        except (OSError, ValueError, YAMLError):
+            return ()
+        if current.ai != self._settings or current.research != self._research_settings:
+            return ()
+        return tuple(self._bindings.values())
+
+    @asynccontextmanager
+    async def research_slot(self):
+        """Share the single transport slot. Existing interactive and owned work goes first."""
+        while True:
+            queued = any(
+                item.status == PlanExtractionOperationStatus.QUEUED
+                for item in self._operations.values()
+            )
+            with self._priority_lock:
+                if not queued and not self._owned_waiters and self._extraction_slots.acquire(False):
+                    break
+            await asyncio.sleep(0.01)
+        try:
+            yield
+        finally:
+            self._extraction_slots.release()
+
     @asynccontextmanager
     async def _extraction_slot(self):
         # The existing capacity of one is shared across the ordinary and owned event loops.
@@ -310,7 +392,9 @@ class ConfiguredAIWebLifecycle:
         finally:
             self._extraction_slots.release()
 
-    async def _run_extraction(self, *, operation_id: UUID, source_text: str) -> None:
+    async def _run_extraction(
+        self, *, operation_id: UUID, source_text: str, research_import_id: UUID | None = None
+    ) -> None:
         queued = self._operations[operation_id]
         try:
             async with self._extraction_slot():
@@ -323,10 +407,16 @@ class ConfiguredAIWebLifecycle:
                     started_at=started_at,
                 )
                 binding = self._require_binding(queued.provider_id)
+                config = binding.config
+                if research_import_id is not None:
+                    await asyncio.to_thread(
+                        self._research_imports.start, operation_id, research_import_id, source_text
+                    )
+                    config = config.model_copy(update={"max_retries": 0})
                 result = await extract_plan(
                     request_id=operation_id,
                     source_text=source_text,
-                    config=binding.config,
+                    config=config,
                     provider=binding.provider,
                 )
                 completed_at = _now()
@@ -380,6 +470,12 @@ class ConfiguredAIWebLifecycle:
                 started_at=current.started_at or _now(),
                 completed_at=_now(),
             )
+        finally:
+            if (
+                research_import_id is not None
+                and self._operations[operation_id].status != PlanExtractionOperationStatus.SUCCEEDED
+            ):
+                await asyncio.to_thread(self._research_imports.fail, operation_id)
 
     def _provider_view(self, binding: ConfiguredAIProviderBinding) -> AIProviderView:
         configured_at = self._configured_at
@@ -618,12 +714,18 @@ def _extraction_request_hash(command: PlanExtractionCommand) -> str:
             "kind": OperationKind.PLAN_EXTRACTION.value,
             "providerId": str(command.provider_id),
             "sourceText": command.source_text,
+            **({"researchImportId": str(command.research_import_id)}
+               if command.research_import_id else {}),
         },
         ensure_ascii=False,
         separators=(",", ":"),
         sort_keys=True,
     ).encode("utf-8")
     return hashlib.sha256(payload).hexdigest()
+
+
+def _local_time(value: str) -> datetime:
+    return datetime.fromisoformat(value).astimezone(_SHANGHAI)
 
 
 def _now() -> datetime:

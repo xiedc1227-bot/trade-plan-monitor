@@ -64,6 +64,8 @@ def linked_chain(tmp_path):
         ),
     )
     chain.plan = MarketLinkedTradePlan.model_validate(raw)
+    # Match the daily chain's activation window. Friday's close must be eligible.
+    chain.now = chain.now.replace(hour=10)
     with chain.client:
         chain.activate()
         from trade_plan_monitor.state.models import TradingCalendar
@@ -81,6 +83,7 @@ def linked_chain(tmp_path):
                 )
             work.commit()
         chain.position()
+        chain.now = chain.now.replace(hour=16)
         yield chain
 
 

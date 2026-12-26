@@ -23,7 +23,13 @@ from sqlalchemy import Engine, and_, func, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
-from trade_plan_monitor.config import ApplicationConfiguration, load_application_config
+from trade_plan_monitor.config import (
+    ApplicationConfiguration,
+    CacheConfiguration,
+    ChartConfiguration,
+    ResearchConfiguration,
+    load_application_config,
+)
 from trade_plan_monitor.diagnostics.read_tracing import read_span, read_timed
 from trade_plan_monitor.live_profiles import load_stock_certification
 from trade_plan_monitor.market_data.models import (
@@ -31,6 +37,8 @@ from trade_plan_monitor.market_data.models import (
     ProviderCapabilityStatus,
 )
 from trade_plan_monitor.market_data.sessions import SourceTimeLabel
+from trade_plan_monitor.market_data.tushare import TushareMarketDataProvider
+from trade_plan_monitor.market_data.verified_history import ResearchMarketError
 from trade_plan_monitor.notifications.channels import InAppChannel
 from trade_plan_monitor.notifications.current_delivery import CurrentDeliveryAdmission
 from trade_plan_monitor.notifications.delivery_eligibility import DeliveryMetadataError
@@ -38,6 +46,7 @@ from trade_plan_monitor.notifications.dispatcher import (
     NotificationConfigurationSnapshot,
     NotificationDispatcher,
 )
+from trade_plan_monitor.notifications.external_admission import ExternalAdmission
 from trade_plan_monitor.runtime.clock import Clock, SystemClock
 from trade_plan_monitor.runtime.health import (
     DatabaseHealthSnapshot,
@@ -84,6 +93,7 @@ from trade_plan_monitor.state.database import (
     create_sqlite_engine,
     upgrade_database,
 )
+from trade_plan_monitor.state.external_delivery_repository import ExternalStore
 from trade_plan_monitor.state.interruption_review import (
     InterruptionReviewRequired,
     Review,
@@ -106,12 +116,14 @@ from trade_plan_monitor.web.cursor_keys import load_or_create_cursor_key
 from trade_plan_monitor.web.manual_event_risk_service import (
     PersistentManualEventRiskOperationService,
 )
+from trade_plan_monitor.web.notification_service import NotificationService
 from trade_plan_monitor.web.persistent_market_index_history import (
     PersistentMarketIndexHistorySource,
 )
 from trade_plan_monitor.web.persistent_monitor_read_service import PersistentMonitorReadService
 from trade_plan_monitor.web.plan_service import _reject_incompatible_database
 from trade_plan_monitor.web.position_service import PersistentPositionOperationService
+from trade_plan_monitor.web.research_market_access import ResearchMarketAccess
 from trade_plan_monitor.web.routers.market_indexes import SignedMarketIndexHistoryService
 from trade_plan_monitor.web.websocket import CommittedMonitorEventStream
 
@@ -236,7 +248,15 @@ class MonitorWebComposition:
         daily_reevaluate=None,
         calendar_loader=None,
         buy_suspension_current=None,
+        process_baseline: _ProcessRuntimeBaseline | None = None,
+        research_sessions: sessionmaker[Session] | None = None,
+        research_access_factory: Callable[[], ResearchMarketAccess] | None = None,
+        external_notifications: NotificationService | None = None,
     ) -> None:
+        self._process_baseline = process_baseline
+        self._research_sessions = research_sessions
+        self._research_access_factory = research_access_factory
+        self.external_notifications = external_notifications
         self._validate_runtime(runtime)
         if runtime_factory is not None and not callable(runtime_factory):
             raise TypeError("runtime_factory must be callable")
@@ -287,6 +307,35 @@ class MonitorWebComposition:
             return False
         return self._buy_suspension_current(work, plan,
             expected_revision=expected_revision) is True
+
+    @property
+    def cache_configuration(self) -> CacheConfiguration | None:
+        """Reuse the validated startup snapshot without rereading the configuration file."""
+        if self._process_baseline is None or self._process_baseline.configuration is None:
+            return None
+        return self._process_baseline.configuration.cache
+
+    @property
+    def chart_configuration(self) -> ChartConfiguration | None:
+        if self._process_baseline is None or self._process_baseline.configuration is None:
+            return None
+        return self._process_baseline.configuration.charts
+
+    @property
+    def research_configuration(self) -> ResearchConfiguration | None:
+        if self._process_baseline is None or self._process_baseline.configuration is None:
+            return None
+        return self._process_baseline.configuration.research
+
+    @property
+    def research_sessions(self) -> sessionmaker[Session] | None:
+        """Share the monitor's admitted engine and migration chain."""
+        return self._research_sessions
+
+    @property
+    def research_market_access(self) -> ResearchMarketAccess | None:
+        """Bind each new job to one generation, even while the monitor has no pipeline."""
+        return self._research_access_factory() if self._research_access_factory else None
 
     @property
     def read_service(self) -> object:
@@ -959,9 +1008,9 @@ class _ProductionRuntimeState:
         self._require_startup_baseline()
         await to_thread.run_sync(self._open_database_sync)
 
-    def _require_startup_baseline(self) -> None:
+    def _require_startup_baseline(self, research: bool = False) -> None:
         configuration = self._configuration
-        if configuration is None or not self.configuration_is_current():
+        if configuration is None or not self.configuration_is_current(research=research):
             raise RuntimeError("monitor configuration changed; safe restart required")
         self._require_frozen_semantics(configuration)
 
@@ -1502,20 +1551,24 @@ class _ProductionRuntimeState:
             clock=self._clock.now,
         )
 
-    def configuration_is_current(self) -> bool:
-        if self._configuration_restart_required or self._process_baseline.revoked.is_set():
+    def configuration_is_current(self, *, research: bool = False) -> bool:
+        if (
+            self._configuration is None
+            or self._configuration_restart_required
+            or self._process_baseline.revoked.is_set()
+        ):
             return False
         try:
-            current = (
-                self._configuration is not None
-                and load_application_config(self._config_path).tushare
-                == self._configuration.tushare
-            )
+            observed = load_application_config(self._config_path)
         except Exception:
-            current = False
-        if not current and self._configuration is not None:
+            observed = None
+        if observed is None or observed.tushare != self._configuration.tushare:
             self._revoke_configuration()
-        return current
+            return False
+        # Disabling research stops the next physical request without revoking monitoring.
+        return not research or (
+            observed.research.enabled and observed.research == self._configuration.research
+        )
 
     def _revoke_configuration(self) -> None:
         """Publish revocation now; leave the visible latch to the owning loop."""
@@ -1652,6 +1705,7 @@ def create_monitor_composition(
 
     health_binding = _HealthBinding()
     runtime_states: dict[UUID, _ProductionRuntimeState] = {}
+    delivery_checks: dict[UUID, Callable] = {}
 
     def read_authority():
         from trade_plan_monitor.runtime.status_authority import RuntimeReadAuthority
@@ -1801,6 +1855,16 @@ def create_monitor_composition(
                 and not process_baseline.revoked.is_set()
             )
 
+        def delivery_admission_in_session(session, event, now) -> bool:
+            # The same runtime switches, with the source read in the caller's writer.
+            return (
+                not state.configuration_restart_required()
+                and current_delivery_admission.in_session(session, event, now)
+                and state.stock_delivery_admission_open()
+                and not process_baseline.revoked.is_set()
+            )
+
+        delivery_admission.in_session = delivery_admission_in_session
         dispatcher = NotificationDispatcher(
             session_factory,
             channels=(InAppChannel(),),
@@ -1871,6 +1935,7 @@ def create_monitor_composition(
             progress_monotonic=progress_monotonic,
         )
         runtime_states[lifecycle.runtime_generation] = state
+        delivery_checks[lifecycle.runtime_generation] = delivery_admission
         return lifecycle
 
     runtime = runtime_factory()
@@ -1899,11 +1964,81 @@ def create_monitor_composition(
         ),
     )
 
+    def research_access() -> ResearchMarketAccess:
+        from trade_plan_monitor.runtime import production
+
+        owner = composition._runtime
+        generation = owner.runtime_generation
+        state = runtime_states[generation]
+        controller = state._request_controller
+
+        def check_generation(research: bool) -> None:
+            if (
+                composition._runtime is not owner
+                or owner.runtime_generation != generation
+                or composition._stopping or composition._stopped
+                or not owner.business_commit_admission_open
+                or process_baseline.revoked.is_set()
+                or state._database_status is not RuntimeResourceStatus.READY
+                or state._liveness_revision is None
+                or state._configuration is None
+            ):
+                raise ResearchMarketError("MARKET_ADMISSION_CHANGED")
+            if research and not state._configuration.research.enabled:
+                raise ResearchMarketError("RESEARCH_DISABLED")
+
+        def check_admission(research: bool) -> None:
+            check_generation(research)
+            configuration = state._configuration
+            if not (configuration.tushare.api_url and configuration.tushare.token):
+                raise ResearchMarketError("TUSHARE_NOT_CONFIGURED")
+            if not process_baseline.stock_semantic_revision:
+                raise ResearchMarketError("STOCK_SEMANTICS_UNAVAILABLE")
+            if controller.repository_binding_required and not controller.repository_bound:
+                raise ResearchMarketError("MARKET_ADMISSION_CHANGED")
+            operations = [TushareOperation.TRADING_CALENDAR]
+            if research:
+                operations.append(TushareOperation.DAILY_BARS)
+            for operation in operations:
+                if controller.is_permission_blocked(operation) or (
+                    getattr(state._capabilities, operation.value)
+                    is ProviderCapabilityStatus.BLOCKED_PERMISSION
+                ):
+                    raise ResearchMarketError(f"{operation.name}_BLOCKED_PERMISSION")
+
+        def provider() -> TushareMarketDataProvider:
+            # Independent observations must never update the monitor's live factor observer.
+            transport = state._configuration.tushare.model_copy(update={"timeout_seconds": 15})
+            return TushareMarketDataProvider(
+                production.create_tushare_client(transport),
+                now=clock.now, is_open_on=state.is_open_on,
+            )
+
+        settings = state._configuration.research if state._configuration else None
+        return ResearchMarketAccess(
+            supplement_grants=(
+                settings.tushare_supplements
+                if settings and settings.auto_fetch_company_data
+                else ()
+            ),
+            controller=controller,
+            now=clock.now,
+            check_generation=check_generation,
+            check_admission=check_admission,
+            verify_configuration=state._require_startup_baseline,
+            provider_factory=provider,
+            work=state.unit_of_work_factory,
+        )
+
     async def load_plan_calendar(exchange, start, end):
         owner = composition._runtime
         state = runtime_states.get(owner.runtime_generation)
-        if state is None or state._pipeline is None:
+        if state is None:
             return None
+        if state._pipeline is None:
+            return await research_access().load_plan_calendar(
+                exchange, start, end, no_pipeline=lambda: state._pipeline is None,
+            )
         return await state._pipeline.load_plan_calendar(exchange, start, end)
 
     async def daily_reevaluate(version_id):
@@ -1928,6 +2063,41 @@ def create_monitor_composition(
         return state._pipeline.buy_suspension_current(work, plan,
             expected_revision=expected_revision)
 
+    def external_owner() -> UUID | None:
+        owner = composition._runtime
+        state = runtime_states.get(owner.runtime_generation)
+        if (
+            composition._stopping or composition._stopped or not composition._started
+            or state is None or state._database_status is not RuntimeResourceStatus.READY
+            or not owner.business_commit_admission_open or state._liveness_revision is None
+            or process_baseline.revoked.is_set()
+        ):
+            return None
+        return owner.runtime_generation
+
+    def external_configuration():
+        # A local kill switch takes effect before the next send. Opting in from
+        # a disabled process needs a restart to establish a fresh scan boundary.
+        current = load_application_config(config_path).notifications
+        baseline = process_baseline.configuration
+        if baseline is None or not baseline.notifications.external_enabled:
+            return current.model_copy(update={"external_enabled": False})
+        return current
+
+    def external_check(event, now):
+        generation = external_owner()
+        return generation is not None and delivery_checks[generation](event, now)
+
+    def external_check_in_session(session, event, now):
+        # Used by the external send-start writer. It must see the same source
+        # version that the writer orders against revocations and new evaluations.
+        generation = external_owner()
+        return generation is not None and delivery_checks[generation].in_session(
+            session, event, now
+        )
+
+    external_check.in_session = external_check_in_session
+
     composition = MonitorWebComposition(
         runtime=runtime,
         runtime_factory=runtime_factory,
@@ -1950,6 +2120,13 @@ def create_monitor_composition(
         daily_reevaluate=daily_reevaluate,
         calendar_loader=load_plan_calendar,
         buy_suspension_current=current_buy_suspension,
+        process_baseline=process_baseline,
+        research_sessions=session_factory,
+        research_access_factory=research_access,
+        external_notifications=NotificationService(ExternalAdmission(
+            ExternalStore(session_factory), configuration=external_configuration,
+            generation=external_owner, admission=external_check, clock=clock.now,
+        )),
     )
     health_binding.bind(composition.health)
     return composition

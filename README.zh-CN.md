@@ -8,6 +8,17 @@ Trade Plan Monitor 是一款本地优先、AI 辅助、面向确定性 A 股交�
 
 [English](README.md)
 
+## QuantDinger 方案二 · 可选投研与提醒
+
+在 `/plans` 选择标的并准备资料。核对收盘时点、证据和模型请求后生成报告，再确认交易条件。工作台只带入建议的 A 段。核对提取结果后，流程止于未启用的 `DRAFT`。后续审核、启用与整单模拟交易都需要单独操作。
+
+研究、计划建议、普通交易规则、增强图表、补充资料采集、对外通知和 L1 缓存默认关闭。SQLite 保存历史和回执。打开资料采集前需逐项授权。模型结果未知时请先查历史记录，系统不会自动重发。
+
+- [配置与回退](docs/operations/option2.zh-CN.md) · [数据源与过期规则](docs/verification/option2-sources.zh-CN.md)
+- [M5 开发清单](docs/QuantDinger/quantdinger-development-tasks.zh-CN.md) · [版本与联合验收记录](docs/verification/option2.zh-CN.md) · [分渠道配置](docs/verification/quantdinger-m2n.zh-CN.md)
+
+## 现有交易计划版本
+
 Schema9 新增明确的单证券模拟 OPEN_COST_CAP/MARKET_VALUE_CAP 上限，支持纯金额与股数金额并用。数量保持冻结，在批准前和整笔执行前分别检查当前完整金额条件。开仓成本须另行明确确认。参见 [P3 操作说明](docs/operations/market-linkage-p3.zh-CN.md)、[规格](docs/specifications/monitoring/SPEC-market-linkage-p3.zh-CN.md)及[当前验收状态](docs/verification/2026-10-26-market-linkage-p3.zh-CN.md)。
 
 Schema 8 新增审核过的 ATR14／收盘档位（先于大盘折减）、明确费用估算和可选 REQUIRED 买入门槛。确认时冻结 Q0，当前报价只重算费用、不改量；P1 批准与整笔模拟仍分开。参见 [P2 操作说明](docs/operations/market-linkage-p2.zh-CN.md)、[规格](docs/specifications/monitoring/SPEC-market-linkage-p2.zh-CN.md)及[验收证据](docs/verification/2026-10-26-market-linkage-p2.zh-CN.md)。
