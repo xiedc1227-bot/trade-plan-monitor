@@ -85,6 +85,7 @@ async function fixture(page: Page, origin: string, legacy: boolean) {
       ? route.fulfill({ json: { availability: "UNAVAILABLE", observedAt, reason: "NO_ACTIVE_PLANS", sequence: 0 } })
       : route.fulfill({ headers, json: dashboard });
     if (path === "health") return legacy ? route.fulfill({ json: oldHealth }) : route.fulfill({ headers, json: runtimeHealth() });
+    if (!legacy && path === "system/close-history") return route.fulfill({ json: { observedAt, rows: [] } });
     if (path === "market-indexes/overview") return route.fulfill({ json: overviewFixture() });
     if (path === "alerts") return route.fulfill({ json: { items: [alert], total: 1, offset: 0, limit: 20,
       acknowledged: null, symbol: null, startAt: null, endAt: null, signalType: null } });
