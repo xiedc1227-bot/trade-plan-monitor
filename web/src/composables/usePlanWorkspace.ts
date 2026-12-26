@@ -57,20 +57,32 @@ function sameJson(left: unknown, right: unknown): boolean {
 
 export function usePlanWorkspace() {
   const versions = shallowRef<PlanVersionSummary[]>([]);
-  const providers = shallowRef<ConfiguredAIRuntimeView[]>([]);
   const extractionId = shallowRef<string | null>(null);
   const extractionStatus = shallowRef("");
   const owner = usePlanWorkspaceOwner();
   const extractionGeneration = shallowRef<number | null>(null);
   const fetcher = resolveApiFetch();
   const drafting = usePlanDrafting({ api: createAIPlanApi(fetcher) });
+  // AI configuration only gates extraction; saved-plan reads never wait for it.
+  const providers = computed<ConfiguredAIRuntimeView[]>(() => {
+    const runtime = drafting.runtime.value;
+    return runtime ? [runtime, ...(runtime.alternativeProviders ?? [])] : [];
+  });
+  const provider = computed<ConfiguredAIRuntimeView | null>(() =>
+    providers.value.find(p => p.enabled && p.configured) ?? providers.value[0] ?? null);
+  const aiLoading = drafting.loading;
+  const aiMessage = computed(() => {
+    if (aiLoading.value) return "正在读取 AI 配置。查看已保存的计划无需等待。";
+    if (drafting.runtimeErrorMessage.value) return drafting.runtimeErrorMessage.value;
+    return provider.value?.enabled && provider.value.configured ? "" :
+      "没有已启用且配置完整的 AI 供应商，暂时无法提取新计划。已保存的计划仍可查看。";
+  });
   const extraction = computed(() => extractionGeneration.value === owner.generation.value &&
     !drafting.submitting.value ? drafting.extraction.value : null);
   const historyOnly = shallowRef(false);
   const dirty = shallowRef(false);
   const candidate = shallowRef<Json>(null);
   const source = shallowRef("");
-  const provider = shallowRef<ConfiguredAIRuntimeView | null>(null);
   const fixedSchema = shallowRef<Schema>({});
   const operationSchemas = shallowRef<Record<string, Schema>>({});
   const linkedSchema = shallowRef<Schema>({});
@@ -193,11 +205,10 @@ export function usePlanWorkspace() {
     extractionId.value = null; extractionGeneration.value = null;
     historyOnly.value = false; dirty.value = false;
     error.value = ""; notice.value = "";
+    void drafting.loadRuntime();
     try {
       const loadApi = createConditionPlanApi(fetcher, operation.signal);
       const contract = await loadApi.getEditor();
-      if (!owner.current(operation)) return;
-      const runtime = await loadApi.getRuntime();
       if (!owner.current(operation)) return;
       const page = await reads.listPlanVersions({ offset: 0, limit: 100 }, { signal: operation.signal });
       if (!owner.current(operation)) return;
@@ -218,8 +229,6 @@ export function usePlanWorkspace() {
       capitalSchema.value = contract.capitalCandidateSchema ?? {};
       exceptionSchema.value = contract.exceptionCandidateSchema ?? {};
       exceptionDefinitions.value = contract.exceptionPolicyDefinitions ?? {};
-      providers.value = [runtime, ...(runtime.alternativeProviders ?? [])];
-      provider.value = providers.value.find(p => p.enabled && p.configured) ?? runtime;
       versions.value = page.items ?? [];
       if (version) {
         candidate.value = JSON.parse(checked?.candidateJson ?? version.planJson) as Json;
@@ -258,7 +267,7 @@ export function usePlanWorkspace() {
   async function consumeExtraction(operation: WorkspaceOperation, sourceText: string) {
     if (!owner.current(operation)) return;
     const result = copy(drafting.extraction.value);
-    if (drafting.errorMessage.value) throw new Error(drafting.errorMessage.value);
+    if (drafting.extractionErrorMessage.value) throw new Error(drafting.extractionErrorMessage.value);
     if (result?.status !== "SUCCEEDED") {
       if (drafting.stoppedMessage.value) { notice.value = drafting.stoppedMessage.value; return; }
       throw new Error("提取未通过校验，未创建可执行计划");
@@ -581,7 +590,7 @@ export function usePlanWorkspace() {
       if (owner.current(operation)) notice.value = "当前计划已停用，后续提醒和模拟操作不再基于此版本。";
     });
   }
-  return { extraction, retryExtraction, stopWaiting, versions, providers, historyOnly, dirty, extractionStatus, openVersion, candidate, source, provider, schema, definitions, mapping, preview, saved, activated, busy, error, notice,
+  return { aiLoading, aiMessage, retryAiRuntime: drafting.loadRuntime, extraction, retryExtraction, stopWaiting, versions, providers, historyOnly, dirty, extractionStatus, openVersion, candidate, source, provider, schema, definitions, mapping, preview, saved, activated, busy, error, notice,
     ownerGeneration: owner.generation, operationSchemas, sourceCoverage, canConfirmSourceReview, refreshSourceCoverage, replacement,
     aiReviewRows, canApproveAndActivate, approveAndActivate,
     buySuspensionObligations, buySuspensionPredecessor, loadBuySuspensionObligations, registerBuySuspensionClarification, registerBuySuspensionReplacement,

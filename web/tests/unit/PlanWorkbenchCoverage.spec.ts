@@ -4,6 +4,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import PlanWorkbench from "../../src/components/plans/PlanWorkbench.vue";
 import SourceCoverageReview from "../../src/components/plans/SourceCoverageReview.vue";
 import PlanSourceReview from "../../src/components/plans/PlanSourceReview.vue";
+import PlanSourceExtraction from "../../src/components/plans/PlanSourceExtraction.vue";
+import PlanReadiness from "../../src/components/plans/PlanReadiness.vue";
 import { apiFetchKey } from "../../src/api/context";
 import type { DailyMapping, PlanVersionView, SourceCoveragePage, SourceCoverageSummaryView } from "../../src/api/generated";
 import type { usePlanWorkspace } from "../../src/composables/usePlanWorkspace";
@@ -63,6 +65,7 @@ interface Call { url: string; method: string; body: Record<string, any>; signal:
 const wrappers: VueWrapper[] = [];
 afterEach(() => { wrappers.splice(0).forEach(w => w.unmount()); vi.unstubAllGlobals(); });
 function harness(options: { state?: "COMPLETE" | "BLOCKED" | "UNKNOWN"; includeOperations?: boolean;
+  includeExtraction?: boolean;
   configure?: (records: Map<string, PlanVersionView>) => void;
   intercept?: (call: Call) => Response | Promise<Response> | undefined } = {}) {
   vi.stubGlobal("crypto", webcrypto);
@@ -99,7 +102,7 @@ function harness(options: { state?: "COMPLETE" | "BLOCKED" | "UNKNOWN"; includeO
   });
   const wrapper = mount(PlanWorkbench, { props: { planVersionId: id(1) }, attachTo: document.body,
     global: { provide: { [apiFetchKey as symbol]: fetcher }, stubs: {
-      PlanSourceExtraction: true, PlanSimulationPanel: !options.includeOperations, P2PolicyReview: true, P3PolicyReview: true, PlanExceptionPermissions: true,
+      PlanSourceExtraction: !options.includeExtraction, PlanSimulationPanel: !options.includeOperations, P2PolicyReview: true, P3PolicyReview: true, PlanExceptionPermissions: true,
     } } });
   wrappers.push(wrapper);
   const work = (wrapper.vm as unknown as { work: ReturnType<typeof usePlanWorkspace> }).work;
@@ -497,6 +500,116 @@ describe("PBS source-bound workflow", () => {
     expect(work.preview.value?.buySuspensionReplacementIntent).toEqual(intent);
   });
 
+});
+
+describe("optional AI configuration for saved plans", () => {
+  const RETRY = "重新读取 AI 配置", STATUS = '[data-testid="ai-config-status"]';
+  const isRuntime = (c: Call) => c.url.endsWith("/ai-runtime");
+  const failed = (status: number) => response({ error: { code: "INTERNAL_ERROR", message: "Synthetic failure", details: [] } }, status);
+
+  it.each([
+    ["503", () => failed(503), "AI 配置加载失败"],
+    ["invalid", () => response({ ...runtime, revision: 1 }), "AI 配置加载失败"],
+    ["disabled", () => response({ ...runtime, enabled: false }), "没有已启用且配置完整的 AI 供应商"],
+    ["pending", () => new Promise<Response>(() => undefined), "正在读取 AI 配置"],
+  ] as const)("reads the whole active version while AI configuration is %s", async (kind, reply, message) => {
+    const { wrapper, work, calls } = harness({ includeOperations: true, configure: records => {
+      const v = records.get(id(1))!;
+      v.status = "ACTIVE"; v.reviewId = id(90); v.reviewRevision = 1; v.canActivate = true;
+      v.sourceCoverage = summary(v);
+    }, intercept: c => {
+      if (isRuntime(c)) return reply();
+      if (c.url.includes("/plan-activation-states/")) return response({ active: true, planVersionId: id(1), revision: 1,
+        symbol: "600000.SH", changedAt: "2026-10-28T10:00:00+08:00" });
+      if (c.url.includes("simulation-position-inventory")) return response({ status: "UNKNOWN", snapshot: null });
+      if (c.url.includes("plan-runtime/")) return response({ status: "INACTIVE", snapshot: null });
+    } });
+    await loaded(wrapper); await current(wrapper);
+    expect(work.error.value).toBe(""); expect(work.busy.value).toBe(false);
+    expect(work.saved.value?.status).toBe("ACTIVE"); expect(work.source.value).toBe(source);
+    expect(work.activated.value).toMatchObject({ active: true, planVersionId: id(1) });
+    expect(wrapper.findComponent(PlanReadiness).props("context")).toMatchObject({ planVersionId: id(1) });
+    for (const path of ["/plan-versions?", "simulation-position-inventory"]) {
+      expect(calls.some(c => c.url.includes(path)), path).toBe(true);
+    }
+    expect(calls.filter(isRuntime)).toHaveLength(1);
+    expect(wrapper.get(`${STATUS} [role="status"]`).text()).toContain(message);
+    expect(button(wrapper, RETRY).attributes("disabled")).toBeUndefined();
+    const extraction = wrapper.findComponent(PlanSourceExtraction);
+    expect(extraction.props("runtimeLoading")).toBe(kind === "pending");
+    expect(extraction.props("providers").some(p => p.enabled && p.configured)).toBe(false);
+  });
+
+  it("lets a retry replace a hung request and only then enables the real extraction form", async () => {
+    const hung = deferred<Response>();
+    let reads = 0;
+    const { wrapper, work, calls } = harness({ includeExtraction: true,
+      intercept: c => isRuntime(c) && ++reads === 1 ? hung.promise : undefined });
+    await loaded(wrapper); await current(wrapper);
+    expect(button(wrapper, "生成计划草稿").attributes("disabled")).toBeDefined();
+    await wrapper.get('[data-testid="source-editor"]').trigger("submit");
+    expect(calls.some(c => c.url.includes("/plan-extractions"))).toBe(false);
+    await button(wrapper, RETRY).trigger("click"); await flushPromises();
+    expect(calls.find(isRuntime)!.signal?.aborted).toBe(true);
+    hung.resolve(failed(503)); await flushPromises();
+    expect(button(wrapper, "生成计划草稿").attributes("disabled")).toBeUndefined();
+    expect(work.saved.value?.id).toBe(id(1));
+    expect(work.aiMessage.value).toBe("");
+    expect(calls.filter(c => c.method !== "GET").map(c => c.url)).toEqual(["/api/v1/plan-review-previews"]);
+  });
+
+  it("restores the provider on retry without reloading, writing or losing edits", async () => {
+    const retried = deferred<Response>(); let reads = 0;
+    const { wrapper, work, calls } = harness({ intercept: c => isRuntime(c) ? ++reads === 1 ? failed(503) : retried.promise : undefined });
+    await loaded(wrapper); await current(wrapper);
+    const edited = { ...(work.candidate.value as Record<string, Json>), name: "Unsaved edit" };
+    work.edit(edited); await flushPromises();
+    const before = calls.length;
+    await button(wrapper, RETRY).trigger("click");
+    expect(work.aiLoading.value).toBe(true); expect(work.busy.value).toBe(false);
+    retried.resolve(response(runtime)); await flushPromises();
+    expect(calls.slice(before).map(c => [c.method, c.url])).toEqual([["GET", "/api/v1/ai-runtime"]]);
+    expect(wrapper.findComponent(PlanSourceExtraction).props("providers")).toEqual([runtime]);
+    expect(wrapper.find(STATUS).exists()).toBe(false);
+    expect(work.candidate.value).toEqual(edited); expect(work.source.value).toBe(source);
+    expect(work.dirty.value).toBe(true);
+  });
+
+  it("aborts and ignores a superseded AI response", async () => {
+    const stale = deferred<Response>(); let reads = 0;
+    const { wrapper, work, calls } = harness({ intercept: c => isRuntime(c) ?
+      ++reads === 1 ? stale.promise : response({ ...runtime, model: "current" }) : undefined });
+    await loaded(wrapper);
+    await wrapper.setProps({ planVersionId: id(2) }); await loaded(wrapper); await current(wrapper);
+    expect(calls.find(isRuntime)!.signal?.aborted).toBe(true);
+    stale.resolve(response({ ...runtime, model: "stale" })); await flushPromises();
+    expect(work.saved.value?.id).toBe(id(2));
+    expect(work.providers.value.map(p => p.model)).toEqual(["current"]);
+  });
+
+  it("aborts a pending AI read on unmount and ignores its late response", async () => {
+    const pending = deferred<Response>();
+    const { wrapper, work, calls } = harness({ intercept: c => isRuntime(c) ? pending.promise : undefined });
+    await loaded(wrapper); wrapper.unmount();
+    expect(calls.find(isRuntime)!.signal?.aborted).toBe(true);
+    pending.resolve(response(runtime)); await flushPromises(); await work.retryAiRuntime();
+    expect(work.providers.value).toEqual([]); expect(calls.filter(isRuntime)).toHaveLength(1);
+  });
+
+  it("keeps a core read failure strict and separate from AI recovery", async () => {
+    let reads = 0;
+    const { wrapper, work, calls } = harness({ intercept: c => {
+      if (c.url.endsWith("/plan-editor-schema")) return failed(500);
+      if (isRuntime(c) && ++reads === 1) return failed(503);
+    } });
+    await vi.waitFor(() => expect(work.error.value).not.toBe("")); await flushPromises();
+    const coreError = work.error.value;
+    expect(coreError).not.toContain("AI 配置"); expect(work.saved.value).toBeNull();
+    await button(wrapper, RETRY).trigger("click"); await flushPromises();
+    expect(work.providers.value).toEqual([runtime]);
+    expect(work.error.value).toBe(coreError); expect(wrapper.get('[role="alert"]').text()).toBe(coreError);
+    expect(calls.filter(c => c.url.endsWith("/plan-editor-schema"))).toHaveLength(1);
+  });
 });
 
 it("shows the server-read predecessor definition and unresolved interval in replacement review", () => {

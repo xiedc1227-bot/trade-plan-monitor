@@ -92,9 +92,43 @@ describe("readiness wire and actual presentation", () => {
     expect(summary).toContain("综合就绪状态 · 尚未确定");
     expect(summary).toContain("本次读取时，监控进程和数据检查通过，3 条规则已完成判断");
     expect(summary).toContain("通知送达尚未验证");
+    expect(wrapper.get('[role="status"] .plan-readiness__result').text())
+      .toContain("监控进程和数据检查通过，3 条规则已完成判断");
+    expect(summary.indexOf("通知送达尚未验证")).toBeLessThan(summary.indexOf("综合就绪状态"));
     expect(wrapper.text()).toContain("风险义务：本轮未触发");
     expect(wrapper.text()).not.toMatch(/监控已就绪|已送达/);
   });
+
+  it("reports completed comparisons without inferring an outcome or delivery for a triggered rule", async () => {
+    const value = mixedClose();
+    value.rules[1]!.state = "CONDITION_TRUE";
+    value.rules[1]!.facts.rootOutcome = "SATISFIED";
+    value.axes[4]!.state = "NOT_APPLICABLE";
+    const wrapper = mountReadiness(vi.fn<typeof fetch>().mockResolvedValue(response(value)));
+    await flushPromises();
+    const status = wrapper.get('[role="status"]');
+    expect(status.get(".plan-readiness__result").text()).toContain("3 条规则已完成判断");
+    expect(status.text()).not.toMatch(/全部未触发|已送达|监控已就绪/);
+  });
+
+  it.each(["inventory", "source", "delivery", "cached", "target", "status", "risk-blocked", "risk-confirmed"])(
+    "keeps the overall warning first when another check is unresolved (%s)", async fault => {
+      const value = mixedClose();
+      if (fault === "inventory") value.axes[4]!.state = "UNKNOWN";
+      if (fault === "source") value.axes[0]!.state = "BLOCKED";
+      if (fault === "delivery") value.axes[5]!.state = "BLOCKED";
+      if (fault === "cached") value.axes[3]!.observation = observation("CACHED");
+      if (fault === "target") value.rules[1]!.facts.evaluatedTarget = { kind: "OFFICIAL_CLOSE", trade_date: "2026-11-12" };
+      if (fault === "status") value.summary = "BLOCKED";
+      if (fault === "risk-blocked") value.rules[0]!.facts.risk!.maintenance.state = "BLOCKED";
+      if (fault === "risk-confirmed") value.rules[0]!.facts.risk!.obligation!.status = "CONFIRMED";
+      const wrapper = mountReadiness(vi.fn<typeof fetch>().mockResolvedValue(response(value)));
+      await flushPromises();
+      const status = wrapper.get('[role="status"]');
+      expect(status.find(".plan-readiness__result").exists()).toBe(false);
+      expect(status.text()).toMatch(/^综合就绪状态/);
+      if (fault === "delivery") expect(status.text()).toContain("通知服务受阻");
+    });
 
   it("keeps the readiness receipt separate from a verified closed session", async () => {
     const value = mixedClose();
@@ -194,9 +228,11 @@ describe("readiness wire and actual presentation", () => {
     await wrapper.setProps({ monitorWait: "等待首次心跳。" });
     expect(wrapper.get('[role="status"] strong').text()).toContain("实时状态待核验");
     expect(wrapper.get('[role="status"]').text()).toContain("等待首次心跳");
+    expect(wrapper.find(".plan-readiness__result").exists()).toBe(false);
     expect(wrapper.text()).toContain("读取时：条件未成立");
     await wrapper.setProps({ monitorWait: "" });
     expect(wrapper.get('[role="status"] strong').text()).toContain("尚未确定");
+    expect(wrapper.get(".plan-readiness__result").text()).toContain("3 条规则已完成判断");
     expect(fetcher).toHaveBeenCalledTimes(1);
   });
 
@@ -211,6 +247,7 @@ describe("readiness wire and actual presentation", () => {
       if (scenario === "expired") risk.facts.risk!.obligation!.blockers = ["SEVERE_RISK_WINDOW_EXPIRED"];
       const wrapper = mountReadiness(vi.fn<typeof fetch>().mockResolvedValue(response(value))); await flushPromises();
       expect(wrapper.text()).not.toMatch(/未触发|SEVERE_RISK_WINDOW_EXPIRED/);
+      expect(wrapper.find(".plan-readiness__result").exists()).toBe(false);
       if (scenario === "expired") expect(wrapper.text()).toContain("已触发，执行期已过，未成交，不顺延");
       else {
         expect(wrapper.text()).toContain("本轮触发情况待核实");

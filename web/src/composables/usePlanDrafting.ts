@@ -1,4 +1,4 @@
-import { onBeforeUnmount, onMounted, shallowReadonly, shallowRef } from "vue";
+import { computed, onBeforeUnmount, onMounted, shallowReadonly, shallowRef } from "vue";
 
 import { createAIPlanApi, type AIPlanApi } from "../api/ai";
 import type {
@@ -33,24 +33,30 @@ export function usePlanDrafting(options: UsePlanDraftingOptions = {}) {
   const extraction = shallowRef<PlanExtractionView | null>(null);
   const loading = shallowRef(true);
   const submitting = shallowRef(false);
-  const errorMessage = shallowRef<string | null>(null);
+  const runtimeErrorMessage = shallowRef<string | null>(null);
+  const extractionErrorMessage = shallowRef<string | null>(null);
+  const errorMessage = computed(() => extractionErrorMessage.value ?? runtimeErrorMessage.value);
   const stoppedMessage = shallowRef<string | null>(null);
   let runtimeController: AbortController | null = null;
   let extractionController: AbortController | null = null;
+  let runtimeRequested = false;
+  let disposed = false;
 
   async function loadRuntime(): Promise<void> {
+    if (disposed) return;
+    runtimeRequested = true;
     runtimeController?.abort();
     const controller = new AbortController();
     runtimeController = controller;
     loading.value = true;
-    errorMessage.value = null;
+    runtime.value = null;
+    runtimeErrorMessage.value = null;
     try {
       const value = await api.getRuntime({ signal: controller.signal });
       if (!controller.signal.aborted) runtime.value = Object.freeze(value);
     } catch {
       if (!controller.signal.aborted) {
-        runtime.value = null;
-        errorMessage.value = "AI 配置加载失败，请检查 config/app.yaml 后重启 Web 服务。";
+        runtimeErrorMessage.value = "AI 配置加载失败，暂时无法提取新计划。已保存的计划仍可查看。";
       }
     } finally {
       if (!controller.signal.aborted) loading.value = false;
@@ -63,7 +69,7 @@ export function usePlanDrafting(options: UsePlanDraftingOptions = {}) {
     const controller = new AbortController();
     extractionController = controller;
     submitting.value = true;
-    errorMessage.value = null;
+    extractionErrorMessage.value = null;
     stoppedMessage.value = null;
     let acceptedByServer = false;
     try {
@@ -83,7 +89,7 @@ export function usePlanDrafting(options: UsePlanDraftingOptions = {}) {
     } catch {
       if (!controller.signal.aborted) {
         if (!acceptedByServer) extraction.value = null;
-        errorMessage.value = acceptedByServer
+        extractionErrorMessage.value = acceptedByServer
           ? QUERY_FAILURE_MESSAGE
           : "AI 提取请求失败，未生成计划草稿。请稍后重试。";
       }
@@ -98,11 +104,11 @@ export function usePlanDrafting(options: UsePlanDraftingOptions = {}) {
     if (current === null || TERMINAL_STATUSES.has(current.status) || extractionController !== null) return;
     const controller = new AbortController();
     extractionController = controller;
-    errorMessage.value = null;
+    extractionErrorMessage.value = null;
     try {
       await pollExtraction(current.id, controller);
     } catch {
-      if (!controller.signal.aborted) errorMessage.value = QUERY_FAILURE_MESSAGE;
+      if (!controller.signal.aborted) extractionErrorMessage.value = QUERY_FAILURE_MESSAGE;
     } finally {
       if (extractionController === controller) extractionController = null;
     }
@@ -127,18 +133,23 @@ export function usePlanDrafting(options: UsePlanDraftingOptions = {}) {
     extractionController = null;
     submitting.value = false;
     extraction.value = null;
-    errorMessage.value = null;
+    extractionErrorMessage.value = null;
     stoppedMessage.value = "已停止在本页等待；服务端已接收的任务可能仍会继续执行。";
   }
 
-  onMounted(loadRuntime);
+  // An owner may already have started this read during setup.
+  onMounted(() => { if (!runtimeRequested) void loadRuntime(); });
   onBeforeUnmount(() => {
+    disposed = true;
     runtimeController?.abort();
     extractionController?.abort();
   });
 
   return Object.freeze({
-    errorMessage: shallowReadonly(errorMessage),
+    errorMessage,
+    extractionErrorMessage: shallowReadonly(extractionErrorMessage),
+    runtimeErrorMessage: shallowReadonly(runtimeErrorMessage),
+    loadRuntime,
     extraction: shallowReadonly(extraction),
     loading: shallowReadonly(loading),
     runtime: shallowReadonly(runtime),
