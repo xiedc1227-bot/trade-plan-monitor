@@ -1242,10 +1242,18 @@ class _ProductionRuntimeState:
                     self._stage_errors.pop(stage, None)
                     self._stage_retry_at.pop(stage, None)
 
+    @property
+    def reference_permission_denied(self) -> bool:
+        return "REFERENCE_BLOCKED_PERMISSION" in self._stage_errors.values()
+
     async def recover_startup(self, trade_date: date) -> None:
         self._notification_service = None
         if self._pipeline is not None and self._pipeline._stock_semantics is None:
             self._pipeline.restore_index_recoveries()
+        elif self._pipeline is not None and self.reference_permission_denied:
+            # Keep local reads and permission maintenance available. Only a successful
+            # reference refresh may re-admit close recovery and pending delivery.
+            self._pipeline.restore_startup_snapshot(trade_date)
         elif self._pipeline is not None:
             try:
                 await self._pipeline.recover_startup(trade_date)
@@ -1509,6 +1517,7 @@ class _ProductionRuntimeState:
         pipeline = self._pipeline
         return (
             pipeline is not None
+            and not self.reference_permission_denied
             and pipeline._stock_semantics is not None
             and pipeline._stock_certification_current()
         )
@@ -1596,6 +1605,11 @@ def create_monitor_composition(
             else "RUNNING"
         )
         block_reason = health.block_reason
+        if block_reason is None and (
+            state.reference_permission_denied
+            or health.degraded_reason == "PROVIDER_BLOCKED_PERMISSION"
+        ):
+            block_reason = "PERMISSION_DENIED"
         if health.degraded_reason == "RUNTIME_RUNNER_FAILED":
             block_reason = "RUNTIME_FAULT"
         if health.database.status not in {
@@ -1907,6 +1921,13 @@ def create_monitor_composition(
         owner = composition._runtime
         state = runtime_states.get(owner.runtime_generation)
         if state is None or state._pipeline is None:
+            return None
+        # A manual fact can be recorded without granting new market-data authority.
+        if (state.reference_permission_denied
+                or state._request_controller.is_permission_blocked(TushareOperation.DAILY_BARS)
+                or state._request_controller.is_permission_blocked(
+                    TushareOperation.TRADING_CALENDAR
+                )):
             return None
         return await state._pipeline.daily_evaluations.reevaluate_version(version_id)
 

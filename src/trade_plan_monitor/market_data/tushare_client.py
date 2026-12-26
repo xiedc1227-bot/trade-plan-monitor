@@ -97,7 +97,9 @@ class _DefaultTushareQuery:
                         )
                     else:
                         if provider_code != 0:
-                            failure = _safe_application_failure(api_name, result.get("msg", ""))
+                            failure = _safe_application_failure(
+                                api_name, provider_code, result.get("msg", ""),
+                            )
                         else:
                             try:
                                 data = result["data"]
@@ -215,7 +217,9 @@ class _DirectTushareQuery:
                         )
                     else:
                         if provider_code != 0:
-                            failure = _safe_application_failure(api_name, result.get("msg", ""))
+                            failure = _safe_application_failure(
+                                api_name, provider_code, result.get("msg", ""),
+                            )
                         else:
                             try:
                                 data = result["data"]
@@ -253,7 +257,22 @@ class _DirectTushareQuery:
         return frame
 
 
-def _safe_application_failure(operation: str, message: object) -> Exception:
+def _is_expired_authorization(provider_code: object) -> bool:
+    # Exact types only: the float 40101.0 compares equal to the int but is not this code.
+    return (type(provider_code) is int and provider_code == 40101) or (
+        type(provider_code) is str and provider_code == "40101"
+    )
+
+
+def _safe_application_failure(
+    operation: str, provider_code: object, message: object,
+) -> Exception:
+    if _is_expired_authorization(provider_code):
+        return TushareProviderError(
+            TushareErrorCode.BLOCKED_PERMISSION,
+            operation,
+            failure_kind=TushareFailureKind.PROVIDER_STATUS,
+        )
     classified = TushareMarketDataProvider._safe_provider_error(
         operation, RuntimeError(message if isinstance(message, str) else "")
     )

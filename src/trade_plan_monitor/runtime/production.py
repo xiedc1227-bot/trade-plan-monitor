@@ -1275,6 +1275,16 @@ class ProductionMonitorPipeline:
                 (TushareOperation.DAILY_LIMITS, "stk_limit"),
                 (TushareOperation.DAILY_BARS, "daily"),
             ))
+        elif (self._controller.is_permission_blocked(TushareOperation.DAILY_BARS)
+              and any(_unified_daily_required(plan) for plan in plans)):
+            # Daily bars and adjustment factors share a permission. A close-only plan
+            # has no intraday reference count, even when the calendar is current.
+            dependencies.append(DependencyReadAuthority(
+                scope_key="provider:stock:daily", kind="PROVIDER", status="BLOCKED",
+                reason_code="PERMISSION_DENIED", target=None, data_cutoff=None,
+                next_retry_at=self._controller.permission_retry_at(TushareOperation.DAILY_BARS),
+                required_count=None, completed_count=None,
+            ))
         references_current = self._reference_key == self._reference_dependency_key(
             now.date(), plans,
         )
@@ -4121,7 +4131,8 @@ class ProductionMonitorPipeline:
             raise RecoveryAdmissionChangedError("stock recovery binding changed during retirement")
         return True
 
-    async def recover_startup(self, trade_date: date) -> None:
+    def restore_startup_snapshot(self, trade_date: date) -> None:
+        """Hydrate local history without fetching, evaluating or dispatching anything."""
         with self._status_progress_unit(timeout_seconds=30):
             # Hydrate the calendar even if the independent refresh stage failed.
             with self._work() as work:
@@ -4136,6 +4147,9 @@ class ProductionMonitorPipeline:
                 symbols=symbols, states=self.evaluations.load_persisted_symbol_health(symbols)
             )
             self.restore_index_recoveries()
+
+    async def recover_startup(self, trade_date: date) -> None:
+        self.restore_startup_snapshot(trade_date)
         await self._recover_daily_closes(trade_date)
         if self._historical_reader is None:
             await self._recover_pending_close_batches(trade_date)

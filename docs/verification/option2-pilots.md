@@ -2,7 +2,7 @@
 
 2026-12-20 (UTC+8) · `feat/quantdinger-m0-infrastructure` · `08df9e4165e0` · V17 / R11
 
-**Local P0 technical checks passed. Release signatures are pending.** P1 verified daily data for two stocks. The full batch remains blocked. P2 failed acceptance on stock detail. See §5. P3 produced no usable live reports. See §6. P4 ran in isolation. Live delivery is blocked. See §7. P5 passed in isolation and lacks a usable live report. See §8. The table preserves historical offline evidence. M5 checked switches, contracts, failure recovery and rollback on the earlier candidate. See [integrated acceptance](option2.md). Repeat affected checks before piloting a different build, account, grant or destination.
+**Local P0 technical checks passed. Release signatures are pending.** P1 verified daily data for two stocks. The full batch remains blocked. P2 failed acceptance on stock detail. See §5. P3 produced no usable live reports. See §6. P4 ran in isolation. Live delivery is blocked. See §7. P5 passed in isolation and lacks a usable live report. See §8. Local P6-B1 authorization handling is fixed. Live checks of all six sources are paused. See §9.1. The table preserves historical offline evidence. M5 checked switches, contracts, failure recovery and rollback on the earlier candidate. See [integrated acceptance](option2.md). Repeat affected checks before piloting a different build, account, grant or destination.
 
 This page publishes redacted summaries under §10 of the [live integration and acceptance plan](../QuantDinger/quantdinger-live-integration-acceptance.md). Itemized records and evidence remain in the controlled environment.
 
@@ -83,4 +83,19 @@ After separate approval, append date, build, scope, masked target and revision, 
 
 - **Isolated checks passed. Live flow blocked.** The user authorized isolated checks only. The P3 backup contained 0 usable reports. D1 prechecks on the snapshot date found both symbols unregistered with unknown sellable quantities. Live D2–D7 did not run. A-MKT, A-AI and A-MSG used 0 calls each.
 - See the controlled record, §11, for M3-01–M3-06, M4-01–M4-06, V01–V09 V12 V14–V17, F01 F02 F15. In browser checks against the local LAB backend, automatic saving of section A and confirmed saving after editing each produced 1 independent `DRAFT`. Both stayed unreviewed and inactive after restart. All 13 mutations and 4 stale requests were blocked without draft writes.
-- P5-B1 awaits a valid P3 report, eligible candidates, business review and per-call authorization. P5-B2 ordinary rules need separate approval and retesting. P6 and P7 have not run.
+- P5-B1 awaits a valid P3 report, eligible candidates, business review and per-call authorization. P5-B2 ordinary rules need separate approval and retesting. At P5 close, P6 and P7 had not run.
+
+## 9. P6 · Supplementary sources
+
+2026-12-26 (UTC+08:00) · `QD-LIVE-P6-001` · `ea34a0c78978` · M5-01–M5-04 · V02 V08 V12–V17 · F11
+
+- **Live P6 blocked.** The user authorized `stock_basic`, `namechange`, `daily_basic`, `fina_indicator`, `income` and `anns_d` separately. P6-B1 stopped the run on the initial `trade_cal` error after 1/20 calls. No retry. Each source received 0 live requests. Provider entitlements verified for 0/6. The combination and P6-B2 live P3 and P5 reruns remain pending. No model calls or deliveries.
+- LAB passed all 6 single-source cold runs and the standard combination. The combination produced 6 references, 7 metrics and headline-only news. Passed 196 focused checks and 31 independent cases including failure isolation, manual fallback and expiry. Historical reads made 0 external calls.
+- P6-R1 covers combined capacity. Among 11 exploratory cases, 9 passed and 2 exceeded the 100-entry limit before deduplication. At 101 and 102 entries the request failed with `RESEARCH_EVIDENCE_INVALID`. All 8 additional contract checks passed. No partial evidence was published and history was unchanged. See controlled record §12. P7 has not run.
+
+### 9.1 P6-B1 · Expired authorization handling retest
+
+2026-12-26 (UTC+08:00) · `QD-P6-B1-LOCAL-001` · `ea34a0c78978` with the authorization handling fix in the current branch
+
+- Live market checks paused at the user's request. This round made 0 live requests. Entitlements verified for 0/6. The old client could produce the same `ERROR` for `40101` and an unknown code. The original business code is unavailable, so expiry remains unconfirmed.
+- Both default and direct routes now block access on exact `40101`. Read-only history, cooldown and simulated recovery verified. Passed 64 authorization regressions, 14 independent checks, 196 source and permission checks, 31 isolated matrix checks and 414 related regressions. Groups overlap. Each of the six sources and their standard combination passed on synthetic data. Live verification and signatures remain pending. See controlled record §12.5.
