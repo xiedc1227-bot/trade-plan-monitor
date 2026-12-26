@@ -17,6 +17,8 @@ const props = defineProps<{
   chartState: HistoryChartState;
   enhanced: boolean;
   canPrepare: boolean;
+  /** Local chart browsing without any monitor facts or preparation. */
+  chartOnly?: boolean;
 }>();
 const api = createSymbolApi(resolveApiFetch());
 const startAt = shallowRef(""); const endAt = shallowRef(""); const rangeError = shallowRef<string | null>(null);
@@ -32,18 +34,19 @@ watch(() => props.observedAt, (next, previous) => {
   range.value = { startAt: `${next.slice(0, 10)}T00:00:00.000000+08:00`, endAt: next };
 });
 const { value, error, loading } = useRuntimeRead(async signal => {
+  if (props.chartOnly) return { bars: null, events: null };
   const [bars, events] = await Promise.all([
     props.enhanced ? null : api.getBars(props.symbol, { ...range.value, interval: interval.value, limit: 100, offset: 0 }, { signal }),
     api.getEvents(props.symbol, { ...range.value, limit: 100, offset: 0 }, { signal }),
   ]);
   return { bars, events };
-}, [() => props.symbol, () => range.value, () => interval.value, () => props.enhanced]);
-const { series } = useChartSeries({ bars: () => value.value?.bars?.items ?? [], decision: () => props.decision, events: () => value.value?.events.items ?? [] });
+}, [() => props.symbol, () => range.value, () => interval.value, () => props.enhanced, () => props.chartOnly]);
+const { series } = useChartSeries({ bars: () => value.value?.bars?.items ?? [], decision: () => props.chartOnly ? null : props.decision, events: () => value.value?.events?.items ?? [] });
 const chartNotice = computed(() => props.chartState === "WAITING" && (props.enhanced || series.value.candles.length > 0)
   ? "计划正在等待首次评估，图中仅展示历史 K 线。"
   : "");
 const selectedAt = shallowRef<string | null>(null);
-const events = computed(() => value.value?.events.items ?? []);
+const events = computed(() => value.value?.events?.items ?? []);
 function submit(): void {
   if (!isShanghaiDateTime(startAt.value) || !isShanghaiDateTime(endAt.value) || shanghaiDateTimeKey(startAt.value) > shanghaiDateTimeKey(endAt.value)) {
     rangeError.value = "时间范围必须使用有效且递增的上海时间（+08:00）。"; return;
@@ -54,8 +57,8 @@ function submit(): void {
 </script>
 
 <template>
-  <section class="runtime-panel" aria-label="历史K线与事件">
-    <h2>历史 K 线与事件</h2>
+  <section class="runtime-panel" :aria-label="chartOnly ? '历史K线' : '历史K线与事件'">
+    <h2>{{ chartOnly ? "历史 K 线" : "历史 K 线与事件" }}</h2>
     <form class="runtime-history-range" @submit.prevent="submit">
       <label>开始时间（上海 +08:00）<input v-model="startAt" required /></label>
       <label>结束时间（上海 +08:00）<input v-model="endAt" required /></label>
@@ -66,7 +69,7 @@ function submit(): void {
     <p v-if="error" role="status">{{ error }}</p>
     <p v-if="loading" role="status">正在读取历史事实。</p>
     <ChartPanel v-if="enhanced" :symbol="symbol" :observed-at="observedAt"
-      :history-range="customRange ? range : null" :can-prepare="canPrepare"
+      :history-range="customRange ? range : null" :can-prepare="canPrepare && !chartOnly"
       :overlays="series" :stale="chartState === 'STALE'" :notice="chartNotice" />
     <PriceChart v-else :series="series" :stale="chartState === 'STALE'" :notice="chartNotice" />
     <details v-if="!enhanced"><summary>图表数据表格替代</summary>
@@ -78,7 +81,7 @@ function submit(): void {
       </div>
       <p v-if="value && !series.candles.length">暂无 K 线数据。</p>
     </details>
-    <EpisodeTimeline :events="events" :selected-at="selectedAt" @select-time="selectedAt = $event" />
-    <ul aria-label="已提交事件"><li v-for="event in events" :key="event.eventId">{{ displayTime(event.occurredAt) }} · {{ event.eventType }} · {{ event.signalType ?? '—' }}</li></ul>
+    <EpisodeTimeline v-if="!chartOnly" :events="events" :selected-at="selectedAt" @select-time="selectedAt = $event" />
+    <ul v-if="!chartOnly" aria-label="已提交事件"><li v-for="event in events" :key="event.eventId">{{ displayTime(event.occurredAt) }} · {{ event.eventType }} · {{ event.signalType ?? '—' }}</li></ul>
   </section>
 </template>

@@ -8,6 +8,7 @@ import { overviewFixture } from "../fixtures/indexOverview";
 let server: ViteDevServer;
 let origin: string;
 const stock = "003043.SZ";
+const unmonitored = "000001.SZ";
 const id = "23167c18-9015-4546-939e-7744d38f4e27";
 
 test.beforeAll(async () => {
@@ -84,6 +85,11 @@ async function mountStock(page: Page, research = false) {
     if (path === "dashboard") return route.fulfill({ headers, json: dashboard });
     if (path === "market-indexes/overview") return route.fulfill({ json: overviewFixture() });
     const symbol = path.split("/")[1];
+    if (path === "symbols/" + unmonitored) {
+      return route.fulfill({ headers: { ...headers, "x-test-contract-status": "404" }, json: {
+        error: { code: "NOT_FOUND", message: "missing", requestId: "a".repeat(32), details: [] },
+      } });
+    }
     if (path === "symbols/" + symbol) {
       return route.fulfill({ headers, json: symbol === stock
         ? { ...envelope, summary: dashboard.symbols[0], legacyDetails: null }
@@ -92,7 +98,7 @@ async function mountStock(page: Page, research = false) {
     if (path.endsWith("/chart-series")) {
       expect(query.has("allowFetch")).toBe(false);
       const interval = query.get("interval")!;
-      return route.fulfill({ json: series(symbol!, interval, research && !prepared) });
+      return route.fulfill({ json: series(symbol!, interval, research && !prepared && symbol !== unmonitored) });
     }
     expect(["bars", "events"]).toContain(path.split("/").pop());
     return route.fulfill({ json: {
@@ -165,6 +171,41 @@ test("local daily studies, zoom, minute history, inactive stock and switch-off r
   await expect(panel).toHaveCount(0);
   expect(calls).toContain("GET symbols/" + stock + "/bars");
   expect(calls.filter(path => !path.startsWith("GET ") || /research|notification|inference/.test(path))).toEqual([]);
+});
+
+test("a stock without a saved plan shows only its local chart across routes", async ({ page }) => {
+  // Chromium logs wire 404s as console errors, which the shared fixture rejects.
+  // Restore the contract status inside the page so the app still sees a real 404.
+  await page.addInitScript(() => {
+    const nativeFetch = globalThis.fetch.bind(globalThis);
+    globalThis.fetch = async (...args: Parameters<typeof fetch>) => {
+      const response = await nativeFetch(...args);
+      if (response.headers.get("x-test-contract-status") !== "404") return response;
+      const headers = new Headers(response.headers);
+      headers.delete("x-test-contract-status");
+      return new Response(await response.text(), { status: 404, headers });
+    };
+  });
+  const { panel, calls } = await mountStock(page, true);
+  const notice = page.getByText("该股票没有监控投影，仅展示本地历史 K 线。");
+  await expect(notice).toHaveCount(0);
+  await page.goto(`${origin}/stocks/${unmonitored}`);
+  await expect(notice).toBeVisible();
+  await expect(panel).toContainText("daily-ta-v2");
+  await expect(panel.getByRole("button", { name: "准备日线资料" })).toHaveCount(0);
+  await expect(page.getByLabel("已提交事件")).toHaveCount(0);
+  await panel.getByRole("button", { name: "5 分钟", exact: true }).click();
+  await expect(panel).toContainText("ta-v1");
+  await page.getByRole("button", { name: "查询历史" }).click();
+  await expect(panel).toContainText("ta-v1");
+  expect(calls).toContain(`GET symbols/${unmonitored}/chart-series`);
+  expect(calls).not.toContain(`GET symbols/${unmonitored}/events`);
+  expect(calls).not.toContain(`GET symbols/${unmonitored}/bars`);
+  await page.goto(`${origin}/stocks/${stock}`);
+  await expect(panel).toBeVisible();
+  await expect(notice).toHaveCount(0);
+  await expect(page.getByLabel("已提交事件")).toHaveCount(1);
+  expect(calls.filter(path => !path.startsWith("GET "))).toEqual([]);
 });
 
 test("no preparation on view or cancel and only one POST on confirmation", async ({ page }) => {
