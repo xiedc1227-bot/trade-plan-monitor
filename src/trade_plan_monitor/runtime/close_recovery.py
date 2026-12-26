@@ -10,6 +10,7 @@ from trade_plan_monitor.decision.models import OfficialCloseEvaluationTarget
 from trade_plan_monitor.decision.unified_conditions import (
     UnifiedConditionEvidence,
     condition_evidence_matches,
+    evaluate_unified_condition,
 )
 from trade_plan_monitor.domain.plan_hash import plan_sha256
 from trade_plan_monitor.domain.risk_scope import risk_identity
@@ -159,13 +160,18 @@ def _recorded_inputs(proof, *, basis, bars, ordered_ids, facts):
             and None not in proof.session_dates)
 
 
-def _closed_session_rules(plan, snapshot, target):
-    """Require actual comparisons, including negative risk and reminder outcomes."""
+def _closed_session_rules(
+    plan, snapshot, target, *, risk_outcomes=("UNSATISFIED",), verify_series=None,
+):
+    """Require actual comparisons, including negative risk and reminder outcomes.
+
+    Only the read-only coverage audit also accepts proven positive risk outcomes.
+    """
     if not _recorded_evidence(snapshot, plan, target):
         return False
     risks = snapshot.get("risk_evaluations") or ()
     if len(risks) != len(plan.risk_branches) or any(
-        not row["evidence"] or row["evidence"]["outcome"] != "UNSATISFIED" for row in risks
+        not row["evidence"] or row["evidence"]["outcome"] not in risk_outcomes for row in risks
     ):
         return False
     risk_rules = {risk_identity(branch): branch for branch in plan.risk_branches}
@@ -193,6 +199,11 @@ def _closed_session_rules(plan, snapshot, target):
         ) or not _recorded_inputs(proof, basis=series["basis_id"], bars=bars,
                                   ordered_ids=ordered_ids, facts=facts):
             return False
+        if verify_series is not None:
+            # Persisted session_dates are ISO strings. Compare like representations.
+            computed = evaluate_unified_condition(rule.condition, verify_series)
+            if computed.model_dump(mode="json") != proof.model_dump(mode="json"):
+                return False
     return bool(comparisons)
 
 
